@@ -48,6 +48,8 @@ End"
     );
     let mut weapon = WeaponDefinition::new(FIREARM.into());
     weapon.primary_damage = 25.0;
+    // Wind up on frame 0 and fire once on frame 1 of the two-frame trace.
+    weapon.pre_attack_delay = 1;
     weapon.attack_range = 100.0;
     weapon.weapon_speed = WEAPON_SPEED;
     weapon.min_weapon_speed = WEAPON_SPEED;
@@ -92,7 +94,7 @@ fn checkpoint(world: &GameLogic, attacker: ObjectId, target: ObjectId) -> Value 
         "target_has_weapon":t.armament.weapon.is_some(),"intents":a.armament.firing.fire_intent_count,"sequence":a.weapon_discharge_marker().sequence})
 }
 
-fn continuation(world: &mut GameLogic, attacker: ObjectId, target: ObjectId) -> Vec<Value> {
+fn queue_attack(world: &mut GameLogic, attacker: ObjectId, target: ObjectId) {
     world.queue_command(GameCommand {
         command_type: CommandType::AttackObject { target_id: target },
         player_id: 0,
@@ -101,6 +103,10 @@ fn continuation(world: &mut GameLogic, attacker: ObjectId, target: ObjectId) -> 
         selected_units: vec![attacker],
         modifier_keys: ModifierKeys::default(),
     });
+}
+
+fn continuation(world: &mut GameLogic, attacker: ObjectId, target: ObjectId) -> Vec<Value> {
+    queue_attack(world, attacker, target);
     let mut trace = Vec::new();
     for _ in 0..2 {
         let processed_frame = world.get_frame();
@@ -167,14 +173,7 @@ fn same_faction_command_phase_preserves_human_attack() {
             "phase {label} before={}",
             pause_observation(&source, attacker, target)
         );
-        source.queue_command(GameCommand {
-            command_type: CommandType::AttackObject { target_id: target },
-            player_id: 0,
-            command_id: 1,
-            timestamp: UNIX_EPOCH + Duration::from_secs(1),
-            selected_units: vec![attacker],
-            modifier_keys: ModifierKeys::default(),
-        });
+        queue_attack(&mut source, attacker, target);
         source.process_commands();
         println!(
             "phase {label} admitted={}",
