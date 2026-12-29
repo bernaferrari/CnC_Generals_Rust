@@ -1307,8 +1307,7 @@ impl PresentationFrame {
         };
         #[cfg(feature = "game_client")]
         if let Some(content) = &logic.definitions.object_content.receiving_module_content {
-            frame.commands.selected_portraits = frame.freeze_selected_portraits(content);
-            frame.commands.selected_production_images = frame.freeze_selected_production_images(content);
+            frame.freeze_selection_art(content);
         }
         #[cfg(feature = "game_client")]
         {
