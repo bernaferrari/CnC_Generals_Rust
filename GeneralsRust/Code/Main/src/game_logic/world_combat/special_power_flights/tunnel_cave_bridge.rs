@@ -423,21 +423,7 @@ impl GameLogic {
         }
         self.economy.infrastructure.bridge_behavior.bind_scaffold_anims(span_id, anims);
         if let Some(layer) = self.pathfinding_system.grid.bridge_layer_for_object(span_id.0) {
-            ({
-                let ground_owner = self.services.world_services.terrain();
-                let ground_loan = read_or_recover(ground_owner);
-                let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                    ground_loan.geometry(),
-                    self.scenario.map_load.map_loaded,
-                    self.battle.terrain.as_ref(),
-                    &self.pathfinding_system.grid,
-                );
-                self.pathfinding_system.grid.stamp_reserved_bridge_layer(
-                    layer,
-                    true,
-                    &ground_source,
-                )
-            });
+            self.stamp_owned_bridge_layer(layer, true);
         }
     }
 
@@ -451,22 +437,7 @@ impl GameLogic {
         });
         if !rubble {
             if let Some(layer) = self.pathfinding_system.grid.bridge_layer_for_object(span_id.0) {
-                ({
-                    let ground_owner = self.services.world_services.terrain();
-                    let ground_loan = read_or_recover(ground_owner);
-                    let ground_source =
-                        crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                            ground_loan.geometry(),
-                            self.scenario.map_load.map_loaded,
-                            self.battle.terrain.as_ref(),
-                            &self.pathfinding_system.grid,
-                        );
-                    self.pathfinding_system.grid.stamp_reserved_bridge_layer(
-                        layer,
-                        false,
-                        &ground_source,
-                    )
-                });
+                self.stamp_owned_bridge_layer(layer, false);
             }
         }
     }
@@ -551,13 +522,13 @@ impl GameLogic {
                     .with_priority(160),
             );
         }
-        for (i, fx) in cue.fx.iter().enumerate() {
+        for fx in &cue.fx {
             let pos = self
                 .bridge_random_surface_position(span_id)
                 .unwrap_or(glam::Vec3::ZERO);
             let _ = self.dispatch_fx_list_at_host_position_with_effects(fx, pos, effects);
         }
-        for (i, ocl) in cue.ocl.iter().enumerate() {
+        for ocl in &cue.ocl {
             let pos = self
                 .bridge_random_surface_position(span_id)
                 .unwrap_or(glam::Vec3::ZERO);
@@ -575,50 +546,44 @@ impl GameLogic {
         )
     }
 
+    /// BridgeScaffoldBehavior.cpp:215. Finish a sink by requesting direct
+    /// destruction before publishing its last position. Earlier callbacks may
+    /// replace a later scaffold, so bind every move before the first callback.
+    fn tick_owned_scaffolds(
+        &mut self,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let moves: Vec<_> = self
+            .economy
+            .infrastructure
+            .bridge_behavior
+            .tick_scaffolds()
+            .into_iter()
+            .filter_map(|(id, position, finished)| {
+                Some((self.objects.handle(id)?, position, finished))
+            })
+            .collect();
+        for (scaffold, position, finished) in moves {
+            if finished && self.objects.resolve(&scaffold).is_some() {
+                self.destroy_object_with_effects(scaffold.id(), effects)?;
+            }
+            if self.objects.resolve(&scaffold).is_some() {
+                self.set_owned_object_position_with_effects(
+                    scaffold.id(),
+                    position,
+                    self.timing.frame,
+                    effects,
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub(in super::super::super) fn sync_host_bridge_rubble_and_scaffolds_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        // Each move belongs to the scaffold birth observed before any of the
-        // destruction or pose callbacks below can reuse another scaffold ID.
-        let moved: Vec<_> = self
-            .economy.infrastructure.bridge_behavior
-            .tick_scaffolds()
-            .into_iter()
-            .filter_map(|(id, position, finished)| {
-                self.objects.get(&id).map(|object| {
-                    (
-                        id,
-                        position,
-                        finished,
-                        std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
-                    )
-                })
-            })
-            .collect();
-        for (sid, pos, finished_sink, birth) in moved {
-            let is_original = |world: &Self| {
-                world.objects.get(&sid).is_some_and(|object| {
-                    birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.display.visual_draw_identity_token,
-                    ))
-                })
-            };
-            if !is_original(self) {
-                continue;
-            }
-            if finished_sink {
-                self.destroy_object_with_effects(sid, presentation_effects)?;
-            }
-            if is_original(self) {
-                let _ = self.set_owned_object_position_with_effects(
-                    sid,
-                    pos,
-                    self.timing.frame,
-                    presentation_effects,
-                );
-            }
-        }
+        self.tick_owned_scaffolds(presentation_effects)?;
         let mut span_ids: Vec<ObjectId> = Vec::new();
         for o in self.objects.registered_values() {
             let is_span = o.is_kind_of(crate::game_logic::KindOf::Bridge) || {
@@ -643,47 +608,7 @@ impl GameLogic {
         span_ids: &[ObjectId],
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if !self.economy.infrastructure.bridge_behavior.is_empty() {
-            let moved: Vec<_> = self
-                .economy.infrastructure.bridge_behavior
-                .tick_scaffolds()
-                .into_iter()
-                .filter_map(|(id, position, finished)| {
-                    self.objects.get(&id).map(|object| {
-                        (
-                            id,
-                            position,
-                            finished,
-                            std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
-                        )
-                    })
-                })
-                .collect();
-            for (sid, pos, finished_sink, birth) in moved {
-                let is_original = |world: &Self| {
-                    world.objects.get(&sid).is_some_and(|object| {
-                        std::ptr::eq(
-                            birth.as_ptr(),
-                            std::sync::Arc::as_ptr(&object.display.visual_draw_identity_token),
-                        )
-                    })
-                };
-                if !is_original(self) {
-                    continue;
-                }
-                if finished_sink {
-                    self.destroy_object_with_effects(sid, presentation_effects)?;
-                }
-                if is_original(self) {
-                    let _ = self.set_owned_object_position_with_effects(
-                        sid,
-                        pos,
-                        self.timing.frame,
-                        presentation_effects,
-                    );
-                }
-            }
-        }
+        self.tick_owned_scaffolds(presentation_effects)?;
         self.sync_host_bridge_spans_list_with_effects(span_ids, presentation_effects)
     }
 
@@ -764,28 +689,14 @@ impl GameLogic {
                     self.economy.infrastructure.bridge_behavior.mark_death(id, self.timing.frame);
                     if let Some(layer) = self.pathfinding_system.grid.bridge_layer_for_object(id.0)
                     {
-                        ({
-                            let ground_owner = self.services.world_services.terrain();
-                            let ground_loan = read_or_recover(ground_owner);
-                            let ground_source =
-                                crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                    ground_loan.geometry(),
-                                    self.scenario.map_load.map_loaded,
-                                    self.battle.terrain.as_ref(),
-                                    &self.pathfinding_system.grid,
-                                );
-                            self.pathfinding_system.grid.stamp_reserved_bridge_layer(
-                                layer,
-                                true,
-                                &ground_source,
-                            )
-                        });
+                        self.stamp_owned_bridge_layer(layer, true);
                     }
-                    for uid in occupants {
-                        if let Some(unit) = self.objects.get_mut(&uid) {
-                            let receiving_damage_target_id = unit.id;
+                    let recipients: Vec<_> = occupants.into_iter()
+                        .filter_map(|id| self.objects.handle(id)).collect();
+                    for actor in recipients {
+                        if self.objects.resolve(&actor).is_some() {
                             self.apply_settled_damage_owned_with_effects(
-                                receiving_damage_target_id,
+                                actor.id(),
                                 generals_sim::bridge_behavior::BRIDGE_SPLAT_DAMAGE,
                                 Some(id),
                                 crate::game_logic::combat::DamageType::Falling,
@@ -813,22 +724,7 @@ impl GameLogic {
                         .bridge_layer_for_object(id.0)
                         .filter(|&layer| grid.bridge_layer_needs_restamp(layer, false))
                     {
-                        ({
-                            let ground_owner = self.services.world_services.terrain();
-                            let ground_loan = read_or_recover(ground_owner);
-                            let ground_source =
-                                crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                    ground_loan.geometry(),
-                                    self.scenario.map_load.map_loaded,
-                                    self.battle.terrain.as_ref(),
-                                    &self.pathfinding_system.grid,
-                                );
-                            self.pathfinding_system.grid.stamp_reserved_bridge_layer(
-                                layer,
-                                false,
-                                &ground_source,
-                            )
-                        });
+                        self.stamp_owned_bridge_layer(layer, false);
                     }
                 }
             }

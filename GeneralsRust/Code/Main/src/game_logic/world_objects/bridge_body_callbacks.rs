@@ -4,10 +4,11 @@ use super::super::*;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::host_usa_pilot::HostDeathType;
 use crate::game_logic::object::{BridgeBodyCallbacks, DamageHitContext};
-use generals_sim::terrain::Region2D;
+use generals_sim::GameLogicResult;
 use generals_sim::object::BodyDamageType;
+use generals_sim::pathfinding::{LAYER_Z_CLOSE_ENOUGH_F, PATHFIND_CELL_SIZE_F, PathfindLayerEnum};
+use generals_sim::terrain::Region2D;
 use glam::Vec3 as Coord3D;
-use generals_sim::pathfinding::{LAYER_Z_CLOSE_ENOUGH_F, PATHFIND_CELL_SIZE_F};
 
 use crate::{read_or_recover, write_or_recover};
 
@@ -16,7 +17,7 @@ impl GameLogic {
         &mut self,
         callbacks: BridgeBodyCallbacks,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
+    ) -> GameLogicResult<()> {
         if callbacks.health_changed {
             self.propagate_owned_bridge_body_change_with_effects(callbacks, presentation_effects)?;
         }
@@ -29,10 +30,19 @@ impl GameLogic {
         else {
             return Ok(());
         };
-        if state == callbacks.old_state || self.economy.infrastructure.bridge_behavior.span(callbacks.victim).is_none() {
+        if state == callbacks.old_state
+            || self
+                .economy
+                .infrastructure
+                .bridge_behavior
+                .span(callbacks.victim)
+                .is_none()
+        {
             return Ok(());
         }
-        self.economy.infrastructure.bridge_behavior
+        self.economy
+            .infrastructure
+            .bridge_behavior
             .note_body_state(callbacks.victim, state.ordinal());
         self.play_bridge_body_transition_with_effects(
             callbacks.victim,
@@ -40,12 +50,25 @@ impl GameLogic {
             state.ordinal(),
             presentation_effects,
         )?;
-        self.update_owned_bridge_damage_states_with_effects(presentation_effects);
-        if state == BodyDamageType::Rubble || callbacks.old_state == BodyDamageType::Rubble
-        {
+        let result = self.update_owned_bridge_damage_states(|owner, occupant| {
+            let context =
+                DamageHitContext::new(owner.objects.get(&occupant), None, DamageType::Falling);
+            owner.apply_owned_damage_with_effects(
+                occupant,
+                generals_sim::bridge_behavior::BRIDGE_SPLAT_DAMAGE,
+                Some(occupant),
+                DamageType::Falling,
+                HostDeathType::Splatted,
+                None,
+                &context,
+                presentation_effects,
+            )?;
+            Ok(())
+        });
+        if state == BodyDamageType::Rubble || callbacks.old_state == BodyDamageType::Rubble {
             self.host_radar_queue_terrain_refresh();
         }
-        Ok(())
+        result
     }
 
     /// Bounded synchronous bridge delivery. Every recipient borrow ends before
@@ -53,12 +76,17 @@ impl GameLogic {
     pub(in crate::game_logic) fn visit_owned_bridge_mirror_recipients(
         &mut self,
         callbacks: BridgeBodyCallbacks,
-        mut deliver: impl FnMut(&mut Self, ObjectId, f32) -> generals_sim::GameLogicResult<()>,
-    ) -> generals_sim::GameLogicResult<()> {
+        mut deliver: impl FnMut(&mut Self, ObjectId, f32) -> GameLogicResult<()>,
+    ) -> GameLogicResult<()> {
         if callbacks.input_amount <= 0.0 || !callbacks.input_amount.is_finite() {
             return Ok(());
         }
-        let Some(span) = self.economy.infrastructure.bridge_behavior.span_id_for(callbacks.victim) else {
+        let Some(span) = self
+            .economy
+            .infrastructure
+            .bridge_behavior
+            .span_id_for(callbacks.victim)
+        else {
             return Ok(());
         };
         // CPP reads Body::getMaxHealth when this module callback starts,
@@ -85,23 +113,34 @@ impl GameLogic {
             return Ok(());
         }
         if !(0..5).any(|slot| {
-            self.economy.infrastructure.bridge_behavior
+            self.economy
+                .infrastructure
+                .bridge_behavior
                 .callback_target_at(span, callbacks.victim, slot)
                 .is_some()
         }) {
             return Ok(());
         }
-        self.economy.infrastructure.bridge_behavior.record_mirror_applied();
+        self.economy
+            .infrastructure
+            .bridge_behavior
+            .record_mirror_applied();
         for slot in 0..5 {
-            let Some(target) =
-                self.economy.infrastructure.bridge_behavior
-                    .callback_target_at(span, callbacks.victim, slot)
+            let Some(target) = self
+                .economy
+                .infrastructure
+                .bridge_behavior
+                .callback_target_at(span, callbacks.victim, slot)
             else {
                 continue;
             };
             // Original resolves every recipient afresh, in tower slot order;
             // a tower's span is visited only after all sibling towers.
-            let Some(maximum) = self.objects.get(&target).map(|o| o.active_body_ledger.health.maximum) else {
+            let Some(maximum) = self
+                .objects
+                .get(&target)
+                .map(|o| o.active_body_ledger.health.maximum)
+            else {
                 continue;
             };
             deliver(self, target, fraction * maximum)?;
@@ -113,7 +152,7 @@ impl GameLogic {
         &mut self,
         callbacks: BridgeBodyCallbacks,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
+    ) -> GameLogicResult<()> {
         self.visit_owned_bridge_mirror_recipients(callbacks, |owner, target, amount| {
             if callbacks.damage_type == DamageType::Healing {
                 owner.apply_owned_healing_with_effects(
@@ -143,155 +182,134 @@ impl GameLogic {
         })
     }
 
-    fn update_owned_bridge_damage_states_with_effects(
+    /// Keep the terrain loan local to stamping. Damage and death callbacks
+    /// may themselves change the terrain, including another bridge.
+    pub(in crate::game_logic) fn stamp_owned_bridge_layer(&mut self, layer: u8, destroyed: bool) {
+        let terrain = read_or_recover(self.services.world_services.terrain());
+        let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+            terrain.geometry(),
+            self.scenario.map_load.map_loaded,
+            self.battle.terrain.as_ref(),
+            &self.pathfinding_system.grid,
+        );
+        self.pathfinding_system
+            .grid
+            .stamp_reserved_bridge_layer(layer, destroyed, &ground);
+    }
+
+    pub(super) fn update_owned_bridge_damage_states(
         &mut self,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+        mut splat: impl FnMut(&mut Self, ObjectId) -> GameLogicResult<()>,
+    ) -> GameLogicResult<()> {
         let owner = self.services.world_services.terrain().clone();
         let mut ids = Vec::new();
         read_or_recover(&owner)
             .for_each_bridge(|bridge| ids.push(bridge.get_bridge_info().bridge_object_id));
-        for raw_id in ids {
-            let mut bridge = None;
-            read_or_recover(&owner).for_each_bridge(|record| {
-                if record.get_bridge_info().bridge_object_id == raw_id {
-                    bridge = Some(record.clone());
-                }
-            });
-            let Some(bridge) = bridge else {
-                continue;
-            };
+        let result = ids.into_iter().try_for_each(|raw_id| {
             let id = ObjectId(raw_id);
-            let layer = bridge.get_layer();
             let state = self
                 .objects
                 .get(&id)
                 .map(|o| o.active_body_ledger.body_damage_state);
-            let transition = write_or_recover(&owner).observe_host_bridge_body(raw_id, state);
-            let Some((_, old, new)) = transition else {
-                continue;
+            let transition = {
+                let mut terrain = write_or_recover(&owner);
+                let mut layer = None;
+                terrain.for_each_bridge(|record| {
+                    if record.get_bridge_info().bridge_object_id == raw_id {
+                        layer = Some(record.get_layer());
+                    }
+                });
+                layer.zip(terrain.observe_host_bridge_body(raw_id, state))
+            };
+            let Some((layer, (_, old, new))) = transition else {
+                return Ok(());
             };
             if new == BodyDamageType::Rubble {
-                ({
-                    let ground_owner = self.services.world_services.terrain();
-                    let ground_loan = read_or_recover(ground_owner);
-                    let ground_source =
-                        crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                            ground_loan.geometry(),
-                            self.scenario.map_load.map_loaded,
-                            self.battle.terrain.as_ref(),
-                            &self.pathfinding_system.grid,
-                        );
-                    self.pathfinding_system.grid.stamp_reserved_bridge_layer(
-                        layer as u8,
-                        true,
-                        &ground_source,
-                    )
-                });
-                self.economy.infrastructure.bridge_behavior.on_enter_rubble(id, &[]);
-                self.visit_owned_bridge_splat_recipients(raw_id, layer, |owner, occupant| {
-                    let context = DamageHitContext::new(
-                        owner.objects.get(&occupant),
-                        None,
-                        DamageType::Falling,
-                    );
-                    let _ = owner.apply_owned_damage_with_effects(
-                        occupant,
-                        generals_sim::bridge_behavior::BRIDGE_SPLAT_DAMAGE,
-                        Some(occupant),
-                        DamageType::Falling,
-                        HostDeathType::Splatted,
-                        None,
-                        &context,
-                        presentation_effects,
-                    );
-                });
+                self.stamp_owned_bridge_layer(layer as u8, true);
+                self.economy
+                    .infrastructure
+                    .bridge_behavior
+                    .on_enter_rubble(id, &[]);
+                self.visit_owned_bridge_splat_recipients(raw_id, layer, &mut splat)?;
             }
             if old == BodyDamageType::Rubble {
-                self.economy.infrastructure.bridge_behavior.on_leave_rubble(id);
-                if !self.economy.infrastructure.bridge_behavior.is_scaffold_present(id) {
-                    ({
-                        let ground_owner = self.services.world_services.terrain();
-                        let ground_loan = read_or_recover(ground_owner);
-                        let ground_source =
-                            crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                ground_loan.geometry(),
-                                self.scenario.map_load.map_loaded,
-                                self.battle.terrain.as_ref(),
-                                &self.pathfinding_system.grid,
-                            );
-                        self.pathfinding_system.grid.stamp_reserved_bridge_layer(
-                            layer as u8,
-                            false,
-                            &ground_source,
-                        )
-                    });
+                self.economy
+                    .infrastructure
+                    .bridge_behavior
+                    .on_leave_rubble(id);
+                if !self
+                    .economy
+                    .infrastructure
+                    .bridge_behavior
+                    .is_scaffold_present(id)
+                {
+                    self.stamp_owned_bridge_layer(layer as u8, false);
                 }
             }
-        }
+            Ok(())
+        });
+        // The terrain transition is already committed even if an occupant's
+        // callback fails. Publish the frame's query gate before returning it.
         write_or_recover(&owner).finish_host_bridge_damage_scan();
+        result
     }
 
-    /// TerrainLogic.cpp852–905 visits the current Object list, checking
-    /// membership immediately before each callback. Birth prepends to the list
-    /// and is therefore not a new visit behind the current cursor. Original
-    /// destroyObject only queues physical removal until the enclosing tick ends.
-    /// Do not capture a qualifying set: a prior callback can change later pose,
-    /// layer or geometry. The caller must not drain the physical destroy list.
-    pub(in crate::game_logic) fn visit_owned_bridge_splat_recipients(
+    /// TerrainLogic.cpp:852–905 walks the installed Object list. Births
+    /// prepend and physical removal is deferred. Capture identities only,
+    /// then recheck live pose, shape and layer after every earlier callback.
+    pub(super) fn visit_owned_bridge_splat_recipients(
         &mut self,
         bridge_id: u32,
-        layer: generals_sim::pathfinding::PathfindLayerEnum,
-        mut deliver: impl FnMut(&mut Self, ObjectId),
-    ) {
-        let mut cursor = self.objects.ordered_ids().first().copied();
-        while let Some(id) = cursor {
-            let qualifies = self.objects.get(&id).is_some_and(|object| {
-                if layer == generals_sim::pathfinding::PathfindLayerEnum::Ground
-                    || object.motion.pathfind_layer != layer as u8
-                {
-                    return false;
-                }
-                let position = object.get_position();
-                let location = Coord3D::new(position.x, position.z, position.y);
-                let radius = object.geometry_info().minor_radius + PATHFIND_CELL_SIZE_F * 0.5;
-                let bounds = Region2D {
-                    lo: glam::Vec2::new(location.x - radius, location.y - radius),
-                    hi: glam::Vec2::new(location.x + radius, location.y + radius),
-                };
-                let mut interacts = false;
-                read_or_recover(self.services.world_services.terrain()).for_each_bridge(|bridge| {
-                        if bridge.get_bridge_info().bridge_object_id == bridge_id {
-                            interacts = (bridge.is_point_on_bridge(&location)
-                                || bridge.is_cell_on_end(&bounds))
-                                && (position.y - bridge.get_bridge_height(&location, None)).abs()
-                                    <= LAYER_Z_CLOSE_ENOUGH_F;
-                        }
-                    });
-                interacts
-            });
-            if qualifies {
-                self.economy.infrastructure.bridge_behavior.splat_kills =
-                    self.economy.infrastructure.bridge_behavior.splat_kills.saturating_add(1);
-                deliver(self, id);
-            }
-            // Look up next after the released callback, exactly as getNextObject.
-            // A missing current object means a forbidden physical drain occurred;
-            // silently scanning from a new head could visit unrelated births.
-            let index = self
-                .objects
-                .ordered_ids()
-                .iter()
-                .position(|current| *current == id)
-                .expect("bridge callback physically removed its installed Object cursor");
-            cursor = self.objects.ordered_ids().get(index + 1).copied();
+        layer: PathfindLayerEnum,
+        mut deliver: impl FnMut(&mut Self, ObjectId) -> GameLogicResult<()>,
+    ) -> GameLogicResult<()> {
+        if layer == PathfindLayerEnum::Ground {
+            return Ok(());
         }
+        let recipients: Vec<_> = self
+            .objects
+            .registered_keys()
+            .filter_map(|&id| self.objects.handle(id))
+            .collect();
+        for actor in recipients {
+            let Some(object) = self.objects.resolve(&actor) else {
+                continue;
+            };
+            if object.motion.pathfind_layer != layer as u8 {
+                continue;
+            }
+            let position = object.get_position();
+            let location = Coord3D::new(position.x, position.z, position.y);
+            let radius = object.geometry_info().minor_radius + PATHFIND_CELL_SIZE_F * 0.5;
+            let bounds = Region2D {
+                lo: glam::Vec2::new(location.x - radius, location.y - radius),
+                hi: glam::Vec2::new(location.x + radius, location.y + radius),
+            };
+            let mut interacts = false;
+            read_or_recover(self.services.world_services.terrain()).for_each_bridge(|bridge| {
+                if bridge.get_bridge_info().bridge_object_id == bridge_id {
+                    interacts = (bridge.is_point_on_bridge(&location)
+                        || bridge.is_cell_on_end(&bounds))
+                        && (position.y - bridge.get_bridge_height(&location, None)).abs()
+                            <= LAYER_Z_CLOSE_ENOUGH_F;
+                }
+            });
+            if interacts {
+                let kills = &mut self.economy.infrastructure.bridge_behavior.splat_kills;
+                *kills = kills.saturating_add(1);
+                deliver(self, actor.id())?;
+            }
+        }
+        Ok(())
     }
 
     #[cfg(test)]
     /// CPP tower onDie kills the span; span onDie kills towers in slot order.
     /// Existing onDie admission prevents recursive linked kills from repeating.
-    pub(in crate::game_logic) fn apply_owned_bridge_death_links(&mut self, victim: ObjectId) {
+    pub(in crate::game_logic) fn apply_owned_bridge_death_links(
+        &mut self,
+        victim: ObjectId,
+    ) -> GameLogicResult<()> {
         self.apply_owned_bridge_death_links_with_effects(
             victim,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -302,40 +320,64 @@ impl GameLogic {
         &mut self,
         victim: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        let is_span = self.economy.infrastructure.bridge_behavior.span_id_for(victim) == Some(victim);
+    ) -> GameLogicResult<()> {
+        let is_span = self
+            .economy
+            .infrastructure
+            .bridge_behavior
+            .span_id_for(victim)
+            == Some(victim);
         self.visit_owned_bridge_death_recipients(victim, |owner, target| {
-            let _ = owner.apply_owned_kill_with_effects(
+            owner.apply_owned_kill_with_effects(
                 target,
                 DamageType::Unresistable,
                 HostDeathType::Normal,
                 presentation_effects,
-            );
-        });
+            )?;
+            Ok(())
+        })?;
         if is_span {
-            self.handle_owned_objects_on_bridge_on_die(victim, presentation_effects);
-            self.economy.infrastructure.bridge_behavior.mark_death(victim, self.timing.frame);
+            self.handle_owned_objects_on_bridge_on_die(victim, presentation_effects)?;
+            self.economy
+                .infrastructure
+                .bridge_behavior
+                .mark_death(victim, self.timing.frame);
         }
+        Ok(())
     }
 
     pub(in crate::game_logic) fn visit_owned_bridge_death_recipients(
         &mut self,
         victim: ObjectId,
-        mut deliver: impl FnMut(&mut Self, ObjectId),
-    ) {
-        let Some(span) = self.economy.infrastructure.bridge_behavior.span_id_for(victim) else {
-            return;
+        mut deliver: impl FnMut(&mut Self, ObjectId) -> GameLogicResult<()>,
+    ) -> GameLogicResult<()> {
+        let Some(span) = self
+            .economy
+            .infrastructure
+            .bridge_behavior
+            .span_id_for(victim)
+        else {
+            return Ok(());
         };
-        self.economy.infrastructure.bridge_behavior.record_death_link_applied();
+        self.economy
+            .infrastructure
+            .bridge_behavior
+            .record_death_link_applied();
         // Span onDie rereads each tower slot after the preceding immediate
         // kill; tower onDie addresses only its originally resolved span.
         let slots = if span == victim { 0..4 } else { 4..5 };
         for slot in slots {
-            let Some(target) = self.economy.infrastructure.bridge_behavior.callback_target_at(span, victim, slot) else {
+            let Some(target) = self
+                .economy
+                .infrastructure
+                .bridge_behavior
+                .callback_target_at(span, victim, slot)
+            else {
                 continue;
             };
-            deliver(self, target);
+            deliver(self, target)?;
         }
+        Ok(())
     }
 
     /// BridgeBehavior.cpp822–940 is a distinct onDie operation after tower
@@ -344,24 +386,24 @@ impl GameLogic {
         &mut self,
         bridge_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> GameLogicResult<()> {
         self.visit_owned_bridge_on_die_recipients(bridge_id, |owner, id, physics| {
             // setLayer precedes getPhysics/kill in the original callback.
-            owner.set_owned_pathfinder_layer(id, generals_sim::pathfinding::PathfindLayerEnum::Ground as u8);
-            if let Some(object) = owner.objects.get_mut(&id) {
-                if physics {
+            owner.set_owned_pathfinder_layer(id, PathfindLayerEnum::Ground as u8);
+            if physics {
+                if let Some(object) = owner.objects.get_mut(&id) {
                     object.motion.physics_motion.allow_to_fall = true;
                 }
-            }
-            if !physics {
-                let _ = owner.apply_owned_kill_with_effects(
+            } else {
+                owner.apply_owned_kill_with_effects(
                     id,
                     DamageType::Unresistable,
                     HostDeathType::Normal,
                     effects,
-                );
+                )?;
             }
-        });
+            Ok(())
+        })
     }
 
     /// The partition iterator freezes only its candidate pointers/range filter
@@ -370,35 +412,29 @@ impl GameLogic {
     pub(in crate::game_logic) fn visit_owned_bridge_on_die_recipients(
         &mut self,
         bridge_id: ObjectId,
-        mut deliver: impl FnMut(&mut Self, ObjectId, bool),
-    ) {
-        let Some(position) = self
-            .objects
-            .get(&bridge_id)
-            .map(|object| object.get_position())
-        else {
-            return;
+        mut deliver: impl FnMut(&mut Self, ObjectId, bool) -> GameLogicResult<()>,
+    ) -> GameLogicResult<()> {
+        let Some(position) = self.objects.get(&bridge_id).map(Object::get_position) else {
+            return Ok(());
         };
-        let mut record = None;
-        read_or_recover(self.services.world_services.terrain()).for_each_bridge(|bridge| {
-                if bridge.is_point_on_bridge(&Coord3D::new(position.x, position.z, position.y))
-                    && record.is_none()
-                {
-                    record = Some(bridge.clone());
-                }
-            });
-        let Some(record) = record else {
-            return;
+        let (layer, polygon) = {
+            let terrain = read_or_recover(self.services.world_services.terrain());
+            let point = Coord3D::new(position.x, position.z, position.y);
+            let Some(record) = terrain.find_bridge_at(&point) else {
+                return Ok(());
+            };
+            let info = record.get_bridge_info();
+            (
+                record.get_layer() as u8,
+                [info.from_left, info.from_right, info.to_right, info.to_left],
+            )
         };
-        let info = record.get_bridge_info();
-        let layer = record.get_layer() as u8;
-        let polygon = [info.from_left, info.from_right, info.to_right, info.to_left];
         let low = polygon
             .iter()
             .map(|point| point.z)
             .fold(polygon[0].z, f32::min);
-        let dx = info.to_left.x - position.x;
-        let dz = info.to_left.y - position.z;
+        let dx = polygon[3].x - position.x;
+        let dz = polygon[3].y - position.z;
         let radius = (dx * dx + dz * dz).sqrt();
         // Original FROM_CENTER_2D uses strict less-than before iterator insert.
         let ids = self.partition_manager.ids_in_radius_iterator_order(
@@ -414,29 +450,14 @@ impl GameLogic {
                 })
             },
         );
-        // Pointer identity is operation-local. Original physical deletion is
-        // deferred, but an invalid host callback cannot retarget a reused ID.
         let recipients: Vec<_> = ids
             .into_iter()
-            .filter_map(|raw_id| {
-                self.objects.get(&ObjectId(raw_id)).map(|object| {
-                    (
-                        ObjectId(raw_id),
-                        std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
-                    )
-                })
-            })
+            .filter_map(|raw_id| self.objects.handle(ObjectId(raw_id)))
             .collect();
-        for (id, identity) in recipients {
-            let Some(object) = self.objects.get(&id) else {
+        for actor in recipients {
+            let Some(object) = self.objects.resolve(&actor) else {
                 continue;
             };
-            if !std::sync::Weak::ptr_eq(
-                &identity,
-                &std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
-            ) {
-                continue;
-            }
             let point = object.get_position();
             if object.is_kind_of(KindOf::Bridge)
                 || object.is_kind_of(KindOf::BridgeTower)
@@ -452,7 +473,8 @@ impl GameLogic {
             let physics = object
                 .thing()
                 .template
-                .modules.receiving_object_definition
+                .modules
+                .receiving_object_definition
                 .as_ref()
                 .is_some_and(|definition| {
                     definition
@@ -460,8 +482,9 @@ impl GameLogic {
                         .iter()
                         .any(|module| module.class_name.eq_ignore_ascii_case("PhysicsBehavior"))
                 });
-            deliver(self, id, physics);
+            deliver(self, actor.id(), physics)?;
         }
+        Ok(())
     }
 
     pub(in crate::game_logic) fn attempt_owned_healing_from_sole_benefactor_with_effects(
@@ -472,7 +495,7 @@ impl GameLogic {
         duration_frames: u32,
         frame: u32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
+    ) -> GameLogicResult<bool> {
         if !self.objects.contains_key(&source) {
             return Ok(false);
         }
@@ -483,12 +506,7 @@ impl GameLogic {
         {
             return Ok(false);
         }
-        self.apply_owned_healing_with_effects(
-            victim,
-            amount,
-            Some(source),
-            presentation_effects,
-        )?;
+        self.apply_owned_healing_with_effects(victim, amount, Some(source), presentation_effects)?;
         Ok(true)
     }
 }

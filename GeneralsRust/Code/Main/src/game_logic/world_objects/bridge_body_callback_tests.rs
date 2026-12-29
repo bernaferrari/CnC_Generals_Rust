@@ -881,18 +881,19 @@ fn bridge_death_callback_reads_later_slot_after_real_preceding_kill() {
             let mut delivered = Vec::new();
             owner.visit_owned_bridge_death_recipients(span, |world, target| {
                 delivered.push(target);
-                let _ = world.apply_owned_kill_with_effects(
+                world.apply_owned_kill_with_effects(
                     target,
                     DamageType::Unresistable,
                     HostDeathType::Normal,
                     &mut crate::game_logic::ScriptPresentationEffects::default(),
-                );
+                )?;
                 if target == first {
                     world
                         .economy.infrastructure.bridge_behavior
                         .bind_towers(span, [first, replacement, ObjectId(0), ObjectId(0)]);
                 }
-            });
+                Ok(())
+            }).unwrap();
             assert_eq!(delivered, [first, replacement]);
             assert!(owner.objects[&first].status.death.started);
             assert!(owner.objects[&replacement].status.death.started);
@@ -1077,10 +1078,13 @@ fn bridge_splat_rechecks_later_live_pose_layer_and_shape_and_skips_prepend_birth
             let leaving = world
                 .create_object("LiveSplatRecipient", Team::USA, Vec3::new(50., 5., 50.))
                 .unwrap();
+            let recycled = world
+                .create_object("LiveSplatRecipient", Team::USA, Vec3::new(50., 5., 50.))
+                .unwrap();
             let first = world
                 .create_object("LiveSplatRecipient", Team::USA, Vec3::new(50., 5., 50.))
                 .unwrap();
-            for id in [entering, leaving, first] {
+            for id in [entering, leaving, recycled, first] {
                 world.objects.get_mut(&id).unwrap().motion.pathfind_layer = layer;
             }
             let mut visits = Vec::new();
@@ -1093,6 +1097,10 @@ fn bridge_splat_rechecks_later_live_pose_layer_and_shape_and_skips_prepend_birth
                     hit(owner, id, 1., DamageType::Falling);
                     if id == first {
                         owner.objects.get_mut(&leaving).unwrap().motion.pathfind_layer = 0;
+                        // Same ID, pose and drawable, but the roster slot now
+                        // belongs to a new actor. It did not witness this collapse.
+                        let replacement = owner.objects[&recycled].clone();
+                        assert!(owner.objects.insert(recycled, replacement).is_some());
                         let mut shape = *owner.objects[&entering].geometry_info();
                         shape.minor_radius = 30.;
                         owner.set_fixture_object_geometry(entering, shape.to_host_geometry());
@@ -1102,13 +1110,15 @@ fn bridge_splat_rechecks_later_live_pose_layer_and_shape_and_skips_prepend_birth
                         owner.objects.get_mut(&birth).unwrap().motion.pathfind_layer = layer;
                         born = Some(birth);
                     }
+                    Ok(())
                 },
-            );
+            ).unwrap();
             assert_eq!(
                 visits,
                 [first, entering],
                 "later qualification must read live shape/layer, never a frozen accepted set"
             );
+            assert_eq!(world.objects[&recycled].active_body_ledger.health.current, 100.);
             assert_eq!(world.objects[&leaving].active_body_ledger.health.current, 100.);
             assert_eq!(world.objects[&entering].active_body_ledger.health.current, 99.);
             assert_eq!(world.objects[&born.unwrap()].active_body_ledger.health.current, 100.);
@@ -1159,8 +1169,9 @@ fn bridge_on_die_moves_physics_survivor_and_kills_without_physics_in_original_or
             world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
             let mut recipients = Vec::new();
             world.visit_owned_bridge_on_die_recipients(span, |_, id, physics| {
-                recipients.push((id, physics))
-            });
+                recipients.push((id, physics));
+                Ok(())
+            }).unwrap();
             let observe = |id| {
                 let object = world.host_object(id).unwrap();
                 (
@@ -1182,7 +1193,7 @@ fn bridge_on_die_moves_physics_survivor_and_kills_without_physics_in_original_or
             // Execute the same actual span onDie continuation used by authored and
             // fallback paths, retaining its installed admission latch during towers.
             world.objects.get_mut(&span).unwrap().status.death.started = true;
-            world.apply_owned_bridge_death_links(span);
+            world.apply_owned_bridge_death_links(span).unwrap();
             assert_eq!(
                 world.objects[&physics].motion.pathfind_layer,
                 generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
@@ -1238,12 +1249,62 @@ fn bridge_on_die_rechecks_later_live_filter_but_does_not_admit_new_range_members
                 visits.push(id);
                 let other = if id == first { later } else { first };
                 owner.objects.get_mut(&other).unwrap().motion.pathfind_layer = 0;
-            });
+                Ok(())
+            }).unwrap();
             assert_eq!(
                 visits.len(),
                 1,
                 "second live layer filter runs after first callback"
             );
+        },
+    );
+}
+
+#[test]
+fn bridge_splat_failure_stops_delivery_and_publishes_terrain_change() {
+    isolated(
+        "bridge_splat_failure_stops_delivery_and_publishes_terrain_change",
+        || {
+            let mut world = GameLogic::new();
+            let position = Vec3::new(50., 5., 50.);
+            let (span, _, _, layer) = bridge(&mut world, position);
+            let mut unit = ThingTemplate::new("SplatRecipient");
+            unit.add_kind_of(KindOf::Vehicle).set_health(100.);
+            world
+                .definitions
+                .templates
+                .insert("SplatRecipient".into(), unit);
+            let later = world
+                .create_object("SplatRecipient", Team::USA, position)
+                .unwrap();
+            let first = world
+                .create_object("SplatRecipient", Team::USA, position)
+                .unwrap();
+            for id in [first, later] {
+                world.objects.get_mut(&id).unwrap().motion.pathfind_layer = layer;
+            }
+            world
+                .objects
+                .get_mut(&span)
+                .unwrap()
+                .active_body_ledger
+                .body_damage_state = BodyDamageType::Rubble;
+            let mut visits = Vec::new();
+            let failure = world
+                .update_owned_bridge_damage_states(|_, id| {
+                    visits.push(id);
+                    Err(generals_sim::GameLogicError::Configuration(
+                        "splat failed".into(),
+                    ))
+                })
+                .unwrap_err();
+            assert!(
+                matches!(failure, generals_sim::GameLogicError::Configuration(message) if message == "splat failed")
+            );
+            assert_eq!(visits, [first]);
+            let terrain = world.services.world_services.terrain().read().unwrap();
+            assert!(terrain.bridge_damage_states_changed());
+            assert!(terrain.is_bridge_broken(span.0));
         },
     );
 }

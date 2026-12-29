@@ -422,9 +422,12 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
         (peer_span, peer_physics, peer_no_physics)
     );
     let mut recipients = Vec::new();
-    owner.visit_owned_bridge_on_die_recipients(span, |_, id, physics| {
-        recipients.push((id, physics));
-    });
+    owner
+        .visit_owned_bridge_on_die_recipients(span, |_, id, physics| {
+            recipients.push((id, physics));
+            Ok(())
+        })
+        .unwrap();
     let observe = |id| {
         let object = owner.host_object(id).unwrap();
         (

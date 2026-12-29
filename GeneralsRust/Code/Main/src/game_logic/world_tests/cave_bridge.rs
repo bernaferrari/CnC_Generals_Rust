@@ -823,3 +823,59 @@ fn ordinary_repair_command_rejects_bridge_and_tower() {
         assert!(!logic.economy.infrastructure.bridge_behavior.is_scaffold_present(span));
     }
 }
+
+#[test]
+fn bridge_scaffold_sink_matches_full_and_preselected_span_updates() {
+    let mut full = GameLogic::new();
+    let mut selected = GameLogic::new();
+    let (span, _, _) = spawn_linked_bridge(&mut full);
+    let (other, _, _) = spawn_linked_bridge(&mut selected);
+    assert_eq!(span, other);
+    for world in [&mut full, &mut selected] {
+        world.spawn_bridge_scaffolding(span);
+    }
+    let ids = full
+        .economy
+        .infrastructure
+        .bridge_behavior
+        .span(span)
+        .unwrap()
+        .scaffold_ids
+        .clone();
+    assert!(!ids.is_empty());
+    for frame in 0..128 {
+        if frame == 8 {
+            full.remove_bridge_scaffolding(span);
+            selected.remove_bridge_scaffolding(span);
+        }
+        full.sync_host_bridge_rubble_and_scaffolds().unwrap();
+        selected
+            .sync_host_bridge_rubble_and_scaffolds_for_spans_with_effects(
+                &[other],
+                &mut Default::default(),
+            )
+            .unwrap();
+        for &id in &ids {
+            let state = |world: &GameLogic| {
+                world
+                    .host_object(id)
+                    .map(|o| (o.get_position(), o.status.destroyed))
+            };
+            assert_eq!(
+                state(&full),
+                state(&selected),
+                "frame {frame}, scaffold {id:?}"
+            );
+        }
+        full.process_destroy_list();
+        selected.process_destroy_list();
+        if ids
+            .iter()
+            .all(|&id| full.host_object(id).is_none() && selected.host_object(id).is_none())
+        {
+            assert!(frame >= 8);
+            return;
+        }
+    }
+    panic!("both bridge updates must finish the reversed sink");
+}

@@ -508,7 +508,7 @@ impl GameLogic {
                 if let Some(object) = self.objects.get_mut(&id) {
                     object.convert_bridge_to_rubble_husk_with_removal(self.timing.frame, deletion_queued);
                 }
-                self.apply_owned_bridge_death_links_with_effects(id, presentation_effects);
+                self.apply_owned_bridge_death_links_with_effects(id, presentation_effects)?;
             }
         }
 

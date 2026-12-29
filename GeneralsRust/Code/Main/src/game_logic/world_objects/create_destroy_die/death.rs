@@ -557,7 +557,7 @@ impl GameLogic {
                     obj.convert_bridge_to_rubble_husk(self.timing.frame);
                 }
             }
-            self.apply_owned_bridge_death_links_with_effects(id, presentation_effects);
+            self.apply_owned_bridge_death_links_with_effects(id, presentation_effects)?;
             return Ok(());
         }
 
