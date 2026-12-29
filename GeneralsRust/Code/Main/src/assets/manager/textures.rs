@@ -9,7 +9,6 @@
 use super::AssetManager;
 use crate::assets::textures::{GPUTexture, RawTexture};
 use anyhow::{Result, anyhow};
-use log::error;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -53,7 +52,7 @@ impl AssetManager {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         texture_name: &str,
-    ) -> &GPUTexture {
+    ) -> Result<&GPUTexture> {
         self.load_texture_sync(device, queue, texture_name)
     }
 
@@ -62,10 +61,9 @@ impl AssetManager {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         texture_name: &str,
-    ) -> &GPUTexture {
+    ) -> Result<&GPUTexture> {
         if !self.initialized {
-            error!("AssetManager not initialized, returning default texture");
-            return self.texture_manager.get_default_texture();
+            return Err(anyhow!("AssetManager not initialized"));
         }
 
         let lookup_name = if Self::should_resolve_object_texture_name(texture_name) {
@@ -76,7 +74,7 @@ impl AssetManager {
             texture_name.to_string()
         };
 
-        self.texture_manager.get_texture_or_default_sync(
+        self.texture_manager.load_texture_sync(
             &mut self.archive_system,
             device,
             queue,
@@ -141,7 +139,7 @@ impl AssetManager {
     }
 
     /// Get default texture
-    pub fn get_default_texture(&self) -> &GPUTexture {
+    pub fn get_default_texture(&self) -> Option<&GPUTexture> {
         self.texture_manager.get_default_texture()
     }
 

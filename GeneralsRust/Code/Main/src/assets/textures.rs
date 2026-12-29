@@ -8,7 +8,7 @@
 
 use crate::assets::archive::ArchiveFileSystem;
 use anyhow::{Result, anyhow};
-use log::{debug, error, info, warn};
+use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use ww3d_assets::image::dds::{
@@ -151,6 +151,35 @@ pub struct GPUTexture {
     pub height: u32,
 }
 
+const MISSING_TEXTURE: &str = "default_white";
+
+/// All GPU handles have one owner. Switching devices discards them together
+/// and leaves the decoded archive data available for re-upload.
+struct DeviceTextures {
+    device: wgpu::Device,
+    sampler: wgpu::Sampler,
+    textures: HashMap<String, GPUTexture>,
+}
+
+impl DeviceTextures {
+    fn new(device: &wgpu::Device) -> Self {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        Self {
+            device: device.clone(),
+            sampler,
+            textures: HashMap::new(),
+        }
+    }
+}
+
 /// Texture manager for loading and caching textures
 pub struct TextureManager {
     localized_root: String,
@@ -161,12 +190,7 @@ pub struct TextureManager {
     shared: Option<crate::assets::ww3d_asset_manager::SharedRetailContent>,
     /// texture key -> shared archive-entry key for textures adopted/published.
     shared_keys: HashMap<String, String>,
-    /// All archive uploads use the same filter and repeat modes on this device.
-    sampling: Option<(wgpu::Device, wgpu::Sampler)>,
-    /// Cache of GPU textures
-    gpu_cache: HashMap<String, GPUTexture>,
-    /// Default white texture for fallback
-    default_texture_name: String,
+    gpu: Option<DeviceTextures>,
     /// Instance-owned missing-texture diagnostics (release-candidate path).
     pub missing_assets: crate::release_candidate::MissingAssetDiagnostics,
     /// Compact diagnostics for unresolved texture lookups.
@@ -288,11 +312,6 @@ impl TextureManager {
         texture_name.trim().to_ascii_lowercase()
     }
 
-    fn resolved_cache_key_for_lookup(&self, texture_name: &str) -> String {
-        Self::normalize_texture_lookup_key(texture_name)
-    }
-
-    /// Create new texture manager
     pub fn new() -> Self {
         Self {
             localized_root: "Data/English/Art/Textures/".into(),
@@ -300,9 +319,7 @@ impl TextureManager {
             raw_cache: HashMap::new(),
             shared: crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),
             shared_keys: HashMap::new(),
-            sampling: None,
-            gpu_cache: HashMap::new(),
-            default_texture_name: "default_white".to_string(),
+            gpu: None,
             missing_assets: Default::default(),
             missing_texture_total: 0,
             missing_texture_counts: HashMap::new(),
@@ -312,57 +329,24 @@ impl TextureManager {
 
     /// Initialize with default textures
     pub fn init(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
-        info!("Initializing texture manager");
-        self.prepare_device(device);
-
-        // Create default MAGENTA texture for missing textures - MATCHES C++ MissingTexture class
-        // C++ code uses 0x7FFF00FF which represents ARGB with:
-        // - 0x7F = 50% alpha/opacity in Westwood format
-        // - FF = Red channel = 255
-        // - 00 = Green channel = 0
-        // - FF = Blue channel = 255
-        // Result: Bright magenta/purple (0xFF, 0x00, 0xFF) at full opacity
-        // This is INTENTIONALLY bright and obvious for visual debugging of missing textures
-        // Ref: /GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/missingtexture.cpp lines 60-98
-        let missing_texture = RawTexture::solid_color(
-            self.default_texture_name.clone(),
-            64,
-            64,
-            [255, 0, 255, 255], // MAGENTA (0xFF, 0x00, 0xFF) - Matches C++ MissingTexture
-        );
-        let gpu_texture = self.create_gpu_texture(device, queue, &missing_texture)?;
-
-        self.raw_cache
-            .insert(self.default_texture_name.clone(), Arc::new(missing_texture));
-        self.gpu_cache
-            .insert(self.default_texture_name.clone(), gpu_texture);
-
-        // Create other useful default textures
-        let green_texture =
-            RawTexture::solid_color("default_green".to_string(), 64, 64, [100, 150, 50, 255]);
-        let gpu_green = self.create_gpu_texture(device, queue, &green_texture)?;
-        self.raw_cache
-            .insert("default_green".to_string(), Arc::new(green_texture));
-        self.gpu_cache
-            .insert("default_green".to_string(), gpu_green);
-
-        let checkerboard = RawTexture::checkerboard(
-            "default_checkerboard".to_string(),
-            64,
-            64,
-            [200, 200, 200, 255],
-            [100, 100, 100, 255],
-        );
-        let gpu_check = self.create_gpu_texture(device, queue, &checkerboard)?;
-        self.raw_cache
-            .insert("default_checkerboard".to_string(), Arc::new(checkerboard));
-        self.gpu_cache
-            .insert("default_checkerboard".to_string(), gpu_check);
-
-        info!(
-            "Texture manager initialized with {} default textures",
-            self.gpu_cache.len()
-        );
+        let gpu = Self::prepare_device(&mut self.gpu, device);
+        // The historical default_white key holds the conspicuous magenta
+        // missing-art marker from WW3D2/missingtexture.cpp.
+        for raw in [
+            RawTexture::solid_color(MISSING_TEXTURE.into(), 64, 64, [255, 0, 255, 255]),
+            RawTexture::solid_color("default_green".into(), 64, 64, [100, 150, 50, 255]),
+            RawTexture::checkerboard(
+                "default_checkerboard".into(),
+                64,
+                64,
+                [200, 200, 200, 255],
+                [100, 100, 100, 255],
+            ),
+        ] {
+            let texture = Self::create_gpu_texture(device, queue, &raw, &gpu.sampler)?;
+            gpu.textures.insert(raw.name.clone(), texture);
+            self.raw_cache.insert(raw.name.clone(), Arc::new(raw));
+        }
         Ok(())
     }
 
@@ -384,68 +368,64 @@ impl TextureManager {
         queue: &wgpu::Queue,
         texture_name: &str,
     ) -> Result<&GPUTexture> {
-        self.ensure_device(device, queue)?;
-        let texture_key = self.ensure_raw_texture_cached_sync(archive_system, texture_name, None)?;
-
-        if texture_key == self.default_texture_name {
-            return Ok(self.get_default_texture());
+        let key = self.ensure_raw_texture_cached_sync(archive_system, texture_name, None)?;
+        if key == MISSING_TEXTURE || self.known_missing_textures.contains_key(&key) {
+            if self.gpu.as_ref().is_none_or(|gpu| {
+                gpu.device != *device || !gpu.textures.contains_key(MISSING_TEXTURE)
+            }) {
+                self.init(device, queue)?;
+            }
+            return self
+                .get_default_texture()
+                .ok_or_else(|| anyhow!("Missing fallback texture"));
         }
-
-        if self.known_missing_textures.contains_key(&texture_key) {
-            return Ok(self.get_default_texture());
-        }
-
-        self.gpu_texture_for_cached_raw(device, queue, &texture_key)
+        self.upload_cached(device, queue, key)
     }
 
-    /// Upload a cached raw texture once; missing assets are errors, not fallbacks.
+    /// Upload a cached raw texture once. Strict callers never receive a fallback.
     pub fn gpu_texture_for_cached_raw(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         texture_name: &str,
     ) -> Result<&GPUTexture> {
-        let texture_key = self.resolved_cache_key_for_lookup(texture_name);
-        if self.known_missing_textures.contains_key(&texture_key)
-            || !self.raw_cache.contains_key(&texture_key)
-        {
+        let key = Self::normalize_texture_lookup_key(texture_name);
+        if self.known_missing_textures.contains_key(&key) || !self.raw_cache.contains_key(&key) {
             return Err(anyhow!("Raw texture '{}' is not cached", texture_name));
         }
-        self.ensure_device(device, queue)?;
-        if self.gpu_cache.contains_key(&texture_key) {
-            return Ok(self
-                .gpu_cache
-                .get(&texture_key)
-                .expect("gpu_cache key existed but value disappeared"));
+        self.upload_cached(device, queue, key)
+    }
+
+    fn upload_cached(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: String,
+    ) -> Result<&GPUTexture> {
+        use std::collections::hash_map::Entry;
+        if self.gpu.as_ref().is_some_and(|gpu| gpu.device != *device) {
+            self.init(device, queue)?;
         }
-
-        let shared_gpu = self
-            .shared
-            .as_ref()
-            .zip(self.shared_keys.get(&texture_key))
-            .and_then(|(shared, key)| shared.retail_texture_gpu(key, device));
-        let gpu_texture = match shared_gpu {
-            Some(gpu) => gpu,
-            None => {
-                let raw_texture = self.raw_cache.get(&texture_key).ok_or_else(|| {
-                    anyhow!("Raw texture '{}' not cached after load", texture_key)
-                })?;
-                let gpu = self.create_gpu_texture(device, queue, raw_texture)?;
-                if let (Some(shared), Some(key)) =
-                    (self.shared.as_ref(), self.shared_keys.get(&texture_key))
-                {
-                    shared.publish_retail_texture_gpu(key, device, &gpu);
-                }
-                gpu
-            }
+        let gpu = Self::prepare_device(&mut self.gpu, device);
+        let entry = match gpu.textures.entry(key) {
+            Entry::Occupied(hit) => return Ok(hit.into_mut()),
+            Entry::Vacant(entry) => entry,
         };
-        self.gpu_cache.insert(texture_key.clone(), gpu_texture);
-
-        // Safe unwrap since we just inserted it
-        Ok(self
-            .gpu_cache
-            .get(&texture_key)
-            .expect("Just inserted texture should be in cache"))
+        let shared = self.shared.as_ref().zip(self.shared_keys.get(entry.key()));
+        if let Some((content, id)) = shared
+            && let Some(texture) = content.retail_texture_gpu(id, device)
+        {
+            return Ok(entry.insert(texture));
+        }
+        let raw = self
+            .raw_cache
+            .get(entry.key())
+            .ok_or_else(|| anyhow!("Raw texture '{}' not cached after load", entry.key()))?;
+        let texture = Self::create_gpu_texture(device, queue, raw, &gpu.sampler)?;
+        if let Some((content, id)) = shared {
+            content.publish_retail_texture_gpu(id, device, &texture);
+        }
+        Ok(entry.insert(texture))
     }
 
     pub fn prime_raw_texture_sync(
@@ -465,7 +445,7 @@ impl TextureManager {
     ) -> Result<String> {
         let requested_name = texture_name.trim();
         if requested_name.is_empty() || requested_name.eq_ignore_ascii_case("none") {
-            return Ok(self.default_texture_name.clone());
+            return Ok(MISSING_TEXTURE.to_owned());
         }
 
         let texture_key = Self::normalize_texture_lookup_key(requested_name);
@@ -519,12 +499,13 @@ impl TextureManager {
                     .map(|archive| format!("{archive}\u{0}{candidate}\u{0}{requested_name}"))
             });
             if let (Some(shared), Some(key)) = (self.shared.as_ref(), shared_key.as_ref())
-                && let Some(raw) = shared.retail_texture_raw(key) {
-                    self.raw_cache.insert(texture_key.clone(), raw);
-                    self.shared_keys.insert(texture_key.clone(), key.clone());
-                    self.known_missing_textures.remove(&texture_key);
-                    return Ok(texture_key);
-                }
+                && let Some(raw) = shared.retail_texture_raw(key)
+            {
+                self.raw_cache.insert(texture_key.clone(), raw);
+                self.shared_keys.insert(texture_key.clone(), key.clone());
+                self.known_missing_textures.remove(&texture_key);
+                return Ok(texture_key);
+            }
             let read = match dirs.as_deref_mut() {
                 Some(dirs) => archive_system.open_texture(&candidate, dirs),
                 None => archive_system.open_file_sync(&candidate),
@@ -639,85 +620,25 @@ impl TextureManager {
         0
     }
 
-    pub fn get_texture_or_default_sync(
-        &mut self,
-        archive_system: &mut ArchiveFileSystem,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        texture_name: &str,
-    ) -> &GPUTexture {
-        let texture_key = self.resolved_cache_key_for_lookup(texture_name);
-        self.ensure_device(device, queue).expect("initialize fallback textures");
-        let default_key = self.default_texture_name.clone();
-
-        // Return cached texture if available
-        if self.gpu_cache.contains_key(&texture_key) {
-            return self
-                .gpu_cache
-                .get(&texture_key)
-                .expect("gpu_cache key existed but value disappeared");
-        }
-
-        if self.is_known_missing_texture(texture_name) {
-            return self
-                .gpu_cache
-                .get(&default_key)
-                .unwrap_or_else(|| self.get_default_texture());
-        }
-
-        // Try to load new texture
-        if let Err(e) = self.load_texture_sync(archive_system, device, queue, texture_name) {
-            error!("Failed to load texture {}: {}", texture_name, e);
-        }
-
-        let resolved_key = self.resolved_cache_key_for_lookup(texture_name);
-        if let Some(texture) = self.gpu_cache.get(&resolved_key) {
-            return texture;
-        }
-
-        if self.is_known_missing_texture(texture_name) {
-            return self.gpu_cache.get(&default_key).unwrap_or_else(|| {
-                panic!(
-                    "Known-missing texture fallback unavailable: {}",
-                    texture_name
-                )
-            });
-        }
-
-        if let Some(default_tex) = self.gpu_cache.get(&default_key) {
-            return default_tex;
-        }
-
-        warn!("Default texture not available, returning first available texture");
-        self.gpu_cache
-            .values()
-            .next()
-            .unwrap_or_else(|| panic!("No textures available at all!"))
-    }
-
-    /// Get default MAGENTA texture (for missing textures - matches C++ behavior)
-    /// Returns the magenta fallback texture created during initialization
-    /// This is intentionally bright and obvious for visual debugging
-    pub fn get_default_texture(&self) -> &GPUTexture {
-        self.gpu_cache
-            .get(&self.default_texture_name)
-            .expect("Default texture not initialized")
+    /// The missing-art marker is available after initialization or the first fallback.
+    pub fn get_default_texture(&self) -> Option<&GPUTexture> {
+        self.gpu.as_ref()?.textures.get(MISSING_TEXTURE)
     }
 
     /// Get cached raw texture data if available.
     pub fn get_raw_texture(&self, texture_name: &str) -> Option<&RawTexture> {
-        let texture_key = self.resolved_cache_key_for_lookup(texture_name);
+        let texture_key = Self::normalize_texture_lookup_key(texture_name);
         self.raw_cache.get(&texture_key).map(|raw| &**raw)
     }
 
     /// The cached raw texture handle (shared across engines when adopted).
     pub fn get_raw_texture_shared(&self, texture_name: &str) -> Option<Arc<RawTexture>> {
-        let texture_key = self.resolved_cache_key_for_lookup(texture_name);
+        let texture_key = Self::normalize_texture_lookup_key(texture_name);
         self.raw_cache.get(&texture_key).cloned()
     }
 
     pub fn is_known_missing_texture(&self, texture_name: &str) -> bool {
-        let texture_key = self.resolved_cache_key_for_lookup(texture_name);
+        let texture_key = Self::normalize_texture_lookup_key(texture_name);
         self.known_missing_textures.contains_key(&texture_key)
     }
 
@@ -736,41 +657,21 @@ impl TextureManager {
         self.cache_missing_fallback(&key, requested_name);
     }
 
-    /// Create GPU texture from raw data
-    fn ensure_device(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
-        match &self.sampling {
-            Some((owner, _)) if owner != device => return self.init(device, queue),
-            None => self.prepare_device(device),
-            _ => {}
+    fn prepare_device<'a>(
+        gpu: &'a mut Option<DeviceTextures>,
+        device: &wgpu::Device,
+    ) -> &'a mut DeviceTextures {
+        if gpu.as_ref().is_some_and(|cache| cache.device != *device) {
+            *gpu = None;
         }
-        Ok(())
-    }
-
-    fn prepare_device(&mut self, device: &wgpu::Device) {
-        if let Some((owner, _)) = &self.sampling {
-            if owner == device {
-                return;
-            }
-            // A new device can reuse decoded bytes, never the old GPU views.
-            self.gpu_cache.clear();
-        }
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            address_mode_w: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-            ..Default::default()
-        });
-        self.sampling = Some((device.clone(), sampler));
+        gpu.get_or_insert_with(|| DeviceTextures::new(device))
     }
 
     fn create_gpu_texture(
-        &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         raw: &RawTexture,
+        sampler: &wgpu::Sampler,
     ) -> Result<GPUTexture> {
         let texture = if let Some(compression) = raw.dds_compression {
             ww3d_renderer_3d::texture_system::upload_dds_levels(
@@ -781,8 +682,6 @@ impl TextureManager {
             Self::upload_rgba(device, queue, &raw.name, raw.width, raw.height, &raw.data)?
         };
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let (owner, sampler) = self.sampling.as_ref().expect("prepared texture device");
-        debug_assert_eq!(owner, device);
         Ok(GPUTexture {
             texture,
             view,
@@ -953,9 +852,10 @@ impl TextureManager {
     /// Clear texture cache
     pub fn clear_cache(&mut self) {
         self.raw_cache
-            .retain(|name, _| name == &self.default_texture_name || name.starts_with("default_"));
-        self.gpu_cache
-            .retain(|name, _| name == &self.default_texture_name || name.starts_with("default_"));
+            .retain(|name, _| name.starts_with("default_"));
+        if let Some(gpu) = &mut self.gpu {
+            gpu.textures.retain(|name, _| name.starts_with("default_"));
+        }
         self.known_missing_textures.clear();
         self.missing_texture_total = 0;
         self.missing_texture_counts.clear();
@@ -963,7 +863,10 @@ impl TextureManager {
 
     /// Get cache statistics
     pub fn get_cache_stats(&self) -> (usize, usize) {
-        (self.raw_cache.len(), self.gpu_cache.len())
+        (
+            self.raw_cache.len(),
+            self.gpu.as_ref().map_or(0, |gpu| gpu.textures.len()),
+        )
     }
 }
 
@@ -1157,15 +1060,13 @@ mod tests {
     }
 
     #[test]
-    fn resolved_cache_key_preserves_request_spelling() {
-        let manager = TextureManager::new();
-
+    fn normalized_key_preserves_request_path() {
         assert_eq!(
-            manager.resolved_cache_key_for_lookup("  Art/Textures/PTPalm02a.tga  "),
+            TextureManager::normalize_texture_lookup_key("  Art/Textures/PTPalm02a.tga  "),
             "art/textures/ptpalm02a.tga"
         );
         assert_eq!(
-            manager.resolved_cache_key_for_lookup("PTPalm02a.tga"),
+            TextureManager::normalize_texture_lookup_key("PTPalm02a.tga"),
             "ptpalm02a.tga"
         );
     }
@@ -1256,10 +1157,33 @@ mod tests {
             backends: wgpu::Backends::all(),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-            .expect("texture cache regression requires a GPU adapter");
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-            .expect("texture cache regression requires a device");
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("texture cache regression requires a GPU adapter");
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("texture cache regression requires a device");
+        let mut cold = TextureManager::new();
+        let mut archive = ArchiveFileSystem::new();
+        assert!(cold.get_default_texture().is_none());
+        let fallback = cold
+            .load_texture_sync(&mut archive, &device, &queue, "None")
+            .unwrap()
+            .texture
+            .clone();
+        assert_eq!(cold.get_default_texture().unwrap().texture, fallback);
+        assert_eq!(cold.get_cache_stats(), (3, 3));
+        assert_eq!(
+            cold.load_texture_sync(&mut archive, &device, &queue, "absent-test.dds")
+                .unwrap()
+                .texture,
+            fallback
+        );
+        assert!(
+            cold.gpu_texture_for_cached_raw(&device, &queue, "absent-test.dds")
+                .is_err()
+        );
+
         let mut manager = TextureManager::new();
         let mut raw = RawTexture::new("skin.dds".into());
         raw.width = 8;
@@ -1275,18 +1199,24 @@ mod tests {
         assert_eq!(first.mip_level_count(), 2);
         assert_eq!(first.format(), wgpu::TextureFormat::Rgba8Unorm);
         assert_eq!(manager.raw_cache["skin.dds"].data.as_ptr(), blocks);
-        assert_eq!(manager.gpu_cache.len(), 1);
-        let sampler = manager.gpu_cache["skin.dds"].sampler.clone();
+        assert_eq!(manager.get_cache_stats().1, 1);
+        let sampler = manager.gpu.as_ref().unwrap().textures["skin.dds"]
+            .sampler
+            .clone();
         manager.init(&device, &queue).unwrap();
-        assert_eq!(sampler, manager.get_default_texture().sampler);
-        assert_ne!(first, manager.get_default_texture().texture);
-        let other_adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-            .expect("second texture adapter");
-        let (other, other_queue) = pollster::block_on(other_adapter.request_device(&wgpu::DeviceDescriptor::default()))
-            .expect("second texture device");
-        let rebuilt = manager.gpu_texture_for_cached_raw(&other, &other_queue, "skin.dds").unwrap();
+        assert_eq!(sampler, manager.get_default_texture().unwrap().sampler);
+        assert_ne!(first, manager.get_default_texture().unwrap().texture);
+        let other_adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("second texture adapter");
+        let (other, other_queue) =
+            pollster::block_on(other_adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("second texture device");
+        let rebuilt = manager
+            .gpu_texture_for_cached_raw(&other, &other_queue, "skin.dds")
+            .unwrap();
         assert_ne!(first, rebuilt.texture);
-        assert_ne!(sampler, manager.get_default_texture().sampler);
+        assert_ne!(sampler, manager.get_default_texture().unwrap().sampler);
         assert_eq!(manager.raw_cache["skin.dds"].data.as_ptr(), blocks);
         assert!(manager.gpu_texture_for_cached_raw(&device, &queue, "missing.dds").is_err());
     }
