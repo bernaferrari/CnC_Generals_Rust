@@ -5,6 +5,7 @@
 use super::super::gas_volume::{GasBody, GasFrame, VAPOUR, smooth};
 use super::*;
 use glam::Vec2;
+use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Taint {
@@ -116,7 +117,17 @@ impl Field {
         }
     }
 
-    fn strength(&self) -> f32 { 1. - (-1.6 * self.load).exp() }
+    fn strength(&self) -> f32 {
+        1. - (-1.6 * self.load).exp()
+    }
+
+    /// Each puff keeps its random samples for one lifetime, then starts in
+    /// a new place. Sampling by cycle keeps repeated draws deterministic.
+    fn cycle(&self, i: usize, elapsed: f32, phase: u32) -> (f32, impl Fn(u32) -> f32) {
+        let clock = elapsed + self.chance(i, phase);
+        let turn = clock.floor() as usize % 512;
+        (clock.fract(), move |lane| self.chance(i + 97 * turn, lane))
+    }
 
     fn chance(&self, i: usize, lane: u32) -> f32 {
         let mut h = self.seed ^ (i as u32).wrapping_mul(0x9e37_79b9) ^ lane.wrapping_mul(0x85eb_ca6b);
@@ -231,21 +242,29 @@ pub(super) fn add(
     transmission: &impl Fn(Vec3, Vec3) -> f32,
 ) {
     let smoke = gas.bodies.len();
+    let wind = wind.clamp_length_max(10.);
+    // Ordinary fields only interact with fallout. Avoid rescanning every
+    // field for every bank, especially when there is no radiation.
+    let fallout: Vec<_> = fields
+        .iter()
+        .filter(|f| f.taint == Taint::Radiation)
+        .map(|f| (f, f.strength()))
+        .collect();
     for field in fields {
         let strength = field.strength();
         if strength < 0.03 { continue; }
         let (mut dense, mut thin) = field.taint.colors();
         let center = field.at.with_z(pickup(field.at).0);
-        let wind = wind.clamp_length_max(10.);
         if field.taint == Taint::Radiation {
             // Fallout has settled. Only a breath of fine ash stirs over it.
             for i in 0..2 {
                 let life = 9. + 5. * field.chance(i, 2);
-                let clock = time / life + field.chance(i, 3);
-                let (turn, u) = (clock.floor() as usize % 512, clock.fract());
-                let pick = |lane| field.chance(i + 97 * turn, lane);
+                let (u, pick) = field.cycle(i, time / life, 3);
                 let show = smooth(0., 0.3, u) * (1. - smooth(0.5, 1., u));
-                let at = center + (Vec2::from_angle(6.28 * pick(4)) * field.radius * 0.6 * pick(5) + wind * (0.16 * u * life)).extend(0.);
+                let at = center
+                    + (Vec2::from_angle(TAU * pick(4)) * field.radius * 0.6 * pick(5)
+                        + wind * (0.16 * u * life))
+                        .extend(0.);
                 let (wide, high) = (field.radius * (0.6 + 0.6 * u), 5. + 7. * u);
                 gas.bodies.push(GasBody {
                     density: 0.30 * strength * show / (2. * high), tint: dense.lerp(thin, pick(6)).to_array(), torn: 0.95, age: STANDING,
@@ -255,8 +274,12 @@ pub(super) fn add(
             continue;
         }
         // Over live fallout poison takes up its ghostly light.
-        let hot = fields.iter().filter(|f| f.taint == Taint::Radiation)
-            .map(|f| f.strength() * (1. - smooth(0.6, 1.5, f.at.distance(field.at) / f.radius))).fold(0f32, f32::max);
+        let hot = fallout
+            .iter()
+            .map(|&(f, strength)| {
+                strength * (1. - smooth(0.6, 1.5, f.at.distance(field.at) / f.radius))
+            })
+            .fold(0f32, f32::max);
         dense = dense.lerp(Vec3::new(0.10, 0.52, 0.42), 0.8 * hot);
         thin = thin.lerp(Vec3::new(0.42, 0.98, 0.82), 0.8 * hot);
         let vapour = |at: Vec3, wide: f32, high: f32, tau: f32, pale: f32| GasBody {
@@ -283,14 +306,15 @@ pub(super) fn add(
         let each = field.radius * 1.45 / (count as f32).sqrt();
         for i in 0..count {
             let life = 7. + 6. * field.chance(i, 2);
-            let clock = time / life + field.chance(i, 3);
-            let (turn, u) = (clock.floor() as usize % 512, clock.fract());
-            let pick = |lane| field.chance(i + 97 * turn, lane);
+            let (u, pick) = field.cycle(i, time / life, 3);
             let show = smooth(0., 0.28, u) * (1. - smooth(0.55, 1., u));
             if show < 0.01 { continue; }
             let out = field.radius * 0.86 * ((i as f32 + pick(4)) / count as f32).sqrt();
-            let way = Vec2::from_angle(i as f32 * 2.39996 + std::f32::consts::TAU * field.chance(0, 1) + 0.9 * (pick(5) - 0.5));
-            let roll = (way * 0.35 + Vec2::from_angle(std::f32::consts::TAU * pick(6)) * 0.45) * each * u + wind * (0.10 * u * life);
+            let way = Vec2::from_angle(
+                i as f32 * 2.39996 + TAU * field.chance(0, 1) + 0.9 * (pick(5) - 0.5),
+            );
+            let roll = (way * 0.35 + Vec2::from_angle(TAU * pick(6)) * 0.45) * each * u
+                + wind * (0.10 * u * life);
             let mut at = center + (way * out + roll).extend(0.);
             let clear = transmission(center + Vec3::Z * 4., at + Vec3::Z * 4.);
             at = center.lerp(at, 0.3 + 0.7 * clear);
@@ -312,7 +336,9 @@ pub(super) fn add(
             let mut from = at.with_z(level + 0.6 * high);
             for k in 1..=3 {
                 let part = k as f32 / 3.;
-                let bend = Vec2::from_angle(3.4 * part + 1.6 * u + 6.28 * pick(22)) * (7. * part * up) + wind * (0.35 * part * up);
+                let bend = Vec2::from_angle(3.4 * part + 1.6 * u + TAU * pick(22))
+                    * (7. * part * up)
+                    + wind * (0.35 * part * up);
                 let to = (at + bend.extend(0.)).with_z(level + 0.6 * high + tall * part);
                 let thick = (3.5 + 3.5 * pick(23)) * (0.8 + 0.7 * part) * (0.7 + 0.6 * u);
                 gas.bodies.push(GasBody {
@@ -328,19 +354,20 @@ pub(super) fn add(
 /// Specks that lift out of the bank, drift and wink out.
 pub(super) fn motes(fields: &[Field], time: f32, wind: Vec2, pickup: &impl Fn(Vec3) -> (f32, PickupSurface)) -> Vec<ParticleVertex> {
     let mut out = Vec::new();
+    let wind = wind.clamp_length_max(10.);
     for field in fields {
         let strength = field.strength();
         if strength < 0.1 || field.taint == Taint::Fuel { continue; }
         let color = field.taint.mote();
         for i in 0..(0.0045 * field.radius * field.radius).clamp(2., 34.) as usize {
             let life = 2.4 + 2.2 * field.chance(i, 11);
-            let clock = time / life + field.chance(i, 12);
-            let (turn, u) = (clock.floor() as usize, clock.fract());
-            // A new place each time round.
-            let pick = |lane| field.chance(i + 97 * (turn % 512), lane);
-            let place = Vec2::from_angle(std::f32::consts::TAU * pick(13)) * field.radius * 0.9 * pick(14).sqrt();
-            let curl = Vec2::new((time * 1.1 + 9. * pick(15)).sin(), (time * 0.9 + 9. * pick(16)).cos()) * 1.6;
-            let at = field.at + (place + curl + wind.clamp_length_max(10.) * (0.25 * u * life)).extend(0.);
+            let (u, pick) = field.cycle(i, time / life, 12);
+            let place = Vec2::from_angle(TAU * pick(13)) * field.radius * 0.9 * pick(14).sqrt();
+            let curl = Vec2::new(
+                (time * 1.1 + 9. * pick(15)).sin(),
+                (time * 0.9 + 9. * pick(16)).cos(),
+            ) * 1.6;
+            let at = field.at + (place + curl + wind * (0.25 * u * life)).extend(0.);
             let level = pickup(at).0;
             let show = strength * smooth(0., 0.15, u) * (1. - smooth(0.55, 1., u)) * (0.75 + 0.25 * (time * 7. + 20. * pick(17)).sin());
             let size = 1.5 + 1.3 * pick(18);
@@ -387,6 +414,25 @@ mod tests {
         }
         for i in 600..1200 { banks.follow(&mut Vec::new(), i as f32 / 60., Vec2::ZERO); }
         assert!(banks.is_empty());
+    }
+
+    #[test]
+    fn each_puff_holds_its_samples_until_the_next_cycle() {
+        let field = Field {
+            taint: Taint::Toxin,
+            at: Vec3::ZERO,
+            radius: 10.,
+            load: 0.5,
+            seed: 7,
+        };
+        for phase in [3, 12] {
+            let start = 1.25 - field.chance(2, phase);
+            let (age, pick) = field.cycle(2, start, phase);
+            assert!((age - 0.25).abs() < 1e-5);
+            assert_eq!(pick(4), field.cycle(2, start + 0.5, phase).1(4));
+            assert_ne!(pick(4), field.cycle(2, start + 1., phase).1(4));
+            assert_eq!(pick(4), field.cycle(2, start + 512., phase).1(4));
+        }
     }
 
     #[test]
