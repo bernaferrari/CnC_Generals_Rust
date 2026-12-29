@@ -555,4 +555,23 @@ fn presentation_feeds_radar_into_ui_state() {
         ui.radar_pings
     );
     assert_eq!(ui.last_radar_ping.map(|p| p.x), Some(100.0));
+
+    // Text-only messages still advance the rolling feed, but leave the
+    // previous spatial ping and its history intact.
+    let mut next = frame;
+    next.events = (0..34)
+        .map(|i| PresentationEvent::RadarMessage {
+            team: crate::game_logic::Team::USA,
+            text: format!("message {i}"),
+            args: Vec::new(),
+            position: Vec3::ZERO,
+            kind: 0,
+        })
+        .collect();
+    next.apply_to_ui_state(&mut ui);
+    assert_eq!(ui.radar_messages.len(), 32);
+    assert_eq!(ui.radar_messages[0], "message 2");
+    assert_eq!(ui.radar_events.len(), 35);
+    assert_eq!(ui.radar_pings.len(), 1);
+    assert_eq!(ui.last_radar_ping.map(|p| p.x), Some(100.0));
 }

@@ -98,6 +98,63 @@ fn apply_to_ui_state_copies_scripted_camera_fade() {
 }
 
 #[test]
+fn minimap_bounds_and_queue_follow_their_own_visibility_rules() {
+    let mut logic = GameLogic::new();
+    let mut template = ThingTemplate::new("Producer");
+    template.set_health(100.0);
+    logic
+        .definitions
+        .templates
+        .insert(template.name.clone(), template);
+    logic
+        .create_object("Producer", Team::USA, Vec3::ZERO)
+        .unwrap();
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let mut visible = frame.objects[0].clone();
+    visible.position = Vec3::ZERO;
+    visible.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::Clear;
+    let mut hidden = visible.clone();
+    hidden.id = ObjectId(700);
+    hidden.position = Vec3::new(20.0, 0.0, 0.0);
+    hidden.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
+    hidden.construction.under_construction = true;
+    hidden.construction.construction_percent = 0.25;
+    hidden.production.queue = (0..20)
+        .map(|i| PresentationProductionItem {
+            runtime_entry_identity: 0,
+            template_name: format!("Tank{i}"),
+            progress: 1.0,
+            total_time: 2.0,
+            cost_supplies: 100,
+            is_upgrade: false,
+            progress_ratio: 0.5,
+        })
+        .collect();
+    let mut sold = visible.clone();
+    sold.id = ObjectId(701);
+    sold.position.x = 100.0;
+    sold.construction.sold = true;
+    frame.objects.clear();
+    frame.objects.extend([visible, sold, hidden]);
+    frame.messages.beacons = vec![Vec3::new(5.0, 0.0, 0.0)];
+
+    let mut ui = crate::ui::GameUIState::default();
+    frame.apply_to_ui_state(&mut ui);
+    assert_eq!(ui.minimap_unit_dots.len(), 1);
+    assert_eq!(ui.minimap_unit_dots[0].position.x, 0.5);
+    assert_eq!(ui.minimap_beacons[0].position.x, 0.25);
+    assert_eq!(ui.minimap_beacons[0].position.y, 0.0);
+    assert_eq!(ui.build_queue.len(), 16);
+    assert_eq!(ui.build_queue[0].time_remaining, 22.5);
+    assert_eq!(ui.build_queue[15].template_name, "Tank14");
+
+    frame.objects.clear();
+    frame.apply_to_ui_state(&mut ui);
+    assert!(ui.build_queue.is_empty() && ui.minimap_unit_dots.is_empty());
+    assert_eq!(ui.minimap_beacons[0].position.x, 105.0 / 200.0);
+}
+
+#[test]
 fn path_and_beacon_presentation() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = crate::game_logic::GameLogic::new();

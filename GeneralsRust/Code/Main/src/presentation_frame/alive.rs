@@ -14,6 +14,15 @@ pub(crate) struct FriendlyRoster {
     pub build_position: Option<String>,
 }
 
+/// StealthUpdate retains allied visual treatment after a player dies.
+/// Selection and targeting only recognize active alliances and opponents.
+enum ViewerRelation {
+    Allied,
+    InactiveAlly,
+    Enemy,
+    Unknown,
+}
+
 impl PresentationFrame {
     /// Hotkey residual: idle selectable friendly workers/dozers/chinooks/supply/hack.
     pub fn alive_selectable_friendly_idle_worker_ids(
@@ -187,49 +196,41 @@ impl PresentationFrame {
         }
     }
 
-    /// Player relationship represented by this presentation snapshot.  It
-    /// intentionally uses the same limited rule as host GameLogic: self and
-    /// matching non-negative alliance slots are allied; distinct live slots
-    /// are enemies. Unknown owner provenance stays neutral/fail-closed.
-    pub fn is_allied_with_local(&self, object: &RenderableObject) -> bool {
-        let Some(owner_player_id) = object.owner_player_id else {
-            return self.uses_legacy_team_ownership_fallback() && object.team == self.local.team;
-        };
-        if owner_player_id == self.local.player_id {
-            return true;
+    fn viewer_relation(&self, object: &RenderableObject) -> ViewerRelation {
+        if self.is_owned_by_local(object) {
+            return ViewerRelation::Allied;
         }
+        let Some(id) = object.owner_player_id else {
+            return if self.uses_legacy_team_ownership_fallback() {
+                ViewerRelation::Enemy
+            } else {
+                ViewerRelation::Unknown
+            };
+        };
         let Some(local) = self.player_info(self.local.player_id) else {
-            return false;
+            return ViewerRelation::Unknown;
         };
-        let Some(owner) = self.player_info(owner_player_id) else {
-            return false;
+        let Some(owner) = self.player_info(id) else {
+            return ViewerRelation::Unknown;
         };
-        local.is_alive
-            && owner.is_alive
-            && local.alliance_team >= 0
-            && local.alliance_team == owner.alliance_team
+        let allied = local.alliance_team >= 0 && local.alliance_team == owner.alliance_team;
+        match (allied, local.is_alive && owner.is_alive) {
+            (true, true) => ViewerRelation::Allied,
+            (true, false) => ViewerRelation::InactiveAlly,
+            (false, true) => ViewerRelation::Enemy,
+            (false, false) => ViewerRelation::Unknown,
+        }
     }
 
-    /// C++ `Team::getRelationship` slice used only by the StealthUpdate
-    /// viewer look. Unlike selection ownership, the source relation does not
-    /// turn an otherwise-allied object into an enemy merely because that
-    /// object's controlling player is dead; the caller separately handles an
-    /// inactive *viewer*.
-    #[inline]
+    pub fn is_allied_with_local(&self, object: &RenderableObject) -> bool {
+        matches!(self.viewer_relation(object), ViewerRelation::Allied)
+    }
+
     fn local_stealth_viewer_sees_as_allied(&self, object: &RenderableObject) -> bool {
-        let Some(owner_player_id) = object.owner_player_id else {
-            return self.uses_legacy_team_ownership_fallback() && object.team == self.local.team;
-        };
-        if owner_player_id == self.local.player_id {
-            return true;
-        }
-        let Some(local) = self.player_info(self.local.player_id) else {
-            return false;
-        };
-        let Some(owner) = self.player_info(owner_player_id) else {
-            return false;
-        };
-        local.alliance_team >= 0 && local.alliance_team == owner.alliance_team
+        matches!(
+            self.viewer_relation(object),
+            ViewerRelation::Allied | ViewerRelation::InactiveAlly
+        )
     }
 
     /// Frozen viewer-relation slice of C++
@@ -277,27 +278,10 @@ impl PresentationFrame {
     /// True only for a proven, active opposing player. This avoids inventing
     /// hostility for neutral props or ownerless compatibility records.
     pub fn is_enemy_of_local(&self, object: &RenderableObject) -> bool {
-        if object.team == crate::game_logic::Team::Neutral {
-            return false;
-        }
-        let Some(owner_player_id) = object.owner_player_id else {
-            return self.uses_legacy_team_ownership_fallback() && object.team != self.local.team;
-        };
-        if owner_player_id == self.local.player_id {
-            return false;
-        }
-        let Some(local) = self.player_info(self.local.player_id) else {
-            return false;
-        };
-        let Some(owner) = self.player_info(owner_player_id) else {
-            return false;
-        };
-        local.is_alive
-            && owner.is_alive
-            && !(local.alliance_team >= 0 && local.alliance_team == owner.alliance_team)
+        object.team != Team::Neutral
+            && matches!(self.viewer_relation(object), ViewerRelation::Enemy)
     }
 
-    /// All alive selectable friendlies (Ctrl+A / Tab cycle residual).
     /// Local player team frozen on this frame (selection/hotkey consumers).
     #[inline]
     pub fn local_team(&self) -> Team {
@@ -363,6 +347,14 @@ impl PresentationFrame {
         })
     }
 
+    fn selectable_local_objects(&self) -> impl Iterator<Item = &RenderableObject> {
+        self.objects.iter().filter(|o| {
+            self.is_owned_by_local(o)
+                && !o.destroyed
+                && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
+        })
+    }
+
     /// All group shortcuts use local player ownership, including in a mirror
     /// match. Imported frames may contain several rows for a single actor.
     pub fn alive_selectable_friendly_filtered_ids(
@@ -370,16 +362,9 @@ impl PresentationFrame {
         _player_team: crate::game_logic::Team,
         mut pred: impl FnMut(&RenderableObject) -> bool,
     ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
         let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                self.is_owned_by_local(o)
-                    && !o.destroyed
-                    && UnitControlSystem::presentation_is_selectable(o)
-                    && pred(o)
-            })
+            .selectable_local_objects()
+            .filter(|o| pred(o))
             .map(|o| o.id)
             .collect();
         ids.sort_by_key(|id| id.0);
@@ -470,95 +455,75 @@ impl PresentationFrame {
         })
     }
 
-    /// Runtime-host residual: sellable friendly structures (non-CC).
-    pub fn alive_sellable_friendly_structure_ids(
+    /// Runtime host commands query faction rather than controller ownership.
+    /// Keep repeated IDs, unlike the selection hotkeys.
+    fn live_team_objects(&self, team: Team) -> impl Iterator<Item = &RenderableObject> {
+        self.objects.iter()
+            .filter(move |o| o.team == team && !o.destroyed && !o.construction.sold)
+    }
+
+    fn live_team_ids(
         &self,
-        player_team: crate::game_logic::Team,
+        team: Team,
+        accept: impl Fn(&RenderableObject) -> bool,
     ) -> Vec<ObjectId> {
-        use crate::game_logic::KindOf;
-        use crate::unit_control::UnitControlSystem;
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                o.team == player_team
-                    && !o.destroyed
-                    && !o.construction.sold
-                    && !o.construction.under_construction
-                    // Selectable OR known structure/building (construct
-                    // same-frame may lag presentation_is_selectable flags).
-                    // Sold residual fail-closed even on structure OR path.
-                    && (UnitControlSystem::presentation_is_selectable(o)
-                        || o.is_structure
-                        || o.production.building_type.is_some()
-                        || o.commands.object_type == PresentationObjectType::Building)
-                    && (Self::object_has_kind(o, KindOf::Structure)
-                        || o.commands.object_type == PresentationObjectType::Building
-                        || o.is_structure
-                        || o.production.building_type.is_some())
-                    && !Self::object_has_kind(o, KindOf::CommandCenter)
-                    && o.production.building_type != Some(PresentationBuildingType::CommandCenter)
-            })
+        let mut ids: Vec<_> = self.live_team_objects(team)
+            .filter(|o| accept(o))
             .map(|o| o.id)
             .collect();
-        ids.sort_by_key(|id| id.0);
+        ids.sort_unstable_by_key(|id| id.0);
         ids
     }
 
-    /// Runtime-host residual: constructed friendly structures that can queue upgrades.
-    pub fn alive_upgrade_producer_structure_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        use crate::game_logic::KindOf;
-        // Fail-closed on sold/disabled upgrade-producer.
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                o.team == player_team
-                    && !o.destroyed
-                    && !o.construction.sold
-                    && !o.disables.disabled
-                    && !o.construction.under_construction
-                    && (Self::object_has_kind(o, KindOf::Structure)
-                        || o.commands.object_type == PresentationObjectType::Building
-                        || o.production.can_produce
-                        || o.production.building_type.is_some())
-            })
-            .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids
+    pub fn alive_sellable_friendly_structure_ids(&self, team: Team) -> Vec<ObjectId> {
+        self.live_team_ids(team, |o| {
+            // During construction, building identity can precede selectable flags.
+            let building = o.is_structure
+                || o.production.building_type.is_some()
+                || o.commands.object_type == PresentationObjectType::Building;
+            !o.construction.under_construction
+                && (building
+                    || (Self::object_has_kind(o, KindOf::Structure)
+                        && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)))
+                && !Self::object_has_kind(o, KindOf::CommandCenter)
+                && o.production.building_type != Some(PresentationBuildingType::CommandCenter)
+        })
     }
 
-    /// Runtime-host residual: friendly dozers/workers that can construct.
-    pub fn alive_construct_builder_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        use crate::game_logic::KindOf;
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                // Fail-closed on sold/disabled construct builders.
-                if o.team != player_team || o.destroyed || o.construction.sold || o.disables.disabled {
-                    return false;
-                }
-                if Self::object_has_kind(o, KindOf::Worker) {
-                    return true;
-                }
-                let name = o.template_name.to_ascii_lowercase();
-                name.contains("dozer")
-                    || name.contains("worker")
-                    || name.contains("crane")
-                    || name.contains("construction")
-            })
+    fn can_offer_upgrade(o: &RenderableObject) -> bool {
+        !o.disables.disabled
+            && !o.construction.under_construction
+            && (Self::object_has_kind(o, KindOf::Structure)
+                || o.commands.object_type == PresentationObjectType::Building
+                || o.production.can_produce
+                || o.production.building_type.is_some())
+    }
+
+    pub fn alive_upgrade_producer_structure_ids(&self, team: Team) -> Vec<ObjectId> {
+        self.live_team_ids(team, Self::can_offer_upgrade)
+    }
+
+    pub(crate) fn first_local_upgrade_producer(&self) -> Option<ObjectId> {
+        self.live_team_objects(self.local_team())
+            .filter(|o| Self::can_offer_upgrade(o))
             .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids
+            .min_by_key(|id| id.0)
+    }
+
+    pub fn alive_construct_builder_ids(&self, team: Team) -> Vec<ObjectId> {
+        self.live_team_ids(team, |o| {
+            if o.disables.disabled {
+                return false;
+            }
+            if Self::object_has_kind(o, KindOf::Worker) {
+                return true;
+            }
+            let name = o.template_name.to_ascii_lowercase();
+            name.contains("dozer")
+                || name.contains("worker")
+                || name.contains("crane")
+                || name.contains("construction")
+        })
     }
 
     pub fn alive_selectable_friendly_moving_ids(
@@ -741,6 +706,14 @@ impl PresentationFrame {
         })
     }
 
+    /// The same lowest ID as the sorted multi-select list, without allocating it.
+    pub(crate) fn first_selectable_local_mobile(&self) -> Option<ObjectId> {
+        self.selectable_local_objects()
+            .filter(|object| object.is_mobile)
+            .map(|object| object.id)
+            .min_by_key(|id| id.0)
+    }
+
     pub fn alive_selectable_friendly_mobile_ids(
         &self,
         player_team: crate::game_logic::Team,
@@ -748,24 +721,11 @@ impl PresentationFrame {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| o.is_mobile)
     }
 
-    /// Damaged mobile units (health < max).
-    pub fn alive_selectable_friendly_damaged_unit_ids(
-        &self,
-        _player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
-        let mut pairs: Vec<(ObjectId, f32)> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                self.is_owned_by_local(o)
-                    && !o.destroyed
-                    && !o.is_structure
-                    && UnitControlSystem::presentation_is_selectable(o)
-                    && o.is_mobile
-                    && o.health_max > 0.0
-                    && o.health_current + 1e-3 < o.health_max
-            })
+    /// Rank by remaining health fraction, then stable identity for ties.
+    fn damaged_ids(&self, accept: impl Fn(&RenderableObject) -> bool) -> Vec<ObjectId> {
+        let mut pairs: Vec<_> = self
+            .selectable_local_objects()
+            .filter(|o| accept(o) && o.health_max > 0.0 && o.health_current + 1e-3 < o.health_max)
             .map(|o| (o.id, o.health_current / o.health_max.max(1e-3)))
             .collect();
         pairs.sort_by(|a, b| {
@@ -776,31 +736,15 @@ impl PresentationFrame {
         pairs.into_iter().map(|(id, _)| id).collect()
     }
 
+    pub fn alive_selectable_friendly_damaged_unit_ids(&self, _player_team: Team) -> Vec<ObjectId> {
+        self.damaged_ids(|o| !o.is_structure && o.is_mobile)
+    }
+
     pub fn alive_selectable_friendly_damaged_structure_ids(
         &self,
-        _player_team: crate::game_logic::Team,
+        _player_team: Team,
     ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
-        let mut pairs: Vec<(ObjectId, f32)> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                self.is_owned_by_local(o)
-                    && !o.destroyed
-                    && o.is_structure
-                    && !o.construction.under_construction
-                    && UnitControlSystem::presentation_is_selectable(o)
-                    && o.health_max > 0.0
-                    && o.health_current + 1e-3 < o.health_max
-            })
-            .map(|o| (o.id, o.health_current / o.health_max.max(1e-3)))
-            .collect();
-        pairs.sort_by(|a, b| {
-            a.1.partial_cmp(&b.1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.0.0.cmp(&b.0.0))
-        });
-        pairs.into_iter().map(|(id, _)| id).collect()
+        self.damaged_ids(|o| o.is_structure && !o.construction.under_construction)
     }
 
     pub fn alive_selectable_friendly_busy_producer_ids(

@@ -29,6 +29,44 @@ impl PreResolvedPresentationAudio {
     }
 }
 
+struct MinimapBounds {
+    x: (f32, f32),
+    z: (f32, f32),
+}
+
+impl MinimapBounds {
+    fn empty() -> Self {
+        let axis = (f32::MAX, f32::MIN);
+        Self { x: axis, z: axis }
+    }
+
+    fn include(&mut self, p: Vec3) {
+        self.x = (self.x.0.min(p.x), self.x.1.max(p.x));
+        self.z = (self.z.0.min(p.z), self.z.1.max(p.z));
+    }
+
+    fn pad_narrow_axes(&mut self) {
+        for (min, max) in [&mut self.x, &mut self.z] {
+            if (*max - *min).abs() < 1.0 {
+                *min -= 50.0;
+                *max += 50.0;
+            }
+        }
+    }
+
+    fn normalize(&self, x: f32, z: f32) -> crate::ui::UiPos2 {
+        let project = |v: f32, (min, max): (f32, f32)| {
+            let (min, max) = if min > max {
+                (-100.0, 100.0)
+            } else {
+                (min, max)
+            };
+            ((v - min) / (max - min).max(1.0)).clamp(0.0, 1.0)
+        };
+        crate::ui::UiPos2::new(project(x, self.x), project(z, self.z))
+    }
+}
+
 impl PresentationFrame {
     /// Selected unit identity (health/name/type) from snapshot only.
     ///
@@ -125,21 +163,8 @@ impl PresentationFrame {
         ui.skill_points = self.local.skill_points;
         ui.science_purchase_points = self.local.science_purchase_points;
         ui.rank_progress_percent = self.local.rank_progress_percent;
-        ui.superweapon_timers = hud
-            .superweapon_timers
-            .iter()
-            .map(|t| crate::ui::hud_state::UiSuperweaponTimer {
-                name: t.name.clone(),
-                template_name: t.template_name.clone(),
-                icon: t.icon.clone(),
-                recharge_time: t.recharge_time,
-                remaining: t.remaining,
-                unlocked: t.unlocked,
-                ready: t.ready,
-            })
-            .collect();
+        ui.superweapon_timers = self.ui_superweapon_timers();
         use crate::game_logic::victory::PlayerOutcome;
-        use crate::ui::{BuildQueueEntry, MinimapDot, color_for_player};
 
         ui.current_game_time = hud.total_play_time_seconds;
         ui.credits = hud.local_supplies as i32;
@@ -151,59 +176,7 @@ impl PresentationFrame {
         ui.selected_units = hud.selected.to_vec();
         ui.match_over = self.match_info.match_over;
         ui.selected_unit_infos = infos;
-        // Radar residual from snapshot events (no live update_ui_state re-read).
-        {
-            use crate::ui::{RadarMessageEntry, RadarPing, RadarPingKind};
-            let mut messages = Vec::new();
-            let mut pings = Vec::new();
-            let mut last_ping = ui.last_radar_ping;
-            for ev in &self.events {
-                if let PresentationEvent::RadarMessage {
-                    text,
-                    position,
-                    kind,
-                    ..
-                } = ev
-                {
-                    let ping_kind = match kind {
-                        1 => RadarPingKind::Attack,
-                        2 => RadarPingKind::Ally,
-                        _ => RadarPingKind::Generic,
-                    };
-                    messages.push(text.clone());
-                    ui.radar_events.push(RadarMessageEntry {
-                        text: text.clone(),
-                        position: Some(*position),
-                        kind: ping_kind,
-                    });
-                    if position.length_squared() > 0.0001 {
-                        pings.push(RadarPing {
-                            position: *position,
-                            intensity: 1.0,
-                            age_seconds: 0.0,
-                            kind: ping_kind,
-                        });
-                        last_ping = Some(*position);
-                    }
-                }
-            }
-            if !messages.is_empty() {
-                ui.radar_messages.extend(messages);
-                // Cap residual feed.
-                let excess = ui.radar_messages.len().saturating_sub(32);
-                if excess > 0 {
-                    ui.radar_messages.drain(0..excess);
-                }
-            }
-            if !pings.is_empty() {
-                ui.radar_pings.extend(pings);
-                let excess = ui.radar_pings.len().saturating_sub(32);
-                if excess > 0 {
-                    ui.radar_pings.drain(0..excess);
-                }
-            }
-            ui.last_radar_ping = last_ping;
-        }
+        self.apply_radar_events(ui);
         // These are the active contents of this frame, including expiry.
         // One-shot notifications are delivered separately via new_script_messages.
         ui.script_messages.clone_from(&self.messages.script_messages);
@@ -254,161 +227,157 @@ impl PresentationFrame {
         ui.camera_slave_disable = self.camera.slave_disable;
         ui.screen_shakes = self.camera.screen_shakes.clone();
         ui.script_skybox_enabled = self.effects.script_skybox_enabled;
-        // Beacon residual from snapshot (no live GameLogic update_ui_state re-read).
-        // Always assign so a hide-empty freeze clears leftover enemy dots.
-        ui.new_beacons = self.messages.new_beacons.clone();
-        if self.messages.beacons.is_empty() {
-            ui.minimap_beacons.clear();
-        } else {
-            use crate::ui::{MinimapDot, color_for_player};
-            // Beacon bounds residual excludes sold.
-            let (min_x, max_x, min_z, max_z) = {
-                let alive: Vec<_> = self
-                    .objects
-                    .iter()
-                    .filter(|o| !o.destroyed && !o.construction.sold)
-                    .collect();
-                if alive.is_empty() {
-                    (-100.0_f32, 100.0_f32, -100.0_f32, 100.0_f32)
-                } else {
-                    let mut min_x = f32::MAX;
-                    let mut max_x = f32::MIN;
-                    let mut min_z = f32::MAX;
-                    let mut max_z = f32::MIN;
-                    for o in &alive {
-                        min_x = min_x.min(o.position.x);
-                        max_x = max_x.max(o.position.x);
-                        min_z = min_z.min(o.position.z);
-                        max_z = max_z.max(o.position.z);
-                    }
-                    (min_x, max_x, min_z, max_z)
-                }
-            };
-            let span_x = (max_x - min_x).max(1.0);
-            let span_z = (max_z - min_z).max(1.0);
-            ui.minimap_beacons = self
-                .messages.beacons
-                .iter()
-                .map(|p| {
-                    let nx = ((p.x - min_x) / span_x).clamp(0.0, 1.0);
-                    let ny = ((p.z - min_z) / span_z).clamp(0.0, 1.0);
-                    let owner = self
-                        .objects
-                        .iter()
-                        .find(|o| o.indicators.is_beacon && (o.position - *p).length() <= 3.0)
-                        .and_then(|o| o.owner_player_id)
-                        .unwrap_or(self.local.player_id);
-                    MinimapDot::normalized(nx, ny, color_for_player(owner.min(255) as u8), 4.0)
-                })
-                .collect();
-        }
+        ui.new_beacons.clone_from(&self.messages.new_beacons);
+        self.apply_roster_to_ui(ui);
         // ControlBar/WND selection panel health must come from snapshot, not live re-read.
         ui.selection_panel =
             crate::ui::ControlBarSelectionPanelState::from_unit_infos(&ui.selected_unit_infos);
 
         // Victory residual from snapshot events (no live evaluate_victory re-read).
         if self.match_info.match_over {
-            let winner = self.events.iter().find_map(|e| match e {
-                PresentationEvent::Victory { winner_player } => *winner_player,
-                _ => None,
-            });
-            ui.player_outcome = Some(match winner {
+            ui.player_outcome = Some(match self.victory_winner_id() {
                 Some(id) if id == self.local.player_id => PlayerOutcome::Won,
                 Some(_) => PlayerOutcome::Lost,
-                None => {
-                    if self
-                        .match_info.victory_label
-                        .as_deref()
-                        .is_some_and(|s| s.to_ascii_lowercase().contains("draw"))
-                    {
-                        PlayerOutcome::Draw
-                    } else if self
-                        .match_info.victory_label
-                        .as_deref()
-                        .is_some_and(|s| s.to_ascii_lowercase().contains("winner"))
-                    {
-                        // Fail-closed: label without winner id → treat as unknown draw residual.
-                        PlayerOutcome::Draw
-                    } else {
-                        PlayerOutcome::Draw
-                    }
-                }
+                None => PlayerOutcome::Draw,
             });
         }
-
-        // Structure production + under-construction residual for build-queue HUD strip.
-        // Build-queue residual excludes sold producers/structures.
-        let mut build_queue = Vec::new();
-        for o in self.objects.iter().filter(|o| !o.destroyed && !o.construction.sold) {
-            if o.construction.under_construction {
-                build_queue.push(BuildQueueEntry {
-                    template_name: o.template_name.clone(),
-                    percent_complete: o.construction.construction_percent.clamp(0.0, 1.0),
-                    time_remaining: (1.0 - o.construction.construction_percent.clamp(0.0, 1.0)) * 30.0,
-                });
-            }
-            for item in &o.production.queue {
-                build_queue.push(BuildQueueEntry {
-                    template_name: item.template_name.clone(),
-                    percent_complete: item.progress_ratio.clamp(0.0, 1.0),
-                    time_remaining: (item.total_time * (1.0 - item.progress_ratio.clamp(0.0, 1.0)))
-                        .max(0.0),
-                });
-            }
-        }
-        build_queue.truncate(16);
-        ui.build_queue = build_queue;
-
-        // Minimap dots from snapshot positions/teams (normalized into frame bounds).
-        // Minimap unit-dot residual excludes sold (parity hud_minimap_units).
-        let alive: Vec<&RenderableObject> = self
-            .objects
-            .iter()
-            .filter(|o| !o.destroyed && !o.construction.sold && Self::minimap_fow_allows(o))
-            .collect();
-        let (world_min_x, world_max_x, world_min_z, world_max_z) = if alive.is_empty() {
-            (-100.0, 100.0, -100.0, 100.0)
-        } else {
-            let mut min_x = f32::MAX;
-            let mut max_x = f32::MIN;
-            let mut min_z = f32::MAX;
-            let mut max_z = f32::MIN;
-            for o in &alive {
-                min_x = min_x.min(o.position.x);
-                max_x = max_x.max(o.position.x);
-                min_z = min_z.min(o.position.z);
-                max_z = max_z.max(o.position.z);
-            }
-            // Pad so single-unit maps still normalize.
-            if (max_x - min_x).abs() < 1.0 {
-                min_x -= 50.0;
-                max_x += 50.0;
-            }
-            if (max_z - min_z).abs() < 1.0 {
-                min_z -= 50.0;
-                max_z += 50.0;
-            }
-            (min_x, max_x, min_z, max_z)
-        };
-        let span_x = (world_max_x - world_min_x).max(1.0);
-        let span_z = (world_max_z - world_min_z).max(1.0);
-        let mut dots = Vec::with_capacity(alive.len());
-        for ro in alive {
-            let nx = ((ro.position.x - world_min_x) / span_x).clamp(0.0, 1.0);
-            let nz = ((ro.position.z - world_min_z) / span_z).clamp(0.0, 1.0);
-            let color = match ro.team {
-                Team::USA => color_for_player(1),
-                Team::China => color_for_player(0),
-                Team::GLA => color_for_player(4),
-                Team::Neutral => color_for_player(7),
-            };
-            let size = if ro.is_structure { 4.0 } else { 2.0 };
-            dots.push(MinimapDot::normalized(nx, nz, color, size));
-        }
-        ui.minimap_unit_dots = dots;
     }
 
-    /// Resource triple for GameHud::update_resources (credits, power, max_power).
+    fn apply_radar_events(&self, ui: &mut crate::ui::GameUIState) {
+        use crate::ui::{RadarMessageEntry, RadarPing, RadarPingKind};
+
+        // Trim only channels that received new events on this frame.
+        fn trim_new_entries<T>(entries: &mut Vec<T>, before: usize) {
+            if entries.len() > before && entries.len() > 32 {
+                entries.drain(..entries.len() - 32);
+            }
+        }
+
+        let messages = ui.radar_messages.len();
+        let pings = ui.radar_pings.len();
+        for event in &self.events {
+            let PresentationEvent::RadarMessage {
+                text,
+                position,
+                kind,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            let kind = match kind {
+                1 => RadarPingKind::Attack,
+                2 => RadarPingKind::Ally,
+                _ => RadarPingKind::Generic,
+            };
+            ui.radar_messages.push(text.clone());
+            ui.radar_events.push(RadarMessageEntry {
+                text: text.clone(),
+                position: Some(*position),
+                kind,
+            });
+            if position.length_squared() > 0.0001 {
+                ui.radar_pings.push(RadarPing {
+                    position: *position,
+                    intensity: 1.0,
+                    age_seconds: 0.0,
+                    kind,
+                });
+                ui.last_radar_ping = Some(*position);
+            }
+        }
+        trim_new_entries(&mut ui.radar_messages, messages);
+        trim_new_entries(&mut ui.radar_pings, pings);
+    }
+
+    /// Queue entries and beacon bounds include every live object. Only visible
+    /// objects contribute unit dots and determine their extent.
+    fn apply_roster_to_ui(&self, ui: &mut crate::ui::GameUIState) {
+        use crate::ui::{BuildQueueEntry, MinimapDot, color_for_player};
+        const MAX_QUEUE: usize = 16;
+
+        let mut units = MinimapBounds::empty();
+        let mut beacons = MinimapBounds::empty();
+        let has_beacons = !self.messages.beacons.is_empty();
+        let mut beacon_owners = Vec::new();
+        ui.minimap_unit_dots.clear();
+        ui.minimap_beacons.clear();
+        ui.build_queue.clear();
+        for object in &self.objects {
+            // A retired beacon can still supply the owner of a pending ping.
+            if has_beacons && object.indicators.is_beacon {
+                beacon_owners.push((object.position, object.owner_player_id));
+            }
+            if object.destroyed || object.construction.sold {
+                continue;
+            }
+            let p = object.position;
+            if has_beacons {
+                beacons.include(p);
+            }
+            if Self::minimap_fow_allows(object) {
+                units.include(p);
+                let color = color_for_player(Self::minimap_team_index(object.team));
+                let size = if object.is_structure { 4.0 } else { 2.0 };
+                // Keep world coordinates until the extent is known.
+                ui.minimap_unit_dots.push(MinimapDot {
+                    position: crate::ui::UiPos2::new(p.x, p.z),
+                    color,
+                    size,
+                });
+            }
+            if ui.build_queue.len() == MAX_QUEUE {
+                continue;
+            }
+            if object.construction.under_construction {
+                let progress = object.construction.construction_percent.clamp(0.0, 1.0);
+                ui.build_queue.push(BuildQueueEntry {
+                    template_name: object.template_name.clone(),
+                    percent_complete: progress,
+                    time_remaining: (1.0 - progress) * 30.0,
+                });
+            }
+            for item in object
+                .production
+                .queue
+                .iter()
+                .take(MAX_QUEUE - ui.build_queue.len())
+            {
+                let progress = item.progress_ratio.clamp(0.0, 1.0);
+                ui.build_queue.push(BuildQueueEntry {
+                    template_name: item.template_name.clone(),
+                    percent_complete: progress,
+                    time_remaining: (item.total_time * (1.0 - progress)).max(0.0),
+                });
+            }
+        }
+        units.pad_narrow_axes();
+        for dot in &mut ui.minimap_unit_dots {
+            dot.position = units.normalize(dot.position.x, dot.position.y);
+        }
+        for &p in &self.messages.beacons {
+            let owner = beacon_owners
+                .iter()
+                .find(|(position, _)| (*position - p).length() <= 3.0)
+                .and_then(|(_, owner)| *owner)
+                .unwrap_or(self.local.player_id);
+            ui.minimap_beacons.push(MinimapDot {
+                position: beacons.normalize(p.x, p.z),
+                color: color_for_player(owner.min(255) as u8),
+                size: 4.0,
+            });
+        }
+    }
+
+    fn minimap_team_index(team: Team) -> u8 {
+        match team {
+            Team::USA => 1,
+            Team::China => 0,
+            Team::GLA => 4,
+            Team::Neutral => 7,
+        }
+    }
+
     /// Winner player id from frozen Victory event.
     pub fn victory_winner_id(&self) -> Option<u32> {
         self.events.iter().find_map(|ev| match ev {
@@ -424,11 +393,7 @@ impl PresentationFrame {
         if !self.match_info.match_over {
             return;
         }
-        let winner = self.events.iter().find_map(|e| match e {
-            PresentationEvent::Victory { winner_player } => *winner_player,
-            _ => None,
-        });
-        match winner {
+        match self.victory_winner_id() {
             Some(id) if id == self.local.player_id => screen.set_victory(id),
             Some(_) => screen.set_defeat(),
             None => {
@@ -439,9 +404,6 @@ impl PresentationFrame {
                     .to_ascii_lowercase();
                 if label.contains("defeat") || label.contains("lost") {
                     screen.set_defeat();
-                } else if label.contains("winner") && !label.contains("draw") {
-                    // Label-only winner residual without player id → draw fail-closed.
-                    screen.set_draw();
                 } else {
                     screen.set_draw();
                 }
@@ -481,23 +443,29 @@ impl PresentationFrame {
             .iter()
             .filter(|o| !o.destroyed && !o.construction.sold && Self::minimap_fow_allows(o))
             .map(move |o| {
-                let team_idx = match o.team {
-                    Team::USA => 1u8,
-                    Team::China => 0u8,
-                    Team::GLA => 4u8,
-                    Team::Neutral => 7u8,
-                };
+                let team_idx = Self::minimap_team_index(o.team);
                 let nx = ((o.position.x - world_min.x) / span_x).clamp(0.0, 1.0);
                 let nz = ((o.position.z - world_min.z) / span_z).clamp(0.0, 1.0);
                 (o.id, nx, nz, team_idx)
             })
     }
 
-    /// Apply presentation resources, minimap units, and selection health to GameHUD.
-    ///
-    /// Selection identity (IDs + health/name) is snapshot-owned so the production HUD
-    /// does not re-read live GameLogic after a skirmish start / dual-tick.
-    /// Also fills the ControlBar selection panel health strip via GameHUD.
+    fn ui_superweapon_timers(&self) -> Vec<crate::ui::hud_state::UiSuperweaponTimer> {
+        self.indicators
+            .superweapon_timers
+            .iter()
+            .map(|t| crate::ui::hud_state::UiSuperweaponTimer {
+                name: t.name.clone(),
+                template_name: t.template_name.clone(),
+                icon: t.icon.clone(),
+                recharge_time: t.recharge_time,
+                remaining: t.remaining,
+                ready: t.ready,
+                unlocked: t.unlocked,
+            })
+            .collect()
+    }
+
     /// Feed InGameUI PublicTimer residual into ConstructionPanel superweapon timers.
     pub fn apply_superweapon_timers_to_panel(
         &self,
@@ -531,20 +499,7 @@ impl PresentationFrame {
         infos: Vec<crate::ui::UnitDisplayInfo>,
     ) {
         // InGameUI PublicTimer residual freeze onto HUD strip.
-        let sw: Vec<crate::ui::hud_state::UiSuperweaponTimer> = self
-            .indicators.superweapon_timers
-            .iter()
-            .map(|t| crate::ui::hud_state::UiSuperweaponTimer {
-                name: t.name.clone(),
-                template_name: t.template_name.clone(),
-                icon: t.icon.clone(),
-                recharge_time: t.recharge_time,
-                remaining: t.remaining,
-                ready: t.ready,
-                unlocked: t.unlocked,
-            })
-            .collect();
-        hud.apply_presentation_superweapon_timers(&sw);
+        hud.apply_presentation_superweapon_timers(&self.ui_superweapon_timers());
 
         // ControlBar construction button enable residual from CanMake freeze.
         hud.apply_can_make_cameos(
@@ -1041,7 +996,7 @@ impl PresentationFrame {
     /// Snapshot-owned ControlBar / WND selection panel (health + name).
     pub fn control_bar_selection_panel(&self) -> crate::ui::ControlBarSelectionPanelState {
         let infos = self.selected_unit_display_infos();
-        let mut panel = self.control_bar_selection_primary(&infos);
+        let (mut panel, _) = self.control_bar_selection_primary(&infos);
         panel.unit_infos = infos;
         panel
     }
@@ -1049,49 +1004,56 @@ impl PresentationFrame {
     fn control_bar_selection_primary(
         &self,
         infos: &[crate::ui::UnitDisplayInfo],
-    ) -> crate::ui::ControlBarSelectionPanelState {
+    ) -> (
+        crate::ui::ControlBarSelectionPanelState,
+        Option<&RenderableObject>,
+    ) {
         let mut panel = crate::ui::ControlBarSelectionPanelState::from_primary(infos);
-        // Prefer full queue from the primary selected renderable when present.
-        // Fail-closed on sold/unusable primary (belt-and-suspenders after
-        // selected_unit_display_infos Wave 1106).
-        if let Some(id) = panel.primary_object_id {
-            if let Some(ro) = self
-                .objects.matching(id, RenderableObject::eligible_for_selection_ui)
-            {
-                panel.production_queue = ro
-                    .production.queue
-                    .iter()
-                    .map(|p| (p.template_name.clone(), p.progress_ratio, p.is_upgrade))
-                    .collect();
-                if panel.production_progress.is_none() {
-                    panel.production_progress = panel.production_queue.first().map(|(_, p, _)| *p);
-                    panel.production_template =
-                        panel.production_queue.first().map(|(t, _, _)| t.clone());
-                }
-                panel.production_paused = ro.production.paused;
-                panel.ocl_timer_seconds = ro.indicators.ocl_timer_seconds;
-                panel.sold = ro.construction.sold;
-                panel.production_is_upgrade = panel
-                    .production_queue
-                    .first()
-                    .map(|(_, _, u)| *u)
-                    .unwrap_or(false);
-                if panel.veterancy_overlay.is_none() {
-                    panel.veterancy_overlay = ro.experience.veterancy.chevron_overlay().map(str::to_string);
-                }
-                panel.max_garrison = ro.occupants.max_garrison;
-                panel.garrisoned_count = ro.occupants.garrisoned_units.len();
-                panel.under_construction = ro.construction.under_construction;
-                panel.construction_percent = ro.construction.construction_percent;
-                panel.applied_upgrades = ro.applied_upgrades.to_vec();
-                panel.upgrade_cameo_names.clone_from(ro.commands.upgrade_cameo_names.as_ref());
-                panel.rally_point = ro.production.rally_point.map(|p| [p.x, p.y, p.z]);
-                panel.special_power_ready = ro.special_power.ready;
-                panel.special_power_cooldown_remaining = ro.special_power.cooldown_remaining;
-                panel.special_power_cooldown = ro.special_power.cooldown;
+        let primary = panel.primary_object_id.and_then(|id| {
+            self.objects
+                .matching(id, RenderableObject::eligible_for_selection_ui)
+        });
+        if let Some(ro) = primary {
+            panel.production_queue = ro
+                .production
+                .queue
+                .iter()
+                .map(|p| (p.template_name.clone(), p.progress_ratio, p.is_upgrade))
+                .collect();
+            if panel.production_progress.is_none() {
+                panel.production_progress = panel.production_queue.first().map(|(_, p, _)| *p);
+                panel.production_template =
+                    panel.production_queue.first().map(|(t, _, _)| t.clone());
             }
+            panel.production_paused = ro.production.paused;
+            panel.ocl_timer_seconds = ro.indicators.ocl_timer_seconds;
+            panel.sold = ro.construction.sold;
+            panel.production_is_upgrade = panel
+                .production_queue
+                .first()
+                .map(|(_, _, u)| *u)
+                .unwrap_or(false);
+            if panel.veterancy_overlay.is_none() {
+                panel.veterancy_overlay = ro
+                    .experience
+                    .veterancy
+                    .chevron_overlay()
+                    .map(str::to_string);
+            }
+            panel.max_garrison = ro.occupants.max_garrison;
+            panel.garrisoned_count = ro.occupants.garrisoned_units.len();
+            panel.under_construction = ro.construction.under_construction;
+            panel.construction_percent = ro.construction.construction_percent;
+            panel.applied_upgrades = ro.applied_upgrades.to_vec();
+            panel
+                .upgrade_cameo_names
+                .clone_from(ro.commands.upgrade_cameo_names.as_ref());
+            panel.rally_point = ro.production.rally_point.map(|p| [p.x, p.y, p.z]);
+            panel.special_power_ready = ro.special_power.ready;
+            panel.special_power_cooldown_remaining = ro.special_power.cooldown_remaining;
+            panel.special_power_cooldown = ro.special_power.cooldown;
         }
-        panel
+        (panel, primary)
     }
 
     /// Feed ConstructionPanel CanMake residual from presentation.
@@ -1099,23 +1061,12 @@ impl PresentationFrame {
         &self,
         panel: &mut crate::ui::construction_panel::ConstructionPanel,
     ) {
-        panel.apply_can_make_cameos(
-            &self
-                .commands.can_make_cameos
-                .iter()
-                .map(|c| crate::ui::hud_state::CanMakeCameoUi {
-                    template_name: c.template_name.clone(),
-                    can_make: c.can_make,
-                    available: c.available,
-                    help_status: c.help_status.clone(),
-                })
-                .collect::<Vec<_>>(),
-        );
+        panel.apply_can_make_cameos(&self.ui_can_make_cameos());
     }
 
-    pub fn apply_can_make_cameos_to_ui_state(&self, ui: &mut crate::ui::hud_state::GameUIState) {
-        ui.can_make_cameos = self
-            .commands.can_make_cameos
+    fn ui_can_make_cameos(&self) -> Vec<crate::ui::hud_state::CanMakeCameoUi> {
+        self.commands
+            .can_make_cameos
             .iter()
             .map(|c| crate::ui::hud_state::CanMakeCameoUi {
                 template_name: c.template_name.clone(),
@@ -1123,8 +1074,25 @@ impl PresentationFrame {
                 available: c.available,
                 help_status: c.help_status.clone(),
             })
-            .collect();
+            .collect()
+    }
+
+    pub fn apply_can_make_cameos_to_ui_state(&self, ui: &mut crate::ui::hud_state::GameUIState) {
+        ui.can_make_cameos = self.ui_can_make_cameos();
         ui.can_make_producer_id = self.commands.can_make_producer_id;
+    }
+
+    #[cfg(feature = "game_client")]
+    fn with_unlocked_sciences(&self, mut completed_upgrades: Vec<String>) -> Vec<String> {
+        for name in &self.local.unlocked_sciences {
+            if !completed_upgrades
+                .iter()
+                .any(|owned| owned.eq_ignore_ascii_case(name))
+            {
+                completed_upgrades.push(name.clone());
+            }
+        }
+        completed_upgrades
     }
 
     #[cfg(feature = "game_client")]
@@ -1135,17 +1103,8 @@ impl PresentationFrame {
         let applied = object
             .map(|object| object.applied_upgrades.as_ref())
             .unwrap_or_default();
-        let mut completed_upgrades = applied.to_vec();
-        for name in &self.local.unlocked_sciences {
-            if !completed_upgrades
-                .iter()
-                .any(|owned| owned.eq_ignore_ascii_case(name))
-            {
-                completed_upgrades.push(name.clone());
-            }
-        }
         let mut residual = game_client::gui::control_bar::PresentationAvailabilityResidual {
-            completed_upgrades,
+            completed_upgrades: self.with_unlocked_sciences(applied.to_vec()),
             object_applied_upgrades: applied.to_vec(),
             player_completed_upgrades: self.local.completed_upgrades.clone(),
             object_unaffected_upgrades:
@@ -1226,7 +1185,7 @@ impl PresentationFrame {
                 self.hud.control_bar_bridge.0.clone(),
             );
         }
-        let panel = self.control_bar_selection_primary(infos);
+        let (mut panel, primary) = self.control_bar_selection_primary(infos);
         let ids: Vec<u32> = if !self.selected.is_empty() {
             self.selected.iter().map(|id| id.0).collect()
         } else {
@@ -1249,10 +1208,6 @@ impl PresentationFrame {
                 .collect(),
         );
 
-        let primary = self.objects.iter().find(|o| {
-            Some(o.id) == panel.primary_object_id
-                && o.eligible_for_selection_ui()
-        });
         let controllable = primary.is_some_and(|o| self.is_owned_by_local(o));
         control_bar.sync_selection_controllable_from_presentation(controllable);
         control_bar.apply_presentation_production_images(&self.commands.selected_production_images);
@@ -1271,30 +1226,25 @@ impl PresentationFrame {
                 !player.beacon_template.is_empty() && object.template_name == player.beacon_template
             });
         control_bar.apply_presentation_selected_player(selected_player);
-        let empty_queue: Vec<(String, f32, bool)> = Vec::new();
-        control_bar.sync_selection_display_from_presentation(
-            panel.visible.then_some(panel.primary_name.as_str()),
-            panel.health_current,
-            panel.health_maximum,
-            panel.selected_count,
-            panel.veterancy_overlay.as_deref(),
-            if controllable {
-                panel.production_progress
-            } else {
-                None
-            },
-            if controllable {
-                panel.production_template.as_deref()
-            } else {
-                None
-            },
-            if controllable {
-                &panel.production_queue
-            } else {
-                &empty_queue
-            },
-            controllable && panel.production_paused,
-        );
+        let completed_upgrades =
+            self.with_unlocked_sciences(std::mem::take(&mut panel.applied_upgrades));
+        let controlled = controllable.then_some(&panel);
+        let sync_display = |bar: &mut game_client::gui::control_bar::ControlBar| {
+            bar.sync_selection_display_from_presentation(
+                panel.visible.then_some(panel.primary_name.as_str()),
+                panel.health_current,
+                panel.health_maximum,
+                panel.selected_count,
+                panel.veterancy_overlay.as_deref(),
+                controlled.and_then(|p| p.production_progress),
+                controlled.and_then(|p| p.production_template.as_deref()),
+                controlled
+                    .map(|p| p.production_queue.as_slice())
+                    .unwrap_or_default(),
+                controllable && panel.production_paused,
+            );
+        };
+        sync_display(control_bar);
         let garrisonable = primary.is_some_and(|o| o.capture.capture_garrisonable && o.occupants.max_garrison > 0);
         let neutral_garrison =
             primary.is_some_and(|o| o.team == crate::game_logic::Team::Neutral && garrisonable);
@@ -1339,30 +1289,13 @@ impl PresentationFrame {
                 0
             },
             controllable && panel.under_construction,
-            if controllable {
-                panel.construction_percent
-            } else {
-                0.0
-            },
+            controlled.map_or(0.0, |p| p.construction_percent),
         );
         // OCL timer residual into ControlBar OclTimer dual path.
         control_bar.sync_ocl_timer_from_presentation(
-            if controllable {
-                panel.ocl_timer_seconds
-            } else {
-                0
-            },
+            controlled.map_or(0, |p| p.ocl_timer_seconds),
             manager,
         );
-        let mut completed_upgrades = panel.applied_upgrades.clone();
-        for name in &self.local.unlocked_sciences {
-            if !completed_upgrades
-                .iter()
-                .any(|owned| owned.eq_ignore_ascii_case(name))
-            {
-                completed_upgrades.push(name.clone());
-            }
-        }
         control_bar.apply_presentation_availability(
             self.control_bar_object_availability(primary.filter(|_| controllable)),
         );
@@ -1432,29 +1365,7 @@ impl PresentationFrame {
         // build-queue strip (ControlBarCommand.cpp), but this frame's apply is
         // the authority — the portrait/queue channels must carry snapshot
         // values, not context-churn defaults.
-        control_bar.sync_selection_display_from_presentation(
-            panel.visible.then_some(panel.primary_name.as_str()),
-            panel.health_current,
-            panel.health_maximum,
-            panel.selected_count,
-            panel.veterancy_overlay.as_deref(),
-            if controllable {
-                panel.production_progress
-            } else {
-                None
-            },
-            if controllable {
-                panel.production_template.as_deref()
-            } else {
-                None
-            },
-            if controllable {
-                &panel.production_queue
-            } else {
-                &empty_queue
-            },
-            controllable && panel.production_paused,
-        );
+        sync_display(control_bar);
         control_bar.sync_sciences_from_presentation(&self.local.unlocked_sciences, manager);
         control_bar.sync_rank_progress_from_presentation(
             self.local.rank_progress_percent,
@@ -1474,22 +1385,10 @@ impl PresentationFrame {
         control_bar.sync_upgrade_cameos_from_presentation(
             &panel.upgrade_cameo_names,
             &completed_upgrades,
-            if controllable {
-                panel.rally_point
-            } else {
-                None
-            },
+            controlled.and_then(|p| p.rally_point),
             controllable && panel.special_power_ready,
-            if controllable {
-                panel.special_power_cooldown_remaining
-            } else {
-                0.0
-            },
-            if controllable {
-                panel.special_power_cooldown
-            } else {
-                0.0
-            },
+            controlled.map_or(0.0, |p| p.special_power_cooldown_remaining),
+            controlled.map_or(0.0, |p| p.special_power_cooldown),
         );
         let portrait = primary
             .and_then(|object| self.commands.selected_portraits.get(&object.id))

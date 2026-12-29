@@ -39,6 +39,10 @@ fn runtime_host_presentation_query_helpers() {
     assert_eq!(frame.first_constructed_producer_id(Team::USA), Some(p));
     assert_eq!(frame.first_enemy_attackable_id(Team::USA), Some(e));
     assert_eq!(frame.friendly_roster(Team::USA).mobile, 1);
+    assert_eq!(
+        frame.first_local_upgrade_producer(),
+        frame.alive_upgrade_producer_structure_ids(frame.local_team()).first().copied(),
+    );
 
     // Same faction does not imply the same controller. The scaffold sample
     // follows faction, while the build position follows local ownership.
@@ -50,6 +54,8 @@ fn runtime_host_presentation_query_helpers() {
         row.construction.under_construction = true;
         row.construction.construction_percent = 0.25;
     }
+    assert_eq!(frame.first_selectable_local_mobile(), None);
+    assert_eq!(frame.first_local_upgrade_producer(), None);
     let roster = frame.friendly_roster(Team::USA);
     assert_eq!((roster.mobile, roster.selected, roster.under_construction), (1, 1, 2));
     assert_eq!(roster.construction_sample.as_deref(), Some("Ranger:0.250000"));
