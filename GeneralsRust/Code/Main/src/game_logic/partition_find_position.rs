@@ -24,36 +24,77 @@ fn find_position_around(
         // PartitionManager.cpp:3906 REAL_TO_INT_CEIL: an exact integral
         // quotient takes one more sample than f32::ceil.
         let samples = game_engine::base_type::real_to_int_ceil((tau / spacing) / 2.);
-        for i in 0..samples {
-            let angle = start + spacing * i as f32;
+        let mut probe = |angle: f32| {
             let pos = Vec3::new(
                 distance * angle.p_cos() + center.x,
                 0.,
                 distance * angle.p_sin() + center.z,
             );
-            if let Some(found) = try_position(pos, angle) {
+            try_position(pos, angle)
+        };
+        for i in 0..samples {
+            let offset = spacing * i as f32;
+            if let Some(found) = probe(start + offset) {
                 return Some(found);
             }
-            if i != 0 {
-                let angle = start - spacing * i as f32;
-                let pos = Vec3::new(
-                    distance * angle.p_cos() + center.x,
-                    0.,
-                    distance * angle.p_sin() + center.z,
-                );
-                if let Some(found) = try_position(pos, angle) {
-                    return Some(found);
-                }
+            if i != 0
+                && let Some(found) = probe(start - offset)
+            {
+                return Some(found);
             }
         }
         distance += 5.;
     }
     None
 }
+
+/// The placement modes actually issued by the simulation. Dock and attack
+/// probes exclude their source, while the first crate search ignores allies.
+#[derive(Clone, Copy)]
+enum Placement<'a> {
+    Ground,
+    HighestLayer,
+    Approach {
+        source: ObjectId,
+        ignore: Option<ObjectId>,
+    },
+    Crate(&'a Object),
+}
+
 impl GameLogic {
-    pub(crate) fn quick_path_exists_in_world(
-        &self, from: Vec3, to: Vec3, surfaces: u32,
-    ) -> bool {
+    fn placement_off_map(&self, center: Vec3) -> bool {
+        let bounds = &self.battle.bounds;
+        center.x < bounds.world_min.x
+            || center.x > bounds.world_max.x
+            || center.z < bounds.world_min.z
+            || center.z > bounds.world_max.z
+    }
+
+    fn placement_angle(&self) -> f32 {
+        std::f32::consts::TAU * (self.timing.logic_random.next_u32() as f32 / u32::MAX as f32)
+    }
+
+    /// Scripted off-map positions escape before terrain checks and the RNG draw.
+    fn ground_search_angle(
+        &self,
+        center: Vec3,
+        purpose: &str,
+    ) -> generals_sim::GameLogicResult<Option<f32>> {
+        if self.placement_off_map(center) {
+            return Ok(None);
+        }
+        if self.scenario.map_load.map_loaded
+            && !read_or_recover(self.services.world_services.terrain()).has_height_map()
+            && self.battle.terrain.is_none()
+        {
+            return Err(generals_sim::GameLogicError::Configuration(format!(
+                "Partition {purpose} query lacks receiving terrain"
+            )));
+        }
+        Ok(Some(self.placement_angle()))
+    }
+
+    pub(crate) fn quick_path_exists_in_world(&self, from: Vec3, to: Vec3, surfaces: u32) -> bool {
         let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
@@ -95,13 +136,17 @@ impl GameLogic {
         // Retain C++ ring order and its single random draw. The original
         // five-unit probe alone can leave the back of a dozer inside a wall
         // if the final grid adjustment cannot find a reachable cell.
-        let vehicle = self.definitions.templates.get(unit_name).filter(|template| {
-            template.is_kind_of(KindOf::Vehicle)
-                && !template.is_kind_of(KindOf::Aircraft)
-                && !template.is_kind_of(KindOf::NoCollide)
-                && template.geometry.geometry_info.authored
-        });
-        let start = std::f32::consts::TAU * (self.timing.logic_random.next_u32() as f32 / u32::MAX as f32);
+        let vehicle = self
+            .definitions
+            .templates
+            .get(unit_name)
+            .filter(|template| {
+                template.is_kind_of(KindOf::Vehicle)
+                    && !template.is_kind_of(KindOf::Aircraft)
+                    && !template.is_kind_of(KindOf::NoCollide)
+                    && template.geometry.geometry_info.authored
+            });
+        let start = self.placement_angle();
         let mut fallback = None;
         find_position_around(
             center,
@@ -109,7 +154,8 @@ impl GameLogic {
             building_radius * 1.3,
             start,
             |candidate, angle| {
-                let point = self.try_owned_ground_position(candidate, center.y, angle, None, None, None)?;
+                let point =
+                    self.try_owned_position(candidate, center.y, angle, Placement::Ground)?;
                 let Some(t) = vehicle else { return Some(point) };
                 if !self.vehicle_placement_clear(&t.geometry.geometry_info, point, None) { return None; }
                 fallback.get_or_insert(point);
@@ -173,29 +219,18 @@ impl GameLogic {
         center: Vec3,
         max_radius: f32,
     ) -> generals_sim::GameLogicResult<Option<Vec3>> {
-        if center.x < self.battle.bounds.world_min.x
-            || center.x > self.battle.bounds.world_max.x
-            || center.z < self.battle.bounds.world_min.z
-            || center.z > self.battle.bounds.world_max.z
-        {
+        let Some(start) = self.ground_search_angle(center, "landing")? else {
             return Ok(Some(center));
-        }
-        {
-            let terrain = read_or_recover(self.services.world_services.terrain());
-            if self.scenario.map_load.map_loaded
-                && !terrain.has_height_map()
-                && self.battle.terrain.is_none()
-            {
-                return Err(generals_sim::GameLogicError::Configuration(
-                    "Partition landing query lacks receiving terrain".into(),
-                ));
-            }
-        }
-        // Source draws after its scripted off-map escape, including the radius-zero attempt.
-        let start = std::f32::consts::TAU * (self.timing.logic_random.next_u32() as f32 / u32::MAX as f32);
-        Ok(find_position_around(center, 0., max_radius, start, |candidate, angle| {
-            self.try_owned_ground_position(candidate, center.y, angle, None, None, None)
-        }))
+        };
+        Ok(find_position_around(
+            center,
+            0.,
+            max_radius,
+            start,
+            |candidate, angle| {
+                self.try_owned_position(candidate, center.y, angle, Placement::Ground)
+            },
+        ))
     }
 
     /// C++ ObjectCreationList.cpp:1371-1378 (`SpreadFormation`):
@@ -206,76 +241,21 @@ impl GameLogic {
         min_radius: f32,
         max_radius: f32,
     ) -> Vec3 {
-        if center.x < self.battle.bounds.world_min.x
-            || center.x > self.battle.bounds.world_max.x
-            || center.z < self.battle.bounds.world_min.z
-            || center.z > self.battle.bounds.world_max.z
-        {
+        if self.placement_off_map(center) {
             return center;
         }
-        let start = std::f32::consts::TAU * (self.timing.logic_random.next_u32() as f32 / u32::MAX as f32);
-        find_position_around(center, min_radius, max_radius, start, |mut candidate, angle| {
-            let owner = self.services.world_services.terrain();
-            let terrain = super::world_tick::FlightTerrainView {
-                logical: Some(owner.as_ref()),
-                grid: &self.pathfinding_system.grid,
-                terrain: self.battle.terrain.as_ref(),
-            };
-            let raw_ground = terrain.raw_ground(candidate, 0.);
-            let probe = Vec3::new(candidate.x, 99_999.0, candidate.z);
-            let (layer, layer_y) = terrain.support_below(probe, raw_ground, false);
-            let is_ground = layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
-            if is_ground && self.terrain_is_cliff_at(candidate) {
-                return None;
-            }
-            candidate.y = layer_y;
-            if (candidate.y - center.y).abs() > 1e10 {
-                return None;
-            }
-            let cell = self.pathfinding_system.grid.world_to_grid(candidate);
-            if !self.pathfinding_system.grid.is_valid_pos(cell) {
-                return None;
-            }
-            let cell_ty = if is_ground {
-                self.pathfinding_system.grid.cell_type(cell)
-            } else {
-                self.pathfinding_system
-                    .grid
-                    .layer_cell_type(layer, cell)
-                    .unwrap_or(generals_sim::pathfinding::PathfindCellType::Impassable)
-            };
-            if cell_ty == generals_sim::pathfinding::PathfindCellType::Impassable
-                || (is_ground && self.is_underwater_at(candidate))
-            {
-                return None;
-            }
-            let query = HostGeometryInfo {
-                geom_type: HostGeometryType::Sphere,
-                is_small: true,
-                height: 5.,
-                major_radius: 5.,
-                minor_radius: 5.,
-                authored: true,
-            };
-            let blocked = self
-                .partition_manager
-                .ids_in_radius(candidate.x, candidate.z, 5.5)
-                .into_iter()
-                .filter_map(|id| self.objects.get(&ObjectId(id)))
-                .any(|object| {
-                    crate::game_logic::partition_geometry::object_would_collide_2d(
-                        candidate,
-                        &query,
-                        angle,
-                        object.get_position(),
-                        &object.geometry_info(),
-                        object.get_orientation(),
-                    )
-                });
-            (!blocked).then_some(candidate)
-        })
+        find_position_around(
+            center,
+            min_radius,
+            max_radius,
+            self.placement_angle(),
+            |candidate, angle| {
+                self.try_owned_position(candidate, center.y, angle, Placement::HighestLayer)
+            },
+        )
         .unwrap_or(center)
     }
+
     /// CreateCrateDie.cpp:181–203. The tight query ignores friendly vehicles
     /// and infantry. The wide fallback uses a separate random start angle.
     pub(crate) fn find_owned_crate_drop_position(
@@ -308,10 +288,13 @@ impl GameLogic {
                 return Ok(Some(center));
             }
         }
-        for (max, relationship) in [(5., Some(victim)), (125., None)] {
-            let angle = self.timing.logic_random.next_real(0., std::f32::consts::TAU);
+        for (max, mode) in [(5., Placement::Crate(victim)), (125., Placement::Ground)] {
+            let angle = self
+                .timing
+                .logic_random
+                .next_real(0., std::f32::consts::TAU);
             let found = find_position_around(center, 0., max, angle, |candidate, angle| {
-                self.try_owned_ground_position(candidate, center.y, angle, None, None, relationship)
+                self.try_owned_position(candidate, center.y, angle, mode)
             });
             if found.is_some() {
                 return Ok(found);
@@ -320,36 +303,55 @@ impl GameLogic {
         Ok(None)
     }
 
-    fn try_owned_ground_position(
+    /// PartitionManager.cpp:3677–3839. All placement modes test the same
+    /// five-unit body after choosing the supporting layer.
+    fn try_owned_position(
         &self,
         mut candidate: Vec3,
         center_height: f32,
         angle: f32,
-        ignore: Option<ObjectId>,
-        source: Option<ObjectId>,
-        ignore_friendly_units_of: Option<&Object>,
+        mode: Placement<'_>,
     ) -> Option<Vec3> {
+        use generals_sim::pathfinding::{PathfindCellType, PathfindLayerEnum};
+
         let owner = self.services.world_services.terrain();
-        if self.terrain_is_cliff_at(candidate) {
-            return None;
-        }
+        let grid = &self.pathfinding_system.grid;
         let terrain = super::world_tick::FlightTerrainView {
             logical: Some(owner.as_ref()),
-            grid: &self.pathfinding_system.grid,
+            grid,
             terrain: self.battle.terrain.as_ref(),
         };
-        candidate.y = terrain.raw_ground(candidate, 0.); // Explicit mapless component ground; loaded maps preflight above.
-        if (candidate.y - center_height).abs() > 1e10 {
-            return None;
-        }
-        let cell = self.pathfinding_system.grid.world_to_grid(candidate);
-        if !self.pathfinding_system.grid.is_valid_pos(cell)
-            || self.pathfinding_system.grid.cell_type(cell)
-                == generals_sim::pathfinding::PathfindCellType::Impassable
-            || self.is_underwater_at(candidate)
+        let ground = PathfindLayerEnum::Ground as u8;
+        let raw = terrain.raw_ground(candidate, 0.);
+        let (layer, height) = if matches!(mode, Placement::HighestLayer) {
+            terrain.support_below(Vec3::new(candidate.x, 99_999., candidate.z), raw, false)
+        } else {
+            (ground, raw)
+        };
+        if (height - center_height).abs() > 1e10
+            || (layer == ground && self.terrain_is_cliff_at(candidate))
         {
             return None;
         }
+        candidate.y = height;
+        let cell = grid.world_to_grid(candidate);
+        if !grid.is_valid_pos(cell) {
+            return None;
+        }
+        let kind = if layer == ground {
+            grid.cell_type(cell)
+        } else {
+            grid.layer_cell_type(layer, cell)?
+        };
+        if kind == PathfindCellType::Impassable
+            || (layer == ground && self.is_underwater_at(candidate))
+        {
+            return None;
+        }
+        (!self.placement_blocked(candidate, angle, mode)).then_some(candidate)
+    }
+
+    fn placement_blocked(&self, candidate: Vec3, angle: f32, mode: Placement<'_>) -> bool {
         let query = HostGeometryInfo {
             geom_type: HostGeometryType::Sphere,
             is_small: true,
@@ -358,20 +360,24 @@ impl GameLogic {
             minor_radius: 5.,
             authored: true,
         };
-        let blocked = self
-            .partition_manager
-            .ids_in_radius(candidate.x, candidate.z, 5.5)
-            .into_iter()
-            .filter(|id| Some(ObjectId(*id)) != ignore && Some(ObjectId(*id)) != source)
-            .filter_map(|id| self.objects.get(&ObjectId(id)))
-            .filter(|object| {
-                !ignore_friendly_units_of.is_some_and(|owner| {
-                    (object.is_kind_of(KindOf::Infantry) || object.is_kind_of(KindOf::Vehicle))
-                        && self.object_relationship(owner, object)
-                            != game_engine::common::game_common::Relationship::Enemies
-                })
-            })
-            .any(|object| {
+        self.partition_manager
+            .any_in_radius_buckets(candidate.x, candidate.z, 5.5, |raw| {
+                let id = ObjectId(raw);
+                if let Placement::Approach { source, ignore } = mode
+                    && (id == source || Some(id) == ignore)
+                {
+                    return false;
+                }
+                let Some(object) = self.objects.get(&id) else {
+                    return false;
+                };
+                if let Placement::Crate(owner) = mode
+                    && (object.is_kind_of(KindOf::Infantry) || object.is_kind_of(KindOf::Vehicle))
+                    && self.object_relationship(owner, object)
+                        != game_engine::common::game_common::Relationship::Enemies
+                {
+                    return false;
+                }
                 crate::game_logic::partition_geometry::object_would_collide_2d(
                     candidate,
                     &query,
@@ -380,8 +386,7 @@ impl GameLogic {
                     &object.geometry_info(),
                     object.get_orientation(),
                 )
-            });
-        (!blocked).then_some(candidate)
+            })
     }
 
     /// DockUpdate::computeApproachPosition: query the receiving partition,
@@ -391,33 +396,39 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<Vec3> {
         let source = self.objects.get(&source_id)
             .ok_or(generals_sim::GameLogicError::InvalidObject(source_id.0))?;
-        if center.x < self.battle.bounds.world_min.x || center.x > self.battle.bounds.world_max.x
-            || center.z < self.battle.bounds.world_min.z || center.z > self.battle.bounds.world_max.z {
+        let Some(start) = self.ground_search_angle(center, "dock")? else {
             return Ok(center);
-        }
-        {
-            let terrain_owner = self.services.world_services.terrain();
-            let terrain = read_or_recover(terrain_owner);
-            if self.scenario.map_load.map_loaded && !terrain.has_height_map() && self.battle.terrain.is_none() {
-                return Err(generals_sim::GameLogicError::Configuration(
-                    "Partition dock query lacks receiving terrain".into(),
-                ));
-            }
-        }
-        let ignore = source.selected_locomotor_is_airborne().then_some(dock_id);
-        let start_pos = source.get_position();
-        let ai = source.has_ai_update_interface();
-        let surfaces = if source.motion.locomotor.locomotor_surfaces == 0 {
-            generals_sim::pathfinding::SURFACE_GROUND
-        } else {
-            source.motion.locomotor.locomotor_surfaces
         };
-        let start = std::f32::consts::TAU * (self.timing.logic_random.next_u32() as f32 / u32::MAX as f32);
-        Ok(find_position_around(center, 0., 100., start, |candidate, angle| {
-            let position = self.try_owned_ground_position(candidate, center.y, angle, ignore, Some(source_id), None)?;
-            (!ai || self.quick_path_exists_in_world(start_pos, position, surfaces))
+        let ignore = source.selected_locomotor_is_airborne().then_some(dock_id);
+        Ok(self.find_approach_position(
+            source,
+            center,
+            start,
+            ignore,
+            source.has_ai_update_interface(),
+        ))
+    }
+
+    fn find_approach_position(
+        &self,
+        source: &Object,
+        center: Vec3,
+        start: f32,
+        ignore: Option<ObjectId>,
+        require_path: bool,
+    ) -> Vec3 {
+        let mode = Placement::Approach {
+            source: source.id,
+            ignore,
+        };
+        let from = source.get_position();
+        let surfaces = source.ground_surfaces();
+        find_position_around(center, 0., 100., start, |candidate, angle| {
+            let position = self.try_owned_position(candidate, center.y, angle, mode)?;
+            (!require_path || self.quick_path_exists_in_world(from, position, surfaces))
                 .then_some(position)
-        }).unwrap_or(center))
+        })
+        .unwrap_or(center)
     }
 
     /// AIUpdate::privateAttackPosition: a contact weapon must be able to
@@ -431,46 +442,14 @@ impl GameLogic {
         let Some(source) = self.host_object(source_id) else {
             return Err(generals_sim::GameLogicError::InvalidObject(source_id.0));
         };
-        let start_pos = source.get_position();
-        let surfaces = if source.motion.locomotor.locomotor_surfaces == 0 {
-            generals_sim::pathfinding::SURFACE_GROUND
-        } else {
-            source.motion.locomotor.locomotor_surfaces
-        };
-        let path_exists = |destination| {
-            self.quick_path_exists_in_world(start_pos, destination, surfaces)
-        };
-        if path_exists(center) {
-            return Ok(center);
-        }
-        if center.x < self.battle.bounds.world_min.x
-            || center.x > self.battle.bounds.world_max.x
-            || center.z < self.battle.bounds.world_min.z
-            || center.z > self.battle.bounds.world_max.z
+        if self.quick_path_exists_in_world(source.get_position(), center, source.ground_surfaces())
         {
             return Ok(center);
         }
-        {
-            let terrain_owner = self.services.world_services.terrain();
-            let terrain = read_or_recover(terrain_owner);
-            if self.scenario.map_load.map_loaded
-                && !terrain.has_height_map()
-                && self.battle.terrain.is_none()
-            {
-                return Err(generals_sim::GameLogicError::Configuration(
-                    "Partition contact attack query lacks receiving terrain".into(),
-                ));
-            }
-        }
-        let start = std::f32::consts::TAU * (self.timing.logic_random.next_u32() as f32 / u32::MAX as f32);
-        Ok(
-            find_position_around(center, 0., 100., start, |candidate, angle| {
-                let position =
-                    self.try_owned_ground_position(candidate, center.y, angle, Some(source_id), None, None)?;
-                path_exists(position).then_some(position)
-            })
-            .unwrap_or(center),
-        )
+        let Some(start) = self.ground_search_angle(center, "contact attack")? else {
+            return Ok(center);
+        };
+        Ok(self.find_approach_position(source, center, start, None, true))
     }
 }
 #[cfg(test)]
@@ -527,10 +506,19 @@ mod tests {
         drop(peer);
         assert!(
             world
-                .try_owned_ground_position(Vec3::new(100., 0., 100.), 80., 0., None, None, None)
+                .try_owned_position(Vec3::new(100., 0., 100.), 80., 0., Placement::Ground)
                 .is_none()
         );
+        let random = &world.timing.logic_random;
+        let expected =
+            game_engine::common::random_value::SessionRandom::from_state(random.snapshot());
+        expected.next_u32();
         let found = world.find_owned_parachute_landing_position(center).unwrap();
+        assert_eq!(
+            random.snapshot(),
+            expected.snapshot(),
+            "one angle for the entire ring search"
+        );
         assert_eq!(found.y, 0.);
         assert!((found.x - 100.).abs() > 20. || (found.z - 100.).abs() > 20.);
     }
@@ -566,12 +554,22 @@ mod tests {
     #[test]
     fn scripted_offmap_target_preserves_original_height() {
         let world = GameLogic::new();
-        let outside = Vec3::new(world.battle.bounds.world_max.x + 10., 81., world.battle.bounds.world_max.z + 10.);
+        let outside = Vec3::new(
+            world.battle.bounds.world_max.x + 10.,
+            81.,
+            world.battle.bounds.world_max.z + 10.,
+        );
+        let before = world.timing.logic_random.snapshot();
         assert_eq!(
             world
                 .find_owned_parachute_landing_position(outside)
                 .unwrap(),
             outside
         );
+        assert_eq!(
+            world.find_owned_spread_formation_position(outside, 5., 25.),
+            outside
+        );
+        assert_eq!(world.timing.logic_random.snapshot(), before);
     }
 }

@@ -101,11 +101,11 @@ fn distinct_sweep_candidates_follow_live_membership_in_id_order() {
             let (x0, z0) = pm.receiving_cell_coords(lo.x, lo.z);
             let (x1, z1) = pm.receiving_cell_coords(hi.x, hi.z);
             let mut expected = Vec::new();
-            pm.for_each_occupied_cell(|(x, z), occupants| {
+            for ((x, z), occupants) in pm.occupied_cells() {
                 if (x0..=x1).contains(&x) && (z0..=z1).contains(&z) {
                     expected.extend(occupants.iter().map(|occupant| occupant.id));
                 }
-            });
+            }
             expected.sort_unstable();
             expected.dedup();
             let mut every = Vec::new();
@@ -245,23 +245,29 @@ fn local_radius_queries_match_the_full_occupied_cell_scan() {
                 let query = partition.radius_cell_query(x, z, radius);
                 let query_sorted = partition.radius_cell_query(x, z, radius.max(0.0));
                 let mut ids: Vec<u32> = Vec::new();
-                partition.for_each_occupied_cell(|cell, occupants| {
+                for (cell, occupants) in partition.occupied_cells() {
                     if query_sorted.accepts([cell.0, cell.1]) {
                         ids.extend(occupants.iter().map(|occupant| occupant.id));
                     }
-                });
+                }
                 ids.sort_unstable();
                 ids.dedup();
                 assert_eq!(partition.ids_in_radius(x, z, radius), ids);
+                for needle in [1, 201, 800, 801, u32::MAX] {
+                    assert_eq!(
+                        partition.any_in_radius_buckets(x, z, radius, |id| id == needle),
+                        ids.contains(&needle)
+                    );
+                }
 
                 let mut buckets: Vec<((i32, i64, i64), Vec<u32>)> = Vec::new();
-                partition.for_each_occupied_cell(|(x, z), occupants| {
+                for ((x, z), occupants) in partition.occupied_cells() {
                     if let Some(key) = query.traversal_key([x, z]) {
                         buckets.push((key, occupants.iter().map(|occupant| occupant.id).collect()));
                     }
-                });
+                }
                 buckets.sort_unstable_by_key(|(key, _)| *key);
-                let mut seen = HashSet::new();
+                let mut seen = std::collections::HashSet::new();
                 let mut encounters = Vec::new();
                 for ((ring, _, _), occupants) in buckets {
                     encounters.extend(
@@ -315,6 +321,27 @@ fn local_radius_queries_match_the_full_occupied_cell_scan() {
             }
         }
     }
+}
+
+#[test]
+fn incoming_candidates_share_the_first_encounter_and_strict_distance_rule() {
+    let mut partition = PartitionManager::new();
+    partition.register_object_footprint(10, 10., 10., 48.);
+    partition.register_object_at(20, 160., 10.);
+    let mut probes = Vec::new();
+    let closest =
+        partition.closest_in_radius_including(10., 10., 240., [10, 30, 30, 40, 50], |id| {
+            probes.push(id);
+            Some(match id {
+                10 | 30 => 16.,
+                40 | 50 => 4.,
+                _ => 0.,
+            })
+        });
+    // The first published ring wins over later rings. Pending entries
+    // are still compared once, in queue order, including equal distances.
+    assert_eq!(probes, [10, 30, 40, 50]);
+    assert_eq!(closest, Some(40));
 }
 
 #[test]

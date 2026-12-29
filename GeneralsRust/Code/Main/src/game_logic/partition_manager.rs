@@ -5,7 +5,7 @@ use super::partition_coi::{HostPartitionFootprint, cells_touched_for_footprint};
 mod radius_query;
 
 use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
-use std::collections::{HashMap, HashSet};
+use smallvec::SmallVec;
 // Read a circular sample as at most two contiguous runs, so bulk
 // queries can keep SIMD loops and avoid allocating a temporary vector.
 // Small bins always retain registration order regardless of phase.
@@ -471,32 +471,33 @@ impl PartitionManager {
         }
     }
 
-    /// Iterate every occupied cell (dense row-major, then overflow) exactly
-    /// for consumers whose result is order-independent after their own sort.
-    pub(super) fn for_each_occupied_cell<'a>(&'a self, mut visit: impl FnMut((i32, i32), &'a [CellOccupant])) {
-        if let Some(grid) = self.grid {
-            let w = grid.dimensions[0];
-            for (slot, list) in self.dense_cells.iter().enumerate() {
-                if list.is_empty() {
-                    continue;
-                }
-                visit(((slot % w) as i32, (slot / w) as i32), list);
-            }
-        }
-        for (&key, list) in &self.overflow_cells {
-            visit(key, list);
-        }
+    /// Dense row-major, then overflow. Callers requiring source order sort
+    /// by the radius traversal key or the saved cell coordinates.
+    fn occupied_cells(&self) -> impl Iterator<Item = ((i32, i32), &[CellOccupant])> {
+        let width = self.grid.map_or(1, |grid| grid.dimensions[0]);
+        self.dense_cells
+            .iter()
+            .enumerate()
+            .filter(|(_, rows)| !rows.is_empty())
+            .map(move |(slot, rows)| {
+                (
+                    ((slot % width) as i32, (slot / width) as i32),
+                    rows.as_slice(),
+                )
+            })
+            .chain(
+                self.overflow_cells
+                    .iter()
+                    .map(|(&cell, rows)| (cell, rows.as_slice())),
+            )
     }
 
-    /// Sorted `(cell, ids)` rows exactly as the continuation capture exposes
-    /// them; shared by save/load and parity assertions.
-    #[cfg(test)]
     pub(super) fn captured_cell_id_rows(&self) -> Vec<((i32, i32), Vec<u32>)> {
-        let mut rows: Vec<((i32, i32), Vec<u32>)> = Vec::new();
-        self.for_each_occupied_cell(|cell, occupants| {
-            rows.push((cell, occupants.iter().map(|occupant| occupant.id).collect()));
-        });
-        rows.sort_by_key(|row| row.0);
+        let mut rows: Vec<_> = self
+            .occupied_cells()
+            .map(|(cell, occupants)| (cell, occupants.iter().map(|row| row.id).collect()))
+            .collect();
+        rows.sort_unstable_by_key(|row| row.0);
         rows
     }
 
@@ -840,13 +841,7 @@ impl PartitionManager {
         if self.object_cells.is_empty() {
             return Vec::new();
         }
-        let query = self.radius_cell_query(x, z, radius.max(0.0));
-        let mut out = Vec::new();
-        self.visit_occupied_radius_candidates(&query, |cell, objects| {
-            if query.accepts(cell) {
-                out.extend(objects.iter().map(|occupant| occupant.id));
-            }
-        });
+        let mut out: Vec<_> = self.radius_bucket_ids(x, z, radius).collect();
         out.sort_unstable();
         out.dedup();
         out
@@ -903,16 +898,18 @@ impl PartitionManager {
         x: f32,
         z: f32,
         radius: f32,
-        mut matches: impl FnMut(u32) -> bool,
+        matches: impl FnMut(u32) -> bool,
     ) -> bool {
+        self.radius_bucket_ids(x, z, radius).any(matches)
+    }
+
+    /// Objects touching several cells appear once per cell. Existence tests
+    /// can stop at the first hit without allocating or sorting the rest.
+    fn radius_bucket_ids(&self, x: f32, z: f32, radius: f32) -> impl Iterator<Item = u32> {
         let query = self.radius_cell_query(x, z, radius.max(0.));
-        let mut found = false;
-        self.visit_occupied_radius_candidates(&query, |cell, members| {
-            if !found && query.accepts(cell) {
-                found = members.iter().any(|item| matches(item.id));
-            }
-        });
-        found
+        self.radius_candidates(&query)
+            .filter(move |(cell, _)| query.accepts(*cell))
+            .flat_map(|(_, rows)| rows.iter().map(|row| row.id))
     }
 
     fn radius_cell_query(&self, x: f32, z: f32, radius: f32) -> radius_query::RadiusCellQuery {
@@ -926,40 +923,53 @@ impl PartitionManager {
         )
     }
 
-    fn visit_occupied_radius_candidates<'a>(
-        &'a self,
-        query: &radius_query::RadiusCellQuery,
-        mut visit: impl FnMut([i32; 2], &'a [CellOccupant]),
-    ) {
-        if let Some(([min_x, min_z], [max_x, max_z])) =
-            query.local_lookup_bounds(self.occupied_cell_count())
-        {
-            for z in min_z..=max_z {
-                for x in min_x..=max_x {
-                    if let Some(objects) = self.cell_slice(x, z) {
-                        visit([x, z], objects);
-                    }
-                }
-            }
-        } else {
-            // Every consumer sorts by a tie-free traversal key or sorts and
-            // dedups ids, so dense row-major then overflow order is exact.
-            self.for_each_occupied_cell(|(x, z), objects| visit([x, z], objects));
-        }
+    fn cells_in_box(
+        &self,
+        [x0, z0, x1, z1]: [i32; 4],
+    ) -> impl Iterator<Item = ([i32; 2], &[CellOccupant])> {
+        (z0..=z1).flat_map(move |z| {
+            (x0..=x1).filter_map(move |x| self.cell_slice(x, z).map(|rows| ([x, z], rows)))
+        })
     }
 
-    fn occupied_cells_in_radius_order(
-        &self,
+    fn ids_in_cell_box(&self, bounds: [i32; 4]) -> impl Iterator<Item = u32> {
+        self.cells_in_box(bounds)
+            .flat_map(|(_, rows)| rows.iter().map(|row| row.id))
+    }
+
+    fn radius_candidates<'a>(
+        &'a self,
         query: &radius_query::RadiusCellQuery,
-    ) -> Vec<((i32, i64, i64), &[CellOccupant])> {
-        let mut cells = Vec::new();
-        self.visit_occupied_radius_candidates(query, |cell, occupants| {
-            if let Some(key) = query.traversal_key(cell) {
-                cells.push((key, occupants));
-            }
-        });
+    ) -> impl Iterator<Item = ([i32; 2], &'a [CellOccupant])> + use<'a> {
+        // A full scan visits even empty dense slots. A sparsely populated
+        // map must not pay for every slot on each short-range query.
+        let bounds = query.local_lookup_bounds(self.dense_cells.len() + self.overflow_cells.len());
+        let local = bounds
+            .into_iter()
+            .flat_map(move |([x0, z0], [x1, z1])| self.cells_in_box([x0, z0, x1, z1]));
+        let full = bounds
+            .is_none()
+            .then(|| self.occupied_cells())
+            .into_iter()
+            .flatten();
+        local.chain(full.map(|((x, z), rows)| ([x, z], rows)))
+    }
+
+    /// RadiusVec order followed by C++ cell prepend order. Keep short queries
+    /// inline, without a fixed limit on larger rings or crowded cells.
+    fn ordered_radius_cells(
+        &self,
+        x: f32,
+        z: f32,
+        radius: f32,
+    ) -> impl Iterator<Item = (i32, &[CellOccupant])> {
+        let query = self.radius_cell_query(x, z, radius);
+        let mut cells: SmallVec<[_; 16]> = self
+            .radius_candidates(&query)
+            .filter_map(|(cell, rows)| query.traversal_key(cell).map(|key| (key, rows)))
+            .collect();
         cells.sort_unstable_by_key(|(key, _)| *key);
-        cells
+        cells.into_iter().map(|((ring, _, _), rows)| (ring, rows))
     }
 
     /// C++ getClosestObjects -> SimpleObjectIterator(ITER_FASTEST).
@@ -1042,10 +1052,9 @@ impl PartitionManager {
     fn visit_sweep<const DISTINCT: bool>(
         &self, lo: glam::Vec3, hi: glam::Vec3, mut visit: impl FnMut(u32),
     ) {
-        let (x0, z0) = self.receiving_cell_coords(lo.x, lo.z);
-        let (x1, z1) = self.receiving_cell_coords(hi.x, hi.z);
-        let area = (i64::from(x1) - i64::from(x0) + 1)
-            .saturating_mul(i64::from(z1) - i64::from(z0) + 1);
+        let bounds @ [x0, z0, x1, z1] = self.cell_box_for_xz(lo, hi);
+        let area =
+            (i64::from(x1) - i64::from(x0) + 1).saturating_mul(i64::from(z1) - i64::from(z0) + 1);
         // A hash probe can cost several sequential bounds checks. Keep
         // small boxes local, but avoid rechecking a large body in every
         // fine cell. Sorting duplicates also costs more in dense cells.
@@ -1053,40 +1062,14 @@ impl PartitionManager {
         let cell_limit = if DISTINCT { occupied / 4 } else { occupied };
         let local_limit = (self.bounds_by_id.len() / 8).min(cell_limit);
         if area <= local_limit as i64 {
+            let hits = self.ids_in_cell_box(bounds);
             if !DISTINCT {
-                return self.for_each_in_xz_aabb(lo.x, hi.x, lo.z, hi.z, visit);
+                return hits.for_each(visit);
             }
-            // Copy whole occupied cell runs. Normal sweeps stay on the stack,
-            // while packed cells spill without dropping or reordering contacts.
-            let mut local = [0u32; 64];
-            let mut used = 0;
-            let mut spill = Vec::new();
-            for z in z0..=z1 {
-                for x in x0..=x1 {
-                    let Some(cell) = self.cell_slice(x, z) else { continue };
-                    if spill.is_empty() && used + cell.len() <= local.len() {
-                        for (slot, occupant) in local[used..used + cell.len()].iter_mut().zip(cell) {
-                            *slot = occupant.id;
-                        }
-                        used += cell.len();
-                    } else {
-                        if spill.is_empty() {
-                            spill.reserve(used + cell.len());
-                            spill.extend_from_slice(&local[..used]);
-                        }
-                        spill.extend(cell.iter().map(|occupant| occupant.id));
-                    }
-                }
-            }
-            let ids = if spill.is_empty() { &mut local[..used] } else { &mut spill[..] };
+            let mut ids: SmallVec<[u32; 64]> = hits.collect();
             ids.sort_unstable();
-            let mut previous = None;
-            for &id in ids.iter() {
-                if previous != Some(id) {
-                    visit(id);
-                    previous = Some(id);
-                }
-            }
+            ids.dedup();
+            ids.into_iter().for_each(visit);
             return;
         }
         // `bounds_by_id` holds exactly the modules with cells, already in
@@ -1232,19 +1215,11 @@ impl PartitionManager {
         max_x: f32,
         min_z: f32,
         max_z: f32,
-        mut visit: impl FnMut(u32),
+        visit: impl FnMut(u32),
     ) {
-        let (cmin_x, cmin_z) = self.receiving_cell_coords(min_x, min_z);
-        let (cmax_x, cmax_z) = self.receiving_cell_coords(max_x, max_z);
-        for cz in cmin_z..=cmax_z {
-            for cx in cmin_x..=cmax_x {
-                if let Some(occupants) = self.cell_slice(cx, cz) {
-                    for occupant in occupants {
-                        visit(occupant.id);
-                    }
-                }
-            }
-        }
+        let (x0, z0) = self.receiving_cell_coords(min_x, min_z);
+        let (x1, z1) = self.receiving_cell_coords(max_x, max_z);
+        self.ids_in_cell_box([x0, z0, x1, z1]).for_each(visit);
     }
 
     /// Visits the first COI encounter of each object before the original
@@ -1256,9 +1231,8 @@ impl PartitionManager {
         radius: f32,
         mut visit: impl FnMut(u32),
     ) {
-        let query = self.radius_cell_query(x, z, radius);
-        let cells = self.occupied_cells_in_radius_order(&query);
-        let mut seen = HashSet::new();
+        let cells = self.ordered_radius_cells(x, z, radius);
+        let mut seen = FxHashSet::default();
         for (_, occupants) in cells {
             for occupant in occupants.iter().rev() {
                 if seen.insert(occupant.id) {
@@ -1290,9 +1264,8 @@ impl PartitionManager {
         additional: impl IntoIterator<Item = u32>,
         mut distance_if_allowed: impl FnMut(u32) -> Option<f32>,
     ) -> Option<u32> {
-        let query = self.radius_cell_query(x, z, radius);
-        let cells = self.occupied_cells_in_radius_order(&query);
-        let mut seen = HashSet::new();
+        let cells = self.ordered_radius_cells(x, z, radius);
+        let mut seen = FxHashSet::default();
         let mut closest = None;
         let mut best_distance = radius * radius;
         let mut consider = |id| {
@@ -1308,7 +1281,7 @@ impl PartitionManager {
             }
         };
         let mut found_radius = None;
-        for ((ring, _, _), occupants) in cells {
+        for (ring, occupants) in cells {
             if found_radius.is_some_and(|found| ring > found) {
                 break;
             }

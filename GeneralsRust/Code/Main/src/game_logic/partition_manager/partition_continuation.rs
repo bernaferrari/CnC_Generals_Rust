@@ -161,11 +161,7 @@ impl GameLogic {
             modules.push((*id, module.cells.clone()));
         }
         modules.sort_by_key(|row| row.0);
-        let mut cells: Vec<((i32, i32), Vec<u32>)> = Vec::new();
-        partition.for_each_occupied_cell(|cell, occupants| {
-            cells.push((cell, occupants.iter().map(|occupant| occupant.id).collect()));
-        });
-        cells.sort_by_key(|row| row.0);
+        let cells = partition.captured_cell_id_rows();
         // The named GhostObject block recreates orphan coverage from geometry.
         let dirty = partition
             .dirty_objects()

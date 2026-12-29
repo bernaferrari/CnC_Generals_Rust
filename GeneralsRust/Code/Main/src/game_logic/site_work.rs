@@ -189,11 +189,22 @@ impl GameLogic {
         });
         if !near && !grid.cell_passable_for(cell, SURFACE_GROUND, false) { return false; }
         let shape = o.geometry_info();
-        !self.partition_manager.ids_in_radius(p.x, p.y, 110.).into_iter().map(ObjectId)
-            .filter(|&id| id != site && id != o.id).filter_map(|id| self.objects.get(&id))
-            .any(|wall| wall.is_kind_of(KindOf::Structure) && wall.is_alive() && wall.transit.contained_by.is_none()
-                && !wall.status.no_collisions && !wall.is_kind_of(KindOf::NoCollide) && wall.geometry_info().authored
-                && super::game_logic::world_scripts::rebuild_dozer::dozer_tasks::vehicle_overlaps_wall(Vec3::new(p.x, at.y, p.y), shape, wall.get_position(), wall.get_orientation(), wall.geometry_info()))
+        !self.partition_manager.any_in_radius_buckets(p.x, p.y, 110., |raw| {
+            let id = ObjectId(raw);
+            if id == site || id == o.id {
+                return false;
+            }
+            let Some(wall) = self.objects.get(&id) else { return false };
+            wall.is_kind_of(KindOf::Structure)
+                && wall.is_alive()
+                && wall.transit.contained_by.is_none()
+                && !wall.status.no_collisions
+                && !wall.is_kind_of(KindOf::NoCollide)
+                && wall.geometry_info().authored
+                && super::game_logic::world_scripts::rebuild_dozer::dozer_tasks::vehicle_overlaps_wall(
+                    Vec3::new(p.x, at.y, p.y), shape, wall.get_position(), wall.get_orientation(), wall.geometry_info(),
+                )
+        })
     }
 
     /// Under way to his place at the site and in no need of another route.
