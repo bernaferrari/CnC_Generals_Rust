@@ -116,6 +116,7 @@ impl ProjectedShroudUploadPlan {
 }
 
 struct ProjectedShroudGpuTexture {
+    state: ProjectedShroudTextureState,
     texture: wgpu::Texture,
     view: Arc<wgpu::TextureView>,
     sampler: Arc<wgpu::Sampler>,
@@ -131,7 +132,6 @@ struct ProjectedShroudGpuTexture {
 #[derive(Default)]
 pub struct ProjectedShroudGpuUploader {
     texture: Option<ProjectedShroudGpuTexture>,
-    resident: Option<ProjectedShroudTextureState>,
     // The native terrain path shares its GPU texture with the model pass.
     // Keep this CPU byte identity even without an uploader-owned GPU resource.
     fingerprinted_texels: Option<(Arc<[u8]>, ProjectedShroudTextureState)>,
@@ -152,27 +152,24 @@ impl ProjectedShroudGpuUploader {
         snapshot: &ProjectedShroudSnapshot,
     ) -> ProjectedShroudUploadPlan {
         let target = self.snapshot_texture_state(snapshot);
-        let plan = ProjectedShroudUploadPlan::for_texture(target, self.resident);
-        match plan.action {
-            ProjectedShroudUploadAction::Deactivate => {
-                self.clear();
-            }
-            ProjectedShroudUploadAction::AllocateAndWrite => {
-                let target = plan.target.expect("active projection has a texture target");
-                self.texture = Some(Self::create_texture(device, target.extent));
-                self.resident = Some(target);
-                self.allocation_count = self.allocation_count.saturating_add(1);
-                self.write_snapshot(queue, snapshot, target.extent);
-                self.upload_count = self.upload_count.saturating_add(1);
-            }
-            ProjectedShroudUploadAction::Write => {
-                let target = plan.target.expect("active projection has a texture target");
-                self.write_snapshot(queue, snapshot, target.extent);
-                self.resident = Some(target);
-                self.upload_count = self.upload_count.saturating_add(1);
-            }
-            ProjectedShroudUploadAction::Unchanged => {}
+        let plan = ProjectedShroudUploadPlan::for_texture(target, self.resident_state());
+        let Some(target) = target else {
+            self.clear();
+            return plan;
+        };
+        if plan.action == ProjectedShroudUploadAction::Unchanged {
+            return plan;
         }
+        if plan.action == ProjectedShroudUploadAction::AllocateAndWrite {
+            self.texture = None;
+        }
+        let texture = self.texture.get_or_insert_with(|| {
+            self.allocation_count = self.allocation_count.saturating_add(1);
+            Self::create_texture(device, target)
+        });
+        Self::write_snapshot(texture, queue, snapshot, target.extent);
+        texture.state = target;
+        self.upload_count = self.upload_count.saturating_add(1);
         plan
     }
 
@@ -195,7 +192,8 @@ impl ProjectedShroudGpuUploader {
         Some(state)
     }
 
-    fn create_texture(device: &wgpu::Device, extent: (u32, u32)) -> ProjectedShroudGpuTexture {
+    fn create_texture(device: &wgpu::Device, state: ProjectedShroudTextureState) -> ProjectedShroudGpuTexture {
+        let extent = state.extent;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Projected W3D shroud R8"),
             size: wgpu::Extent3d {
@@ -227,6 +225,7 @@ impl ProjectedShroudGpuUploader {
             ..Default::default()
         }));
         ProjectedShroudGpuTexture {
+            state,
             texture,
             view,
             sampler,
@@ -234,15 +233,11 @@ impl ProjectedShroudGpuUploader {
     }
 
     fn write_snapshot(
-        &self,
+        texture: &ProjectedShroudGpuTexture,
         queue: &wgpu::Queue,
         snapshot: &ProjectedShroudSnapshot,
         extent: (u32, u32),
     ) {
-        let texture = self
-            .texture
-            .as_ref()
-            .expect("upload plan cannot write without an allocated texture");
         debug_assert_eq!(snapshot.texture_extent(), Some(extent));
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -286,7 +281,7 @@ impl ProjectedShroudGpuUploader {
         &self,
         snapshot: &ProjectedShroudSnapshot,
     ) -> Option<FrozenProjectedShroudTexture> {
-        let resident = self.resident?;
+        let resident = self.resident_state()?;
         if snapshot.texture_extent()? != resident.extent
             || snapshot.texture_fingerprint() != resident.texture_fingerprint
         {
@@ -326,7 +321,6 @@ impl ProjectedShroudGpuUploader {
         let target = self.snapshot_texture_state(snapshot)?;
         let binding = Self::binding_for_resources(snapshot, target, view, sampler)?;
         self.texture = None;
-        self.resident = None;
         Some(binding)
     }
 
@@ -352,7 +346,7 @@ impl ProjectedShroudGpuUploader {
 
     #[inline]
     pub fn resident_state(&self) -> Option<ProjectedShroudTextureState> {
-        self.resident
+        self.texture.as_ref().map(|texture| texture.state)
     }
 
     #[inline]
@@ -368,7 +362,6 @@ impl ProjectedShroudGpuUploader {
     /// Explicit resource release for renderer/device teardown.
     pub fn clear(&mut self) {
         self.texture = None;
-        self.resident = None;
         self.fingerprinted_texels = None;
     }
 }

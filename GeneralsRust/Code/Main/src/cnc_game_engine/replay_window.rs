@@ -315,6 +315,15 @@ impl ReplayMenuReceiver for CnCGameEngine {
             )?),
             _ => None,
         };
+        // Validate before stopping the recorder or clearing the current world.
+        let restart = restart
+            .map(|request| {
+                let dispatch = request
+                    .recorder_dispatch
+                    .ok_or("Restart requires a captured NewGame dispatch")?;
+                Ok::<_, String>((request, dispatch))
+            })
+            .transpose()?;
         let identity = self.last_new_game_identity();
         if self
             .game_logic
@@ -338,11 +347,9 @@ impl ReplayMenuReceiver for CnCGameEngine {
         }
         if !filename.is_empty() {
             self.playback_file(filename)?;
-        } else if let Some(request) = restart {
+        } else if let Some((request, dispatch)) = restart {
             self.record_last_new_game_identity(super::dispatch::LastNewGameIdentity {
-                dispatch: request
-                    .recorder_dispatch
-                    .expect("captured restart dispatch"),
+                dispatch,
                 player_template: request.player_template.clone(),
                 game_info_starting_cash: request.game_info_starting_cash,
                 faction: request.faction.clone(),
@@ -358,7 +365,7 @@ impl ReplayMenuReceiver for CnCGameEngine {
         // same replay-restart boundary; another client's UI is never selected.
         self.control.game_client
             .in_game_ui_subsystem_mut()
-            .expect("receiving InGameUI initialized")
+            .ok_or("Cannot quiet the restarted game without the receiving InGameUI")?
             .set_client_quiet(true);
         self.game_logic.set_radar_client_quiet(true);
         Ok(())

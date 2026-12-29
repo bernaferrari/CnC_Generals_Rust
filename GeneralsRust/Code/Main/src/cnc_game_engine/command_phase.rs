@@ -311,9 +311,9 @@ impl CnCGameEngine {
         dispatch(&mut self.game_logic, effects, &mut before, &mut observe)
     }
 
-    fn capture_source_preparation(&self) -> SourcePreparationBefore {
+    fn capture_source_preparation(&self) -> Result<SourcePreparationBefore, String> {
         let global = game_engine::common::global_data::read();
-        SourcePreparationBefore {
+        Ok(SourcePreparationBefore {
             mode: self.game_logic.game_mode(),
             logic_base_seed: self.game_logic.timing.logic_base_seed,
             logic_rng_seed_words: self.game_logic.timing.logic_random.seed_words(),
@@ -322,7 +322,7 @@ impl CnCGameEngine {
             script_difficulty: self
                 .game_logic
                 .script_interpreter()
-                .expect("receiving interpreter")
+                .ok_or("Cannot prepare NewGame without the receiving interpreter")?
                 .frame()
                 .difficulty,
             fps_limiter: self.clock.fps_limiter,
@@ -341,18 +341,18 @@ impl CnCGameEngine {
                         .get_status()
                         .contains(game_client::gui::game_window::WindowStatus::IMAGE)
                 }),
-        }
+        })
     }
 
-    fn reject_source_preparation(&mut self, before: SourcePreparationBefore) {
+    fn reject_source_preparation(&mut self, before: SourcePreparationBefore) -> Result<(), String> {
         self.transition.last_new_game_identity = before.identity;
         self.game_logic.prepare_native_command_mode(before.mode);
         self.game_logic.scenario.scripting.session_difficulty = before.session_difficulty;
-        self.game_logic
+        let difficulty = self
+            .game_logic
             .script_interpreter()
-            .expect("receiving interpreter")
-            .frame_mut()
-            .difficulty = before.script_difficulty;
+            .ok_or("Cannot restore NewGame difficulty without the receiving interpreter")
+            .map(|scripts| scripts.frame_mut().difficulty = before.script_difficulty);
         {
             self.clock.fps_limiter = before.fps_limiter;
             self.clock.fps_limiter_last_tick = before.fps_limiter_last_tick;
@@ -390,9 +390,11 @@ impl CnCGameEngine {
             .timing.logic_random
             .set_seed_words(before.logic_rng_seed_words);
         self.transition.application_map_fallback = before.application_map_fallback;
+        difficulty?;
         warn!(
             "Rejected native NewGame admission; prior receiving mode/difficulty/RNG/map state retained"
         );
+        Ok(())
     }
 
     pub(super) fn prepare_receiving_source_new_game(
@@ -415,7 +417,19 @@ impl CnCGameEngine {
             warn!("Rejecting NewGame whose owned lobby descriptor mismatches its payload");
             return Ok(false);
         }
-        let before = self.capture_source_preparation();
+        let before = self.capture_source_preparation()?;
+        let outcome = self.prepare_source_start(message, dispatch);
+        if !matches!(outcome, Ok(true)) {
+            self.reject_source_preparation(before)?;
+        }
+        outcome
+    }
+
+    fn prepare_source_start(
+        &mut self,
+        message: &game_engine::common::message_stream::GameMessage,
+        dispatch: StartupNewGameDispatch,
+    ) -> Result<bool, String> {
         if let Some(descriptor) = message.skirmish_launch() {
             // The exact preceding ClearGameData has finished in this cursor.
             // Seed before BlankWindow/other NewGame preparation callbacks.
@@ -453,14 +467,12 @@ impl CnCGameEngine {
                     Some(Ok(layout)) => self.transition.source_new_game_background = Some(layout),
                     Some(Err(error)) => {
                         warn!("Cannot prepare native NewGame: Menus/BlankWindow.wnd: {error}");
-                        self.reject_source_preparation(before);
                         return Ok(false);
                     }
                     None => {
                         warn!(
                             "Cannot prepare native NewGame: receiving WindowManager unavailable for Menus/BlankWindow.wnd"
                         );
-                        self.reject_source_preparation(before);
                         return Ok(false);
                     }
                 }
@@ -473,7 +485,6 @@ impl CnCGameEngine {
                 warn!(
                     "Cannot prepare native NewGame: required Menus/BlankWindow.wnd has no first window"
                 );
-                self.reject_source_preparation(before);
                 return Ok(false);
             };
             root.borrow_mut()
@@ -484,21 +495,9 @@ impl CnCGameEngine {
         let request = if let Some(descriptor) = message.shell_map_launch() {
             // The descriptor belongs to this exact command and survives a prior clear.
             self.game_logic.set_logic_random_seed(descriptor.seed);
-            match self.source_shell_map_start_request(dispatch, descriptor) {
-                Ok(request) => Some(request),
-                Err(error) => {
-                    self.reject_source_preparation(before);
-                    return Err(error);
-                }
-            }
+            Some(self.source_shell_map_start_request(dispatch, descriptor)?)
         } else if let Some(descriptor) = message.skirmish_launch() {
-            match self.source_skirmish_start_request(dispatch, descriptor) {
-                Ok(request) => Some(request),
-                Err(error) => {
-                    self.reject_source_preparation(before);
-                    return Err(error);
-                }
-            }
+            Some(self.source_skirmish_start_request(dispatch, descriptor)?)
         } else if dispatch.game_mode == GameMode::Replay {
             // Header/map/slots belong to this same live receiving Recorder.
             // Keep legacy pending-file intake only for messages without an
@@ -514,22 +513,13 @@ impl CnCGameEngine {
             )
         };
         let Some(request) = request else {
-            self.reject_source_preparation(before);
             return Ok(false);
         };
-        match self.host_start_game_from_command_phase(request) {
-            Ok(true) => {}
-            Ok(false) => {
-                self.reject_source_preparation(before);
-                return Ok(false);
-            }
-            Err(error) => {
-                self.reject_source_preparation(before);
-                return Err(error);
-            }
+        let started = self.host_start_game_from_command_phase(request)?;
+        if started {
+            self.update_last_new_game_dispatch(dispatch);
         }
-        self.update_last_new_game_dispatch(dispatch);
-        Ok(true)
+        Ok(started)
     }
 
     pub(super) fn destroy_source_new_game_background(&mut self) {

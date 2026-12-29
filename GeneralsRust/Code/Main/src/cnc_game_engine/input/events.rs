@@ -146,8 +146,7 @@ impl CnCGameEngine {
             // the latest logical extent, never the backing texture dimensions.
             #[cfg(feature = "game_client")]
             if self.game_logic.is_simulating() {
-                self.simulation.sim_worker.as_mut().expect("worker owns the match")
-                    .pending_viewport_size = Some((logical_w, logical_h));
+                self.simulation.pending_viewport_size = Some((logical_w, logical_h));
             }
             self.resize_tactical_camera(logical_w, logical_h);
             self.control.ui_manager.resize(logical_w, logical_h);
@@ -160,9 +159,7 @@ impl CnCGameEngine {
 
     #[cfg(feature = "game_client")]
     pub(super) fn apply_deferred_camera_resize(&mut self) {
-        if let Some((width, height)) = self.simulation.sim_worker.as_mut()
-            .and_then(|worker| worker.pending_viewport_size.take())
-        {
+        if let Some((width, height)) = self.simulation.pending_viewport_size.take() {
             self.resize_tactical_camera(width, height);
         }
     }

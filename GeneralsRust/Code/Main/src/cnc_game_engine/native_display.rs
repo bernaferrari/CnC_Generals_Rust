@@ -226,17 +226,12 @@ impl CnCGameEngine {
         let camera_scroll = self.application.native_display.take_camera_scroll();
         self.application.native_display.check_shell_before_display()?;
         #[cfg(feature = "game_client")]
-        if self
-            .application.native_display
+        if let Some(pending) = self
+            .application
+            .native_display
             .pending
-            .as_ref()
-            .is_some_and(|pending| !pending.step.display_requested())
+            .take_if(|pending| !pending.step.display_requested())
         {
-            let pending = self
-                .application.native_display
-                .pending
-                .take()
-                .expect("checked no-Draw continuation");
             if pending.epoch != self.render.host_direct_visual_world_epoch
                 || pending.client_frame != self.control.game_client.get_frame()
             {

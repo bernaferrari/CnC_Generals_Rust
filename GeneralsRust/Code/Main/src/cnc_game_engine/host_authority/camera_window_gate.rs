@@ -434,7 +434,10 @@ impl CnCGameEngine {
         let terrain_paths = request
             .terrain_owner
             .as_ref()
-            .map(|input| self.terrain_gate_startup_paths(input))
+            .map(|input| {
+                self.terrain_gate_startup_paths(input)
+                    .map(|paths| (input, paths))
+            })
             .transpose()?;
         let report_path = request.report_path.clone();
         // create_new is an exclusive freshness boundary, including PID reuse.
@@ -478,18 +481,8 @@ impl CnCGameEngine {
             let slot = "camera_owner_new";
             let save_path = self.saves.save_file_manager.get_save_path(slot);
             require(!save_path.exists(), "acceptance archive must not preexist")?;
-            let mut terrain_owner = request
-                .terrain_owner
-                .as_ref()
-                .map(|input| {
-                    self.terrain_gate_seed(
-                        input,
-                        &map,
-                        terrain_paths
-                            .clone()
-                            .expect("terrain paths checked before manager swap"),
-                    )
-                })
+            let mut terrain_owner = terrain_paths
+                .map(|(input, paths)| self.terrain_gate_seed(input, &map, paths))
                 .transpose()?;
             let hag_seed = self.camera_gate_seed_hag()?;
             partial_evidence["hag_seed"] = hag_seed.clone();

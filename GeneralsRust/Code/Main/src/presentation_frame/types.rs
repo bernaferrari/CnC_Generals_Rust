@@ -369,7 +369,7 @@ impl RenderCommands {
     /// ControlBar reads the authored set or its script override.
     /// Older frames may have only the override. Empty sets still participate
     /// in multi-selection intersections.
-    pub(super) fn effective_set_name(&self) -> &str {
+    pub(crate) fn effective_set_name(&self) -> &str {
         if self.command_set_name.is_empty() {
             &self.command_set_override
         } else {

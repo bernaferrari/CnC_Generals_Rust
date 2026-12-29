@@ -165,6 +165,9 @@ pub(crate) struct SimulationDriver {
     /// Ordered feedback messages from client/render back to the simulation owner.
     pub(in crate::cnc_game_engine) sim_feedback:
         std::collections::VecDeque<super::tick_meta::SimFeedback>,
+    /// Last logical size requested while the simulation owned the camera.
+    #[cfg(feature = "game_client")]
+    pub(in crate::cnc_game_engine) pending_viewport_size: Option<(u32, u32)>,
     /// Simulation owner during real-time gameplay.
     pub(in crate::cnc_game_engine) sim_worker: Option<super::sim_worker::SimWorker>,
     /// Cached pre-resolved material observations delivered by `SimWorker` for

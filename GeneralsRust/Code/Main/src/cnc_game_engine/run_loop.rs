@@ -293,17 +293,7 @@ impl CnCGameEngine {
         }
 
         let update_started = Instant::now();
-        // Admit the app's presentation control into this specific session.
-        #[cfg(feature = "game_client")]
-        let client_quiet = self
-            .control.game_client
-            .in_game_ui_subsystem()
-            .expect("receiving InGameUI initialized")
-            .is_client_quiet();
-        #[cfg(not(feature = "game_client"))]
-        let client_quiet = false;
-        self.host_game_logic_mut()
-            .set_radar_client_quiet(client_quiet);
+        self.sync_radar_quiet_state()?;
         // C++ GameEngine::update (GameEngine.cpp:732-752):
         // VERIFY_CRC → TheRadar->UPDATE() → TheAudio->UPDATE() →
         // TheGameClient->UPDATE() → propagateMessages → … →
@@ -364,6 +354,22 @@ fn host_object_shroud_to_radar(
 }
 
 impl CnCGameEngine {
+    pub(super) fn sync_radar_quiet_state(&mut self) -> Result<(), String> {
+        // Admit the app's presentation control into this specific session.
+        #[cfg(feature = "game_client")]
+        let client_quiet = self
+            .control
+            .game_client
+            .in_game_ui_subsystem()
+            .ok_or("Radar update requires the receiving InGameUI")?
+            .is_client_quiet();
+        #[cfg(not(feature = "game_client"))]
+        let client_quiet = false;
+        self.host_game_logic_mut()
+            .set_radar_client_quiet(client_quiet);
+        Ok(())
+    }
+
     /// C++ `GameEngine::update` (`GameEngine.cpp:732`) `TheRadar->UPDATE()`.
     pub(super) fn host_update_the_radar(&mut self) {
         #[cfg(feature = "game_client")]

@@ -329,8 +329,6 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     #[cfg(feature = "game_client")]
     spare_visuals: TickVisuals,
     #[cfg(feature = "game_client")]
-    pub(super) pending_viewport_size: Option<(u32, u32)>,
-    #[cfg(feature = "game_client")]
     catch_up_storage: SnapshotStorage,
     in_flight: bool,
     pub(super) completed_ticks: u64,
@@ -830,11 +828,11 @@ impl SimTickAndPublishOutcome {
         self.job.next_tick.map(|at| at - PRESENT_LEAD)
     }
 
-    fn resume(mut self) -> SimTickAndPublishJob {
-        let SimTickStatus::Completed { mut published, .. } = self.status else {
-            unreachable!("only completed ticks have a deadline")
-        };
-        let job = &mut self.job;
+    fn resume(
+        mut job: SimTickAndPublishJob,
+        recorded_effects: RecordedEffectBatch,
+        mut published: Box<PublishedTick>,
+    ) -> SimTickAndPublishJob {
         // The first autonomous step uses the spare. On the second, the
         // immediately preceding tick replaces the prior interpolation source.
         if let Some(retired) = published.predecessor {
@@ -843,7 +841,7 @@ impl SimTickAndPublishOutcome {
         // This completed result was claimed exclusively under the handoff
         // lock. No reader of the displayed or preceding pose is modified.
         job.deferred.retain(
-            self.recorded_effects,
+            recorded_effects,
             published.events,
             Arc::make_mut(&mut published.presentation),
         );
@@ -855,7 +853,7 @@ impl SimTickAndPublishOutcome {
         // 30 fixed steps are exactly one second, even across long stalls.
         job.animation.advance(1);
         job.next_tick = job.next_tick.map(|t| t + job.wall_period);
-        self.job
+        job
     }
 }
 
@@ -897,8 +895,6 @@ impl SimWorker {
             ready,
             #[cfg(feature = "game_client")]
             spare_visuals: TickVisuals::default(),
-            #[cfg(feature = "game_client")]
-            pending_viewport_size: None,
             #[cfg(feature = "game_client")]
             catch_up_storage: SnapshotStorage::default(),
             in_flight: false,
@@ -963,11 +959,27 @@ impl SimWorker {
                                 Err(mpsc::RecvTimeoutError::Timeout) => {
                                     // Claim under the same lock used by the host. Never
                                     // advance a world already handed back for a command.
-                                    let Some(done) = completed.lock().take_for_next_tick() else {
+                                    let mut handoff = completed.lock();
+                                    let Some(done) = handoff.take_for_next_tick() else {
                                         continue;
                                     };
-                                    let SimWorkerOutcome::TickAndPublish(tick) = *done;
-                                    WorkerMsg::TickAndPublish(tick.resume())
+                                    let SimWorkerOutcome::TickAndPublish(
+                                        SimTickAndPublishOutcome {
+                                            job,
+                                            recorded_effects,
+                                            status: SimTickStatus::Completed { published, .. },
+                                        },
+                                    ) = *done
+                                    else {
+                                        handoff.publish(done);
+                                        continue;
+                                    };
+                                    drop(handoff);
+                                    WorkerMsg::TickAndPublish(SimTickAndPublishOutcome::resume(
+                                        job,
+                                        recorded_effects,
+                                        published,
+                                    ))
                                 }
                             },
                             _ => match job_rx.recv() {
@@ -1214,13 +1226,16 @@ impl super::CnCGameEngine {
             return Err("world replaced before the simulation handoff".into());
         }
         self.game_logic.finish_tick(job.host_epoch, game_logic)?;
-        if let Some(access) = job.scene.trees {
+        // Return the other scene loans even when the old terrain disappeared.
+        let terrain_result = job.scene.trees.map(|access| {
             self.render.render_pipeline.native_terrain_mut()
-                .expect("terrain replaced during tick").tree_buffer_mut().stand.finish_tick(access);
-        }
+                .ok_or("Terrain replaced during simulation tick")
+                .map(|terrain| terrain.tree_buffer_mut().stand.finish_tick(access))
+        });
         self.control.game_client.finish_drawable_tick(job.scene.drawables);
         self.render.render_pipeline.finish_draw_tick(job.scene.native_draw_world);
         self.orders.pending_physical_gather_attempts = job.pending_gather_attempts;
+        terrain_result.transpose()?;
         if action == TickReturn::Publish {
             // A pause or speed change can retire the clock while this job
             // is still in flight. Never restore debt from that old clock.
@@ -1275,7 +1290,7 @@ impl super::CnCGameEngine {
                 for (batch, audio) in deferred.effects {
                     if audio.epoch == self.render.host_direct_visual_world_epoch {
                         self.replay_recorded_effects(batch);
-                        self.dispatch_tick_audio(audio);
+                        self.dispatch_presentation_audio(audio.audio)?;
                     }
                 }
                 self.simulation.pending_recorded_effects = Some(outcome.recorded_effects);
@@ -1415,7 +1430,9 @@ impl super::CnCGameEngine {
         self.clear_completed_builder_sites(pres);
         #[cfg(gpui_menu_native)]
         self.observe_modern_damage(pres);
-        self.dispatch_tick_audio(events);
+        if events.epoch == self.render.host_direct_visual_world_epoch {
+            self.dispatch_presentation_audio(events.audio)?;
+        }
 
         #[cfg(feature = "game_client")]
         {
@@ -1438,15 +1455,18 @@ impl super::CnCGameEngine {
         Ok(true)
     }
 
-    fn dispatch_tick_audio(&mut self, batch: TickEventBatch) {
-        if batch.epoch != self.render.host_direct_visual_world_epoch {
-            return;
-        }
+    pub(super) fn dispatch_presentation_audio(
+        &mut self,
+        packet: PreResolvedPresentationAudio,
+    ) -> Result<usize, String> {
         let audio = self
-            .application.subsystem_manager
+            .application
+            .subsystem_manager
             .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
-            .expect("initialized engine audio subsystem");
-        PresentationFrame::dispatch_pre_resolved_audio_events(audio, batch.audio);
+            .ok_or("Cannot dispatch presentation audio without the engine audio subsystem")?;
+        Ok(PresentationFrame::dispatch_pre_resolved_audio_events(
+            audio, packet,
+        ))
     }
 
     pub(in crate::cnc_game_engine) fn sim_tick_due(&mut self, now: crate::platform::MonotonicInstant) -> bool {
@@ -1473,12 +1493,7 @@ impl super::CnCGameEngine {
         // This executor has a fixed deadline already. Running the legacy
         // script limiter here would sleep on the presentation thread.
         self.record_frame_timing(timing);
-        let quiet = self
-            .control.game_client
-            .in_game_ui_subsystem()
-            .expect("receiving InGameUI initialized")
-            .is_client_quiet();
-        self.game_logic.set_radar_client_quiet(quiet);
+        self.sync_radar_quiet_state()?;
         self.host_update_the_radar();
         self.host_update_the_audio();
         if self.prepare_game_tick(dt)?.is_none() || !self.async_full_tick_eligible() {
@@ -1528,9 +1543,6 @@ impl super::CnCGameEngine {
         budget: Option<usize>,
         with_victory: bool,
     ) -> Result<(), String> {
-        if self.simulation.sim_worker.is_none() {
-            self.simulation.sim_worker = Some(SimWorker::spawn()?);
-        }
         #[cfg(gpui_menu_native)]
         self.freeze_build_plan_display();
         let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
@@ -1547,7 +1559,6 @@ impl super::CnCGameEngine {
             || self.camera.zoom_in_held != self.camera.zoom_out_held
             || self.camera.look_at_modes.look_at_host_is_scrolling()
             || self.clock.render_limit.wheel_pending();
-        let pending_feedback: Vec<SimFeedback> = self.simulation.sim_feedback.drain(..).collect();
         let epoch = self.render.host_direct_visual_world_epoch;
         let local_player_id = self.current_player_id;
         let game_paused = self.pause.game_paused;
@@ -1558,7 +1569,6 @@ impl super::CnCGameEngine {
         let application_assets = Arc::clone(&self.application.application_assets);
         let gather_eligible = self.host_physical_gather_evidence_eligible();
         let client_frame = self.control.game_client.get_frame();
-        let pending_gather_attempts = std::mem::take(&mut self.orders.pending_physical_gather_attempts);
         let tracked_carriers = self.orders.physical_gather_carrier_ids.clone();
         let playability = self.host.interactive_playability;
         let cached_particle_grid = self
@@ -1594,7 +1604,13 @@ impl super::CnCGameEngine {
             || self.orders.production_loops.needs_tick()
             || self.orders.squad_care.needs_tick()
             || self.showing_rewind();
-        let worker = self.simulation.sim_worker.as_mut().expect("SimWorker initialized above");
+        let worker = match &mut self.simulation.sim_worker {
+            Some(worker) => worker,
+            slot @ None => slot.insert(SimWorker::spawn()?),
+        };
+        let pending_feedback = self.simulation.sim_feedback.drain(..).collect();
+        let pending_gather_attempts =
+            std::mem::take(&mut self.orders.pending_physical_gather_attempts);
         let storage = [storage, std::mem::take(&mut worker.catch_up_storage)];
         let mut visuals = std::mem::take(&mut worker.spare_visuals);
         // The displayed frame keeps its histories until the publication lands.

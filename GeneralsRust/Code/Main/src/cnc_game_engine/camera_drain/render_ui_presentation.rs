@@ -1,7 +1,7 @@
 use super::*;
 use std::cell::RefCell;
 
-type NameCache<K> = RefCell<HashMap<K, Arc<Vec<String>>>>;
+pub(super) type NameCache<K> = RefCell<HashMap<K, Arc<Vec<String>>>>;
 
 fn cached_names<Q, K>(
     cache: &NameCache<K>,
@@ -432,8 +432,7 @@ impl<'a> DirectDrawableFrame<'a> {
             .simulation
             .last_tick_meta
             .as_deref()
-            .filter(|meta| meta.epoch == host_epoch)
-            .map(|meta| &meta.audio_locality_by_player);
+            .filter(|meta| meta.epoch == host_epoch);
         // Validate every authored association before mutating GameClient.
         for direct in &pres.poses.direct_host_drawables {
             if direct.resident
@@ -448,7 +447,7 @@ impl<'a> DirectDrawableFrame<'a> {
             let player = Self::audio_player(direct);
             audio_locality.entry(player).or_insert_with(|| {
                 meta_locality
-                    .and_then(|map| map.get(&player).copied())
+                    .and_then(|meta| meta.audio_locality(player))
                     .unwrap_or_else(|| {
                         engine
                             .game_logic

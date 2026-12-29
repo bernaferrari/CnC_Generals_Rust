@@ -42,7 +42,8 @@ pub(in crate::cnc_game_engine) struct PublishedTickMeta {
     pub supply_box_value: i32,
     pub object_hotkey_group: FxHashMap<u32, i8>,
     pub beacon_captions: FxHashMap<ObjectId, String>,
-    pub audio_locality_by_player: FxHashMap<i32, AudioSubmissionLocality>,
+    audio_locality_by_player: FxHashMap<i32, AudioSubmissionLocality>,
+    pub default_audio_locality: AudioSubmissionLocality,
     pub letterbox_visibility: Vec<bool>,
     pub letterbox_delivered_synchronously: bool,
     pub radar_terrain_average_z: f32,
@@ -62,11 +63,58 @@ pub(in crate::cnc_game_engine) struct PublishedTickMeta {
 
 #[cfg(feature = "game_client")]
 impl PublishedTickMeta {
+    pub(super) fn audio_locality(&self, player: i32) -> Option<AudioSubmissionLocality> {
+        if player == -1 {
+            Some(self.default_audio_locality)
+        } else {
+            self.audio_locality_by_player.get(&player).copied()
+        }
+    }
+
+    pub(super) fn take_letterbox_output(meta: &mut Arc<Self>) -> (Vec<bool>, bool) {
+        if meta.letterbox_visibility.is_empty() && !meta.letterbox_delivered_synchronously {
+            return (Vec::new(), false);
+        }
+        let meta = Arc::make_mut(meta);
+        (
+            std::mem::take(&mut meta.letterbox_visibility),
+            std::mem::take(&mut meta.letterbox_delivered_synchronously),
+        )
+    }
+
     pub(super) fn has_render_snapshot(&self) -> bool {
         // The grid and waypoint paths are captured together, including
         // for maps with an empty grid and no selected waypoints.
         self.particle_grid.is_some()
     }
+}
+
+/// Draw the lowest numbered control group when an object belongs to several.
+pub(super) fn hotkey_groups(logic: &GameLogic, player_id: u32) -> FxHashMap<u32, i8> {
+    let Some(player) = logic.get_player(player_id) else {
+        return FxHashMap::default();
+    };
+    let squads = &player.hotkey_squads;
+    let capacity = squads.iter().map(Vec::len).sum();
+    let mut groups = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
+    for (group, ids) in (0_i8..).zip(squads) {
+        for id in ids {
+            groups.entry(id.0).or_insert(group);
+        }
+    }
+    groups
+}
+
+pub(super) fn promotion_template(logic: &GameLogic) -> Option<&str> {
+    logic.rules.motion_rules.enhanced().then_some(
+        logic
+            .view
+            .session_view
+            .definitions
+            .rules
+            .animation_name
+            .as_str(),
+    )
 }
 
 /// Standalone metadata capture callable from either the main thread or `SimWorker`.
@@ -97,43 +145,11 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
             .entry(player)
             .or_insert_with(|| logic.receiving_audio_locality_for_player(player));
     }
-    audio_locality_by_player
-        .entry(-1)
-        .or_insert_with(|| logic.receiving_audio_locality_for_player(-1));
-
-    let object_hotkey_group: FxHashMap<u32, i8> = if let Some(hotkey_squads) = logic
-        .get_player(current_player_id)
-        .map(|player| &player.hotkey_squads)
-    {
-        let total_entries: usize = hotkey_squads.iter().map(Vec::len).sum();
-        if total_entries == 0 {
-            FxHashMap::default()
-        } else {
-            let mut map =
-                FxHashMap::with_capacity_and_hasher(total_entries, Default::default());
-            for (group, ids) in hotkey_squads.iter().enumerate() {
-                let g = i8::try_from(group).unwrap_or(-1);
-                if g < 0 {
-                    continue;
-                }
-                for id in ids {
-                    map.entry(id.0).or_insert(g);
-                }
-            }
-            map
-        }
-    } else {
-        FxHashMap::default()
-    };
-
-    let promotion_template = logic.rules.motion_rules.enhanced().then(|| {
-        logic
-            .view.session_view
-            .definitions
-            .rules
-            .animation_name
-            .clone()
-    });
+    let default_audio_locality = audio_locality_by_player
+        .remove(&-1)
+        .unwrap_or_else(|| logic.receiving_audio_locality_for_player(-1));
+    let object_hotkey_group = hotkey_groups(logic, current_player_id);
+    let promotion_template = promotion_template(logic).map(str::to_owned);
 
     #[cfg(feature = "game_client")]
     let time_frozen = super::native_visual_time::simulation_frozen(logic, game_paused);
@@ -183,6 +199,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         object_hotkey_group,
         beacon_captions: logic.mission.beacons.beacon_client.captions_snapshot(),
         audio_locality_by_player,
+        default_audio_locality,
         letterbox_visibility,
         letterbox_delivered_synchronously,
         radar_terrain_average_z,

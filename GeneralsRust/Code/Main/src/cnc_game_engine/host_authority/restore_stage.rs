@@ -285,16 +285,29 @@ impl CnCGameEngine {
         let mut profile = LoadProfile::start();
         // Reject unexplained Core callbacks before invalidating the old UI,
         // replacing its world, or admitting the candidate camera continuation.
-        if let Err(reason) = self.acquire_host_world("install restored world")
+        let admission = self
+            .acquire_host_world("install restored world")
             .and_then(|()| self.transition.rejected_native_worlds.validate_admission())
-        {
-            self.transition.rejected_native_worlds.retain(
-                Some(Box::new(staged.logic)),
-                staged.native_map,
-                reason.clone(),
-            );
-            return Err(HostLoadFailure::Staging(reason));
-        }
+            .and_then(|()| {
+                self.game_logic
+                    .timing
+                    .replay_pending
+                    .recorder_owned()
+                    .owner_inputs()
+                    .cloned()
+                    .ok_or_else(|| "Restore requires receiving Recorder inputs".to_owned())
+            });
+        let mut recorder_inputs = match admission {
+            Ok(inputs) => inputs,
+            Err(reason) => {
+                self.transition.rejected_native_worlds.retain(
+                    Some(Box::new(staged.logic)),
+                    staged.native_map,
+                    reason.clone(),
+                );
+                return Err(HostLoadFailure::Staging(reason));
+            }
+        };
         let StagedRestoreWorld {
             mut native_map,
             mut logic,
@@ -344,13 +357,6 @@ impl CnCGameEngine {
         let control_bar_scheme = receiving_ui.ini.control_bar_scheme_handle().read().clone();
         // Immutable application policy transfers; the old live reader never does.
         // This prepares only the detached candidate and cannot reset the receiver.
-        let mut recorder_inputs = self
-            .game_logic
-            .timing.replay_pending
-            .recorder_owned()
-            .owner_inputs()
-            .expect("receiving native Recorder inputs")
-            .clone();
         recorder_inputs.map = logic.get_current_map_name().to_owned();
         recorder_inputs.seed = logic.timing.logic_base_seed;
         logic.timing.replay_pending.reset_recorder_owned(recorder_inputs);

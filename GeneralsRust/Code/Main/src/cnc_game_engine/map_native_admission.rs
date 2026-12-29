@@ -565,7 +565,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
         let content = world
             .definitions.object_content.receiving_module_content
             .as_mut()
-            .expect("optimized map tree plan came from receiving content");
+            .ok_or("optimized map tree requires receiving module content")?;
         self.view.place_optimized_map_tree(
             &source,
             content.module_factory_mut(),

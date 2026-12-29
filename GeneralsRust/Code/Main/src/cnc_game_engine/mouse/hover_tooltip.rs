@@ -78,14 +78,12 @@ impl CnCGameEngine {
                         == game_engine::common::game_common::Relationship::Allies
             });
             let friendly = allied || !local.is_alive || local.is_observer;
-            let hidden_garrison = player.is_some()
-                && object
-                    .work.building_data
-                    .as_ref()
-                    .is_some_and(|data| data.hide_garrisoned_state)
-                && !allied;
-            let apparent_id = if hidden_garrison {
-                let data = object.work.building_data.as_ref().expect("checked building");
+            let hidden_garrison = object
+                .work
+                .building_data
+                .as_ref()
+                .filter(|data| player.is_some() && data.hide_garrisoned_state && !allied);
+            let apparent_id = if let Some(data) = hidden_garrison {
                 if data.original_team.is_none() {
                     return Err("hidden garrison lacks original owner admission".into());
                 }

@@ -458,29 +458,144 @@ impl GameClient {
         }
     }
 
-    /// Wave 964: presentation selection residual → InGameUI (host empty dual-world).
+    /// Replace the selection when the caller already has an owned list.
     pub fn apply_presentation_selection_residual(
         &mut self,
         units: Vec<crate::gui::ingame_ui::PresentationSelectedUnitResidual>,
     ) {
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            {
-                let guard = ui;
-                guard.set_presentation_selection_residual(units);
-            }
+            ui.set_presentation_selection_residual(units);
         }
     }
 
-    /// Wave 966: stamp presentation unit catalog residual for host select-similar.
+    /// Replace the complete catalog and refresh all associated drawables.
     pub fn apply_presentation_unit_catalog(
         &mut self,
         units: Vec<crate::gui::ingame_ui::PresentationUnitCatalogEntry>,
     ) {
-        // Wave 973: `presentation_translator_residual::set_translator_presentation_residual`
-        // only retains state in `#[cfg(test)]`; under `#[cfg(not(test))]` it allocates and
-        // immediately drops a temporary `Arc<RwLock<_>>`.
         #[cfg(test)]
-        {
+        Self::publish_translator_catalog(
+            self.in_game_ui_subsystem()
+                .map_or("", |ui| ui.presentation_local_team_name()),
+            &units,
+        );
+        Self::stamp_catalog(&mut self.drawables, &units);
+        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+            ui.set_presentation_unit_catalog(units);
+        }
+    }
+
+    /// Reconcile live units in frame order. Each row supplies its health fraction
+    /// only when selected. The writer must set every field and report changes.
+    /// Both lists keep their allocations across ticks, even when indices shift.
+    pub fn sync_presentation_units<T>(
+        &mut self,
+        units: impl IntoIterator<Item = (T, Option<f32>)>,
+        mut write: impl FnMut(&mut crate::gui::ingame_ui::PresentationUnitCatalogEntry, T) -> bool,
+    ) {
+        let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
+            return;
+        };
+        let catalog = &mut ui.presentation_unit_catalog;
+        let selected = &mut ui.presentation_selected;
+        let mut count = 0;
+        let mut selected_count = 0;
+        let mut changed = false;
+        let mut stamp = false;
+        for (unit, selected_health) in units {
+            let inserted = count == catalog.len();
+            if inserted {
+                catalog.push(Default::default());
+            }
+            let entry = &mut catalog[count];
+            let previous_id = entry.object_id;
+            let previous_stamp = (entry.hotkey_group, entry.sold);
+            let updated = write(entry, unit);
+            changed |= inserted || updated;
+
+            // New BasicDrawables already start ungrouped and unsold.
+            let prior = if inserted || entry.object_id != previous_id {
+                (-1, false)
+            } else {
+                previous_stamp
+            };
+            stamp |= prior != (entry.hotkey_group, entry.sold);
+            count += 1;
+
+            if let Some(health_pct) = selected_health {
+                if selected_count == selected.len() {
+                    selected.push(Default::default());
+                }
+                let row = &mut selected[selected_count];
+                row.object_id = entry.object_id;
+                if row.template_name != entry.template_name {
+                    row.template_name.clone_from(&entry.template_name);
+                }
+                if row.team_name != entry.team_name {
+                    row.team_name.clone_from(&entry.team_name);
+                }
+                if !std::sync::Arc::ptr_eq(&row.kind_names, &entry.kind_names) {
+                    row.kind_names.clone_from(&entry.kind_names);
+                }
+                row.position = entry.position;
+                row.health_pct = health_pct;
+                row.destroyed = entry.destroyed;
+                row.sold = entry.sold;
+                row.unselectable = entry.unselectable;
+                row.masked = entry.masked;
+                row.effectively_stealthed = entry.effectively_stealthed;
+                selected_count += 1;
+            }
+        }
+        selected.truncate(selected_count);
+        if changed || count != catalog.len() {
+            catalog.truncate(count);
+            #[cfg(test)]
+            Self::publish_translator_catalog(&ui.presentation_local_team_name, catalog);
+            if stamp {
+                Self::stamp_catalog(&mut self.drawables, catalog);
+            }
+        }
+    }
+
+    fn stamp_catalog(
+        drawables: &mut NativeDrawableWorld,
+        catalog: &[crate::gui::ingame_ui::PresentationUnitCatalogEntry],
+    ) {
+        for unit in catalog {
+            if let Some(id) = drawables.drawable_object_map.get(&unit.object_id).copied()
+                && let Some(drawable) = drawables.drawable_map.get_mut(&id)
+                && let Some(basic) = drawable
+                    .as_any_mut()
+                    .downcast_mut::<crate::drawable::drawable::BasicDrawable>()
+            {
+                basic.set_presentation_hotkey_group(unit.hotkey_group);
+                basic.set_presentation_sold(unit.sold);
+            }
+        }
+    }
+
+    /// Stamp the local team used for ownership queries.
+    pub fn apply_presentation_local_team_name(&mut self, team_name: impl Into<String>) {
+        let team_name = team_name.into();
+        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+            ui.set_presentation_local_team_name(team_name);
+            #[cfg(test)]
+            Self::publish_translator_catalog(
+                ui.presentation_local_team_name(),
+                ui.presentation_unit_catalog(),
+            );
+        } else {
+            #[cfg(test)]
+            Self::publish_translator_catalog(&team_name, &[]);
+        }
+    }
+
+    #[cfg(test)]
+    fn publish_translator_catalog(
+        team_name: &str,
+        units: &[crate::gui::ingame_ui::PresentationUnitCatalogEntry],
+    ) {
             let translator_catalog: Vec<
                 crate::presentation_translator_residual::TranslatorCatalogEntry,
             > = units
@@ -529,239 +644,10 @@ impl GameClient {
                     },
                 )
                 .collect();
-            let local_team = if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-                ui.presentation_local_team_name().to_string()
-            } else {
-                String::new()
-            };
-            crate::presentation_translator_residual::set_translator_presentation_residual(
-                local_team,
-                translator_catalog,
-            );
-        }
-
-        // Wave 1055: stamp control-group residual onto drawable presentation shell.
-        for u in &units {
-            if let Some(did) = self
-                .drawables
-                .drawable_object_map
-                .get(&u.object_id)
-                .copied()
-            {
-                if let Some(drawable) = self.drawables.drawable_map.get_mut(&did) {
-                    if let Some(basic) = drawable
-                        .as_any_mut()
-                        .downcast_mut::<crate::drawable::drawable::BasicDrawable>()
-                    {
-                        basic.set_presentation_hotkey_group(u.hotkey_group);
-                        basic.set_presentation_sold(u.sold);
-                    }
-                }
-            }
-        }
-
-        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            {
-                let guard = ui;
-                guard.set_presentation_unit_catalog(units);
-            }
-        }
-    }
-
-    /// Mutable catalog access for the host shell's in-place per-tick sync.
-    pub fn presentation_unit_catalog_entries_mut(
-        &mut self,
-    ) -> Option<&mut Vec<crate::gui::ingame_ui::PresentationUnitCatalogEntry>> {
-        self.subsystem_manager
-            .in_game_ui
-            .as_mut()
-            .map(|ui| ui.presentation_unit_catalog_mut())
-    }
-
-    /// Post-sync half of `apply_presentation_unit_catalog` for the in-place
-    /// path: stamp hotkey/sold residuals onto drawables and refresh the
-    /// test-only translator residual from the now-current catalog. Must run
-    /// exactly when the in-place pass changed any entry, mirroring the
-    /// rebuild path's side effects one-for-one.
-    pub fn finish_presentation_unit_catalog_sync(&mut self, stamp_drawables: bool) {
-        #[cfg(test)]
-        {
-            let units = self
-                .subsystem_manager
-                .in_game_ui
-                .as_ref()
-                .map(|ui| ui.presentation_unit_catalog())
-                .unwrap_or(&[]);
-            let translator_catalog: Vec<
-                crate::presentation_translator_residual::TranslatorCatalogEntry,
-            > = units
-                .iter()
-                .map(
-                    |u| crate::presentation_translator_residual::TranslatorCatalogEntry {
-                        object_id: u.object_id,
-                        template_name: u.template_name.clone(),
-                        team_name: u.team_name.clone(),
-                        selectable: u.selectable,
-                        kind_names: u.kind_names.clone(),
-                        special_power_ready: u.special_power_ready,
-                        special_power_module_states: u.special_power_module_states.clone(),
-                        position: u.position,
-                        orientation: u.orientation,
-                        disabled: u.disabled,
-                        under_construction: u.under_construction,
-                        construction_percent: u.construction_percent,
-                        max_garrison: u.max_garrison,
-                        occupant_count: u.occupant_count,
-                        rappeller_count: u.rappeller_count,
-                        ocl_timer_seconds: u.ocl_timer_seconds,
-                        sold: u.sold,
-                        script_unsellable: u.script_unsellable,
-                        unselectable: u.unselectable,
-                        destroyed: u.destroyed,
-                        masked: u.masked,
-                        effectively_stealthed: u.effectively_stealthed,
-                        disguised: u.disguised,
-                        disguise_as_template: u.disguise_as_template.clone(),
-                        disguise_as_team: u.disguise_as_team.clone(),
-                        airborne_target: u.airborne_target,
-                        shroud_status: u.shroud_status as u8,
-                        slaver_object_id: u.slaver_object_id,
-                        health_current: u.health_current,
-                        health_maximum: u.health_maximum,
-                        veterancy_overlay: u.veterancy_overlay.clone(),
-                        production_progress: u.production_progress,
-                        production_template: u.production_template.clone(),
-                        production_paused: u.production_paused,
-                        command_set_name: u.command_set_name.clone(),
-                        hotkey_group: u.hotkey_group,
-                        caption: u.caption.clone(),
-                    },
-                )
-                .collect();
-            let local_team = self
-                .subsystem_manager
-                .in_game_ui
-                .as_ref()
-                .map(|ui| ui.presentation_local_team_name().to_string())
-                .unwrap_or_default();
-            crate::presentation_translator_residual::set_translator_presentation_residual(
-                local_team,
-                translator_catalog,
-            );
-        }
-
-        // Wave 1055: stamp control-group residual onto drawable presentation shell.
-        let catalog: &[_] = self
-            .subsystem_manager
-            .in_game_ui
-            .as_ref()
-            .map(|ui| ui.presentation_unit_catalog())
-            .unwrap_or(&[]);
-        // Collect the stamps first: catalog lives inside the UI subsystem
-        // while the drawables borrow is exclusive. `BasicDrawable` starts at
-        // hotkey -1 / sold false, so unchanged entries stamp back the values
-        // already present; the caller gates this loop to observable changes.
-        let stamps: Vec<(u32, i8, bool)> = if !stamp_drawables {
-            Vec::new()
-        } else {
-            catalog
-            .iter()
-            .map(|u| (u.object_id, u.hotkey_group, u.sold))
-            .collect()
-        };
-        for (object_id, hotkey_group, sold) in stamps {
-            if let Some(did) = self
-                .drawables
-                .drawable_object_map
-                .get(&object_id)
-                .copied()
-            {
-                if let Some(drawable) = self.drawables.drawable_map.get_mut(&did) {
-                    if let Some(basic) = drawable
-                        .as_any_mut()
-                        .downcast_mut::<crate::drawable::drawable::BasicDrawable>()
-                    {
-                        basic.set_presentation_hotkey_group(hotkey_group);
-                        basic.set_presentation_sold(sold);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Wave 968: stamp local player team residual for host ownership queries.
-    pub fn apply_presentation_local_team_name(&mut self, team_name: impl Into<String>) {
-        let team_name = team_name.into();
-        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            #[cfg(test)]
-            {
-                let guard = ui;
-                guard.set_presentation_local_team_name(team_name.clone());
-                // Wave 973: refresh translator residual local team, keep catalog.
-                let catalog: Vec<_> = guard
-                    .presentation_unit_catalog()
-                    .iter()
-                    .map(
-                        |u| crate::presentation_translator_residual::TranslatorCatalogEntry {
-                            object_id: u.object_id,
-                            template_name: u.template_name.clone(),
-                            team_name: u.team_name.clone(),
-                            selectable: u.selectable,
-                            kind_names: u.kind_names.clone(),
-                            special_power_ready: u.special_power_ready,
-                            special_power_module_states: u.special_power_module_states.clone(),
-                            position: u.position,
-                            orientation: u.orientation,
-                            disabled: u.disabled,
-                            under_construction: u.under_construction,
-                            construction_percent: u.construction_percent,
-                            max_garrison: u.max_garrison,
-                            occupant_count: u.occupant_count,
-                            rappeller_count: u.rappeller_count,
-                            ocl_timer_seconds: u.ocl_timer_seconds,
-                            sold: u.sold,
-                            script_unsellable: u.script_unsellable,
-                            unselectable: u.unselectable,
-                            destroyed: u.destroyed,
-                            masked: u.masked,
-                            effectively_stealthed: u.effectively_stealthed,
-                            // Wave 1041: disguise residual.
-                            disguised: u.disguised,
-                            disguise_as_template: u.disguise_as_template.clone(),
-                            disguise_as_team: u.disguise_as_team.clone(),
-                            airborne_target: u.airborne_target,
-                            shroud_status: u.shroud_status as u8,
-                            slaver_object_id: u.slaver_object_id,
-                            health_current: u.health_current,
-                            health_maximum: u.health_maximum,
-                            veterancy_overlay: u.veterancy_overlay.clone(),
-                            production_progress: u.production_progress,
-                            production_template: u.production_template.clone(),
-                            production_paused: u.production_paused,
-                            command_set_name: u.command_set_name.clone(),
-                            // Wave 1055: hotkey group residual.
-                            hotkey_group: u.hotkey_group,
-                            caption: u.caption.clone(),
-                        },
-                    )
-                    .collect();
-                crate::presentation_translator_residual::set_translator_presentation_residual(
-                    team_name, catalog,
-                );
-            }
-            #[cfg(not(test))]
-            {
-                ui.set_presentation_local_team_name(team_name);
-            }
-        } else {
-            #[cfg(test)]
-            crate::presentation_translator_residual::set_translator_presentation_residual(
-                team_name,
-                Vec::new(),
-            );
-            #[cfg(not(test))]
-            let _ = team_name;
-        }
+        crate::presentation_translator_residual::set_translator_presentation_residual(
+            team_name.to_owned(),
+            translator_catalog,
+        );
     }
 
     /// C++ HintSpy.cpp:26-35 — live host has no MessageStream mouseover

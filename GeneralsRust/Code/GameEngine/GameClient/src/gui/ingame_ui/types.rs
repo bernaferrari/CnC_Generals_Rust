@@ -916,7 +916,7 @@ pub struct WorldAnimationData {
 
 /// Main in-game UI manager
 /// Wave 964: presentation-owned selection residual for host path (no OBJECT_REGISTRY).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PresentationSelectedUnitResidual {
     pub object_id: u32,
     pub template_name: String,
@@ -934,7 +934,7 @@ pub struct PresentationSelectedUnitResidual {
 }
 
 /// Wave 966: presentation unit catalog residual for host select-similar / matching.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PresentationUnitCatalogEntry {
     pub object_id: u32,
     pub template_name: String,
