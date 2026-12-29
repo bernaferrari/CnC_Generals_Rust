@@ -49,6 +49,15 @@ impl Judge {
         seed: u64,
         replay: Option<&mut crate::replay::Replay>,
     ) -> Result<evaluation::Report, String> {
+        // Older adapters treat all unknown class IDs as infantry.
+        if scene
+            .agents
+            .iter()
+            .any(|a| matches!(a.kind, crate::Kind::LightTank | crate::Kind::HeavyTank))
+            && !matches!(self.0.get_export("armor_v1"), Some(wasmtime::ExternType::Func(f)) if f.params().len() == 0 && f.results().len() == 0)
+        {
+            return Err("mixed armor requires the armor_v1 export. Rebuild this solver with the current adapter.".into());
+        }
         let mut resources = Resources::default();
         let mut report = evaluation::try_run(scene, seed, self.planner(&mut resources), replay)?;
         report.resources = resources;
@@ -216,6 +225,20 @@ mod tests {
         let engine = Judge::compile(&bytes)?;
         let scene = scenarios::build("open", 0).unwrap();
         engine.run(&scene, 0, None).map(|_| ())
+    }
+
+    #[test]
+    fn armor_requires_explicit_support_for_the_new_classes() {
+        let mut scene = scenarios::build("open", 0).unwrap();
+        scene.agents[0].kind = crate::Kind::HeavyTank;
+        for module in [
+            "(module)",
+            r#"(module (func (export "armor_v1") (param i32)))"#,
+        ] {
+            let judge = Judge::compile(&wat::parse_str(module).unwrap()).unwrap();
+            let err = judge.run(&scene, 0, None).err().unwrap();
+            assert!(err.contains("armor_v1"), "{err}");
+        }
     }
 
     #[test]

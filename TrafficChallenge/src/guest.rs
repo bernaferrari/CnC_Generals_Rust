@@ -7,6 +7,10 @@ use crate::hybrid::Solver;
 use crate::solver::Solver;
 use crate::{Agent, Command, Grid, wire};
 
+// Capability marker for ABI 4 solvers that understand tracked classes 3 and 4.
+#[unsafe(no_mangle)]
+pub extern "C" fn armor_v1() {}
+
 struct Guest {
     io: Vec<u8>,
     grid: Grid,

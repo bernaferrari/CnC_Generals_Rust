@@ -81,9 +81,17 @@ fn bystanders_do_not_inflate_the_arrival_count() {
 
 #[test]
 fn starts_and_reserved_posts_fit_every_layout_and_orientation() {
-    for name in scenarios::all().chain(scenarios::TACTICS.iter().copied()) {
+    for name in scenarios::all()
+        .chain(scenarios::TACTICS.iter().copied())
+        .chain(scenarios::ARMOR.iter().copied())
+    {
         for seed in 0..24 {
             let mut s = scenarios::build(name, seed).unwrap();
+            let max_diameter = s
+                .agents
+                .iter()
+                .map(|a| 2. * s.grid.half(a.kind).length())
+                .fold(0., f32::max);
             for phase in ["start", "post"] {
                 for (i, a) in s.agents.iter().enumerate() {
                     assert!(
@@ -91,7 +99,7 @@ fn starts_and_reserved_posts_fit_every_layout_and_orientation() {
                         "{name} {seed} {phase} {i} hits terrain"
                     );
                     for b in &s.agents[..i] {
-                        if a.pos.distance_squared(b.pos) < 40. * 40. {
+                        if a.pos.distance_squared(b.pos) < max_diameter * max_diameter {
                             assert!(
                                 overlap(&s.grid, a, b) < 0.01,
                                 "{name} {seed} {phase} {i} overlaps"
@@ -169,7 +177,10 @@ fn new_orders_are_visible_on_the_exact_tick_and_final_posts_determine_credit() {
 
 #[test]
 fn permutation_changes_only_actor_order() {
-    for name in scenarios::all().chain(scenarios::TACTICS.iter().copied()) {
+    for name in scenarios::all()
+        .chain(scenarios::TACTICS.iter().copied())
+        .chain(scenarios::ARMOR.iter().copied())
+    {
         let mut a = scenarios::build_ordered(name, 137, 0).unwrap();
         let mut b = scenarios::build_ordered(name, 137, 1).unwrap();
         assert!(a.agents.iter().zip(&b.agents).any(|(a, b)| a.pos != b.pos));
@@ -190,6 +201,7 @@ fn terrain_connects_every_start_and_destination_with_clearance() {
     use std::collections::VecDeque;
     for name in scenarios::all()
         .chain(scenarios::TACTICS.iter().copied())
+        .chain(scenarios::ARMOR.iter().copied())
         .chain(["stress"])
     {
         for seed in (0..32u64).map(|i| i.wrapping_mul(0x9e3779b97f4a7c15)) {

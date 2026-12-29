@@ -453,7 +453,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "demo")]
     #[test]
     fn tank_classes_share_track_rules_but_have_distinct_driving_limits() {
         let mut grid = Grid::new(100, 100, 10.);
@@ -508,44 +507,32 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "demo")]
     #[test]
-    fn mixed_armor_posts_fit_and_the_shortcut_excludes_heavies() {
-        let scene = crate::scenarios::mixed_armor();
-        let grid = &scene.grid;
-        let mut actors = scene.agents;
-        for goals in [false, true] {
-            for (i, a) in actors.iter_mut().enumerate() {
-                if goals {
-                    a.pos = a.goal.unwrap();
-                }
-                assert!(!hits_wall(grid, a), "unit {i} in wall");
-            }
-            for (i, a) in actors.iter().enumerate() {
-                for b in &actors[..i] {
-                    assert_eq!(overlap(grid, a, b), 0.);
-                }
+    fn swept_clearance_depends_on_vehicle_width() {
+        let mut grid = Grid::new(75, 40, 10.);
+        for y in 0..40 {
+            if !(9..11).contains(&y) && !(25..29).contains(&y) {
+                grid.block(29, y);
             }
         }
-
         let crosses = |kind, y| {
-            let mut tank = agent(kind, 350., y);
-            for _ in 0..7 * crate::HZ {
+            let mut tank = agent(kind, 210., y);
+            for _ in 0..5 * crate::HZ {
                 drive(
-                    grid,
+                    &grid,
                     &mut tank,
                     Command {
                         velocity: Vec2::X * 100.,
                         reverse: false,
                     },
                 );
-                assert!(!hits_wall(grid, &tank));
+                assert!(!hits_wall(&grid, &tank));
             }
-            tank.pos.x - grid.half(kind).x > 470.
+            tank.pos.x - grid.half(kind).x > 300.
         };
-        assert!(crosses(Kind::LightTank, 150.));
-        assert!(!crosses(Kind::HeavyTank, 150.));
-        assert!(crosses(Kind::HeavyTank, 345.));
+        assert!(crosses(Kind::LightTank, 100.));
+        assert!(!crosses(Kind::HeavyTank, 100.));
+        assert!(crosses(Kind::HeavyTank, 270.));
     }
 
     #[test]

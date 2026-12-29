@@ -5,7 +5,14 @@ import { Tooltip } from "@/components/ui/tooltip"
 import { SpeedSelect } from "./Selectors"
 import { cn } from "@/lib/utils"
 
-export type Stats = { tick: number; end: number; hz: number; settled: number; stuck: number }
+export type Stats = {
+  tick: number
+  end: number
+  hz: number
+  settled: number
+  stuck: number
+  waiting: ReadonlySet<number>
+}
 export type Preferences = { speed: number; playing: boolean | null }
 
 function clock(ticks: number, hz: number) {

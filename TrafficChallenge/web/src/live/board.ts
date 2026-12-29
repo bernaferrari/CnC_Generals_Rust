@@ -78,6 +78,7 @@ export function board(canvas: HTMLCanvasElement, w: World) {
     for (let i = 0; i < w.units.length; i++) {
       const a = w.units[i],
         color = colors[a.group]
+      if (a.status === 3) continue
       const selected = a.group === group
       c.strokeStyle = color
       c.lineWidth = selected ? 1.8 : 1.1
@@ -103,6 +104,7 @@ export function board(canvas: HTMLCanvasElement, w: World) {
       c.translate(a.x, a.y)
       c.rotate(a.angle)
       const color = colors[a.group]
+      if (a.status === 3) c.globalAlpha = 0.6
       if (a.status === 2) {
         c.strokeStyle = "#ff485c"
         c.lineWidth = 2.6

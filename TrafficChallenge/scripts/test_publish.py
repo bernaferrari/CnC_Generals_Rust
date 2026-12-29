@@ -122,9 +122,10 @@ class PracticeCheckout(unittest.TestCase):
                 self.assertNotIn(private, files)
             self.assertFalse(any(name.startswith(("src/hybrid/", "src/scenarios/battlefield/",
                                                  "runs/", "web/")) for name in files))
+            self.assertNotIn("regroup", (practice / "src/evaluation/demo.rs").read_text())
             for name in ("baselines", "hybrid"):
                 self.assertTrue((practice / f"src/{name}.rs").read_text().startswith("compile_error!"))
-            for name in ("field", "tactics", "battlefield", "logistics", "workloads"):
+            for name in ("field", "tactics", "battlefield", "logistics", "workloads", "armor"):
                 path = f"src/scenarios/{name}.rs"
                 self.assertIn(path, files)
                 self.assertIn("= &[]", (practice / path).read_text())

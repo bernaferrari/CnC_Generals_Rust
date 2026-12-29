@@ -61,11 +61,13 @@ function Match({
             game.current = session(canvas.current!, world, (tick, end) => {
               let settled = 0,
                 stuck = 0
+              const waiting = new Set<number>()
               for (const a of world.units) {
                 if (a.status === 1) settled++
                 if (a.status === 2) stuck++
+                if (a.status === 3) waiting.add(a.group)
               }
-              setStats({ tick, end, hz: world.hz, settled, stuck })
+              setStats({ tick, end, hz: world.hz, settled, stuck, waiting })
             })
             game.current.speed(initial.speed)
             const autoplay =
@@ -172,6 +174,9 @@ function Match({
         <Squads
           groups={groups}
           selected={group}
+          waiting={stats?.waiting}
+          reverse={(id, enabled) => game.current?.reverse(id, enabled)}
+          finished={finished}
           choose={(id) => {
             setGroup(id)
             game.current?.select(id)
@@ -217,10 +222,8 @@ export function Playground() {
               LIVE WASM
             </Badge>
           </div>
-          <p className="text-muted-foreground mt-2 text-sm">
-            {course === mixedArmor
-              ? "Try the upper gap with light tanks. Heavy tanks need the wider road."
-              : "Switch course or planner to start a new unranked run."}
+          <p className="text-muted-foreground mt-2 max-w-xl text-sm">
+            {courses[course].hint ?? "Switch course or planner to start a new unranked run."}
           </p>
         </div>
         <div className="grid w-full grid-cols-[1.13fr_1fr] gap-2 sm:w-96 sm:gap-3">

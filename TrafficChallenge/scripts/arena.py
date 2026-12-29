@@ -49,6 +49,7 @@ def make_blind(snapshot):
     for name in ("baselines", "hybrid"):
         replace(f"src/{name}.rs", 'compile_error!("Reference solvers are withheld in a blind checkout.");\n')
     shutil.rmtree(snapshot / "src/hybrid")
+    replace("src/evaluation/demo.rs", "// Interactive courses are withheld in blind practice.\n")
     replace("src/scenarios/tactics.rs", """use super::*;
 pub const NAMES: &[&str] = &[];
 
@@ -67,7 +68,7 @@ pub(super) fn build_field(_: &str, _: &mut generated::Layout) -> Option<Scene> {
 """)
     shutil.rmtree(snapshot / "src/scenarios/battlefield", ignore_errors=True)
     for module, names in (("battlefield", ("NAMES", "DYNAMICS")), ("logistics", ("LOGISTICS", "GROUPS")),
-                          ("workloads", ("SCALE", "ENDURANCE"))):
+                          ("workloads", ("SCALE", "ENDURANCE")), ("armor", ("NAMES",))):
         constants = "".join(f"pub const {n}: &[&str] = &[];\n" for n in names)
         replace(f"src/scenarios/{module}.rs", "use super::*;\n" + constants + """
 pub(super) fn build(_: &str, _: &mut generated::Layout) -> Option<Scene> {

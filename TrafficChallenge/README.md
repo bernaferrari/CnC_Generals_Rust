@@ -16,7 +16,9 @@ Start with **Mixed armor**. Six light tanks (22×14, 68 units/s) catch a column 
 
 Select a numbered squad and click or tap to translate its formation. The whole formation must fit on clear ground. On a focused map, use arrows to aim, Enter to issue the order and Space to pause. A new order gives you another full course interval. Switching planners or courses resets the simulation. The clock pauses offscreen.
 
-Playground includes five public seed-zero layouts and the demo-only Mixed armor course. These runs are unranked. The browser also runs the physics in Wasm, while the official judge runs physics natively. Small numerical differences can change crowd outcomes. Use the judge for competition and the replay lab for exact recorded results.
+Playground includes five standard courses and all five armor courses at seed zero. Try **Back out** with Direct and switch on **Reverse squad 1** to free the heavy tanks. The switch changes the gear for the selected squad. The planner keeps steering. A new map order replaces that squad’s pending orders. Restart restores the original orders and gears.
+
+Browser runs are unranked. The browser also runs the physics in Wasm, while the official judge runs physics natively. Small numerical differences can change crowd outcomes. Use the judge for competition and the replay lab for exact recorded results.
 
 ## See a run
 
@@ -54,6 +56,7 @@ On this layout the starter drives into the dividers. The hybrid planner traces e
 |---|---|---|
 | `--suite quick` | 6 cases | Open ground, gate, intersection, dispatch, collapse and warehouse |
 | `--suite standard` or omit | 30 courses × 2 seeds × 2 actor orders | Main score over 120 cases per solver |
+| `--suite armor` | 5 courses | Different hull sizes, passing, reversing, regrouping and yielding |
 | `--suite tactics` | 5 courses | Live formation orders and changes of direction, scored separately |
 | `--suite control` | 6 courses | Order interruptions, rapid clicks, yielding, kiting, formation changes and fallback |
 | `--suite dynamics` | 5 courses | Artillery, reinforcements, wrecks, production and changing grip |
@@ -150,6 +153,26 @@ For outside submissions accept **compiled .wasm only**. Run the [isolated judge]
 | motorpool | 48 | Deploy from three yards through offset gates of varying width |
 
 These are synthetic situations. Exposure costs points, and all units keep moving under the same collision rules. There is no simulated weapon fire. Inspect `airdrop` and `crossfire` replays for the pickup circle and exposure overlay.
+
+### Armor
+
+This suite has its own score. The 30 standard courses and their weights stay unchanged. Rebuild older modules to include the [armor class support marker](PROTOCOL.md#wasm-interface-for-other-languages). The referee uses the same motion, collision and control penalties as standard runs.
+
+| Course | Movers | What to watch |
+|---|---:|---|
+| mixed-armor | 16 | Light tanks can take a 20-unit shortcut. Heavy tanks must share the wider crossing. |
+| passing | 15 | Priority scouts catch a slow column. Pass in the parallel lane and merge against oncoming traffic. |
+| backout | 9 | Three heavy tanks face into bays too narrow to turn around. Scouts cross behind them. |
+| regroup | 16 | A split platoon receives intermediate posts for 16 seconds. Earn order credit before the next push. |
+| right-of-way | 19 | Heavy reinforcements receive priority orders after four to six seconds. Limit their delay without stranding either column. |
+
+```sh
+python3 scripts/bench.py build runs/entry.wasm
+python3 scripts/bench.py judge runs/entry.wasm --suite armor --repeat 2 --out runs/armor.json
+cargo run --release --locked -- backout --replay runs/backout.html
+```
+
+To compare planners across layouts, add a seed pack with several orders as described under **Pick a workload**. Blind practice copies include the class definitions and guest adapter. The organizer retains these courses.
 
 ### Tactical orders
 

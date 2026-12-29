@@ -10,7 +10,7 @@ for (const [course, { id, count }] of courses.entries()) {
       assert.equal(world.hz, 30)
       assert.equal(world.units.length, count)
       assert.equal(world.walls.length, world.cols * world.rows)
-      if (id === "armor") {
+      if (id === "mixed-armor") {
         assert.deepEqual(
           world.groups.map(({ kind, length, width, speed }) => [kind, length, width, speed]),
           [
@@ -20,6 +20,7 @@ for (const [course, { id, count }] of courses.entries()) {
           ],
         )
       }
+      if (id === "right-of-way") assert.equal(world.units.filter((a) => a.status === 3).length, 3)
       const start = structuredClone(world.units)
       assert.equal(world.advance(0), 0)
       assert.deepEqual(world.units, start)
@@ -38,6 +39,7 @@ for (const [course, { id, count }] of courses.entries()) {
         )
         assert.ok([0, 1, 2].includes(a.status))
       }
+      if (id === "regroup") assert.equal(world.units[0].gx - start[0].gx, 367)
       if (id === "gate") {
         assert.equal(world.order(0, 380, 215), false)
         assert.equal(world.order(0, 140, 120), true)
@@ -49,5 +51,17 @@ for (const [course, { id, count }] of courses.entries()) {
       world.close()
     }
   }
+}
+// The player can rescue a trapped column without changing the planner.
+const rescue = await open(
+  courses.findIndex((c) => c.id === "backout"),
+  3,
+)
+try {
+  rescue.reverse(0, true)
+  for (let t = 0; t < rescue.duration; t += 8) rescue.advance(Math.min(8, rescue.duration - t))
+  assert.ok(rescue.units.every((a) => a.status === 1))
+} finally {
+  rescue.close()
 }
 console.log(`Playground verified all ${courses.length * 4} course and planner combinations`)

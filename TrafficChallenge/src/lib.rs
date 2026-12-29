@@ -74,10 +74,8 @@ pub enum Kind {
     Tank = 0,
     Car = 1,
     Infantry = 2,
-    // Fixed playground profiles. ABI 4 and imported traces have three slots.
-    #[cfg(feature = "demo")]
+    // Fixed armor profiles. ABI 4 and imported traces have three slots.
     LightTank = 3,
-    #[cfg(feature = "demo")]
     HeavyTank = 4,
 }
 
@@ -87,9 +85,7 @@ impl Kind {
             Self::Tank => (32., 20., 48., 55., 1.65),
             Self::Car => (24., 16., 72., 95., 2.4),
             Self::Infantry => (5., 5., 38., 160., 7.),
-            #[cfg(feature = "demo")]
             Self::LightTank => (22., 14., 68., 88., 2.45),
-            #[cfg(feature = "demo")]
             Self::HeavyTank => (44., 28., 30., 32., 1.05),
         };
         Profile {

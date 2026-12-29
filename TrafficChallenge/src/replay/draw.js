@@ -69,7 +69,7 @@ function heatSamples(pane, layer) {
         if (!goal || Math.hypot(goal[0]-x, goal[1]-y) <= (scene.rules.rally_radius ?? tolerance)) continue;
         // 10% of the speed limit, with positions quantized in tenths.
         const local=ground.cells[Math.floor(y/grid.cell)*grid.width+Math.floor(x/grid.cell)];
-        const pace=local==="Mud" ? {Infantry:.85,Car:.38,Tank:.68}[agents[id].kind] : 1;
+        const pace=local==="Mud" ? {Infantry:.85,Car:.38,Tank:.68,LightTank:.68,HeavyTank:.68}[agents[id].kind] : 1;
         if (Math.hypot(poses[k]-prev.poses[k],poses[k+1]-prev.poses[k+1])>=dt*speed*pace) continue;
       }
       const pixel=Math.floor(y/grid.cell)*grid.width+Math.floor(x/grid.cell);

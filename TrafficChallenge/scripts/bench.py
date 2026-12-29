@@ -192,13 +192,13 @@ def course_names(binary, scene):
     def names(suite):
         return subprocess.check_output([binary, "--list", suite], text=True, timeout=20).splitlines()
     suites = ("all", "quick", "field", "tactics", "extreme", "groups", "control",
-              "dynamics", "battlefield", "logistics", "scale", "endurance")
+              "dynamics", "battlefield", "logistics", "scale", "endurance", "armor")
     if scene in suites:
         selected = names(scene)
         if not selected or len(set(selected)) != len(selected):
             raise ValueError("invalid course manifest")
         return selected
-    if not any(scene in names(s) for s in ("all", "extras", "tactics", "battlefield", "groups", "logistics", "scale", "endurance")):
+    if not any(scene in names(s) for s in ("all", "extras", "tactics", "battlefield", "groups", "logistics", "scale", "endurance", "armor")):
         raise ValueError("unknown scene")
     return [scene]
 
@@ -292,7 +292,7 @@ def main():
     judge.add_argument("--pack", type=Path)
     judge.add_argument("--repeat", type=int, default=1)
     judge.add_argument("--scene", "--suite", default="all",
-                       help="quick, field, tactics, all (standard), control, dynamics, battlefield, groups, logistics, scale, endurance, extreme or course")
+                       help="quick, field, tactics, armor, all (standard), control, dynamics, battlefield, groups, logistics, scale, endurance, extreme or course")
     judge.add_argument("--binary", type=Path, help="use a trusted prebuilt judge without Cargo")
     judge.add_argument("--fixed-binary", action="store_true",
                        help="use --binary in place on a read-only filesystem")

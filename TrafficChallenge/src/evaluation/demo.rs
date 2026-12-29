@@ -1,16 +1,13 @@
-//! Interactive, unranked runs on static courses. The same planners, collision
+//! Interactive, unranked runs on courses with fixed terrain. The same planners, collision
 //! solver and per-unit referee tracks run inside one browser Wasm instance.
 use super::*;
 use crate::{baselines, hybrid, scenarios, solver};
 
-const COURSES: [&str; 6] = [
-    "gate",
-    "intersection",
-    "bypass",
-    "evacuation",
-    "open",
-    "armor",
-];
+const CLASSIC: &[&str] = &["gate", "intersection", "bypass", "evacuation", "open"];
+
+fn courses() -> impl Iterator<Item = &'static str> {
+    CLASSIC.iter().chain(scenarios::ARMOR).copied()
+}
 
 enum Planner {
     Starter(Box<solver::Solver>),
@@ -30,7 +27,7 @@ impl Planner {
 
 struct Demo {
     scene: Scene,
-    actors: Vec<Agent>,
+    world: Schedule,
     tracks: Vec<Track>,
     commands: Vec<Command>,
     planner: Planner,
@@ -41,10 +38,9 @@ struct Demo {
 
 impl Demo {
     fn new(course: usize, policy: u32) -> Option<Self> {
-        let scene = match *COURSES.get(course)? {
-            "armor" => scenarios::mixed_armor(),
-            name => scenarios::build(name, 0)?,
-        };
+        let scene = scenarios::build(courses().nth(course)?, 0)?;
+        let mut world = Schedule::new(&scene);
+        world.advance(&scene, 0);
         let planner = match policy {
             0 => Planner::Starter(Box::default()),
             1 => Planner::Hybrid(Box::default()),
@@ -52,7 +48,7 @@ impl Demo {
             _ => return None,
         };
         Some(Self {
-            actors: scene.agents.clone(),
+            world,
             tracks: scene.agents.iter().map(Track::new).collect(),
             commands: vec![Command::default(); scene.agents.len()],
             scene,
@@ -63,24 +59,33 @@ impl Demo {
         })
     }
 
-    fn step(&mut self) {
-        let g = &self.scene.grid;
+    fn step(&mut self, reverse_groups: u32) {
+        let g = &self.world.grid;
         let out = &mut self.commands;
         out.fill(Command::default());
-        self.planner.plan(self.tick, g, &self.actors, out);
-        for (cmd, a) in out.iter_mut().zip(&self.actors) {
+        self.planner.plan(self.tick, g, &self.world.agents, out);
+        for (cmd, a) in out.iter_mut().zip(&self.world.agents) {
+            // The demo has at most four squad buttons. An override changes
+            // only the gear. The planner still supplies the desired velocity.
+            if reverse_groups & (1 << a.group) != 0 && a.kind.tracked() {
+                cmd.reverse = true;
+            }
             cmd.velocity = cmd.velocity.clamp_length_max(g.speed(a.kind));
         }
-        self.physics.step(g, &mut self.actors, out);
+        self.world.apply_authority(&self.scene, out);
+        self.physics.step(g, &mut self.world.agents, out);
         self.tick += 1;
         for ((track, start), a) in self
             .tracks
             .iter_mut()
             .zip(&self.scene.agents)
-            .zip(&self.actors)
+            .zip(&self.world.agents)
         {
             track.sample(self.tick, start, a, g, false);
         }
+        // Prepare the next visible orders, including delayed departures and
+        // the regroup waypoint. A manual order can supersede either one.
+        self.world.advance(&self.scene, self.tick);
     }
 
     // Translate the entire original formation or reject the click. Never
@@ -92,7 +97,7 @@ impl Demo {
             sum += a.goal.unwrap();
             count += 1;
         }
-        let g = &self.scene.grid;
+        let g = &self.world.grid;
         if count == 0
             || !target.is_finite()
             || target.min_element() < 0.
@@ -111,8 +116,11 @@ impl Demo {
                 return false;
             }
         }
+        self.scene.rules.orders.retain(|leg| leg.group != group);
+        self.scene.rules.releases.retain(|&(id, _)| id != group);
         for ((a, start), track) in self
-            .actors
+            .world
+            .agents
             .iter_mut()
             .zip(&self.scene.agents)
             .zip(&mut self.tracks)
@@ -127,13 +135,13 @@ impl Demo {
 
     // One contiguous read per animation frame. The wall mask never changes.
     fn snapshot(&mut self) -> *const f32 {
-        let g = &self.scene.grid;
+        let g = &self.world.grid;
         if self.frame.is_empty() {
             self.frame.extend([
                 g.width as f32,
                 g.height as f32,
                 g.cell,
-                self.actors.len() as f32,
+                self.world.agents.len() as f32,
                 HZ as f32,
                 self.scene.ticks as f32,
                 0.,
@@ -143,10 +151,14 @@ impl Demo {
         }
         self.frame[6] = self.tick as f32;
         self.frame.truncate(7 + g.blocked.len());
-        for (a, track) in self.actors.iter().zip(&self.tracks) {
-            let goal = a.goal.unwrap();
+        for (a, track) in self.world.agents.iter().zip(&self.tracks) {
+            let goal = a.goal.unwrap_or(a.pos);
             let half = g.half(a.kind);
-            let status = if track.still >= HOLD {
+            let status = if a.goal.is_none() {
+                3. // Waiting for a release order.
+            } else if a.goal != track.goal {
+                0. // A new leg has yet to take its first step.
+            } else if track.still >= HOLD {
                 1.
             } else if quality::stuck(track) {
                 2.
@@ -183,10 +195,14 @@ mod bridge {
     // SAFETY: the JS adapter owns one live handle, calls synchronously and
     // discards all borrowed frame views before advancing or closing it.
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn demo_frame(handle: *mut Demo, steps: u32) -> *const f32 {
+    pub unsafe extern "C" fn demo_frame(
+        handle: *mut Demo,
+        steps: u32,
+        reverse_groups: u32,
+    ) -> *const f32 {
         let demo = unsafe { &mut *handle };
         for _ in 0..steps.min(8) {
-            demo.step();
+            demo.step(reverse_groups);
         }
         demo.snapshot()
     }
@@ -207,8 +223,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn static_courses_match_referee_arrivals_and_stalls() {
-        for i in 0..COURSES.len() {
+    fn courses_match_referee_arrivals_and_stalls() {
+        for i in 0..courses().count() {
             for policy in 0..4 {
                 let mut d = Demo::new(i, policy).unwrap();
                 let mut s = Demo::new(i, policy).unwrap().planner;
@@ -216,12 +232,12 @@ mod tests {
                     .unwrap()
                     .outcome;
                 for _ in 0..d.scene.ticks {
-                    d.step();
+                    d.step(0);
                 }
                 d.snapshot();
                 assert_eq!(
                     d.frame.len(),
-                    7 + d.scene.grid.blocked.len() + 11 * d.actors.len()
+                    7 + d.scene.grid.blocked.len() + 11 * d.world.agents.len()
                 );
                 assert_eq!(
                     d.tracks.iter().filter(|t| t.still >= HOLD).count(),
@@ -236,22 +252,49 @@ mod tests {
     }
 
     #[test]
+    fn a_manual_order_cancels_only_its_own_pending_commands() {
+        for (name, group, target) in [
+            ("right-of-way", 2, Vec2::new(800., 445.)),
+            ("regroup", 0, Vec2::new(630., 150.)),
+        ] {
+            let mut d = Demo::new(courses().position(|n| n == name).unwrap(), 3).unwrap();
+            assert!(!d.order(group, Vec2::ZERO));
+            assert!(d.order(group, target));
+            let expected: Vec<_> = d.world.agents.iter().map(|a| a.goal).collect();
+            for _ in 0..17 * HZ {
+                d.step(0);
+                assert!(
+                    d.world
+                        .agents
+                        .iter()
+                        .zip(&expected)
+                        .all(|(a, g)| a.goal == *g)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn order_is_atomic_and_preserves_inertia() {
         for planner in 0..4 {
             let mut d = Demo::new(0, planner).unwrap();
             for _ in 0..45 {
-                d.step();
+                d.step(0);
             }
-            let old = d.actors.clone();
+            let old = d.world.agents.clone();
             assert!(!d.order(0, Vec2::new(380., 215.)));
             assert!(!d.order(0, Vec2::splat(f32::NAN)));
-            assert!(old.iter().zip(&d.actors).all(|(a, b)| a.goal == b.goal));
+            assert!(
+                old.iter()
+                    .zip(&d.world.agents)
+                    .all(|(a, b)| a.goal == b.goal)
+            );
             assert!(d.order(0, Vec2::new(140., 120.)));
-            for (a, b) in old.iter().zip(&d.actors) {
+            for (a, b) in old.iter().zip(&d.world.agents) {
                 assert_eq!(a.velocity, b.velocity);
                 assert_eq!(a.goal != b.goal, a.group == 0);
             }
-            d.step();
+            d.step(0);
         }
     }
 }

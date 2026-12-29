@@ -2,7 +2,7 @@ use std::{env, path::PathBuf, process::ExitCode};
 use traffic_challenge::{evaluation, replay::Replay, scenarios, solver::Solver};
 
 const USAGE: &str =
-    "traffic-challenge [all|quick|field|tactics|battlefield|control|dynamics|groups|logistics|scale|endurance|extreme|SCENE] [--seed N] [--json] [--replay FILE.html]
+    "traffic-challenge [all|quick|field|tactics|armor|battlefield|control|dynamics|groups|logistics|scale|endurance|extreme|SCENE] [--seed N] [--json] [--replay FILE.html]
   --list [SUITE]  Show the available courses
   --trace FILE    Run a local game capture instead of a generated course
   --seed N        Vary layout, orientation and actor IDs (default 0)
@@ -31,6 +31,7 @@ fn suite(name: &str) -> Option<Vec<&'static str>> {
             "stress-50000",
             "stress-100000",
         ]),
+        "armor" => Some(scenarios::ARMOR.to_vec()),
         "tactics" => Some(scenarios::TACTICS.to_vec()),
         "battlefield" => Some(scenarios::BATTLEFIELD.to_vec()),
         "control" | "dynamics" => Some(

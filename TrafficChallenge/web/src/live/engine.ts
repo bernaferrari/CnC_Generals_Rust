@@ -5,7 +5,7 @@ interface Simulation {
   memory: WebAssembly.Memory
   demo_open(course: number, planner: number): number
   demo_close(handle: number): void
-  demo_frame(handle: number, steps: number): number
+  demo_frame(handle: number, steps: number, reverseGroups: number): number
   demo_order(handle: number, group: number, x: number, y: number): number
 }
 
@@ -18,8 +18,9 @@ export async function open(course: number, planner: number) {
   const wasm = instance.exports as unknown as Simulation
   const handle = wasm.demo_open(course, planner)
   if (!handle) throw new Error("Invalid planner or course")
+  let reverseGroups = 0
   function frame(steps: number) {
-    const start = wasm.demo_frame(handle, steps)
+    const start = wasm.demo_frame(handle, steps, reverseGroups)
     // Rust can grow linear memory during a tick. Never reuse a detached view.
     return new Float32Array(wasm.memory.buffer, start)
   }
@@ -41,6 +42,7 @@ export async function open(course: number, planner: number) {
     return {
       id: group,
       count: members.length,
+
       kind,
       length: 2 * halfLength,
       width: 2 * halfWidth,
@@ -71,6 +73,10 @@ export async function open(course: number, planner: number) {
         unit.status = values[at + 9]
       }
       return values[6]
+    },
+    reverse(group: number, enabled: boolean) {
+      if (enabled) reverseGroups |= 1 << group
+      else reverseGroups &= ~(1 << group)
     },
     order: (group: number, x: number, y: number) => !!wasm.demo_order(handle, group, x, y),
     close: () => wasm.demo_close(handle),

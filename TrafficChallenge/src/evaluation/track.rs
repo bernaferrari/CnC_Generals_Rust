@@ -11,7 +11,7 @@ pub(super) struct Track {
     pub motion: quality::Motion,
     velocity: Vec2,
     acceleration: Vec2,
-    goal: Option<Vec2>,
+    pub(super) goal: Option<Vec2>,
     pub travel: f32,
     pub turn: f32,
     pub jerk: f32,

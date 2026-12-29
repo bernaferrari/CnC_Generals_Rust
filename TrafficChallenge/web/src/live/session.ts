@@ -62,6 +62,7 @@ export function session(
     return accepted
   }
   return {
+    reverse: world.reverse,
     select(id: number) {
       group = id
       cursor = null

@@ -35,9 +35,7 @@ pub fn decode(bytes: &[u8; RECORD]) -> Agent {
         kind: match word(0) {
             0 => Kind::Tank,
             1 => Kind::Car,
-            #[cfg(feature = "demo")]
             3 => Kind::LightTank,
-            #[cfg(feature = "demo")]
             4 => Kind::HeavyTank,
             _ => Kind::Infantry,
         },
@@ -51,7 +49,10 @@ pub fn decode(bytes: &[u8; RECORD]) -> Agent {
 
 #[test]
 fn all_fields_round_trip() {
-    for a in crate::scenarios::build("through", 7).unwrap().agents {
+    let mut agents = crate::scenarios::build("through", 7).unwrap().agents;
+    agents[0].kind = Kind::LightTank;
+    agents[1].kind = Kind::HeavyTank;
+    for a in agents {
         let mut bytes = [0; RECORD];
         encode(&a, &mut bytes);
         let b = decode(&bytes);
