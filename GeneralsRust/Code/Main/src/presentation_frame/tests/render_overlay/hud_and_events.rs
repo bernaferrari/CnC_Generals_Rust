@@ -246,6 +246,28 @@ fn upgrade_complete_freezes_into_presentation_events() {
 }
 
 #[test]
+fn script_and_radar_delivery_share_the_world_and_frame_guard() {
+    let mut world = crate::game_logic::GameLogic::new();
+    world.push_script_ui_message("Hold the line");
+    let mut frame = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    frame.events.push(PresentationEvent::RadarMessage {
+        team: crate::game_logic::Team::Neutral,
+        text: "Incoming".into(),
+        args: Vec::new(),
+        position: glam::Vec3::ZERO,
+        kind: 1,
+    });
+    let mut hud = crate::ui::GameHUD::new();
+    hud.prepare_presentation_world(1);
+    frame.apply_to_game_hud(&mut hud);
+    frame.apply_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 2);
+    hud.prepare_presentation_world(2);
+    frame.apply_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 4);
+}
+
+#[test]
 fn radar_delivery_is_once_per_hud_world_and_logic_frame() {
     let mut logic = crate::game_logic::GameLogic::new();
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

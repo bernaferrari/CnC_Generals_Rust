@@ -81,11 +81,23 @@ fn apply_to_ui_state_overwrites_live_identity_after_mutation() {
         hud.selected_unit_infos(),
         ui.selected_unit_infos.as_ref()
     ));
+    assert!(std::sync::Arc::ptr_eq(
+        &ui.selection_panel.unit_infos,
+        &ui.selected_unit_infos
+    ));
+    assert!(std::sync::Arc::ptr_eq(
+        &hud.selection_panel().unit_infos,
+        &ui.selected_unit_infos
+    ));
     hud.set_show_selection_health(false);
     snap.apply_to_game_hud_with_selection(&mut hud, ui.selected_unit_infos.clone());
     assert_eq!(hud.selected_unit_ids(), &[id]);
     assert_eq!(hud.selection_panel().health_current, 0.0);
     assert_eq!(hud.selected_unit_infos()[0].health_current, 0.0);
+    assert!(!std::sync::Arc::ptr_eq(
+        &hud.selection_panel().unit_infos,
+        &ui.selected_unit_infos
+    ));
     assert_eq!(ui.selected_unit_infos[0].health_current, 100.0);
     assert_eq!(ui.selection_panel.health_current, 100.0);
     assert_eq!(snap.control_bar_selection_panel().health_current, 100.0);

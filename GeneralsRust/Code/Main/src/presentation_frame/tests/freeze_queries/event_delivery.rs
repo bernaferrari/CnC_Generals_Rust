@@ -406,6 +406,35 @@ fn presentation_feeds_mission_objectives() {
 }
 
 #[test]
+fn script_notifications_transfer_only_on_publication_and_broadcasts_stay_active() {
+    let mut world = crate::game_logic::GameLogic::new();
+    let mut peer = crate::game_logic::GameLogic::new();
+    peer.push_script_ui_message("peer");
+    let mut messages: Vec<_> = (0..18).map(|i| format!("notice {i}")).collect();
+    messages.push(messages[0].clone());
+    for message in &messages {
+        world.push_script_ui_message(message.as_str());
+    }
+    let query = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    assert_eq!(query.messages.script_messages, messages);
+    assert_eq!(query.messages.new_script_messages, messages);
+    assert_eq!(world.peek_new_script_messages(), messages);
+
+    let first = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert_eq!(first.messages.new_script_messages, messages);
+    assert_eq!(first.messages.script_messages, messages);
+    assert!(world.peek_new_script_messages().is_empty());
+    assert_eq!(peer.peek_new_script_messages(), ["peer"]);
+    let next = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert!(next.messages.new_script_messages.is_empty());
+    assert_eq!(next.messages.script_messages, messages);
+    world.push_script_ui_message("later");
+    let later = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert_eq!(later.messages.new_script_messages, ["later"]);
+    assert_eq!(first.messages.new_script_messages, messages);
+}
+
+#[test]
 fn presentation_feeds_script_and_cinematic_ui() {
     use crate::game_logic::{Player, Team};
     let mut logic = crate::game_logic::GameLogic::new();

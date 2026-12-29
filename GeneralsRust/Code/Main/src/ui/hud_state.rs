@@ -275,7 +275,7 @@ pub struct ControlBarSelectionPanelState {
     pub health_maximum: f32,
     pub selected_count: usize,
     pub primary_object_id: Option<ObjectId>,
-    pub unit_infos: Vec<UnitDisplayInfo>,
+    pub unit_infos: SelectionRows,
     /// Primary selection C++ SSChevron*.
     pub veterancy_overlay: Option<String>,
     /// Primary production progress (first queue item).
@@ -317,9 +317,10 @@ pub struct ControlBarSelectionPanelState {
 
 impl ControlBarSelectionPanelState {
     /// Build selection panel state from presentation-owned unit infos.
-    pub fn from_unit_infos(infos: &[UnitDisplayInfo]) -> Self {
-        let mut panel = Self::from_primary(infos);
-        panel.unit_infos.extend_from_slice(infos);
+    pub fn from_unit_infos(infos: impl Into<SelectionRows>) -> Self {
+        let infos = infos.into();
+        let mut panel = Self::from_primary(&infos);
+        panel.unit_infos = infos;
         panel
     }
 
@@ -335,7 +336,7 @@ impl ControlBarSelectionPanelState {
             health_maximum: primary.health_maximum.max(1.0),
             selected_count: infos.len(),
             primary_object_id: Some(primary.object_id),
-            unit_infos: Vec::new(),
+            unit_infos: SelectionRows::default(),
             veterancy_overlay: primary.veterancy_overlay.clone(),
             production_progress: primary.production_progress,
             production_template: primary.production_template.clone(),

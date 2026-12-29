@@ -56,8 +56,6 @@ pub struct GameHUD {
     pub(crate) construction_panel: ConstructionPanel,
     /// Selected units
     selected_units: Vec<ObjectId>,
-    /// Selected unit identity (health/name) from PresentationFrame when available.
-    selected_unit_infos: super::hud_state::SelectionRows,
     /// ControlBar/WND selection panel display (portrait + health) from presentation.
     selection_panel: ControlBarSelectionPanelState,
     /// Screen dimensions

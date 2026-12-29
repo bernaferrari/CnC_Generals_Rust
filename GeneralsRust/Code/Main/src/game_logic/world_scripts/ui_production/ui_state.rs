@@ -107,8 +107,9 @@ impl GameLogic {
                 .filter_map(|&id| self.objects.get(&id).map(|obj| unit_display_info(id, obj)))
                 .collect();
         }
-        ui.selection_panel =
-            crate::ui::ControlBarSelectionPanelState::from_unit_infos(&ui.selected_unit_infos);
+        ui.selection_panel = crate::ui::ControlBarSelectionPanelState::from_unit_infos(
+            ui.selected_unit_infos.clone(),
+        );
         ui
     }
 
@@ -240,6 +241,12 @@ impl GameLogic {
     /// Pending script messages this frame (presentation freeze; non-draining).
     pub fn peek_new_script_messages(&self) -> &[String] {
         &self.scenario.scripting.new_script_messages
+    }
+
+    /// Transfer one-shot notifications to the published frame. Timed broadcasts
+    /// remain on the script owner until their own expiry.
+    pub(crate) fn take_new_script_messages(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.scenario.scripting.new_script_messages)
     }
 
     pub fn cinematic_letterbox(&self) -> bool {

@@ -293,7 +293,6 @@ impl GameHUD {
             ),
             minimap_panel: MinimapUIState::default(),
             selected_units: Vec::new(),
-            selected_unit_infos: Default::default(),
             selection_panel: ControlBarSelectionPanelState::default(),
             screen_size,
             visible: true,
@@ -354,26 +353,25 @@ impl GameHUD {
     pub fn sync_selection_from_presentation(
         &mut self,
         unit_ids: Vec<ObjectId>,
-        unit_infos: crate::ui::hud_state::SelectionRows,
+        mut unit_infos: crate::ui::hud_state::SelectionRows,
     ) {
         let selection_changed = self.selected_units != unit_ids;
         self.selected_units = unit_ids;
-        self.selected_unit_infos = unit_infos;
         if !self.show_selection_health {
             // Options residual: hide health numbers/bars on selection strip.
-            for info in std::sync::Arc::make_mut(&mut self.selected_unit_infos) {
+            for info in std::sync::Arc::make_mut(&mut unit_infos) {
                 info.health_current = 0.0;
                 info.health_maximum = 0.0;
             }
         }
-        self.selection_panel =
-            ControlBarSelectionPanelState::from_unit_infos(&self.selected_unit_infos);
+        self.selection_panel = ControlBarSelectionPanelState::from_unit_infos(unit_infos);
         if selection_changed {
             self.update_command_buttons();
             // Prefer presentation producer residual for construction panel.
             // Hide when selection is empty or primary is not a producer (C++ ControlBar).
             let producer = self
-                .selected_unit_infos
+                .selection_panel
+                .unit_infos
                 .iter()
                 .find(|info| info.can_produce);
             if let Some(info) = producer {
@@ -402,7 +400,7 @@ impl GameHUD {
 
     /// Selected unit identity (health/name) from presentation when available.
     pub fn selected_unit_infos(&self) -> &[UnitDisplayInfo] {
-        &self.selected_unit_infos
+        &self.selection_panel.unit_infos
     }
 
     /// ControlBar/WND selection panel state (health/name) from presentation.

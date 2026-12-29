@@ -214,8 +214,9 @@ impl PresentationFrame {
         ui.new_beacons.clone_from(&self.messages.new_beacons);
         self.apply_roster_to_ui(ui);
         // ControlBar/WND selection panel health must come from snapshot, not live re-read.
-        ui.selection_panel =
-            crate::ui::ControlBarSelectionPanelState::from_unit_infos(&ui.selected_unit_infos);
+        ui.selection_panel = crate::ui::ControlBarSelectionPanelState::from_unit_infos(
+            ui.selected_unit_infos.clone(),
+        );
 
         // Victory residual from snapshot events (no live evaluate_victory re-read).
         if self.match_info.match_over {
@@ -465,7 +466,7 @@ impl PresentationFrame {
         self.apply_events_to_game_hud(hud);
     }
 
-    /// Route frozen gameplay events into HUD radar (and no-op audio-only kinds).
+    /// Deliver frozen radar and script messages once per HUD, world and logic frame.
     ///
     /// C++ completion/EVA/victory/ownership feedback is voice, radar blip, or
     /// WinLose WND — not `InGameUI::message` overlay text (InGameUI.cpp:1993
@@ -478,6 +479,10 @@ impl PresentationFrame {
         }
         for event in self.radar_events() {
             hud.add_radar_label(event.text, event.args, event.ping_position(), event.kind);
+        }
+        // ScriptActions.cpp:2523–2525 posts each DISPLAY_TEXT once.
+        for message in &self.messages.new_script_messages {
+            hud.push_script_message(message);
         }
     }
 
@@ -811,7 +816,7 @@ impl PresentationFrame {
 
     /// Snapshot-owned ControlBar / WND selection panel (health + name).
     pub fn control_bar_selection_panel(&self) -> crate::ui::ControlBarSelectionPanelState {
-        let infos = self.selected_unit_display_infos();
+        let infos = self.selection_rows();
         let (mut panel, _) = self.control_bar_selection_primary(&infos);
         panel.unit_infos = infos;
         panel

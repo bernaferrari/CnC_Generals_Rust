@@ -842,16 +842,15 @@ impl HudIndicators {
 impl MissionMessages {
     fn freeze(logic: &GameLogic, local_player_id: u32) -> Self {
         let (beacons, new_beacons) = crate::command_executor::freeze_host_beacon_positions(logic);
-        let recent = logic.peek_new_script_messages();
         let mut script_messages = logic.script_broadcast_texts();
         script_messages.truncate(32);
-        script_messages.extend(recent.iter().take(32 - script_messages.len()).cloned());
         Self {
             notices: super::notices::MatchNotices::read(logic, local_player_id),
             beacons,
             new_beacons,
             script_messages,
-            new_script_messages: recent.iter().take(16).cloned().collect(),
+            // Queries copy pending messages. Publication transfers them after the freeze.
+            new_script_messages: Vec::new(),
             objectives: logic.mission_objectives().to_vec(),
             pending_movie: logic.peek_pending_movie().map(|s| s.to_string()),
             pending_radar_movie: logic.peek_pending_radar_movie().map(|s| s.to_string()),
@@ -1025,6 +1024,7 @@ impl PresentationFrame {
         let camera_fade = super::camera_fade::freeze_camera_fade(logic)?;
         let mut frame = Self::freeze_world(logic, local_player_id, None, Vec::new(), camera_fade, Default::default(), None);
         frame.finish_selection_and_tints(logic, None);
+        frame.messages.new_script_messages = logic.peek_new_script_messages().to_vec();
         Ok(frame)
     }
 
@@ -1064,6 +1064,7 @@ impl PresentationFrame {
             frame.freeze_victory(logic, victory);
         }
         frame.finish_selection_and_tints(logic, previous);
+        frame.messages.new_script_messages = logic.take_new_script_messages();
         Ok(frame)
     }
 

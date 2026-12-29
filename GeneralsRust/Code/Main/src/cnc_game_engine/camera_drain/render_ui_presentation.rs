@@ -72,9 +72,6 @@ impl CnCGameEngine {
             self.sync_eva_messages_from_presentation(&pres);
             #[cfg(feature = "game_client")]
             self.host_apply_presentation_control_bar(&pres, &ui.selected_unit_infos);
-            for message in &pres.messages.new_script_messages {
-                self.game_hud_mut().push_script_message(message);
-            }
             self.last_presentation_frame = Some(pres);
             ui
         } else {
