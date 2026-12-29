@@ -52,17 +52,20 @@ impl GameLogic {
         } else {
             computer_owner.map(|_| self.timing.frame.saturating_add(scan.scan_frames.max(1)))
         };
-        let idle = pilot.ai_state() == AIState::Idle;
-        self.objects
-            .pilot_find_vehicle_mut(pilot_id)
-            .expect("receiving pilot module is still installed")
-            .next_wake_frame = next_wake_frame;
-        let Some(owner) = computer_owner.filter(|_| !disabled && idle) else {
-            return;
-        };
-        let pilot = &self.objects[&pilot_id];
+        let active_owner =
+            computer_owner.filter(|_| !disabled && pilot.ai_state() == AIState::Idle);
         let pilot_pos = pilot.get_position();
         let pilot_off_map = pilot.status.off_map;
+        let can_scan = active_owner.is_some()
+            && scan.scan_range > 0.0
+            && self.pilot_promotion_source_owner(pilot).is_some();
+        let Some(module) = self.objects.pilot_find_vehicle_mut(pilot_id) else {
+            return;
+        };
+        module.next_wake_frame = next_wake_frame;
+        let Some(owner) = active_owner else {
+            return;
+        };
         let did_move_to_base = runtime.did_move_to_base;
 
         let mut best = None;
@@ -70,7 +73,7 @@ impl GameLogic {
         let mut best_distance_sq = range_sq;
         let mut player_rejects = 0;
         let mut collide_rejects = 0;
-        if scan.scan_range > 0.0 && self.pilot_promotion_source_owner(pilot).is_some() {
+        if can_scan {
             self.partition_manager.visit_radius_coi_order(
                 pilot_pos.x, pilot_pos.z, scan.scan_range, |raw| {
                     let vehicle_id = ObjectId(raw);
@@ -396,10 +399,6 @@ impl GameLogic {
         }
     }
 
-    fn detach_eject_rider(&mut self, rider_id: ObjectId) {
-        self.release_enclosed_object(rider_id);
-    }
-
     /// ParachuteContain::onCollide removes all riders before checking landing
     /// legality. All damage callbacks must finish before any landing AI runs.
     fn release_eject_riders(
@@ -409,28 +408,17 @@ impl GameLogic {
         land_pos: Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        for &id in riders {
+        for &rider_id in riders {
             if let Some(chute) = self.objects.get_mut(&chute_id) {
                 let _ = chute.exit_transport_with_partition_owner(
-                    id,
+                    rider_id,
                     &mut self.events.ownership_events,
                     &mut self.partition_manager,
                 );
             }
-            let Some(rider) = self.objects.get(&id) else {
+            if self.release_passenger_to_idle(rider_id).is_none() {
                 continue;
-            };
-            let rider_id = rider.id;
-            self.detach_eject_rider(rider_id);
-            let rider = self
-                .objects
-                .get_mut(&rider_id)
-                .expect("containment preserves the rider");
-            rider.set_ai_state(
-                AIState::Idle,
-                self.timing.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
+            }
             if !self.set_owned_object_position_with_effects(
                 rider_id,
                 land_pos,
@@ -492,7 +480,7 @@ impl GameLogic {
                 if let Some(rider) = self.objects.get(&id)
                     && rider.transit.contained_by == Some(chute_id)
                 {
-                    self.detach_eject_rider(rider.id);
+                    self.release_enclosed_object(rider.id);
                 }
             }
         }

@@ -148,65 +148,64 @@ impl GameLogic {
                 if id == meta.source_object {
                     continue;
                 }
+                let can_topple = hit.topple_speed > 0.0
+                    && self.objects.get(&id).is_some_and(|object| {
+                        let data = object.display.collapse.topple_data.as_ref();
+                        neutron_blast_can_topple(
+                            data.is_some(),
+                            data.is_some_and(|t| t.is_able_to_be_toppled()),
+                        )
+                    });
                 #[cfg(feature = "game_client")]
-                let fx_operation_environment = (hit.topple_speed > 0.0
-                    && self.objects.get(&id).is_some_and(|o| o.display.collapse.topple_data.is_some()))
-                    .then(|| self.observe_object_fx_environment_for(id));
+                let topple = can_topple.then(|| self.observe_object_fx_environment_for(id));
+                #[cfg(not(feature = "game_client"))]
+                let topple = can_topple.then_some(());
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
                 };
                 if hit.set_burned {
                     obj.model_condition_bits |= 1u128 << MC_BIT_BURNED;
                 }
-                if hit.topple_speed > 0.0 {
-                    // C++ Object::topple: any ToppleUpdate that isAbleToBeToppled.
-                    let has = obj.display.collapse.topple_data.is_some();
-                    let able = obj
-                        .display.collapse.topple_data
-                        .as_ref()
-                        .map(|t| t.is_able_to_be_toppled())
-                        .unwrap_or(false);
-                    if neutron_blast_can_topple(has, able) {
-                        #[cfg(feature = "game_client")]
-                        Self::with_object_fx_services(
-                            &mut self.view.session_view,
-                            &mut self.queued_audio_events,
-                            fx_player,
-                            self.services.world_services.shroud(),
-                            effects,
-                            fx_operation_environment.as_ref().expect("topple owner"),
-                            self.services.world_services.terrain(),
-                            &self.pathfinding_system.grid,
-                            &self.timing.logic_random,
-                            |view| {
-                                obj.apply_topple_with_fx(
-                                    hit.topple_dx,
-                                    hit.topple_dz,
-                                    hit.topple_speed,
-                                    crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_BOUNCE
-                                        | crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_FX,
-                                    &mut |name, object, at_object| {
-                                        Self::dispatch_object_phase_fx_with_view(
-                                            name,
-                                            object,
-                                            at_object,
-                                            fx_player,
-                                            self.services.world_services.shroud(),
-                                            view,
-                                        )
-                                    },
-                                )
-                            },
-                        );
-                        #[cfg(not(feature = "game_client"))]
-                        let _ = obj.apply_topple(
-                            hit.topple_dx,
-                            hit.topple_dz,
-                            hit.topple_speed,
-                            crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_BOUNCE
-                                | crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_FX,
-                        );
-                    }
+                if let Some(_environment) = topple {
+                    #[cfg(feature = "game_client")]
+                    Self::with_object_fx_services(
+                        &mut self.view.session_view,
+                        &mut self.queued_audio_events,
+                        fx_player,
+                        self.services.world_services.shroud(),
+                        effects,
+                        &_environment,
+                        self.services.world_services.terrain(),
+                        &self.pathfinding_system.grid,
+                        &self.timing.logic_random,
+                        |view| {
+                            obj.apply_topple_with_fx(
+                                hit.topple_dx,
+                                hit.topple_dz,
+                                hit.topple_speed,
+                                crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_BOUNCE
+                                    | crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_FX,
+                                &mut |name, object, at_object| {
+                                    Self::dispatch_object_phase_fx_with_view(
+                                        name,
+                                        object,
+                                        at_object,
+                                        fx_player,
+                                        self.services.world_services.shroud(),
+                                        view,
+                                    )
+                                },
+                            )
+                        },
+                    );
+                    #[cfg(not(feature = "game_client"))]
+                    let _ = obj.apply_topple(
+                        hit.topple_dx,
+                        hit.topple_dz,
+                        hit.topple_speed,
+                        crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_BOUNCE
+                            | crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_FX,
+                    );
                 }
                 if hit.damage > 0.0 {
                     if self.rules.motion_rules.enhanced() && obj.blast_response_threshold().is_some()

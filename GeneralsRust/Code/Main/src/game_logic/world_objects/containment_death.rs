@@ -201,15 +201,18 @@ impl GameLogic {
                     })
                 }).collect();
                 for (child, birth) in riders {
-                    if !self.objects.get(&child).is_some_and(|object| {
-                        birth.ptr_eq(&std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
-                    }) {
+                    let Some(rider) = self.objects.get_mut(&child).filter(|rider| {
+                        birth.ptr_eq(&std::sync::Arc::downgrade(
+                            &rider.display.visual_draw_identity_token,
+                        ))
+                    }) else {
                         continue;
-                    }
-                    self.objects.get_mut(&child).expect("cave-in rider remains installed")
-                        .finish_containment_reference_with_partition_owner(
-                            None, false, &mut self.partition_manager,
-                        );
+                    };
+                    rider.finish_containment_reference_with_partition_owner(
+                        None,
+                        false,
+                        &mut self.partition_manager,
+                    );
                     // TunnelTracker cave-in is direct destruction, not body death.
                     self.destroy_object_with_effects(child, presentation_effects)?;
                 }
@@ -281,25 +284,14 @@ impl GameLogic {
         rider_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let Some(container_id_birth) = self
-            .objects
-            .get(&container_id)
-            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
-        else {
-            return;
-        };
-
         let Some(container) = self.objects.get(&container_id) else {
             return;
         };
-        if (container.is_alive() && !container.status.death.started)
-            || !self
-                .objects
-                .get(&rider_id)
-                .is_some_and(|rider| rider.is_alive() && rider.has_ai_update_interface())
-        {
+        if container.is_alive() && !container.status.death.started {
             return;
         }
+        let container_birth =
+            std::sync::Arc::downgrade(&container.display.visual_draw_identity_token);
         let position = container.get_position();
         let geometry = container.geometry_info();
         let radius = if geometry.authored {
@@ -309,16 +301,18 @@ impl GameLogic {
                 .display.selection_radius
                 .max(container.thing().geometry.radius)
         };
-        {
-            let rider = self
-                .objects
-                .get_mut(&rider_id)
-                .expect("installed contain rider");
-            rider.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                &mut self.queued_audio_events,
-            ));
-            rider.targeting.target = None;
-        }
+        let Some(rider) = self
+            .objects
+            .get_mut(&rider_id)
+            .filter(|rider| rider.is_alive() && rider.has_ai_update_interface())
+        else {
+            return;
+        };
+        let rider_birth = std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token);
+        rider.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
+            &mut self.queued_audio_events,
+        ));
+        rider.targeting.target = None;
         self.release_enclosed_object(rider_id);
         let (destination, orientation) = generals_sim::containment_exit::scatter_from_container(
             position,
@@ -335,11 +329,9 @@ impl GameLogic {
         if !self.set_owned_object_position_with_effects(rider_id, position, self.timing.frame, effects) {
             return;
         }
-        if !self.objects.get(&container_id).is_some_and(|object| {
-            container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                &object.display.visual_draw_identity_token,
-            ))
-        }) {
+        if !self.object_birth_matches(container_id, &container_birth)
+            || !self.object_birth_matches(rider_id, &rider_birth)
+        {
             return;
         }
         if let Some(rider) = self.objects.get_mut(&rider_id) {

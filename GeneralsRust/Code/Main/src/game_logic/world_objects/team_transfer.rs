@@ -14,7 +14,7 @@ pub(super) struct HostNeutralTeam {
 
 /// The already committed team transition whose Object callbacks are running.
 pub(in crate::game_logic) struct ObjectCapture {
-    pub birth: std::sync::Weak<()>,
+    pub actor: generals_sim::object::ActorHandle,
     pub destination: u32,
     pub old_owner: Option<u32>,
     pub new_owner: u32,
@@ -25,9 +25,42 @@ pub(in crate::game_logic) struct ObjectCapture {
 struct OwnedTeamMembershipHost<'w, 'e> {
     world: &'w mut GameLogic,
     effects: &'w mut crate::game_logic::ScriptPresentationEffects<'e>,
-    births: std::collections::HashMap<u32, std::sync::Weak<()>>,
-    voice_defect: Option<String>,
-    voice_position: Vec3,
+    // The executor finishes a switch before visiting the next produced mine.
+    // A reentrant capture gets its own host, so one live birth is sufficient.
+    member: Option<generals_sim::object::ActorHandle>,
+    voice: Option<(String, Vec3)>,
+}
+
+impl<'w, 'e> OwnedTeamMembershipHost<'w, 'e> {
+    fn new(
+        world: &'w mut GameLogic,
+        effects: &'w mut crate::game_logic::ScriptPresentationEffects<'e>,
+    ) -> Self {
+        Self {
+            world,
+            effects,
+            member: None,
+            voice: None,
+        }
+    }
+
+    fn observe(&mut self, id: u32) -> Option<&Object> {
+        if self.member.as_ref().is_none_or(|actor| actor.id().0 != id) {
+            self.member = self.world.objects.handle(ObjectId(id));
+        }
+        self.world.objects.resolve(self.member.as_ref()?)
+    }
+
+    fn current(&self, id: u32) -> bool {
+        self.member
+            .as_ref()
+            .is_some_and(|actor| actor.id().0 == id && self.world.objects.resolve(actor).is_some())
+    }
+
+    fn current_mut(&mut self, id: u32) -> Option<&mut Object> {
+        let actor = self.member.as_ref().filter(|actor| actor.id().0 == id)?;
+        self.world.objects.resolve_mut(actor)
+    }
 }
 
 impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHost<'_, '_> {
@@ -35,10 +68,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         &mut self,
         object_id: u32,
     ) -> Option<generals_sim::team_membership::TeamMembershipObjectFacts> {
-        let object = self.world.objects.get(&ObjectId(object_id))?;
-        self.births
-            .entry(object_id)
-            .or_insert_with(|| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token));
+        let object = self.observe(object_id)?;
         Some(generals_sim::team_membership::TeamMembershipObjectFacts {
             current_team: object.identity.team_instance_id,
             owner: object.owner_player_id,
@@ -152,11 +182,9 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         object_id: u32,
         destination: &generals_sim::team_membership::TeamMembershipDestination,
     ) {
-        let object = self
-            .world
-            .objects
-            .get_mut(&ObjectId(object_id))
-            .expect("resolved receiving object");
+        let Some(object) = self.current_mut(object_id) else {
+            return;
+        };
         object.identity.team_instance_id = Some(destination.team);
         object.identity.team_instance_name = destination.name.clone();
         object.team = destination.faction;
@@ -180,11 +208,9 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         object_id: u32,
         profile: &generals_sim::team_membership::TeamMembershipAiProfile,
     ) {
-        let object = self
-            .world
-            .objects
-            .get_mut(&ObjectId(object_id))
-            .expect("receiving Team member");
+        let Some(object) = self.current_mut(object_id) else {
+            return;
+        };
         if object.has_ai_update_interface() {
             object.set_ai_attitude_i8(profile.attitude as i8);
             if let Some(priority) = profile.attack_priority.as_ref() {
@@ -194,7 +220,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
     }
 
     fn drawable_changed_team(&mut self, object_id: u32) {
-        if let Some(object) = self.world.objects.get_mut(&ObjectId(object_id)) {
+        if let Some(object) = self.current_mut(object_id) {
             object.apply_fake_building_terrain_decal();
         }
     }
@@ -205,6 +231,13 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         old: &generals_sim::team_membership::TeamMembershipObjectFacts,
         destination: &generals_sim::team_membership::TeamMembershipDestination,
     ) -> generals_sim::GameLogicResult<()> {
+        let Some(actor) = self
+            .member
+            .as_ref()
+            .filter(|actor| actor.id().0 == object_id)
+        else {
+            return Err(generals_sim::GameLogicError::InvalidObject(object_id));
+        };
         self.world.on_capture_object_owned_with_effects(
             ObjectId(object_id),
             old.faction,
@@ -212,11 +245,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
             old.owner != Some(destination.owner),
             &mut *self.effects,
             Some(ObjectCapture {
-                birth: self
-                    .births
-                    .get(&object_id)
-                    .cloned()
-                    .unwrap_or_else(std::sync::Weak::new),
+                actor: actor.clone(),
                 destination: destination.team,
                 old_owner: old.owner,
                 new_owner: destination.owner,
@@ -225,15 +254,8 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
     }
 
     fn membership_transition_continues(&mut self, object_id: u32, destination: u32) -> bool {
-        self.births.get(&object_id).is_some_and(|birth| {
-            self.world.object_birth_matches(ObjectId(object_id), birth)
-                && self
-                    .world
-                    .objects
-                    .get(&ObjectId(object_id))
-                    .and_then(|object| object.identity.team_instance_id)
-                    == Some(destination)
-        })
+        self.current_mut(object_id)
+            .is_some_and(|object| object.identity.team_instance_id == Some(destination))
     }
 
     fn has_radar_data(&mut self, object_id: u32) -> bool {
@@ -264,16 +286,23 @@ impl generals_sim::team_membership::TeamDefectionHost for OwnedTeamMembershipHos
         &mut self,
         object_id: u32,
     ) -> Option<generals_sim::team_membership::TeamDefectionObjectFacts> {
-        let object = self.world.objects.get(&ObjectId(object_id))?;
-        self.voice_defect = object.thing().template.audio.voice_defect.clone();
-        self.voice_position = object.get_position();
-        Some(generals_sim::team_membership::TeamDefectionObjectFacts {
+        let object = self.observe(object_id)?;
+        let voice = object
+            .thing()
+            .template
+            .audio
+            .voice_defect
+            .clone()
+            .map(|event| (event, object.get_position()));
+        let facts = generals_sim::team_membership::TeamDefectionObjectFacts {
             contained: object.transit.contained_by.is_some(),
             under_construction: object.status.under_construction,
             sold: object.status.sold,
             owner: object.owner_player_id,
-            has_voice_defect: self.voice_defect.is_some(),
-        })
+            has_voice_defect: voice.is_some(),
+        };
+        self.voice = voice;
+        Some(facts)
     }
 
     fn default_team_for_player(&mut self, player: u32) -> Option<u32> {
@@ -297,14 +326,16 @@ impl generals_sim::team_membership::TeamDefectionHost for OwnedTeamMembershipHos
     }
 
     fn begin_undetected_defection(&mut self, object_id: u32, frames: u32) {
-        self.world
-            .objects
-            .get_mut(&ObjectId(object_id))
-            .expect("admitted defector")
-            .begin_undetected_defection(self.world.timing.frame, frames, true);
+        let now = self.world.timing.frame;
+        if let Some(object) = self.current_mut(object_id) {
+            object.begin_undetected_defection(now, frames, true);
+        }
     }
 
     fn maintain_partition_after_defection(&mut self, object_id: u32) -> bool {
+        if !self.current(object_id) {
+            return false;
+        }
         let Some(object) = self.world.objects.get_mut(&ObjectId(object_id)) else {
             return false;
         };
@@ -335,32 +366,40 @@ impl generals_sim::team_membership::TeamDefectionHost for OwnedTeamMembershipHos
     }
 
     fn stop_defection_attack(&mut self, object_id: u32) {
+        if !self.current(object_id) {
+            return;
+        }
         self.world.stop_attack_decision_aware(ObjectId(object_id));
     }
 
     fn clear_defection_target(&mut self, object_id: u32) {
+        if !self.current(object_id) {
+            return;
+        }
         self.world.clear_target_decision_aware(ObjectId(object_id));
     }
 
     fn queue_defection_voice(&mut self, object_id: u32) {
-        if let Some(event) = self.voice_defect.as_ref() {
+        if let Some((event, position)) = self.voice.take().filter(|_| self.current(object_id)) {
             self.world.queue_audio_event(
-                AudioEventRequest::new(event)
+                AudioEventRequest::new(&event)
                     .with_object(ObjectId(object_id))
-                    .with_position(self.voice_position)
+                    .with_position(position)
                     .with_priority(180),
             );
         }
     }
 
     fn defection_drawable_available(&mut self, object_id: u32) -> bool {
-        self.world
-            .objects
-            .get(&ObjectId(object_id))
-            .is_some_and(|object| {
-                self.world
-                    .receiving_drawable_available(object, &*self.effects)
-            })
+        self.current(object_id)
+            && self
+                .world
+                .objects
+                .get(&ObjectId(object_id))
+                .is_some_and(|object| {
+                    self.world
+                        .receiving_drawable_available(object, &*self.effects)
+                })
     }
 
     fn present_defection_flash(&mut self, object_id: u32) {
@@ -371,6 +410,9 @@ impl generals_sim::team_membership::TeamDefectionHost for OwnedTeamMembershipHos
     }
 
     fn kick_out_capture_passengers(&mut self, object_id: u32) {
+        if !self.current(object_id) {
+            return;
+        }
         self.world
             .on_defect_kick_passengers_owned_with_effects(ObjectId(object_id), &mut *self.effects);
     }
@@ -381,6 +423,9 @@ impl generals_sim::team_membership::TeamDefectionHost for OwnedTeamMembershipHos
         destination: u32,
         frames: u32,
     ) -> generals_sim::GameLogicResult<()> {
+        if !self.current(object_id) {
+            return Ok(());
+        }
         self.world.defect_parked_units_owned_with_effects(
             ObjectId(object_id),
             destination,
@@ -390,6 +435,13 @@ impl generals_sim::team_membership::TeamDefectionHost for OwnedTeamMembershipHos
     }
 
     fn ordered_object_ids(&mut self) -> Vec<u32> {
+        if !self
+            .member
+            .as_ref()
+            .is_some_and(|actor| self.world.objects.resolve(actor).is_some())
+        {
+            return Vec::new();
+        }
         self.world
             .objects
             .ordered_ids()
@@ -642,21 +694,7 @@ impl GameLogic {
         requested: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let birth = self
-            .objects
-            .get(&id)
-            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token));
-        let mut births = std::collections::HashMap::new();
-        if let Some(birth) = birth {
-            births.insert(id.0, birth);
-        }
-        let mut host = OwnedTeamMembershipHost {
-            world: self,
-            effects,
-            births,
-            voice_defect: None,
-            voice_position: Vec3::ZERO,
-        };
+        let mut host = OwnedTeamMembershipHost::new(self, effects);
         generals_sim::team_membership::execute_team_membership_switch(
             &mut host, id.0, requested, false,
         )
@@ -682,21 +720,33 @@ impl GameLogic {
         frames: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let birth = self
-            .objects
-            .get(&id)
-            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token));
-        let mut births = std::collections::HashMap::new();
-        if let Some(birth) = birth {
-            births.insert(id.0, birth);
-        }
-        let mut host = OwnedTeamMembershipHost {
-            world: self,
-            effects,
-            births,
-            voice_defect: None,
-            voice_position: Vec3::ZERO,
-        };
+        let mut host = OwnedTeamMembershipHost::new(self, effects);
         generals_sim::team_membership::execute_team_defection(&mut host, id.0, destination, frames)
+    }
+}
+
+#[cfg(test)]
+mod membership_birth_tests {
+    use super::*;
+    use generals_sim::team_membership::TeamMembershipHost;
+
+    #[test]
+    fn replaced_subject_is_not_rebound_while_next_mine_gets_its_own_identity() {
+        let mut world = GameLogic::new();
+        let actor = ObjectId(41);
+        let mine = ObjectId(42);
+        let object = |id| Object::new(ThingTemplate::new("Transfer"), id, Team::USA);
+        world.objects.insert(actor, object(actor));
+        world.objects.insert(mine, object(mine));
+        let mut effects = Default::default();
+        let mut host = OwnedTeamMembershipHost::new(&mut world, &mut effects);
+        assert!(host.membership_object_facts(actor.0).is_some());
+        // Even putting the same object (and drawable) back starts a new lifetime.
+        let previous = host.world.objects.remove(&actor).unwrap();
+        host.world.objects.insert(actor, previous);
+        assert!(host.current_mut(actor.0).is_none());
+        assert!(host.membership_object_facts(actor.0).is_none());
+        assert!(host.membership_object_facts(mine.0).is_some());
+        assert!(host.current(mine.0));
     }
 }

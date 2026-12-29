@@ -331,24 +331,21 @@ impl GameLogic {
         if !garrison && !helix {
             self.play_container_removing_template_sounds(container_id, child_id, effects);
         }
-        if self.objects.contains_key(&child_id) {
-            self.release_enclosed_object(child_id);
-            let child = self
-                .objects
-                .get_mut(&child_id)
-                .expect("installed detached child");
-            if transport && !helix {
-                if airborne {
-                    child.motion.physics_motion.allow_to_fall = true;
-                }
-                if let Some(velocity) = velocity {
-                    child.apply_motive_force(velocity * child.physics_get_mass(), self.timing.frame);
-                }
-                if aggressive {
-                    child.set_ai_attitude(
-                        crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive,
-                    );
-                }
+        self.release_enclosed_object(child_id);
+        if transport
+            && !helix
+            && let Some(child) = self.objects.get_mut(&child_id)
+        {
+            if airborne {
+                child.motion.physics_motion.allow_to_fall = true;
+            }
+            if let Some(velocity) = velocity {
+                child.apply_motive_force(velocity * child.physics_get_mass(), self.timing.frame);
+            }
+            if aggressive {
+                child.set_ai_attitude(
+                    crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive,
+                );
             }
         }
         if garrison {

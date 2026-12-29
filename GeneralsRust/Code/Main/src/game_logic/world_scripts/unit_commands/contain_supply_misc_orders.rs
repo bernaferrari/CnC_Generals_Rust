@@ -621,22 +621,24 @@ impl GameLogic {
         container_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        if !self.objects.contains_key(&id) || !self.objects.contains_key(&container_id) {
+        let Some(container) = self.objects.get(&container_id) else {
+            return false;
+        };
+        if !self.objects.contains_key(&id) {
             return false;
         }
-        if self.objects.get(&container_id).is_some_and(|container| {
-            container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
-        }) {
-            let Some(config) = self.railed_dock_config(container_id) else { return false };
-            self.railed_dock_unload(container_id, config, false, effects)
-                .expect("rail passenger exit requires its receiving services");
-            return true;
-        }
-        if self
-            .objects
-            .get(&container_id)
-            .is_some_and(|c| c.is_garrison_contain())
+        if container.thing().template.transport.contain_module.kind
+            == crate::game_logic::ContainModuleKind::RailedTransport
         {
+            let Some(config) = self.railed_dock_config(container_id) else {
+                return false;
+            };
+            return self
+                .railed_dock_unload(container_id, config, false, effects)
+                .inspect_err(|error| log::error!("Cannot unload rail passenger {id:?}: {error}"))
+                .is_ok();
+        }
+        if container.is_garrison_contain() {
             return false;
         }
         self.walk_unit_via_open_contain_exit_with_effects(id, container_id, effects);

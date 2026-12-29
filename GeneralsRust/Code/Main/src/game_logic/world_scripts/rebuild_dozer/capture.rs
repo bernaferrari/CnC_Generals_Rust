@@ -67,30 +67,34 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         use crate::game_logic::object::TimedDisable;
 
-        let Some(infantry) = self.objects.get(&infantry_id) else {
+        let Some(claimant) = self.objects.handle(infantry_id) else {
             return Ok(false);
         };
-        let infantry_birth = std::sync::Arc::downgrade(&infantry.display.visual_draw_identity_token);
-        let Some(hull) = self.objects.get(&vehicle_id).filter(|object| object.is_unmanned()) else {
+        let Some(vehicle) = self.objects.handle(vehicle_id) else {
             return Ok(false);
         };
-        let hull_birth = std::sync::Arc::downgrade(&hull.display.visual_draw_identity_token);
-
-        self.clear_owned_disabled(vehicle_id, TimedDisable::Unmanned);
-        if !self.object_birth_matches(vehicle_id, &hull_birth)
-            || !self.object_birth_matches(infantry_id, &infantry_birth)
+        if !self
+            .objects
+            .resolve(&vehicle)
+            .is_some_and(|hull| hull.is_unmanned())
         {
             return Ok(false);
         }
-        // ClearDisabled callbacks may change the claimant's team, so read
-        // the same installed infantry again at the defection boundary.
-        let infantry = &self.objects[&infantry_id];
+
+        self.clear_owned_disabled(vehicle_id, TimedDisable::Unmanned);
+        // ClearDisabled callbacks may delete or replace either actor, or
+        // transfer the claimant. Only the original births can complete capture.
+        let Some(infantry) = self.objects.resolve(&claimant) else {
+            return Ok(false);
+        };
         let faction = infantry.team;
         let owner = infantry.owner_player_id;
         let team = infantry
             .identity.team_instance_id
             .or_else(|| owner.and_then(|id| self.host_default_team_id(id)));
-        let hull = self.objects.get_mut(&vehicle_id).expect("receiving hull birth");
+        let Some(hull) = self.objects.resolve_mut(&vehicle) else {
+            return Ok(false);
+        };
         hull.status.crew.team = None;
         hull.status.crew.player_id = None;
         hull.set_private_captured(true);
@@ -108,9 +112,7 @@ impl GameLogic {
                 );
             }
         }
-        if !self.object_birth_matches(vehicle_id, &hull_birth)
-            || !self.object_birth_matches(infantry_id, &infantry_birth)
-        {
+        if self.objects.resolve(&vehicle).is_none() || self.objects.resolve(&claimant).is_none() {
             return Ok(false);
         }
         let _ = self.transfer_script_object_name(infantry_id, vehicle_id);
@@ -425,8 +427,7 @@ impl GameLogic {
             // The nested transfer may call it on the payload itself.
             return self.capture_overlord_helix_payload_with_effects(container_id, effects);
         }
-        self.capture_passengers_owned_with_effects(container_id, owner_changed, false, effects);
-        Ok(())
+        self.capture_passengers_owned_with_effects(container_id, owner_changed, false, effects)
     }
 
     /// Object::defect's post-voice removeAllContained(TRUE) phase, independent
@@ -437,7 +438,12 @@ impl GameLogic {
         container_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        self.capture_passengers_owned_with_effects(container_id, true, true, effects);
+        // The core defection callback has no error return.
+        if let Err(error) =
+            self.capture_passengers_owned_with_effects(container_id, true, true, effects)
+        {
+            log::error!("Cannot eject passengers from defecting {container_id:?}: {error}");
+        }
     }
 
     pub(super) fn capture_passengers_owned_with_effects(
@@ -446,27 +452,27 @@ impl GameLogic {
         owner_changed: bool,
         immediate: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> generals_sim::GameLogicResult<()> {
         let tree_move_frame = self.timing.frame;
         let Some(container) = self.objects.get(&container_id) else {
-            return;
+            return Ok(());
         };
         // C++ GarrisonContain inherits OpenContain's no-op `onCapture`; only
         // Object::defect's separate `isKickOutOnCapture` path removes occupants.
         // Do not turn an ordinary apparent-controller recalculation on the
         // first arriving rider into an immediate Garrison ejection.
         if !immediate && container.is_garrison_contain() {
-            return;
+            return Ok(());
         }
         // C++ TunnelContain/CaveContain isKickOutOnCapture = false.
         if container.is_tunnel_network_style_container()
             || container.is_cave_style_container()
         {
-            return;
+            return Ok(());
         }
 
         if !owner_changed {
-            return;
+            return Ok(());
         }
 
         let portable_id = container.transit.passengers.overlord_portable_occupant;
@@ -475,7 +481,7 @@ impl GameLogic {
             && !container.transit.passengers.is_helix_transport
             && self.redirected_containment_owner(container_id) == container_id;
         if overlord_no_redirect {
-            return;
+            return Ok(());
         }
 
         let pos = container.get_position();
@@ -483,7 +489,6 @@ impl GameLogic {
         let is_garrison = container.is_garrison_contain();
         let uses_exit_busy = container.uses_transport_contain_exit_busy();
         let can_contain = container.can_contain();
-        let template_lc = container.identity.template_name.to_ascii_lowercase();
         let is_overlord_helix = container.is_overlord_style_container()
             || container.transit.passengers.is_helix_transport
             || portable_id.is_some();
@@ -492,6 +497,7 @@ impl GameLogic {
             && !unmanned
             && !is_garrison
             && (uses_exit_busy || can_contain || {
+                let template_lc = container.identity.template_name.to_ascii_lowercase();
                 template_lc.contains("humvee")
                     || template_lc.contains("chinook")
                     || template_lc.contains("crawler")
@@ -513,7 +519,7 @@ impl GameLogic {
             occupants.extend_from_slice(addon.contained_unit_ids());
         }
         if occupants.is_empty() {
-            return;
+            return Ok(());
         }
         // C++ TransportContain::onCapture: unmanned → removeAllContained;
         // otherwise orderAllPassengersToExit (walk + ExitDelay).
@@ -528,25 +534,25 @@ impl GameLogic {
                 let n = occupants.len() as u32;
                 self.observations.construction.capture_kick_outs = self.observations.construction.capture_kick_outs.saturating_add(n);
             }
-            return;
+            return Ok(());
         }
         for (i, uid) in occupants.into_iter().enumerate() {
             if self.objects.get(&container_id).is_some_and(|container| {
                 container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
             }) {
                 self.railed_remove_contained_with_effects(container_id, uid, effects)
-                    .expect("rail capture removal requires its receiving services");
-                #[cfg(test)] { self.observations.construction.capture_kick_outs = self.observations.construction.capture_kick_outs.saturating_add(1); }
-                continue;
-            }
-            self.remove_owned_occupant_with_bonus_callback(container_id, uid, effects);
-            if let Some(pid) = portable_id {
-                self.remove_owned_occupant_with_bonus_callback(pid, uid, effects);
-            }
-            if !self.finish_passenger_ejection(uid, i, pos, tree_move_frame, effects) {
-                continue;
+                    .map_err(generals_sim::GameLogicError::Configuration)?;
+            } else {
+                self.remove_owned_occupant_with_bonus_callback(container_id, uid, effects);
+                if let Some(pid) = portable_id {
+                    self.remove_owned_occupant_with_bonus_callback(pid, uid, effects);
+                }
+                if !self.finish_passenger_ejection(uid, i, pos, tree_move_frame, effects) {
+                    continue;
+                }
             }
             #[cfg(test)] { self.observations.construction.capture_kick_outs = self.observations.construction.capture_kick_outs.saturating_add(1); }
         }
+        Ok(())
     }
 }

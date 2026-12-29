@@ -18,8 +18,8 @@ impl GameLogic {
         let callbacks = object.behavior_callback_order();
         let is_current = |world: &GameLogic| {
             capture.is_none_or(|capture| {
-                world.object_birth_matches(id, &capture.birth)
-                    && world.objects.get(&id).is_some_and(|object| {
+                capture.actor.id() == id
+                    && world.objects.resolve(&capture.actor).is_some_and(|object| {
                         object.identity.team_instance_id == Some(capture.destination)
                             && object.owner_player_id == Some(capture.new_owner)
                     })
@@ -81,7 +81,7 @@ impl GameLogic {
             .into_iter()
             .any(is)
             {
-                self.capture_passengers_owned_with_effects(id, owner_changed, false, effects);
+                self.capture_passengers_owned_with_effects(id, owner_changed, false, effects)?;
             }
         }
         if !is_current(self) {

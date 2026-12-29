@@ -36,17 +36,17 @@ impl GameLogic {
         let identity = self.live_draw_playback_identity(self.objects.get(&id)?);
         let mut counts = (0, 0);
         for (set, clear) in [(set, 0), (0, clear)] {
-            if !self
-                .objects
-                .get(&id)
-                .is_some_and(|object| self.live_draw_playback_identity(object) == identity)
+            let Some(object) = self.objects.get_mut(&id) else {
+                break;
+            };
+            if Self::live_draw_playback_identity_in_world(
+                &self.view.live_draw_playback_world,
+                self.view.visual_world_epoch,
+                object,
+            ) != identity
             {
                 break;
             }
-            let object = self
-                .objects
-                .get_mut(&id)
-                .expect("validated receiving Object");
             let before = object.under_construction_status();
             let before_status = object.object_status_mask_for_queries();
             let shroud_reveal_to_all_range = object.thing().template.vision.shroud_reveal_to_all_range;
