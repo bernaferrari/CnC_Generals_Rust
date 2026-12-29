@@ -259,6 +259,31 @@ pub struct HostAutoDepositFloatingText {
     pub is_capture_bonus: bool,
 }
 
+/// Borrow the history in place so both registries keep their saved field layout.
+pub(crate) struct DepositDisplay<'a> {
+    pub(crate) rows: &'a mut Vec<HostAutoDepositFloatingText>,
+    pub(crate) total: &'a mut u32,
+    pub(crate) suppressed: &'a mut u32,
+    pub(crate) scattered: &'a mut u32,
+}
+
+impl DepositDisplay<'_> {
+    pub(crate) fn periodic(self, text: Option<HostAutoDepositFloatingText>) {
+        if let Some(text) = text {
+            *self.scattered = self.scattered.saturating_add(1);
+            self.push(text);
+        } else {
+            *self.suppressed = self.suppressed.saturating_add(1);
+        }
+    }
+
+    fn push(self, text: HostAutoDepositFloatingText) {
+        *self.total = self.total.saturating_add(1);
+        self.rows.push(text);
+        self.rows.drain(..self.rows.len().saturating_sub(32));
+    }
+}
+
 impl HostAutoDepositFloatingText {
     pub fn new(
         source_id: ObjectId,
@@ -446,24 +471,29 @@ impl HostOilDerrickRegistry {
         amount
     }
 
-    /// Record residual AutoDeposit floating cash text presentation.
-    pub fn record_floating_text(&mut self, text: HostAutoDepositFloatingText) {
-        self.floating_texts_total = self.floating_texts_total.saturating_add(1);
-        self.floating_texts.push(text);
-        if self.floating_texts.len() > 32 {
-            let drain = self.floating_texts.len() - 32;
-            self.floating_texts.drain(0..drain);
+    pub(crate) fn retain_sources(&mut self, valid: impl Fn(&ObjectId) -> bool) {
+        let stale: Vec<_> = self
+            .next_deposit_frame
+            .keys()
+            .filter(|id| !valid(id))
+            .copied()
+            .collect();
+        for id in stale {
+            self.forget(id);
         }
     }
 
-    /// Record STEALTHED local-player display gate (text hidden).
-    pub fn record_floating_text_suppressed(&mut self) {
-        self.floating_texts_suppressed = self.floating_texts_suppressed.saturating_add(1);
+    pub fn record_floating_text(&mut self, text: HostAutoDepositFloatingText) {
+        self.display().push(text);
     }
 
-    /// Record structure geometry scatter residual application on floating text.
-    pub fn record_geometry_scatter(&mut self) {
-        self.geometry_scatter_applications = self.geometry_scatter_applications.saturating_add(1);
+    pub(crate) fn display(&mut self) -> DepositDisplay<'_> {
+        DepositDisplay {
+            rows: &mut self.floating_texts,
+            total: &mut self.floating_texts_total,
+            suppressed: &mut self.floating_texts_suppressed,
+            scattered: &mut self.geometry_scatter_applications,
+        }
     }
 
     /// Award InitialCaptureBonus on the first eligible non-neutral gain.
@@ -539,9 +569,8 @@ impl HostOilDerrickRegistry {
         }
     }
 
-    /// Snapshot of currently tracked derrick object ids (for stale cleanup).
-    pub fn next_deposit_keys(&self) -> Vec<ObjectId> {
-        self.next_deposit_frame.keys().copied().collect()
+    pub(crate) fn has_scheduled_deposits(&self) -> bool {
+        !self.next_deposit_frame.is_empty()
     }
 
 }
@@ -663,7 +692,7 @@ mod tests {
         assert!(!should_display_stealthed_floating_cash(true, false, false));
 
         let mut reg = HostOilDerrickRegistry::new();
-        reg.record_floating_text_suppressed();
+        reg.display().periodic(None);
         assert_eq!(reg.floating_texts_suppressed, 1);
     }
 
@@ -705,8 +734,7 @@ mod tests {
         assert!((ft.position.y - OIL_DERRICK_FLOATING_TEXT_Z_OFFSET).abs() < 0.01);
         assert!((ft.position.x - (100.0 + sx)).abs() < 0.01);
         assert!((ft.position.z - (200.0 + sz)).abs() < 0.01);
-        reg.record_geometry_scatter();
-        reg.record_floating_text(ft);
+        reg.display().periodic(Some(ft));
         assert_eq!(reg.geometry_scatter_applications, 1);
         assert_eq!(reg.floating_texts_total(), 1);
     }

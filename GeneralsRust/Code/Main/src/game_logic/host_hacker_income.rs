@@ -378,15 +378,21 @@ impl HostHackerIncomeRegistry {
     ) {
         self.active_hackers.insert(hacker_id);
         self.field_starts = self.field_starts.saturating_add(1);
-        self.next_deposit_frame.insert(
+        self.begin_unpacking(
             hacker_id,
-            Self::first_cash_update_after(current_frame, unpack_frames, initial_delay_frames),
+            current_frame,
+            unpack_frames,
+            initial_delay_frames,
         );
-        self.pack_phase
-            .insert(hacker_id, HackerInternetPhase::Unpacking);
-        self.pack_until_frame
-            .insert(hacker_id, current_frame.saturating_add(unpack_frames));
         self.pending_command.remove(&hacker_id);
+    }
+
+    fn begin_unpacking(&mut self, id: ObjectId, frame: u32, unpack: u32, delay: u32) {
+        self.next_deposit_frame
+            .insert(id, Self::first_cash_update_after(frame, unpack, delay));
+        self.pack_phase.insert(id, HackerInternetPhase::Unpacking);
+        self.pack_until_frame
+            .insert(id, frame.saturating_add(unpack));
     }
 
     pub fn pack_phase(&self, hacker_id: ObjectId) -> Option<HackerInternetPhase> {
@@ -401,11 +407,6 @@ impl HostHackerIncomeRegistry {
     /// Frame when UNPACKING / PACKING pose completes.
     pub fn peek_pack_until(&self, hacker_id: ObjectId) -> Option<u32> {
         self.pack_until_frame.get(&hacker_id).copied()
-    }
-
-    /// Snapshot of currently scheduled hacker deposit ids.
-    pub fn next_deposit_keys(&self) -> Vec<ObjectId> {
-        self.next_deposit_frame.keys().copied().collect()
     }
 
     pub fn is_packing(&self, hacker_id: ObjectId) -> bool {
@@ -490,8 +491,13 @@ impl HostHackerIncomeRegistry {
             || !self.pack_phase.is_empty()
     }
 
-    pub fn tracked_pack_ids(&self) -> Vec<ObjectId> {
-        self.pack_phase.keys().copied().collect()
+    /// Only unpacking and packing have a deadline. Hacking itself can last
+    /// thousands of ticks without requiring another animation transition.
+    pub(crate) fn due_pack_ids(&self, frame: u32) -> Vec<ObjectId> {
+        self.pack_until_frame
+            .iter()
+            .filter_map(|(&id, &until)| (until <= frame).then_some(id))
+            .collect()
     }
 
     /// Auto-start when contained in Internet Center (InternetHackContain residual).
@@ -510,14 +516,12 @@ impl HostHackerIncomeRegistry {
         self.internet_center_auto_starts = self.internet_center_auto_starts.saturating_add(1);
         // C++ `hackInternet()` still enters UNPACKING even when the unit will
         // be contained; `getUnpackTime` is queried before contain.
-        self.next_deposit_frame.insert(
+        self.begin_unpacking(
             hacker_id,
-            Self::first_cash_update_after(current_frame, unpack_frames, initial_delay_frames),
+            current_frame,
+            unpack_frames,
+            initial_delay_frames,
         );
-        self.pack_phase
-            .insert(hacker_id, HackerInternetPhase::Unpacking);
-        self.pack_until_frame
-            .insert(hacker_id, current_frame.saturating_add(unpack_frames));
         true
     }
 
@@ -597,15 +601,18 @@ impl HostHackerIncomeRegistry {
         self.pending_command.remove(&hacker_id);
     }
 
-    /// Snapshot of tracked / active hacker ids (for stale cleanup).
-    pub fn tracked_keys(&self) -> Vec<ObjectId> {
-        self.active_hackers
-            .iter()
-            .chain(self.next_deposit_frame.keys())
+    /// A packing hacker has no income schedule. Its pending command belongs
+    /// to the order phase and must survive until replay.
+    pub(crate) fn retain_sources(&mut self, valid: impl Fn(&ObjectId) -> bool) {
+        let stale: Vec<_> = self
+            .next_deposit_frame
+            .keys()
+            .filter(|id| !valid(id))
             .copied()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect()
+            .collect();
+        for id in stale {
+            self.forget(id);
+        }
     }
 
 }
@@ -626,6 +633,26 @@ pub const HACKER_TRANSPORT_SLOT_COUNT: u32 = 1;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packing_order_survives_income_cleanup_until_the_deadline() {
+        let mut income = HostHackerIncomeRegistry::default();
+        let id = ObjectId(42);
+        income.start_hacking(id, 0, 1, 10);
+        assert!(income.due_pack_ids(0).is_empty());
+        assert_eq!(income.due_pack_ids(1), [id]);
+        assert!(income.finish_unpack_if_due(id, 1));
+        assert!(income.due_pack_ids(2).is_empty());
+        assert!(income.request_pack(id, 2, 3, PendingHackerCommand::Stop, 7));
+        income.retain_sources(|_| false);
+        assert!(income.due_pack_ids(4).is_empty());
+        assert_eq!(income.due_pack_ids(5), [id]);
+        assert_eq!(
+            income.take_finished_pack(id, 5),
+            Some((PendingHackerCommand::Stop, 7))
+        );
+        assert!(!income.has_any_tracked());
+    }
 
     #[test]
     fn template_detects_hacker_and_internet_center() {

@@ -416,23 +416,17 @@ fn mixed_selection_carbomb_skips_rebel() {
 #[test]
 fn deliver_payload_parachute_directly_arms_landing_override() {
     use crate::game_logic::host_deliver_payload::{
-        HostDeliverPayloadKind, SUPPLY_DROP_PARACHUTE_DIRECTLY,
-        SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE,
+        HostDeliverPayloadKind, SUPPLY_DROP_PARACHUTE_DIRECTLY, SUPPLY_DROP_PAYLOAD_TEMPLATE,
     };
     use crate::game_logic::{KindOf, ThingTemplate};
     assert!(SUPPLY_DROP_PARACHUTE_DIRECTLY);
     let mut logic = GameLogic::new();
-    // Residual supply-drop crate template.
-    if !logic
-        .definitions.templates
-        .contains_key(SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE)
-    {
-        let mut t = ThingTemplate::new(SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE);
-        t.add_kind_of(KindOf::Resource).set_health(1.0);
-        logic
-            .definitions.templates
-            .insert(SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE.to_string(), t);
-    }
+    let mut crate_template = ThingTemplate::new(SUPPLY_DROP_PAYLOAD_TEMPLATE);
+    crate_template.add_kind_of(KindOf::Crate).set_health(1.0);
+    logic
+        .definitions
+        .templates
+        .insert(SUPPLY_DROP_PAYLOAD_TEMPLATE.into(), crate_template);
     let zone = ObjectId(8801);
     logic.objects.insert(zone, {
         let mut t = ThingTemplate::new("AmericaSupplyDropZone");
@@ -446,7 +440,7 @@ fn deliver_payload_parachute_directly_arms_landing_override() {
         Team::USA,
         target,
         logic.timing.frame,
-        SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE.to_string(),
+        SUPPLY_DROP_PAYLOAD_TEMPLATE.to_string(),
     );
     // Advance frames until items spawn.
     let mut spawned_any = false;
@@ -463,7 +457,7 @@ fn deliver_payload_parachute_directly_arms_landing_override() {
             break;
         }
     }
-    assert!(spawned_any, "DeliverPayload must spawn residual crate");
+    assert!(spawned_any, "DeliverPayload must spawn the crate");
     let crate_id = logic
         .economy.income.host_deliver_payloads
         .get(mission_id)

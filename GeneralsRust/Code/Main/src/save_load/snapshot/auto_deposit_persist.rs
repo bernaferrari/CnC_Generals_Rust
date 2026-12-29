@@ -20,10 +20,10 @@ pub struct AutoDepositRecordSnapshot {
 
 impl AutoDepositRecordSnapshot {
     fn is_empty(&self) -> bool {
-        self.oil_derricks.next_deposit_keys().is_empty()
+        !self.oil_derricks.has_scheduled_deposits()
             && self.oil_derricks.deposits() == 0
             && self.oil_derricks.capture_bonuses() == 0
-            && self.black_markets.next_deposit_keys().is_empty()
+            && !self.black_markets.has_scheduled_deposits()
             && self.black_markets.deposits() == 0
     }
 }

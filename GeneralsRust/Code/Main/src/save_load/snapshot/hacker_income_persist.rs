@@ -24,8 +24,7 @@ impl HackerIncomeRecordSnapshot {
     fn is_empty(&self) -> bool {
         self.registry.deposits() == 0
             && self.registry.cash_total() == 0
-            && self.registry.tracked_pack_ids().is_empty()
-            && self.registry.next_deposit_keys().is_empty()
+            && !self.registry.has_any_tracked()
             && self.registry.field_starts == 0
             && self.registry.internet_center_auto_starts == 0
     }

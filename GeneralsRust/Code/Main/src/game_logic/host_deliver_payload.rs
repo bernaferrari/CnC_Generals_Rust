@@ -112,9 +112,6 @@ pub const SUPPLY_DROP_CARGO_TRANSPORT: &str = "AmericaJetCargoPlane";
 /// Retail DeliverPayload Payload template.
 pub const SUPPLY_DROP_PAYLOAD_TEMPLATE: &str = "SupplyDropZoneCrate";
 
-/// Residual crate template when retail SupplyDropZoneCrate is unavailable.
-pub const SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE: &str = "TestSupplyDropZoneCrate";
-
 pub const SUPPLY_DROP_PUT_IN_CONTAINER: &str = "AmericaCrateParachute";
 
 /// Retail Payload count (`Payload = SupplyDropZoneCrate 6`).

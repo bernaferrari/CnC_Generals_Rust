@@ -13,7 +13,8 @@ fn world() -> GameLogic {
         FixtureObject::new("Hall").kind_of("STRUCTURE MP_COUNT_FOR_VICTORY").health(500.),
         FixtureObject::new("Rifle").kind_of("INFANTRY SELECTABLE").health(100.).walker().armed("Gun"),
         FixtureObject::new("Tank").kind_of("VEHICLE SELECTABLE").health(300.),
-        FixtureObject::new("SupplyDropZoneCrate").kind_of("PARACHUTABLE CRATE"),
+        FixtureObject::new(SUPPLY_DROP_CARGO_TRANSPORT).kind_of("AIRCRAFT VEHICLE TRANSPORT FORCEATTACKABLE").health(1000.),
+        FixtureObject::new(SUPPLY_DROP_PAYLOAD_TEMPLATE).kind_of("PARACHUTABLE CRATE"),
     ], &[FixtureWeapon::new("Gun").damage(1.).range(10.)]);
     for (id, team) in [(A, Team::USA), (B, Team::GLA)] {
         let mut player = Player::new(id, team, "Player", false);
@@ -327,5 +328,21 @@ fn drop_walk_requires_a_live_bridge_across_water() {
         grid.rebuild_path_zones();
         let walk = DropRoutes::new().distance(&w, from, site);
         assert_eq!(walk.is_some(), !destroyed, "bridge destroyed = {destroyed}");
+    }
+}
+
+#[test]
+fn missing_air_drop_content_never_stages_a_prize_or_creates_a_template() {
+    for missing in [SUPPLY_DROP_CARGO_TRANSPORT, SUPPLY_DROP_PAYLOAD_TEMPLATE] {
+        let mut world = GameLogic::new();
+        let other = if missing == SUPPLY_DROP_CARGO_TRANSPORT {
+            SUPPLY_DROP_PAYLOAD_TEMPLATE
+        } else {
+            SUPPLY_DROP_CARGO_TRANSPORT
+        };
+        admit_fixture_content(&mut world, &[FixtureObject::new(other)], &[]);
+        world.stage_air_drop(Vec3::ZERO, "1000");
+        assert!(world.logistics.field_operations.air_drops.live.is_none());
+        assert!(!world.definitions.templates.contains_key(missing));
     }
 }

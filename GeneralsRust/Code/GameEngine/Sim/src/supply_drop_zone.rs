@@ -81,7 +81,7 @@ pub fn drop_cash_amount(has_supply_lines: bool) -> u32 {
 /// True when a template is a residual America Supply Drop Zone structure.
 ///
 /// Fail-closed: does **not** match crate / cargo / parachute payload names
-/// (`SupplyDropZoneCrate`, `TestSupplyDropZoneCrate`) — only the structure.
+/// (`SupplyDropZoneCrate`) — only the structure.
 pub fn is_supply_drop_zone_template(name: &str) -> bool {
     // Every accepting branch needs "supply" (or is the test name, which has
     // it too); skip the lowercase allocation for the per-frame common case.
@@ -265,9 +265,13 @@ impl HostSupplyDropZoneRegistry {
         *next = next.saturating_add(1);
     }
 
-    /// Snapshot of currently tracked zone object ids (for stale cleanup).
-    pub fn next_drop_keys(&self) -> Vec<ObjectId> {
-        self.next_drop_frame.keys().copied().collect()
+    pub fn has_scheduled_drops(&self) -> bool {
+        !self.next_drop_frame.is_empty()
+    }
+
+    /// Retire stale schedules while the owner cancels any associated flights.
+    pub fn retain_sources(&mut self, mut keep: impl FnMut(ObjectId) -> bool) {
+        self.next_drop_frame.retain(|id, _| keep(*id));
     }
 
     /// Wave 1031: ControlBar OCL timer residual seconds for a zone object.

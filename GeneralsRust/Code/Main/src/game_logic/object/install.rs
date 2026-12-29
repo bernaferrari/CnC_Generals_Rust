@@ -166,6 +166,11 @@ impl Object {
         std::mem::take(&mut self.status.passengers.garrison_really_damaged_eject)
     }
 
+    pub(crate) fn has_pending_passenger_orders(&self) -> bool {
+        self.status.passengers.subdual_passenger_idle
+            || self.status.passengers.internet_center_resume_hack
+    }
+
     /// Consume C++ `orderAllPassengersToIdle` edge from `onSubdualChange`.
     pub fn take_pending_subdual_passenger_idle(&mut self) -> bool {
         std::mem::take(&mut self.status.passengers.subdual_passenger_idle)

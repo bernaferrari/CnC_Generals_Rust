@@ -27,7 +27,7 @@
 //! - Network deferred
 
 use super::ObjectId;
-use crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText;
+use crate::game_logic::host_oil_derrick::{DepositDisplay, HostAutoDepositFloatingText};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -224,24 +224,17 @@ impl HostBlackMarketRegistry {
         amount
     }
 
-    /// Record residual AutoDeposit floating cash text presentation.
-    pub fn record_floating_text(&mut self, text: HostAutoDepositFloatingText) {
-        self.floating_texts_total = self.floating_texts_total.saturating_add(1);
-        self.floating_texts.push(text);
-        if self.floating_texts.len() > 32 {
-            let drain = self.floating_texts.len() - 32;
-            self.floating_texts.drain(0..drain);
+    pub(crate) fn retain_sources(&mut self, valid: impl Fn(&ObjectId) -> bool) {
+        self.next_deposit_frame.retain(|id, _| valid(id));
+    }
+
+    pub(crate) fn display(&mut self) -> DepositDisplay<'_> {
+        DepositDisplay {
+            rows: &mut self.floating_texts,
+            total: &mut self.floating_texts_total,
+            suppressed: &mut self.floating_texts_suppressed,
+            scattered: &mut self.geometry_scatter_applications,
         }
-    }
-
-    /// Record STEALTHED local-player display gate (text hidden).
-    pub fn record_floating_text_suppressed(&mut self) {
-        self.floating_texts_suppressed = self.floating_texts_suppressed.saturating_add(1);
-    }
-
-    /// Record structure geometry scatter residual application on floating text.
-    pub fn record_geometry_scatter(&mut self) {
-        self.geometry_scatter_applications = self.geometry_scatter_applications.saturating_add(1);
     }
 
     /// Drop schedule when a market is destroyed / gone.
@@ -249,9 +242,8 @@ impl HostBlackMarketRegistry {
         self.next_deposit_frame.remove(&market_id);
     }
 
-    /// Snapshot of currently tracked market object ids (for stale cleanup).
-    pub fn next_deposit_keys(&self) -> Vec<ObjectId> {
-        self.next_deposit_frame.keys().copied().collect()
+    pub(crate) fn has_scheduled_deposits(&self) -> bool {
+        !self.next_deposit_frame.is_empty()
     }
 
 }
@@ -332,7 +324,7 @@ mod tests {
         assert_eq!(ft.text, "+$20");
         assert!((ft.position.y - 11.0).abs() < 0.01);
         assert_eq!(ft.color_rgba.3, 230);
-        reg.record_floating_text(ft);
+        reg.display().periodic(Some(ft));
         assert_eq!(reg.floating_texts_total, 1);
     }
 

@@ -21,7 +21,6 @@ mod tests {
         assert!(!is_supply_drop_zone_template("AmericaCommandCenter"));
         // Payload crates must not match structure residual (false-positive guard).
         assert!(!is_supply_drop_zone_template("SupplyDropZoneCrate"));
-        assert!(!is_supply_drop_zone_template("TestSupplyDropZoneCrate"));
         assert!(!is_supply_drop_zone_template("AmericaCrateParachute"));
     }
 

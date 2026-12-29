@@ -4,6 +4,106 @@
 use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 
+use crate::game_logic::host_hacker_income::{
+    HACKER_UNIT_CASH_PING_AUDIO, HostHackerFloatingText, internet_center_floating_text_scatter,
+    is_legal_hacker_income_source, vary_hacker_pack_unpack_frames,
+};
+use crate::game_logic::host_oil_derrick::{
+    AutoDepositValues, HostAutoDepositFloatingText, LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
+    OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, OIL_DERRICK_SUPPLY_LINES_BOOST,
+    OIL_DERRICK_SUPPLY_LINES_UPGRADE, auto_deposit_upgraded_supply_boost, auto_deposit_values,
+    should_display_stealthed_floating_cash, structure_floating_text_scatter,
+};
+use crate::game_logic::{ActorHandle, HackInternetAIUpdateMetadata, ScriptPresentationEffects};
+
+#[derive(Clone, Copy)]
+enum DepositSource {
+    Market,
+    Derrick,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum HackLocation {
+    Field,
+    InternetCenter,
+    LeavingCenter,
+}
+
+/// Commands and containment are sampled together before promotion callbacks.
+/// A disabled hacker misses the deposit but keeps the pending schedule.
+enum HackerAction {
+    Forget,
+    Stop,
+    Earn {
+        location: HackLocation,
+        interval: u32,
+        amount: u32,
+    },
+}
+
+struct HackerTurn {
+    actor: ActorHandle,
+    owner: Option<u32>,
+    metadata: HackInternetAIUpdateMetadata,
+    action: HackerAction,
+}
+
+impl HackerTurn {
+    fn sample(world: &GameLogic, obj: &Object) -> Option<Self> {
+        let metadata = obj.thing().template.powers.hack_internet_ai_update?;
+        let actor = world.objects.handle(obj.id)?;
+        let carrier = obj
+            .container_id()
+            .and_then(|id| world.objects.get_registered(&id));
+        // A stale contained_by link does not convey a seat or start hacking.
+        let seat = carrier.filter(|c| c.contained_unit_ids().contains(&obj.id));
+        let center = seat.filter(|c| {
+            let module = &c.thing().template.transport.contain_module;
+            module.kind == ContainModuleKind::InternetHack
+                && module.admission == crate::game_logic::ContainAdmission::MoneyHackerOnly
+                && c.is_alive()
+                && c.is_constructed()
+                && !c.status.under_construction
+                && !c.status.sold
+                && world.normal_enter_controller_matches(obj, c)
+        });
+        let action = if !obj.is_alive() {
+            HackerAction::Forget
+        } else if center.is_some_and(|c| c.status.disabled.subdued)
+            || (center.is_none()
+                && (obj.status.moving
+                    || !matches!(
+                        obj.ai_state(),
+                        AIState::Idle | AIState::Docked | AIState::Garrisoned
+                    )))
+        {
+            HackerAction::Stop
+        } else if !is_legal_hacker_income_source(
+            true,
+            obj.team == Team::Neutral,
+            obj.status.disabled.hacked,
+        ) {
+            return None;
+        } else {
+            HackerAction::Earn {
+                location: match center {
+                    None => HackLocation::Field,
+                    Some(_) if obj.ai_state() == AIState::Exiting => HackLocation::LeavingCenter,
+                    Some(_) => HackLocation::InternetCenter,
+                },
+                interval: metadata.cash_update_delay_frames(seat.is_some()),
+                amount: metadata.cash_amount_for_level(obj.veterancy.experience.level),
+            }
+        };
+        Some(Self {
+            actor,
+            owner: obj.owner_player_id,
+            metadata,
+            action,
+        })
+    }
+}
+
 #[derive(Default)]
 struct RestoredPowerFold {
     tick: (i32, i32),
@@ -21,7 +121,10 @@ impl GameLogic {
 
     /// A deferred event retains its exact controller identity. NULL and a
     /// retired controller cannot resolve to another same-faction Player.
-    pub(in super::super) fn player_owner_for_event(&self, owner_player_id: Option<u32>) -> Option<u32> {
+    pub(in super::super) fn player_owner_for_event(
+        &self,
+        owner_player_id: Option<u32>,
+    ) -> Option<u32> {
         owner_player_id.filter(|id| self.roster.players.contains_key(id))
     }
 
@@ -218,170 +321,131 @@ impl GameLogic {
         }
     }
 
+    /// Disabled markets keep their existing deadline. Dead, neutral or
+    /// incomplete ones get a fresh deadline if they later become eligible.
+    pub(in crate::game_logic) fn market_income_source(obj: &Object) -> bool {
+        use crate::game_logic::Role;
+        (obj.is_kind_of(KindOf::FSBlackMarket)
+            || obj.plays(Role::BlackMarket)
+            || obj.plays(Role::FakeBlackMarket))
+            && crate::game_logic::host_black_market::is_legal_black_market_income_source(
+                obj.is_alive(),
+                obj.is_constructed() && !obj.status.under_construction,
+                obj.team == Team::Neutral,
+                false,
+            )
+    }
+
+    #[cfg(test)]
     pub(in super::super) fn update_black_market_deposits(&mut self) {
-        use crate::game_logic::host_black_market::{
-            is_black_market_template, is_fake_black_market_template,
-            is_legal_black_market_income_source, legacy_black_market_auto_deposit_values,
-        };
-
-        use crate::game_logic::host_oil_derrick::{
-            AutoDepositValues, HostAutoDepositFloatingText, auto_deposit_upgraded_supply_boost,
-            auto_deposit_values,
-        };
-
-        let frame = self.timing.frame;
-        let markets: Vec<(
-            ObjectId,
-            Team,
-            Option<u32>,
-            Vec3,
-            bool,
-            bool,
-            bool,
-            AutoDepositValues,
-        )> = self
+        let ids: Vec<_> = self
             .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                let fake = obj.plays(crate::game_logic::Role::FakeBlackMarket);
-                let is_bm = fake
-                    || obj.is_kind_of(KindOf::FSBlackMarket)
-                    || obj.plays(crate::game_logic::Role::BlackMarket);
-                if !is_bm {
-                    return None;
-                }
-                // Track constructed non-neutral markets even while disabled so
-                // C++ GameLogic sleepy-skip freezes m_depositOnFrame (no forget).
-                let is_neutral = obj.team == Team::Neutral;
-                if !is_legal_black_market_income_source(
-                    obj.is_alive(),
-                    obj.is_constructed() && !obj.status.under_construction,
-                    is_neutral,
-                    false,
-                ) {
-                    return None;
-                }
-                let values = auto_deposit_values(
-                    obj.get_template(),
-                    legacy_black_market_auto_deposit_values(!fake),
-                );
-                Some((
-                    *id,
-                    obj.team,
-                    obj.owner_player_id,
-                    obj.get_position(),
-                    obj.status.stealthed,
-                    obj.status.detected,
-                    obj.is_disabled(),
-                    values,
-                ))
-            })
+            .registered_values()
+            .filter(|o| Self::market_income_source(o))
+            .map(|o| o.id)
             .collect();
+        self.update_market_deposits_for(&ids);
+    }
 
-        // Forget destroyed markets so re-builds reschedule cleanly.
-        let live: std::collections::HashSet<ObjectId> = markets
-            .iter()
-            .map(|(id, _, _, _, _, _, _, _)| *id)
-            .collect();
-        let stale: Vec<ObjectId> = self
-            .economy.income.black_markets
-            .next_deposit_keys()
-            .into_iter()
-            .filter(|id| !live.contains(id))
-            .collect();
-        for id in stale {
-            self.economy.income.black_markets.forget(id);
+    pub(in crate::game_logic) fn update_market_deposits_for(&mut self, ids: &[ObjectId]) {
+        use crate::game_logic::host_black_market::legacy_black_market_auto_deposit_values;
+        let objects = &self.objects;
+        self.economy.income.black_markets.retain_sources(|id| {
+            objects
+                .get_registered(id)
+                .is_some_and(Self::market_income_source)
+        });
+        for &id in ids {
+            let Some(object) = self.objects.get_registered(&id) else {
+                continue;
+            };
+            let real = !object.plays(crate::game_logic::Role::FakeBlackMarket);
+            let values = auto_deposit_values(
+                object.get_template(),
+                legacy_black_market_auto_deposit_values(real),
+            );
+            let due = self.economy.income.black_markets.ensure_scheduled(
+                id,
+                self.timing.frame,
+                values.deposit_interval_frames,
+            );
+            if !object.is_disabled() && self.timing.frame >= due {
+                self.pay_auto_deposit(id, DepositSource::Market, values);
+            }
         }
+    }
 
-        for (market_id, team, object_owner, pos, stealthed, detected, disabled, values) in markets {
-            let owner_player_id = self.player_owner_for_event(object_owner);
-            let boost = self.objects.get(&market_id).map_or(0, |obj| {
-                auto_deposit_upgraded_supply_boost(obj.get_template(), None, |upgrade| {
-                    owner_player_id
-                        .and_then(|player_id| self.roster.players.get(&player_id))
-                        .is_some_and(|player| player.has_unlocked_upgrade(upgrade))
-                })
-            });
-            let interval = values.deposit_interval_frames;
-            // C++ GameLogic.cpp:3715-3718: AutoDepositUpdate is not called while
-            // disabled; m_depositOnFrame stays put (freeze, not miss-and-reschedule).
-            let next_deposit = self.economy.income.black_markets.ensure_scheduled(market_id, frame, interval);
-            if disabled || frame < next_deposit {
-                continue;
-            }
-
-            // AutoDepositUpdate::update re-arms m_depositOnFrame before the
-            // amount/construction gates. Even a zero or non-money deposit therefore
-            // consumes this frame's schedule slot.
-            let money_amount = if values.deposit_amount > 0 {
-                values.deposit_amount.wrapping_add(boost)
-            } else {
-                0
-            };
-            let deposit_amount = if values.actual_money && values.deposit_amount > 0 {
-                money_amount as u32
-            } else {
-                0
-            };
-            let deposited = self
-                .economy.income.black_markets
-                .try_deposit(market_id, frame, interval, deposit_amount);
-
-            // C++ AutoDepositUpdate.cpp:143-149 — only `m_isActualMoney`
-            // credits `Money::deposit`; the score is always the authored base
-            // DepositAmount, not the upgrade-boosted moneyAmount.
-            if deposited != 0 {
-                if let Some(player_id) = owner_player_id {
-                    if let Some((player, economy_events)) =
-                        self.player_and_economy_events_mut(player_id)
-                    {
-                        player.credit_supplies(deposited, economy_events);
-                        player.add_money_earned(values.deposit_amount as u32);
-                    }
+    /// AutoDepositUpdate.cpp:126-172. The authored base drives the score,
+    /// the boosted amount drives text, and ActualMoney gates the credit.
+    fn pay_auto_deposit(&mut self, id: ObjectId, source: DepositSource, values: AutoDepositValues) {
+        let Some(obj) = self.objects.get(&id) else {
+            return;
+        };
+        let owner = self.player_owner_for_host_object(obj);
+        let player = owner.and_then(|pid| self.roster.players.get(&pid));
+        let legacy = match source {
+            DepositSource::Market => None,
+            DepositSource::Derrick => Some((
+                OIL_DERRICK_SUPPLY_LINES_UPGRADE,
+                OIL_DERRICK_SUPPLY_LINES_BOOST as i32,
+            )),
+        };
+        let boost = auto_deposit_upgraded_supply_boost(obj.get_template(), legacy, |name| {
+            player.is_some_and(|p| p.has_unlocked_upgrade(name))
+        });
+        let amount = if values.deposit_amount > 0 {
+            values.deposit_amount.saturating_add(boost)
+        } else {
+            0
+        };
+        let cash = if values.actual_money {
+            amount.max(0) as u32
+        } else {
+            0
+        };
+        let frame = self.timing.frame;
+        let interval = values.deposit_interval_frames;
+        let text = (amount > 0 && self.get_draw_icon_ui() && self.income_visible(obj)).then(|| {
+            let radius = obj
+                .display
+                .selection_radius
+                .max(OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS);
+            let (dx, dz) =
+                structure_floating_text_scatter(id.0.wrapping_add(frame), radius, radius);
+            let color = player.map_or((200, 200, 200), |p| p.color_rgb);
+            HostAutoDepositFloatingText::new(
+                id,
+                obj.get_position() + Vec3::new(dx, 0., dz),
+                amount as u32,
+                color,
+                frame,
+                false,
+            )
+        });
+        // Even zero and display-only payments must advance the deadline.
+        let income = &mut self.economy.income;
+        let deposited = match source {
+            DepositSource::Market => income.black_markets.try_deposit(id, frame, interval, cash),
+            DepositSource::Derrick => {
+                let bonus = (boost.max(0) as u32).min(cash);
+                let paid = income
+                    .oil_derricks
+                    .try_deposit(id, frame, interval, cash, bonus);
+                #[cfg(test)]
+                {
+                    let total = &mut self.observations.support.supply_lines_bonus_cash_total;
+                    *total = total.saturating_add(bonus.min(paid));
                 }
+                paid
             }
-            if money_amount <= 0 {
-                continue;
-            }
-            let display_amount = money_amount as u32;
-            let player_color = owner_player_id
-                .and_then(|player_id| self.roster.players.get(&player_id))
-                .map(|player| player.color_rgb)
-                .unwrap_or((200, 200, 200));
-            let is_local = owner_player_id
-                .map(|player_id| self.is_local_player(player_id))
-                .unwrap_or(false);
-            // AutoDeposit floating text residual + STEALTHED local display gate.
-            // Structure geometry scatter (±0.3 major/minor radius).
-            use crate::game_logic::host_oil_derrick::{
-                OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, should_display_stealthed_floating_cash,
-                structure_floating_text_scatter,
+        };
+        self.credit_income(owner, deposited, values.deposit_amount as u32);
+        if amount > 0 {
+            let display = match source {
+                DepositSource::Market => self.economy.income.black_markets.display(),
+                DepositSource::Derrick => self.economy.income.oil_derricks.display(),
             };
-            if self.get_draw_icon_ui() && should_display_stealthed_floating_cash(stealthed, detected, is_local) {
-                let radius = self
-                    .objects
-                    .get(&market_id)
-                    .map(|o| o.display.selection_radius.max(OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS))
-                    .unwrap_or(OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS);
-                let (dx, dz) = structure_floating_text_scatter(
-                    market_id.0.wrapping_add(frame),
-                    radius,
-                    radius,
-                );
-                let float_pos = Vec3::new(pos.x + dx, pos.y, pos.z + dz);
-                self.economy.income.black_markets.record_geometry_scatter();
-                self.economy.income.black_markets
-                    .record_floating_text(HostAutoDepositFloatingText::new(
-                        market_id,
-                        float_pos,
-                        display_amount,
-                        player_color,
-                        frame,
-                        false,
-                    ));
-            } else {
-                self.economy.income.black_markets.record_floating_text_suppressed();
-            }
+            display.periodic(text);
         }
     }
 
@@ -395,9 +459,6 @@ impl GameLogic {
     /// Player.cpp:1039-1048 and AutoDepositUpdate.cpp:96-118. This also
     /// observes ownership changes made directly by map and scenario code.
     pub(in crate::game_logic) fn observe_derrick_owner(&mut self, id: ObjectId) {
-        use crate::game_logic::host_oil_derrick::{
-            HostAutoDepositFloatingText, LEGACY_OIL_DERRICK_AUTO_DEPOSIT, auto_deposit_values,
-        };
         let Some(object) = self.objects.get(&id).filter(|o| o.plays(crate::game_logic::Role::OilDerrick)) else {
             return;
         };
@@ -435,7 +496,6 @@ impl GameLogic {
 
     #[cfg(test)]
     pub(in super::super) fn update_oil_derrick_deposits(&mut self) {
-        use crate::game_logic::host_oil_derrick::is_oil_derrick_template;
         let derrick_ids: Vec<ObjectId> = self
             .objects
             .registered()
@@ -448,26 +508,13 @@ impl GameLogic {
     }
 
     pub(in super::super) fn update_oil_derrick_deposits_for(&mut self, derrick_ids: &[ObjectId]) {
-        use crate::game_logic::host_oil_derrick::{
-            HostAutoDepositFloatingText, LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
-            OIL_DERRICK_SUPPLY_LINES_BOOST, OIL_DERRICK_SUPPLY_LINES_UPGRADE,
-            auto_deposit_upgraded_supply_boost, auto_deposit_values,
-            is_legal_oil_derrick_income_source,
-        };
-
+        use crate::game_logic::host_oil_derrick::is_legal_oil_derrick_income_source;
         let frame = self.timing.frame;
-        // Clean up any stale derrick entries that are no longer live.
-        let tracked = self.economy.income.oil_derricks.next_deposit_keys();
-        if !tracked.is_empty() {
-            for id in tracked {
-                if !derrick_ids.contains(&id) {
-                    self.economy.income.oil_derricks.forget(id);
-                }
-            }
-        }
-        if derrick_ids.is_empty() {
-            return;
-        }
+        self.economy.income.oil_derricks.retain_sources(|id| {
+            self.objects
+                .get_registered(id)
+                .is_some_and(|obj| obj.plays(crate::game_logic::Role::OilDerrick))
+        });
         for &derrick_id in derrick_ids {
             self.observe_derrick_owner(derrick_id);
             let Some(object) = self.objects.get(&derrick_id) else { continue };
@@ -489,105 +536,7 @@ impl GameLogic {
                 self.economy.income.oil_derricks.try_deposit(derrick_id, frame, interval, 0, 0);
                 continue;
             }
-            let pos = object.get_position();
-            let stealthed = object.status.stealthed;
-            let detected = object.status.detected;
-            let player_color = owner_player_id
-                .and_then(|player_id| self.roster.players.get(&player_id))
-                .map(|player| player.color_rgb)
-                .unwrap_or((200, 200, 200));
-            let is_local = owner_player_id
-                .map(|player_id| self.is_local_player(player_id))
-                .unwrap_or(false);
-            let boost = self.objects.get(&derrick_id).map_or(0, |obj| {
-                auto_deposit_upgraded_supply_boost(
-                    obj.get_template(),
-                    Some((
-                        OIL_DERRICK_SUPPLY_LINES_UPGRADE,
-                        OIL_DERRICK_SUPPLY_LINES_BOOST as i32,
-                    )),
-                    |upgrade| {
-                        owner_player_id
-                            .and_then(|player_id| self.roster.players.get(&player_id))
-                            .is_some_and(|player| player.has_unlocked_upgrade(upgrade))
-                    },
-                )
-            });
-            use crate::game_logic::host_oil_derrick::should_display_stealthed_floating_cash;
-            let show_float = should_display_stealthed_floating_cash(stealthed, detected, is_local);
-
-            // AutoDepositUpdate re-arms its schedule before the DepositAmount
-            // gate. ActualMoney controls only the credit; moneyAmount still
-            // drives the floating text either way.
-            let money_amount = if values.deposit_amount > 0 {
-                values.deposit_amount.wrapping_add(boost)
-            } else {
-                0
-            };
-            let boost_for_registry = boost.max(0) as u32;
-            let deposit_amount = if values.actual_money && values.deposit_amount > 0 {
-                money_amount as u32
-            } else {
-                0
-            };
-            let deposited = self.economy.income.oil_derricks.try_deposit(
-                derrick_id,
-                frame,
-                interval,
-                deposit_amount,
-                boost_for_registry.min(deposit_amount),
-            );
-            if deposited != 0 && boost_for_registry > 0 {
-                #[cfg(test)] {
-                self.observations.support.supply_lines_bonus_cash_total = self
-                    .observations.support.supply_lines_bonus_cash_total
-                    .saturating_add(boost_for_registry.min(deposited));
-                }
-            }
-            if deposited != 0 {
-                if let Some(player_id) = owner_player_id {
-                    if let Some((player, economy_events)) =
-                        self.player_and_economy_events_mut(player_id)
-                    {
-                        player.credit_supplies(deposited, economy_events);
-                        // C++ AutoDepositUpdate.cpp:148 addMoneyEarned(m_depositAmount)
-                        // — not moneyAmount (deposit + UpgradedBoost).
-                        player.add_money_earned(values.deposit_amount as u32);
-                    }
-                }
-            }
-            if money_amount <= 0 {
-                continue;
-            }
-            let display_amount = money_amount as u32;
-            if self.get_draw_icon_ui() && show_float {
-                use crate::game_logic::host_oil_derrick::{
-                    OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, structure_floating_text_scatter,
-                };
-                let radius = self
-                    .objects
-                    .get(&derrick_id)
-                    .map(|o| o.display.selection_radius.max(OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS))
-                    .unwrap_or(OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS);
-                let (dx, dz) = structure_floating_text_scatter(
-                    derrick_id.0.wrapping_add(frame),
-                    radius,
-                    radius,
-                );
-                let float_pos = Vec3::new(pos.x + dx, pos.y, pos.z + dz);
-                self.economy.income.oil_derricks.record_geometry_scatter();
-                self.economy.income.oil_derricks
-                    .record_floating_text(HostAutoDepositFloatingText::new(
-                        derrick_id,
-                        float_pos,
-                        display_amount,
-                        player_color,
-                        frame,
-                        false,
-                    ));
-            } else {
-                self.economy.income.oil_derricks.record_floating_text_suppressed();
-            }
+            self.pay_auto_deposit(derrick_id, DepositSource::Derrick, values);
         }
     }
 
@@ -597,7 +546,6 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_hacker_income::is_legal_hacker_income_source;
         let mut idle_containers: Vec<ObjectId> = Vec::new();
         let mut hack_containers: Vec<ObjectId> = Vec::new();
         for (id, obj) in self.objects.registered() {
@@ -633,375 +581,199 @@ impl GameLogic {
                 self.economy.income.hacker_income.stop_hacking(occ_id);
             }
         }
-        let frame = self.timing.frame;
         for container_id in hack_containers {
-            let occupants = match self.objects.get_mut(&container_id) {
-                Some(obj) => {
-                    let _ = obj.take_pending_internet_center_resume_hack();
-                    obj.contained_units()
-                }
-                None => continue,
+            let Some(container) = self.objects.get_mut(&container_id) else {
+                continue;
             };
-            for occ_id in occupants {
-                let Some((is_hacker, metadata, alive, neutral, disabled_hacked)) =
-                    self.objects.get(&occ_id).map(|occ| {
-                        (
-                            occ.is_kind_of(KindOf::MoneyHacker),
-                            occ.thing().template.powers.hack_internet_ai_update,
-                            occ.is_alive(),
-                            occ.team == Team::Neutral,
-                            occ.status.disabled.hacked,
-                        )
-                    })
-                else {
-                    continue;
-                };
-                if !is_hacker {
-                    continue;
-                }
-                let Some(metadata) = metadata else {
-                    continue;
-                };
-                if !is_legal_hacker_income_source(alive, neutral, disabled_hacked) {
-                    continue;
-                }
-                if !self.economy.income.hacker_income.is_hacking(occ_id) {
-                    let unpack_frames =
-                        crate::game_logic::host_hacker_income::vary_hacker_pack_unpack_frames(
-                            metadata.unpack_time_frames,
-                            metadata.pack_unpack_variation_factor,
-                            &self.timing.logic_random,
-                        );
-                    self.economy.income.hacker_income.ensure_internet_center_hacking(
-                        occ_id,
-                        frame,
-                        unpack_frames,
-                        metadata.cash_update_delay_frames(true),
-                    );
+            container.take_pending_internet_center_resume_hack();
+            for id in container.contained_units() {
+                if self
+                    .objects
+                    .get(&id)
+                    .is_some_and(|o| o.is_kind_of(KindOf::MoneyHacker))
+                    && let Some(metadata) = self.available_internet_hack(id)
+                {
+                    self.start_center_hacking(id, metadata);
                 }
             }
         }
         Ok(())
     }
 
+    fn start_center_hacking(&mut self, id: ObjectId, metadata: HackInternetAIUpdateMetadata) {
+        let unpack = vary_hacker_pack_unpack_frames(
+            metadata.unpack_time_frames,
+            metadata.pack_unpack_variation_factor,
+            &self.timing.logic_random,
+        );
+        self.economy
+            .income
+            .hacker_income
+            .ensure_internet_center_hacking(
+                id,
+                self.timing.frame,
+                unpack,
+                metadata.cash_update_delay_frames(true),
+            );
+    }
+
     pub(crate) fn update_hacker_income_with_effects(
         &mut self,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_hacker_income::is_legal_hacker_income_source;
-        self.flush_subdual_passenger_orders_with_effects(effects)?;
         self.tick_hacker_pack_phases(effects)?;
-
-        let frame = self.timing.frame;
-
-        let draw_icon_ui = self.get_draw_icon_ui();
-        // Snapshot internet-center membership for container queries.
-        let internet_centers: std::collections::HashSet<ObjectId> = self
+        let draw_icons = self.get_draw_icon_ui();
+        let turns: Vec<_> = self
             .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if !obj.is_alive() {
-                    return None;
-                }
-                let is_ic = obj.thing().template.transport.contain_module.kind
-                    == crate::game_logic::ContainModuleKind::InternetHack
-                    && obj.thing().template.transport.contain_module.admission
-                        == crate::game_logic::ContainAdmission::MoneyHackerOnly
-                    && obj.is_constructed()
-                    && !obj.status.under_construction
-                    && !obj.status.sold;
-                if is_ic { Some(*id) } else { None }
-            })
+            .registered_values()
+            .filter_map(|object| HackerTurn::sample(self, object))
             .collect();
-
-        // Collect residual hackers with container / legal gates.
-        struct HackerSnap {
-            id: ObjectId,
-            birth: std::sync::Weak<()>,
-            team: Team,
-            owner_player_id: Option<u32>,
-            level: crate::game_logic::VeterancyLevel,
-            metadata: crate::game_logic::HackInternetAIUpdateMetadata,
-            in_ic: bool,
-            contained: bool,
-            alive: bool,
-            neutral: bool,
-            disabled_hacked: bool,
-            container_subdued: bool,
-            moving: bool,
-            ai_state: AIState,
+        self.economy.income.hacker_income.retain_sources(|id| {
+            self.objects
+                .get_registered(id)
+                .is_some_and(|o| o.thing().template.powers.hack_internet_ai_update.is_some())
+        });
+        for turn in turns {
+            self.run_hacker_turn(turn, draw_icons, effects)?;
         }
-        let hackers: Vec<HackerSnap> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                let metadata = obj.thing().template.powers.hack_internet_ai_update?;
-                let container = obj.container_id();
-                // `InternetHackContain::onContaining` is an exact normal
-                // Enter relationship: the source must still be an actual
-                // passenger of a parsed InternetHackContain controlled by
-                // the same player.  A stale `contained_by` link must not
-                // manufacture auto-hacking income.
-                let in_ic = container.is_some_and(|cid| {
-                    self.objects.get(&cid).is_some_and(|target| {
-                        internet_centers.contains(&cid)
-                            && target.contained_units().contains(id)
-                            && self.normal_enter_controller_matches(obj, target)
-                    })
-                });
-                let c_subdued = container
-                    .and_then(|cid| self.objects.get(&cid))
-                    .is_some_and(|object| object.status.disabled.subdued);
-                Some(HackerSnap {
-                    id: *id,
-                    birth: std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token),
-                    team: obj.team,
-                    owner_player_id: obj.owner_player_id,
-                    level: obj.veterancy.experience.level,
-                    metadata,
-                    in_ic,
-                    contained: container.is_some_and(|cid| {
-                        self.objects
-                            .get(&cid)
-                            .is_some_and(|target| target.contained_units().contains(id))
-                    }),
-                    alive: obj.is_alive(),
-                    neutral: obj.team == Team::Neutral,
-                    disabled_hacked: obj.status.disabled.hacked,
-                    container_subdued: c_subdued,
-                    moving: obj.status.moving,
-                    ai_state: obj.ai_state().clone(),
-                })
-            })
-            .collect();
-
-        let live: std::collections::HashSet<ObjectId> = hackers.iter().map(|h| h.id).collect();
-        let stale: Vec<ObjectId> = self
-            .economy.income.hacker_income
-            .tracked_keys()
-            .into_iter()
-            .filter(|id| !live.contains(id))
-            .collect();
-        for id in stale {
-            self.economy.income.hacker_income.forget(id);
-        }
-
-        for h in &hackers {
-            // Earlier hacker XP/upgrade callbacks can synchronously remove or
-            // replace a later Object with the same ID. Retain this snapshot's
-            // identity and never deposit or award against a replacement.
-            if !self.objects.get(&h.id).is_some_and(|object| {
-                h.birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.display.visual_draw_identity_token,
-                ))
-            }) {
-                continue;
-            }
-            if !h.alive {
-                self.economy.income.hacker_income.forget(h.id);
-                continue;
-            }
-            // Internet Center: auto-start hacking when contained.
-            // C++ `onSubdualChange` idles occupants while DISABLED_SUBDUED;
-            // do not re-enter HACK_INTERNET until the center clears.
-            if h.in_ic && h.container_subdued {
-                self.economy.income.hacker_income.stop_hacking(h.id);
-            } else if h.in_ic
-                && h.ai_state != AIState::Exiting
-                && is_legal_hacker_income_source(h.alive, h.neutral, h.disabled_hacked)
-            {
-                if !self.economy.income.hacker_income.is_hacking(h.id) {
-                    let unpack_frames =
-                        crate::game_logic::host_hacker_income::vary_hacker_pack_unpack_frames(
-                            h.metadata.unpack_time_frames,
-                            h.metadata.pack_unpack_variation_factor,
-                            &self.timing.logic_random,
-                        );
-                    self.economy.income.hacker_income.ensure_internet_center_hacking(
-                        h.id,
-                        frame,
-                        unpack_frames,
-                        h.metadata.cash_update_delay_frames(true),
-                    );
-                }
-            }
-            // C++ aiDoCommand PACKING: any new move/attack command leaves HACK_INTERNET.
-            if !h.in_ic
-                && self.economy.income.hacker_income.is_hacking(h.id)
-                && (h.moving
-                    || !matches!(
-                        h.ai_state,
-                        AIState::Idle | AIState::Docked | AIState::Garrisoned
-                    ))
-            {
-                self.economy.income.hacker_income.stop_hacking(h.id);
-                continue;
-            }
-            // If no longer in IC and never field-started, keep active only if
-            // still marked hacking (field residual). Leaving IC mid-hack continues
-            // at field interval (C++ uses getCashUpdateDelay each cycle).
-            if !self.economy.income.hacker_income.is_hacking(h.id) {
-                continue;
-            }
-            if !is_legal_hacker_income_source(h.alive, h.neutral, h.disabled_hacked) {
-                // C++: DISABLED_HACKED skips deposit but stays in HACK_INTERNET state.
-                continue;
-            }
-            let amount = h.metadata.cash_amount_for_level(h.level);
-            let interval = h.metadata.cash_update_delay_frames(h.contained);
-            let deposited = self
-                .economy.income.hacker_income
-                .try_deposit(h.id, frame, amount, interval, h.in_ic);
-            if deposited == 0 {
-                continue;
-            }
-            let owner_player_id = self.player_owner_for_event(h.owner_player_id);
-            if let Some(player_id) = owner_player_id {
-                if let Some((player, economy_events)) =
-                    self.player_and_economy_events_mut(player_id)
-                {
-                    player.credit_supplies(deposited, economy_events);
-                    player.add_money_earned(deposited);
-                }
-            }
-            // HackInternetAIUpdate::doCashUpdate calls the normal Experience
-            // tracker, including receiving-world Veterancy Upgrade callbacks.
-            // Keep the exact authored XP amount; pass this world's interpreter
-            // when present so callbacks cannot fall through to another session.
-            let xp_award = if self.scenario.scripting.session_scripts.is_some() {
-                self.with_script_execution(|interpreter, world| {
-                    world.award_experience_with_effects_and_interpreter(
-                        h.id,
-                        h.metadata.xp_per_cash_update,
-                        Some(interpreter),
-                        effects,
-                    )
-                })
-            } else {
-                None
-            };
-            if let Some(result) = xp_award {
-                result?;
-            } else {
-                self.award_experience_with_effects_and_interpreter(
-                    h.id,
-                    h.metadata.xp_per_cash_update,
-                    None,
-                    effects,
-                )?;
-            }
-            // The promotion callback may mutate this object or its container.
-            // C++ rereads both before deciding visibility and text placement.
-            let Some((position, team, owner, stealthed, detected, container)) = self
-                .objects
-                .get(&h.id)
-                .filter(|object| {
-                    h.birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.display.visual_draw_identity_token,
-                    ))
-                })
-                .map(|object| {
-                    let container = object
-                        .container_id()
-                        .and_then(|id| self.objects.get(&id))
-                        .map(|container| {
-                            let geometry = *container.geometry_info();
-                            let (width, depth) = if geometry.authored {
-                                (geometry.major_radius, geometry.minor_radius)
-                            } else {
-                                (
-                                    container.thing().geometry.radius,
-                                    container.thing().geometry.radius,
-                                )
-                            };
-                            (
-                                container.team,
-                                container.owner_player_id,
-                                container.status.stealthed,
-                                container.status.detected,
-                                width,
-                                depth,
-                                container.thing().template.transport.contain_module.kind
-                                    == crate::game_logic::ContainModuleKind::InternetHack,
-                            )
-                        });
-                    (
-                        object.get_position(),
-                        object.team,
-                        object.owner_player_id,
-                        object.status.stealthed,
-                        object.status.detected,
-                        container,
-                    )
-                })
-            else {
-                continue;
-            };
-            let owner_local = self
-                .player_owner_for_event(owner)
-                .map(|pid| self.is_local_player(pid))
-                .unwrap_or(false);
-            let (container_stealthed, container_detected, container_local, width, depth, in_ic) =
-                container.map_or(
-                    (false, false, false, 0.0, 0.0, false),
-                    |(team, owner, stealth, detected, width, depth, in_ic)| {
-                        (
-                            stealth,
-                            detected,
-                            self.player_owner_for_event(owner)
-                                .map(|pid| self.is_local_player(pid))
-                                .unwrap_or(false),
-                            width,
-                            depth,
-                            in_ic,
-                        )
-                    },
-                );
-            use crate::game_logic::host_hacker_income::{
-                internet_center_floating_text_scatter, should_display_hacker_floating_cash,
-            };
-            let show = draw_icon_ui && should_display_hacker_floating_cash(
-                stealthed,
-                detected,
-                owner_local,
-                container.is_some(),
-                container_stealthed,
-                container_detected,
-                container_local,
-            );
-            if show {
-                let mut float_pos = position;
-                if container.is_some() {
-                    let (dx, dz) = internet_center_floating_text_scatter(
-                        h.id.0.wrapping_add(frame),
-                        width,
-                        depth,
-                    );
-                    float_pos.x += dx;
-                    float_pos.z += dz;
-                    self.economy.income.hacker_income.record_ic_scatter();
-                }
-                self.economy.income.hacker_income.record_floating_text(
-                    crate::game_logic::host_hacker_income::HostHackerFloatingText::new(
-                        h.id, float_pos, deposited, frame, in_ic,
-                    ),
-                );
-            } else {
-                self.economy.income.hacker_income.record_floating_text_suppressed();
-            }
-            // C++ HackInternetAIUpdate::doCashUpdate UnitCashPing (object ID), even
-            // when floating text is suppressed.
-            self.queue_resolved_per_unit_sound(
-                h.id,
-                crate::game_logic::host_hacker_income::HACKER_UNIT_CASH_PING_AUDIO,
-                true,
-                false,
-                None,
-                150,
-            );
-        }
-
         Ok(())
+    }
+
+    fn run_hacker_turn(
+        &mut self,
+        turn: HackerTurn,
+        draw_icons: bool,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        // Never apply a previous occupant's turn to a replacement.
+        if self.objects.resolve(&turn.actor).is_none() {
+            return Ok(());
+        }
+        let id = turn.actor.id();
+        let income = &mut self.economy.income.hacker_income;
+        let deposited = match turn.action {
+            HackerAction::Forget => {
+                income.forget(id);
+                return Ok(());
+            }
+            HackerAction::Stop => {
+                if income.is_hacking(id) {
+                    income.stop_hacking(id);
+                }
+                return Ok(());
+            }
+            HackerAction::Earn {
+                location,
+                interval,
+                amount,
+            } => {
+                if location == HackLocation::InternetCenter && !income.is_hacking(id) {
+                    self.start_center_hacking(id, turn.metadata);
+                }
+                self.economy.income.hacker_income.try_deposit(
+                    id,
+                    self.timing.frame,
+                    amount,
+                    interval,
+                    location != HackLocation::Field,
+                )
+            }
+        };
+        if deposited == 0 {
+            return Ok(());
+        }
+        self.credit_income(turn.owner, deposited, deposited);
+
+        // HackInternetAIUpdate::doCashUpdate awards XP before presentation.
+        let xp = turn.metadata.xp_per_cash_update;
+        let award = self.with_script_execution(|interpreter, world| {
+            world.award_experience_with_effects_and_interpreter(id, xp, Some(interpreter), effects)
+        });
+        match award {
+            Some(result) => result?,
+            None => self.award_experience_with_effects_and_interpreter(id, xp, None, effects)?,
+        }
+        self.present_hacker_deposit(&turn.actor, deposited, draw_icons);
+        Ok(())
+    }
+
+    fn income_visible(&self, object: &Object) -> bool {
+        let local = self
+            .player_owner_for_host_object(object)
+            .is_some_and(|owner| self.is_local_player(owner));
+        should_display_stealthed_floating_cash(
+            object.status.stealthed,
+            object.status.detected,
+            local,
+        )
+    }
+
+    fn present_hacker_deposit(&mut self, actor: &ActorHandle, amount: u32, draw_icons: bool) {
+        // Promotion can replace the actor, transfer ownership or eject it.
+        let Some(object) = self.objects.resolve(actor) else {
+            return;
+        };
+        let container = object.container_id().and_then(|id| self.objects.get(&id));
+        let frame = self.timing.frame;
+        if draw_icons
+            && self.income_visible(object)
+            && container.is_none_or(|c| self.income_visible(c))
+        {
+            let mut position = object.get_position();
+            if let Some(carrier) = container {
+                let geometry = carrier.geometry_info();
+                let (width, depth) = if geometry.authored {
+                    (geometry.major_radius, geometry.minor_radius)
+                } else {
+                    let radius = carrier.thing().geometry.radius;
+                    (radius, radius)
+                };
+                let (dx, dz) = internet_center_floating_text_scatter(
+                    actor.id().0.wrapping_add(frame),
+                    width,
+                    depth,
+                );
+                position += Vec3::new(dx, 0., dz);
+                self.economy.income.hacker_income.record_ic_scatter();
+            }
+            let center = container.is_some_and(|c| {
+                c.thing().template.transport.contain_module.kind == ContainModuleKind::InternetHack
+            });
+            self.economy
+                .income
+                .hacker_income
+                .record_floating_text(HostHackerFloatingText::new(
+                    actor.id(),
+                    position,
+                    amount,
+                    frame,
+                    center,
+                ));
+        } else {
+            self.economy
+                .income
+                .hacker_income
+                .record_floating_text_suppressed();
+        }
+        // UnitCashPing is audible even when the floating text is hidden.
+        self.queue_resolved_per_unit_sound(
+            actor.id(),
+            HACKER_UNIT_CASH_PING_AUDIO,
+            true,
+            false,
+            None,
+            150,
+        );
+    }
+
+    fn credit_income(&mut self, owner: Option<u32>, amount: u32, score: u32) {
+        if amount != 0
+            && let Some((player, events)) =
+                owner.and_then(|id| self.player_and_economy_events_mut(id))
+        {
+            player.credit_supplies(amount, events);
+            player.add_money_earned(score);
+        }
     }
 
     /// Residual field command: start HackInternet for selected hacker unit(s).
@@ -1021,7 +793,6 @@ impl GameLogic {
         &self,
         hacker_id: ObjectId,
     ) -> Option<crate::game_logic::HackInternetAIUpdateMetadata> {
-        use crate::game_logic::host_hacker_income::is_legal_hacker_income_source;
         if self.economy.income.hacker_income.is_hacking(hacker_id) {
             return None;
         }
@@ -1091,7 +862,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_hacker_income::PendingHackerCommand;
         let frame = self.timing.frame;
-        let ids = self.economy.income.hacker_income.tracked_pack_ids();
+        let ids = self.economy.income.hacker_income.due_pack_ids(frame);
         let mut replay = Vec::new();
         for id in ids {
             if self.economy.income.hacker_income.finish_unpack_if_due(id, frame) {
@@ -1161,23 +932,12 @@ impl GameLogic {
         self.update_supply_drop_zone_drops_with_effects(&mut Default::default());
     }
 
-    pub(in crate::game_logic) fn ensure_cargo_plane_template(&mut self) {
-        use crate::game_logic::host_deliver_payload::SUPPLY_DROP_CARGO_TRANSPORT;
-        if !self.definitions.templates.contains_key(SUPPLY_DROP_CARGO_TRANSPORT) {
-            // Same body and air target class as AmericaJetCargoPlane when
-            // running a minimal map without the retail aircraft definitions.
-            let mut plane = ThingTemplate::new(SUPPLY_DROP_CARGO_TRANSPORT);
-            plane.set_health(1000.)
-                .add_kind_of(KindOf::Aircraft)
-                .add_kind_of(KindOf::Vehicle)
-                .add_kind_of(KindOf::Transport)
-                .add_kind_of(KindOf::ForceAttackable);
-            plane.geometry.geometry_info = HostGeometryInfo {
-                geom_type: HostGeometryType::Box, is_small: false, height: 10.,
-                major_radius: 40., minor_radius: 10., authored: true,
-            };
-            self.definitions.templates.insert(SUPPLY_DROP_CARGO_TRANSPORT.to_string(), plane);
-        }
+    pub(in crate::game_logic) fn prepare_supply_drop(&mut self) -> bool {
+        use crate::game_logic::host_deliver_payload::{
+            SUPPLY_DROP_CARGO_TRANSPORT, SUPPLY_DROP_PAYLOAD_TEMPLATE,
+        };
+        self.prepare_delivery_template(SUPPLY_DROP_PAYLOAD_TEMPLATE)
+            && self.prepare_delivery_template(SUPPLY_DROP_CARGO_TRANSPORT)
     }
 
     pub(in crate::game_logic) fn bind_crate_transport(&mut self, mission: u32, plane: ObjectId) {
@@ -1211,6 +971,15 @@ impl GameLogic {
         object.set_orientation_with_partition_owner(heading.z.p_atan2(heading.x), &mut self.partition_manager);
     }
 
+    fn is_supply_source(obj: &Object) -> bool {
+        obj.plays(crate::game_logic::Role::SupplyDropZone)
+            && crate::game_logic::host_supply_drop_zone::is_legal_supply_drop_zone_income_source(
+                obj.is_alive(),
+                obj.is_constructed() && !obj.status.under_construction,
+                obj.team == Team::Neutral,
+            )
+    }
+
     pub(in super::super) fn update_supply_drop_zone_drops_with_effects(
         &mut self, effects: &mut ScriptPresentationEffects<'_>,
     ) {
@@ -1218,50 +987,33 @@ impl GameLogic {
             CARGO_PLANE_PREFERRED_HEIGHT, HostDeliverPayloadKind, SUPPLY_DROP_CARGO_APPROACH_AUDIO,
             SUPPLY_DROP_CARGO_TRANSPORT, SUPPLY_DROP_PAYLOAD_TEMPLATE,
         };
-        use crate::game_logic::host_supply_drop_zone::{
-            is_legal_supply_drop_zone_income_source, is_supply_drop_zone_template,
-        };
-
         let frame = self.timing.frame;
-        let zones: Vec<(ObjectId, Team, Option<u32>, Vec3, bool)> = self
+        let zones: Vec<_> = self
             .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if !obj.plays(crate::game_logic::Role::SupplyDropZone) {
-                    return None;
-                }
-                let is_neutral = obj.team == Team::Neutral;
-                if !is_legal_supply_drop_zone_income_source(
-                    obj.is_alive(),
-                    obj.is_constructed() && !obj.status.under_construction,
-                    is_neutral,
-                ) {
-                    return None;
-                }
-                // C++ Object::isDisabled — under_construction already filtered.
-                Some((
-                    *id,
+            .registered_values()
+            .filter(|obj| Self::is_supply_source(obj))
+            .map(|obj| {
+                (
+                    obj.id,
                     obj.team,
                     obj.owner_player_id,
                     obj.get_position(),
                     obj.is_disabled(),
-                ))
+                )
             })
             .collect();
 
-        // Forget destroyed zones so re-builds reschedule cleanly.
-        let live: std::collections::HashSet<ObjectId> =
-            zones.iter().map(|(id, _, _, _, _)| *id).collect();
-        let stale: Vec<ObjectId> = self
-            .economy.income.supply_drop_zones
-            .next_drop_keys()
-            .into_iter()
-            .filter(|id| !live.contains(id))
-            .collect();
-        for id in stale {
-            self.economy.income.supply_drop_zones.forget(id);
-            self.economy.income.host_deliver_payloads.cancel_for_source(id);
-        }
+        let income = &mut self.economy.income;
+        income.supply_drop_zones.retain_sources(|id| {
+            let live = self
+                .objects
+                .get_registered(&id)
+                .is_some_and(Self::is_supply_source);
+            if !live {
+                income.host_deliver_payloads.cancel_for_source(id);
+            }
+            live
+        });
 
         for (zone_id, team, object_owner, pos, disabled) in zones {
             // C++ OCLUpdate.cpp:102-106 — freeze m_nextCreationFrame, do not create.
@@ -1270,8 +1022,7 @@ impl GameLogic {
                 continue;
             }
             if frame < self.economy.income.supply_drop_zones.ensure_scheduled(zone_id, frame)
-                || !self.prepare_delivery_template(SUPPLY_DROP_PAYLOAD_TEMPLATE)
-                || !self.prepare_delivery_template(SUPPLY_DROP_CARGO_TRANSPORT)
+                || !self.prepare_supply_drop()
             {
                 continue;
             }
@@ -1321,31 +1072,6 @@ impl GameLogic {
         }
     }
 
-    /// Ensure residual SupplyDropZoneCrate template for cargo DeliverPayload path.
-    pub(in crate::game_logic) fn ensure_supply_drop_crate_template(&mut self) {
-        use crate::game_logic::host_deliver_payload::SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE;
-        if self
-            .definitions.templates
-            .contains_key(SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE)
-        {
-            return;
-        }
-        let mut t = ThingTemplate::new(SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE);
-        t.add_kind_of(KindOf::Resource)
-            .add_kind_of(KindOf::Selectable)
-            .set_health(1.0)
-            .set_cost(0, 0);
-        t.geometry.geometry_info = HostGeometryInfo {
-            geom_type: HostGeometryType::Cylinder,
-            is_small: true,
-            height: crate::game_logic::host_money_crate::MONEY_CRATE_GEOMETRY_HEIGHT,
-            major_radius: crate::game_logic::host_money_crate::MONEY_CRATE_GEOMETRY_MAJOR_RADIUS,
-            minor_radius: crate::game_logic::host_money_crate::MONEY_CRATE_GEOMETRY_MINOR_RADIUS,
-            authored: true,
-        };
-        self.definitions.templates
-            .insert(SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE.to_string(), t);
-    }
 }
 
 #[cfg(test)]
@@ -1355,6 +1081,48 @@ mod nullable_controller_owner_tests;
 impl GameLogic {
     #[cfg(test)]
     pub(crate) fn update_hacker_income(&mut self) -> generals_sim::GameLogicResult<()> {
-        self.update_hacker_income_with_effects(&mut Default::default())
+        let mut effects = ScriptPresentationEffects::default();
+        self.flush_subdual_passenger_orders_with_effects(&mut effects)?;
+        self.update_hacker_income_with_effects(&mut effects)
     }
+}
+
+#[test]
+fn hacker_turn_cannot_pay_a_replacement_with_the_same_id() {
+    let mut world = GameLogic::new();
+    let id = ObjectId(7);
+    let mut template = ThingTemplate::new("Hacker");
+    template.set_health(100.0).add_kind_of(KindOf::MoneyHacker);
+    template.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+        unpack_time_frames: 0,
+        pack_time_frames: 0,
+        cash_update_delay_frames: 1,
+        cash_update_delay_fast_frames: 1,
+        regular_cash_amount: 5,
+        veteran_cash_amount: 6,
+        elite_cash_amount: 8,
+        heroic_cash_amount: 10,
+        xp_per_cash_update: 1.0,
+        pack_unpack_variation_factor: 0.0,
+    });
+    world
+        .objects
+        .insert(id, Object::new(template.clone(), id, Team::China));
+    let stale = HackerTurn::sample(&world, &world.objects[&id]).unwrap();
+    world.objects.remove(&id);
+    world
+        .objects
+        .insert(id, Object::new(template, id, Team::China));
+    world
+        .economy
+        .income
+        .hacker_income
+        .start_hacking(id, 0, 0, 1);
+    world.timing.frame = 2;
+    let mut effects = ScriptPresentationEffects::default();
+    world.run_hacker_turn(stale, false, &mut effects).unwrap();
+    assert_eq!(world.economy.income.hacker_income.cash_total(), 0);
+    let live = HackerTurn::sample(&world, &world.objects[&id]).unwrap();
+    world.run_hacker_turn(live, false, &mut effects).unwrap();
+    assert_eq!(world.economy.income.hacker_income.cash_total(), 5);
 }

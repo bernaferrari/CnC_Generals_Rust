@@ -227,7 +227,9 @@ impl GameLogic {
                 || o.has_portable_overlord_addon()
                 || o.is_kind_of(KindOf::Structure)
                 || o.is_kind_of(KindOf::Immobile)
+                || o.has_pending_passenger_orders()
                 || o.is_kind_of(KindOf::FSInternetCenter)
+                || Self::market_income_source(o)
                 || o.plays(crate::game_logic::Role::SpyVision)
                 || o.is_kind_of(KindOf::DemoTrap)
                 || o.is_kind_of(KindOf::Mine)
@@ -1474,9 +1476,9 @@ impl GameLogic {
         // Single pass to find any Black Market, Oil Derrick, Supply Drop Zone,
         // Hacker/Internet Center, radar-provider work, and powered-member state
         // so economy, radar, and power-brownout phases share one roster scan.
-        let mut has_black_market = !self.economy.income.black_markets.next_deposit_keys().is_empty();
-        let has_tracked_oil_derrick = !self.economy.income.oil_derricks.next_deposit_keys().is_empty();
-        let mut has_supply_drop_zone = !self.economy.income.supply_drop_zones.next_drop_keys().is_empty();
+        let mut market_ids = Vec::new();
+        let mut has_supply_drop_zone = self.economy.income.supply_drop_zones.has_scheduled_drops();
+        let mut has_passenger_orders = false;
         let mut has_hacker_or_ic = self.economy.income.hacker_income.has_any_tracked();
         let has_radar_providers = !self.special_ops.recon.host_radar.providers.is_empty();
         let mut oil_derrick_ids: Vec<ObjectId> = Vec::new();
@@ -1494,9 +1496,10 @@ impl GameLogic {
         let mut any_high_powered_owner = false;
         let econ_next_id = self.roster.object_ids.next();
         for (&id, obj) in self.objects.awake() {
-            if !has_black_market && obj.is_kind_of(KindOf::FSBlackMarket) {
-                has_black_market = true;
+            if Self::market_income_source(obj) {
+                market_ids.push(id);
             }
+            has_passenger_orders |= obj.has_pending_passenger_orders();
             if !has_hacker_or_ic
                 && (obj.thing().template.powers.hack_internet_ai_update.is_some()
                     || obj.thing().template.transport.contain_module.kind
@@ -1534,10 +1537,6 @@ impl GameLogic {
                     }
                 }
             }
-            if !has_black_market {
-                has_black_market =
-                    obj.plays(crate::game_logic::Role::BlackMarket) || obj.plays(crate::game_logic::Role::FakeBlackMarket);
-            }
             if obj.plays(crate::game_logic::Role::OilDerrick)
             {
                 oil_derrick_ids.push(id);
@@ -1547,24 +1546,17 @@ impl GameLogic {
                     obj.plays(crate::game_logic::Role::SupplyDropZone);
             }
         }
-        // GLA Black Market residual cash (AutoDepositUpdate discrete deposits + floating text).
-        // Fail-closed: not full InGameUI GPU / InitialCaptureBonus (retail 0).
-        if has_black_market {
-            self.update_black_market_deposits();
+        // Keep the C++ update order. Hacker commands and promotions may
+        // change membership, so only the preceding structure passes reuse IDs.
+        self.update_market_deposits_for(&market_ids);
+        self.update_oil_derrick_deposits_for(&oil_derrick_ids);
+        if has_passenger_orders {
+            let done = self.flush_subdual_passenger_orders_with_effects(ui);
+            self.carry_on("flush_subdual_passenger_orders_with_effects", done)?;
         }
-        // Tech Oil Derrick residual cash (AutoDeposit + SupplyLines boost + floating text).
-        // Fail-closed: not full InGameUI GPU / STEALTHED local display gate.
-        if has_tracked_oil_derrick || !oil_derrick_ids.is_empty() {
-            self.update_oil_derrick_deposits_for(&oil_derrick_ids);
-        }
-        // China Hacker / Internet Center residual cash (HackInternetAIUpdate).
-        // Fail-closed: not full unpack/pack state machine / variation factor.
         if has_hacker_or_ic {
             let done = self.update_hacker_income_with_effects(ui);
             self.carry_on("update_hacker_income_with_effects", done)?;
-        } else {
-            let done = self.flush_subdual_passenger_orders_with_effects(ui);
-            self.carry_on("flush_subdual_passenger_orders_with_effects", done)?;
         }
         // America Supply Drop Zone: OCL schedules cargo DeliverPayload
         // residual; cash credits after approach delay + crate spawn.
@@ -1576,7 +1568,9 @@ impl GameLogic {
         // CommandCenter / RadarVan radar-online (Player::hasRadar).
         // Fail-closed: not full RadarUpgrade grant / power-brownout disable-proof path.
         // Recompute radar for each controlling Player after economy updates.
-        let roster_stable = self.roster.object_ids.next() == econ_next_id && !has_hacker_or_ic;
+        let roster_stable = self.roster.object_ids.next() == econ_next_id
+            && !has_hacker_or_ic
+            && !has_passenger_orders;
         if roster_stable {
             self.update_player_radar_for_ids_with_effects(&radar_work_ids, ui);
         } else {

@@ -6,7 +6,7 @@ use super::{AudioEventRequest, GameLogic, Health, KindOf, Object, ObjectId, Scri
 use crate::game_logic::combat_particles::{CombatParticleKind, CombatParticleRegistryMainExt as _};
 use crate::game_logic::host_deliver_payload::{
     CARGO_PLANE_PREFERRED_HEIGHT, CRATE_PARACHUTE_LAND_AUDIO, CRATE_PARACHUTE_OPEN_AUDIO, SUPPLY_DROP_CARGO_APPROACH_AUDIO,
-    SUPPLY_DROP_CARGO_TRANSPORT, SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE, SUPPLY_DROP_PAYLOAD_TEMPLATE, SUPPLY_DROP_PUT_IN_CONTAINER,
+    SUPPLY_DROP_CARGO_TRANSPORT, SUPPLY_DROP_PAYLOAD_TEMPLATE, SUPPLY_DROP_PUT_IN_CONTAINER,
 };
 use game_engine::common::game_common::Relationship;
 use game_engine::common::system::radar::RadarEventType;
@@ -378,7 +378,7 @@ impl GameLogic {
 
     /// Straps the crate to a parachute, which it remembers as its producer.
     fn open_chute(&mut self, crate_id: ObjectId, site: Vec3, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
-        if !self.ensure_host_spawn_template(SUPPLY_DROP_PUT_IN_CONTAINER) { return Ok(()); }
+        if !self.prepare_delivery_template(SUPPLY_DROP_PUT_IN_CONTAINER) { return Ok(()); }
         let Some(at) = self.objects.get(&crate_id).map(Object::get_position) else { return Ok(()) };
         let Some(id) = self.create_object_with_script_effects(SUPPLY_DROP_PUT_IN_CONTAINER, Team::Neutral, at, None, effects) else { return Ok(()) };
         if let Some(chute) = self.objects.get_mut(&id) {
@@ -493,8 +493,7 @@ impl GameLogic {
         if now < drop.enters() { return Ok(()); }
         let (at, gone) = drop.flight(now);
         let way = (drop.to - drop.from).xz();
-        if now == drop.enters() {
-            self.ensure_cargo_plane_template();
+        if now == drop.enters() && self.prepare_delivery_template(SUPPLY_DROP_CARGO_TRANSPORT) {
             let plane = self.create_object_with_script_effects(SUPPLY_DROP_CARGO_TRANSPORT, Team::Neutral, at, None, effects);
             *drop.plane() = plane;
             if let Some(id) = plane {
@@ -515,11 +514,10 @@ impl GameLogic {
     }
 
     fn release_crate(&mut self, drop: &Drop, effects: &mut ScriptPresentationEffects<'_>) -> Option<ObjectId> {
-        let name = if self.ensure_host_spawn_template(SUPPLY_DROP_PAYLOAD_TEMPLATE) { SUPPLY_DROP_PAYLOAD_TEMPLATE } else {
-            self.ensure_supply_drop_crate_template();
-            SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE
-        };
-        let id = self.create_object_with_script_effects(name, Team::Neutral, drop.site.with_y(drop.from.y), None, effects)?;
+        if !self.prepare_delivery_template(SUPPLY_DROP_PAYLOAD_TEMPLATE) { return None; }
+        let id = self.create_object_with_script_effects(
+            SUPPLY_DROP_PAYLOAD_TEMPLATE, Team::Neutral, drop.site.with_y(drop.from.y), None, effects,
+        )?;
         // A vehicle hangs there as itself, true to size.
         let looks = match &drop.prize {
             Prize::Money(_) => None,
@@ -544,7 +542,7 @@ impl GameLogic {
     /// Calls a drop on this very spot, for a staged picture of one. The wish
     /// is an amount, a vehicle, or soldiers and how many.
     pub(crate) fn stage_air_drop(&mut self, at: Vec3, wish: &str) {
-        if !at.length_squared().is_finite() { return; }
+        if !at.length_squared().is_finite() || !self.prepare_supply_drop() { return; }
         let requested = if wish.is_empty() { None } else {
             let Some(prize) = Prize::from_wish(wish) else { return };
             Some(prize)
@@ -555,7 +553,10 @@ impl GameLogic {
         self.logistics.field_operations.air_drops.live = Some(drop);
     }
 
-    fn call_drop(&mut self) -> Option<Drop> { self.drop_site().map(|site| self.call_drop_on(site)) }
+    fn call_drop(&mut self) -> Option<Drop> {
+        if !self.prepare_supply_drop() { return None; }
+        self.drop_site().map(|site| self.call_drop_on(site))
+    }
 
     fn call_drop_on(&mut self, site: Vec3) -> Drop {
         let prize = self.draw_prize();
@@ -588,10 +589,10 @@ impl GameLogic {
         if roll < 60 { return money(pick(5)); }
         if roll < 88 {
             let (template, count) = SQUADS[pick(SQUADS.len())];
-            return if self.ensure_host_spawn_template(template) { Prize::Squad { template: template.into(), count } } else { money(2) };
+            return if self.prepare_delivery_template(template) { Prize::Squad { template: template.into(), count } } else { money(2) };
         }
         let template = VEHICLES[pick(VEHICLES.len())];
-        if self.ensure_host_spawn_template(template) { Prize::Vehicle { template: template.into() } } else { money(4) }
+        if self.prepare_delivery_template(template) { Prize::Vehicle { template: template.into() } } else { money(4) }
     }
 
     /// Open ground that everybody can walk to, about as far for one as for the other.
