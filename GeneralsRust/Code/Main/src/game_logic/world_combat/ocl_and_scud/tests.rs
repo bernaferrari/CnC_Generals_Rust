@@ -1359,8 +1359,7 @@ Object GenericDebris\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHealth
     assert!(obj.motion.shock.yaw_rate != 0.0);
 }
 
-#[test]
-fn generic_ocl_executes_attack_and_deliver_payload_nuggets() {
+fn generic_delivery_world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     world.add_player(crate::game_logic::Player::new(1, Team::USA, "USA", true));
     world
@@ -1377,11 +1376,47 @@ Object ParaTrooper\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 1
         .admit_object_creation_list_sources([
             "ObjectCreationList OCL_GenericAttack\n Attack\n  NumberOfShots = 3\n  WeaponSlot = PRIMARY\n  DeliveryDecalRadius = 45\n  DeliveryDecal\n   Texture = SCCScudTarget\n  End\n End\nEnd\n".into(),
             "ObjectCreationList OCL_GenericDeliver\n DeliverPayload\n  Transport = DeliveryPlane\n  FormationSize = 2\n  FormationSpacing = 40\n  StartAtPreferredHeight = Yes\n  Payload = ParaTrooper 2\n  PutInContainer = DropCanopy\n  DeliveryDistance = 50\n  DeliveryDecalRadius = 35\n  DeliveryDecal\n   Texture = SCCParadrop\n  End\n End\nEnd\n".into(),
+            "ObjectCreationList OCL_RejectedContainer\n DeliverPayload\n  Transport = DeliveryPlane\n  FormationSize = 1\n  Payload = ParaTrooper 1\n  PutInContainer = StrikeCaster\n End\nEnd\n".into(),
         ])
         .unwrap();
     let caster = world
         .create_object_for_player("StrikeCaster", 1, Vec3::new(10.0, 0.0, 10.0))
         .unwrap();
+    (world, caster)
+}
+
+#[test]
+fn deliver_payload_boards_passenger_directly_when_inner_container_rejects_it() {
+    let (mut world, caster) = generic_delivery_world();
+    let outcome = world.execute_positional_ocl(
+        "OCL_RejectedContainer",
+        caster,
+        Vec3::new(10.0, 0.0, 10.0),
+        0.0,
+        Some(Vec3::new(200.0, 0.0, 150.0)),
+        &mut Default::default(),
+    );
+    assert!(outcome.error.is_none());
+    assert_eq!(outcome.created.len(), 1);
+    let plane = outcome.created[0].0;
+    assert_eq!(world.objects[&plane].work.producer_id, Some(caster));
+    let riders = world.objects[&plane].contained_units();
+    assert_eq!(riders.len(), 1);
+    let passenger = &world.objects[&riders[0]];
+    assert_eq!(passenger.identity.template_name, "ParaTrooper");
+    assert_eq!(passenger.work.producer_id, Some(plane));
+    // A second StrikeCaster was actually created. It has no contain module.
+    assert!(world.objects.registered().any(|(id, object)| {
+        *id != caster
+            && object.identity.template_name == "StrikeCaster"
+            && object.work.producer_id == Some(plane)
+            && object.contained_units().is_empty()
+    }));
+}
+
+#[test]
+fn generic_ocl_executes_attack_and_deliver_payload_nuggets() {
+    let (mut world, caster) = generic_delivery_world();
     let target = Vec3::new(200.0, 0.0, 150.0);
 
     let attack_outcome = world.execute_positional_ocl(

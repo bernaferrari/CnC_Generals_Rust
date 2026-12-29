@@ -4,7 +4,11 @@
 use super::super::*;
 use crate::game_logic::{ActorHandle, ScriptExecution, ScriptPresentationEffects};
 use generals_game_domain::math::PortableMath as _;
-use generals_sim::object_creation_list::{GenericObjectCreationNugget, ObjectCreationNugget};
+use generals_sim::object_creation_list::{
+    DeliverPayloadFormationPose, DeliverPayloadNugget, GenericObjectCreationNugget,
+    ObjectCreationNugget,
+};
+use glam::Vec3Swizzles;
 
 mod generic_objects;
 #[cfg(test)]
@@ -23,10 +27,94 @@ mod tests;
 /// irregular wreckage; Classic keeps the retail rest-kill cleanup for all.
 pub(crate) const HEAVY_WRECKAGE_MASS: f32 = 15.0;
 
+type OclBirth = (ObjectId, (u64, u64));
+
+/// All members of one formation use the controller sampled before the
+/// first factory callback, even if a callback changes the source's owner.
+struct DeliveryFactory<'a> {
+    owner: Option<u32>,
+    team: Team,
+    container: Option<&'a str>,
+    interpreter: Option<ScriptExecution<'a>>,
+    created: &'a mut Vec<OclBirth>,
+}
+
+impl DeliveryFactory<'_> {
+    fn spawn(
+        &mut self,
+        world: &mut GameLogic,
+        template: &str,
+        position: Vec3,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<Option<OclBirth>> {
+        world
+            .create_object_for_owner_or_team_with_birth_checked(
+                template,
+                self.team,
+                self.owner,
+                position,
+                self.interpreter,
+                effects,
+            )
+            .map_err(|error| {
+                // Keep partial commits from any failed transport, passenger or container.
+                self.created.extend(error.committed);
+                error.error
+            })
+    }
+
+    /// Try the optional inner container first. Rejected passengers still
+    /// get a chance to board the transport directly.
+    fn load_passenger(
+        &mut self,
+        world: &mut GameLogic,
+        transport: OclActor,
+        position: Vec3,
+        passenger: &str,
+        creator: u32,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let container = self.container;
+        let mut cargo = |name: &str| -> generals_sim::GameLogicResult<Option<OclActor>> {
+            if !transport.is_current(world) {
+                return Ok(None);
+            }
+            let Some((id, birth)) = self.spawn(world, name, position, effects)? else {
+                return Ok(None);
+            };
+            let actor = OclActor::Object { id, birth };
+            if !actor.is_current(world) || !transport.is_current(world) {
+                return Ok(None);
+            }
+            Ok(world.objects.get_mut(&id).map(|object| {
+                object.note_producer(transport.id());
+                object.bind_special_power_completion_creator(creator);
+                actor
+            }))
+        };
+        let Some(passenger) = cargo(passenger)? else {
+            return Ok(());
+        };
+        let rider = if let Some(name) = container
+            && let Some(wrapper) = cargo(name)?
+            && passenger.is_current(world)
+            && world.ocl_add_to_container_with_effects(wrapper.id(), passenger.id(), effects)?
+        {
+            wrapper
+        } else {
+            passenger
+        };
+        if transport.is_current(world) && rider.is_current(world) {
+            world.ocl_add_to_container_with_effects(transport.id(), rider.id(), effects)?;
+        }
+        Ok(())
+    }
+}
+
 /// Results already created by an OCL stay committed if a later nugget fails.
 /// Receipts retain the birth identity needed by reentrant callers.
 pub(crate) struct OclExecutionOutcome {
-    pub(crate) created: Vec<(ObjectId, (u64, u64))>,
+    pub(crate) created: Vec<OclBirth>,
     pub(crate) error: Option<generals_sim::GameLogicError>,
 }
 
@@ -60,14 +148,14 @@ impl OclTarget<'_> {
 }
 
 impl OclExecutionOutcome {
-    fn success(created: Vec<(ObjectId, (u64, u64))>) -> Self {
+    fn success(created: Vec<OclBirth>) -> Self {
         Self {
             created,
             error: None,
         }
     }
 
-    fn failure(created: Vec<(ObjectId, (u64, u64))>, error: generals_sim::GameLogicError) -> Self {
+    fn failure(created: Vec<OclBirth>, error: generals_sim::GameLogicError) -> Self {
         Self {
             created,
             error: Some(error),
@@ -763,26 +851,13 @@ impl GameLogic {
         ocl_name: &str,
         source: &OclObjectSource,
         target: Vec3,
-        delivery: &generals_sim::object_creation_list::DeliverPayloadNugget,
+        delivery: &DeliverPayloadNugget,
         interpreter: Option<ScriptExecution<'_>>,
         effects: &mut ScriptPresentationEffects<'_>,
-        created: &mut Vec<(ObjectId, (u64, u64))>,
+        created: &mut Vec<OclBirth>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_artillery_barrage_flight::{
-            ArtilleryPayload, HostArtilleryBarrageFlightData, VisibleArtilleryPayload,
-        };
-        use crate::game_logic::special_power_strikes::ArtilleryBarrageScienceTier;
-        use game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
-        use game_engine::common::thing::deliver_payload_ai_data::DeliverPayloadAIUpdateModuleData;
-        use generals_sim::object_creation_list::DeliverPayloadNugget;
+        use generals_game_domain::primitives::INVALID_ID;
 
-        let OclObjectSource {
-            actor,
-            team: source_team,
-            origin,
-            ..
-        } = *source;
-        let owner_player_id = actor.controller(self);
         let transport_name = delivery.transport_name.trim();
         if transport_name.is_empty() || !self.definitions.templates.contains_key(transport_name) {
             log::warn!(
@@ -790,25 +865,25 @@ impl GameLogic {
             );
             return Ok(());
         }
-        let source_id = actor.id();
-        let team = if owner_player_id.is_some() {
-            source_team
-        } else {
-            Team::Neutral
+        let owner = source.actor.controller(self);
+        let mut factory = DeliveryFactory {
+            owner,
+            team: if owner.is_some() {
+                source.team
+            } else {
+                Team::Neutral
+            },
+            container: ocl_name_token(&delivery.put_in_container_name)
+                .filter(|name| self.definitions.templates.contains_key(*name)),
+            interpreter,
+            created,
         };
-        let to_cpp = |p: Vec3| Vec3::new(p.x, p.z, p.y);
-        let to_host = |p: Vec3| Vec3::new(p.x, p.z, p.y);
-        let primary_cpp = to_cpp(origin);
-        let secondary_cpp = to_cpp(target);
+        let source_id = source.actor.id();
+        let primary_cpp = source.origin.xzy();
+        let secondary_cpp = target.xzy();
         let count = i32::try_from(delivery.formation_size.max(1)).unwrap_or(1);
-
-        let container_name = delivery.put_in_container_name.trim();
-        let has_container_template = !container_name.is_empty()
-            && !container_name.eq_ignore_ascii_case("None")
-            && self.definitions.templates.contains_key(container_name);
-
         for formation_index in 0..count {
-            if !actor.is_current(self) {
+            if !source.actor.is_current(self) {
                 break;
             }
             let error_sample = (formation_index > 0 && delivery.error_radius > 1.0).then(|| {
@@ -831,178 +906,22 @@ impl GameLogic {
                 delivery.data.dist_to_target,
                 error_sample,
             );
-            let mut start_pos = to_host(pose.start_pos);
-            let move_to_pos = to_host(pose.move_to_pos);
-            let target_pos = to_host(pose.target_pos);
-
-            let (tid, t_birth) = match self.create_object_for_owner_or_team_with_birth_checked(
-                transport_name,
-                team,
-                owner_player_id,
-                start_pos,
-                interpreter,
-                effects,
-            ) {
-                Ok(Some(birth)) => {
-                    created.push(birth);
-                    birth
-                }
-                Ok(None) => return Ok(()),
-                Err(error) => {
-                    created.extend(error.committed);
-                    return Err(error.error);
-                }
+            let Some(receipt @ (id, birth)) =
+                factory.spawn(self, transport_name, pose.start_pos.xzy(), effects)?
+            else {
+                break;
             };
-            if !self.spawn_identity_matches(tid, t_birth.0, t_birth.1) {
+            // On success only transports are results of the nugget. Keep their
+            // original identity even if a callback already replaced one.
+            factory.created.push(receipt);
+            let transport = OclActor::Object { id, birth };
+            let lead = formation_index == 0;
+            let Some(position) =
+                self.launch_ocl_transport(transport, source_id, lead, delivery, pose, effects)
+            else {
                 continue;
-            }
-
-            let delay_frames = if delivery.delay_delivery_frames_max > 0 {
-                let max_delay = delivery.delay_delivery_frames_max.min(i32::MAX as u32) as i32;
-                self.timing.logic_random.next_int(0, max_delay).max(0) as u32
-            } else {
-                0
             };
 
-            let (wing_physics, door_delay, preferred_height, speed_per_frame) = {
-                let Some(object) = self.objects.get_mut(&tid) else {
-                    continue;
-                };
-                object.note_producer(source_id);
-                object.set_script_targetable(true);
-                object.bind_special_power_completion_creator(if formation_index == 0 {
-                    source_id.0
-                } else {
-                    generals_game_domain::primitives::INVALID_ID
-                });
-                let wing_physics = object.motion.locomotor.loco_appearance
-                    == crate::game_logic::LocomotorAppearance::Wings
-                    && object
-                        .motion
-                        .locomotor
-                        .selected_locomotor_definition
-                        .is_some()
-                    && object.authors_behavior_module("PhysicsBehavior")
-                    && object.authors_behavior_module("DeliverPayloadAIUpdate");
-                let orient = if wing_physics {
-                    -pose.orient
-                } else {
-                    pose.orient
-                };
-                object.set_orientation_with_partition_owner(orient, &mut self.partition_manager);
-                if delivery.start_at_max_speed && object.authors_behavior_module("PhysicsBehavior")
-                {
-                    let direction = object.unit_direction_vector_2d();
-                    let speed = object.effective_max_speed();
-                    let force = speed * object.physics_get_mass();
-                    object.apply_motive_force(
-                        Vec3::new(direction.x, 0.0, direction.y) * force,
-                        self.timing.frame,
-                    );
-                }
-                let door_delay = object
-                    .get_template()
-                    .authored_module_data::<DeliverPayloadAIUpdateModuleData>(
-                        "DeliverPayloadAIUpdate",
-                    )
-                    .map_or(0, |module| module.door_delay);
-                let speed_per_frame = object.effective_max_speed() * SECONDS_PER_LOGICFRAME_REAL;
-                (
-                    wing_physics,
-                    door_delay,
-                    object.motion.locomotor.loco_preferred_height,
-                    speed_per_frame,
-                )
-            };
-
-            if delivery.start_at_preferred_height {
-                start_pos.y = self.raw_terrain_ground_height_at(start_pos) + preferred_height;
-                if !self.set_owned_object_position_with_effects(
-                    tid,
-                    start_pos,
-                    self.timing.frame,
-                    effects,
-                ) {
-                    continue;
-                }
-            }
-            if !self.spawn_identity_matches(tid, t_birth.0, t_birth.1) {
-                continue;
-            }
-
-            // Configure DeliverPayloadAIUpdate flight continuation on the transport.
-            let mut flight = HostArtilleryBarrageFlightData::start(
-                start_pos,
-                move_to_pos,
-                ArtilleryBarrageScienceTier::Level1,
-            );
-            flight.aim = target_pos;
-            flight.delivery_distance = delivery.data.dist_to_target;
-            flight.pre_open_distance = delivery.data.pre_open_distance;
-            flight.speed_per_frame = speed_per_frame;
-            flight.self_destruct_on_departure = delivery.data.self_destruct_object;
-            flight.map_min = self.battle.bounds.world_min;
-            flight.map_max = self.battle.bounds.world_max;
-            flight.reinforcement_drop_offset = Vec3::new(
-                delivery.data.drop_offset.x,
-                delivery.data.drop_offset.z,
-                delivery.data.drop_offset.y,
-            );
-            flight.reinforcement_drop_variance = Vec3::new(
-                delivery.data.drop_variance.x,
-                delivery.data.drop_variance.z,
-                delivery.data.drop_variance.y,
-            );
-            if delay_frames > 0 {
-                flight.delay_until_frame = self.timing.frame.wrapping_add(delay_frames);
-            }
-            if !delivery
-                .data
-                .visible_payload_template_name
-                .as_str()
-                .is_empty()
-                && let Some(weapon) = delivery.data.visible_payload_weapon_template.clone()
-            {
-                flight.payload = Some(ArtilleryPayload::Visible(VisibleArtilleryPayload {
-                    object: delivery
-                        .data
-                        .visible_payload_template_name
-                        .as_str()
-                        .to_owned(),
-                    weapon,
-                    bone: delivery.data.visible_drop_bone_name.as_str().to_owned(),
-                    subobject: delivery.data.visible_sub_object_name.as_str().to_owned(),
-                    inherit_velocity: delivery.data.inherit_transport_velocity,
-                }));
-            } else if !delivery.payload.is_empty() {
-                flight.payload = Some(ArtilleryPayload::ReinforcementPassengers);
-            }
-            flight.start_authored_delivery(
-                door_delay,
-                delivery.data.drop_delay,
-                delivery.data.max_attempts,
-            );
-            if wing_physics {
-                flight.enable_wing_physics();
-            }
-            if let Some(object) = self.objects.get_mut(&tid) {
-                object.aircraft.flights.artillery_barrage_transport = Some(Box::new(flight));
-            }
-            if wing_physics {
-                self.issue_artillery_aircraft_move(tid, move_to_pos);
-            }
-            self.special_ops
-                .deliveries
-                .artillery_barrage
-                .record_transport();
-
-            // C++ ObjectCreationList.cpp:414-417: only formation 0 gets a delivery decal.
-            if formation_index == 0 {
-                self.create_authored_delivery_decal(tid, target_pos, &delivery.data, effects);
-            }
-
-            // C++ ObjectCreationList.cpp:426-487: create payloads and load into
-            // optional PutInContainer, then into transport.
             for item in &delivery.payload {
                 let payload_name = item.payload_name.trim();
                 if payload_name.is_empty() || !self.definitions.templates.contains_key(payload_name)
@@ -1012,78 +931,149 @@ impl GameLogic {
                     );
                     return Ok(());
                 }
-                let count_i = item.payload_count.max(0);
-                for i in 0..count_i {
-                    let (pid, p_birth) = match self
-                        .create_object_for_owner_or_team_with_birth_checked(
-                            payload_name,
-                            team,
-                            owner_player_id,
-                            start_pos,
-                            interpreter,
-                            effects,
-                        ) {
-                        Ok(Some(birth)) => birth,
-                        Ok(None) => continue,
-                        Err(error) => {
-                            created.extend(error.committed);
-                            return Err(error.error);
-                        }
+                for index in 0..item.payload_count {
+                    // The first passenger of each type and its container share
+                    // completion credit on the lead transport.
+                    let creator = if lead && index == 0 {
+                        source_id.0
+                    } else {
+                        INVALID_ID
                     };
-                    if !self.spawn_identity_matches(pid, p_birth.0, p_birth.1) {
-                        continue;
-                    }
-                    if let Some(payload_obj) = self.objects.get_mut(&pid) {
-                        payload_obj.note_producer(tid);
-                        payload_obj.bind_special_power_completion_creator(
-                            if formation_index == 0 && i == 0 {
-                                source_id.0
-                            } else {
-                                generals_game_domain::primitives::INVALID_ID
-                            },
-                        );
-                    }
-                    let mut item_to_load = pid;
-                    if has_container_template {
-                        if let Some((cid, c_birth)) = match self
-                            .create_object_for_owner_or_team_with_birth_checked(
-                                container_name,
-                                team,
-                                owner_player_id,
-                                start_pos,
-                                interpreter,
-                                effects,
-                            ) {
-                            Ok(res) => res,
-                            Err(error) => {
-                                created.extend(error.committed);
-                                return Err(error.error);
-                            }
-                        } && self.spawn_identity_matches(cid, c_birth.0, c_birth.1)
-                        {
-                            if let Some(cont_obj) = self.objects.get_mut(&cid) {
-                                cont_obj.note_producer(tid);
-                                cont_obj.bind_special_power_completion_creator(
-                                    if formation_index == 0 && i == 0 {
-                                        source_id.0
-                                    } else {
-                                        generals_game_domain::primitives::INVALID_ID
-                                    },
-                                );
-                            }
-                            if self.ocl_add_to_container_with_effects(cid, pid, effects)? {
-                                item_to_load = cid;
-                            }
-                        }
-                    }
-                    if self.spawn_identity_matches(tid, t_birth.0, t_birth.1) {
-                        let _ =
-                            self.ocl_add_to_container_with_effects(tid, item_to_load, effects)?;
-                    }
+                    factory.load_passenger(
+                        self,
+                        transport,
+                        position,
+                        payload_name,
+                        creator,
+                        effects,
+                    )?;
                 }
             }
         }
         Ok(())
+    }
+
+    fn launch_ocl_transport(
+        &mut self,
+        transport: OclActor,
+        producer: ObjectId,
+        lead: bool,
+        delivery: &DeliverPayloadNugget,
+        pose: DeliverPayloadFormationPose,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> Option<Vec3> {
+        use crate::game_logic::host_artillery_barrage_flight::{
+            ArtilleryPayload, HostArtilleryBarrageFlightData, VisibleArtilleryPayload,
+        };
+        use crate::game_logic::special_power_strikes::ArtilleryBarrageScienceTier;
+        use game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
+        use game_engine::common::thing::deliver_payload_ai_data::DeliverPayloadAIUpdateModuleData;
+
+        if !transport.is_current(self) {
+            return None;
+        }
+        let id = transport.id();
+        let data = &delivery.data;
+        let mut flight = HostArtilleryBarrageFlightData::start(
+            pose.start_pos.xzy(),
+            pose.move_to_pos.xzy(),
+            ArtilleryBarrageScienceTier::Level1,
+        );
+        flight.aim = pose.target_pos.xzy();
+        if delivery.delay_delivery_frames_max > 0 {
+            let max = delivery.delay_delivery_frames_max.min(i32::MAX as u32) as i32;
+            let delay = self.timing.logic_random.next_int(0, max);
+            if delay > 0 {
+                flight.delay_until_frame = self.timing.frame.wrapping_add(delay as u32);
+            }
+        }
+
+        let object = self.objects.get_mut(&id)?;
+        object.note_producer(producer);
+        object.set_script_targetable(true);
+        object.bind_special_power_completion_creator(if lead {
+            producer.0
+        } else {
+            generals_game_domain::primitives::INVALID_ID
+        });
+        let physics = object.authors_behavior_module("PhysicsBehavior");
+        let locomotor = &object.motion.locomotor;
+        let wings = physics
+            && locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Wings
+            && locomotor.selected_locomotor_definition.is_some()
+            && object.authors_behavior_module("DeliverPayloadAIUpdate");
+        let orient = if wings { -pose.orient } else { pose.orient };
+        object.set_orientation_with_partition_owner(orient, &mut self.partition_manager);
+        let speed = object.effective_max_speed();
+        if delivery.start_at_max_speed && physics {
+            let direction = object.unit_direction_vector_2d();
+            let force = speed * object.physics_get_mass();
+            object.apply_motive_force(
+                Vec3::new(direction.x, 0.0, direction.y) * force,
+                self.timing.frame,
+            );
+        }
+        let door_delay = object
+            .get_template()
+            .authored_module_data::<DeliverPayloadAIUpdateModuleData>("DeliverPayloadAIUpdate")
+            .map_or(0, |module| module.door_delay);
+        if delivery.start_at_preferred_height {
+            let height = object.motion.locomotor.loco_preferred_height;
+            flight.launch.y = self.raw_terrain_ground_height_at(flight.launch) + height;
+            if !self.set_owned_object_position_with_effects(
+                id,
+                flight.launch,
+                self.timing.frame,
+                effects,
+            ) || !transport.is_current(self)
+            {
+                return None;
+            }
+        }
+
+        flight.delivery_distance = data.dist_to_target;
+        flight.pre_open_distance = data.pre_open_distance;
+        flight.speed_per_frame = speed * SECONDS_PER_LOGICFRAME_REAL;
+        flight.self_destruct_on_departure = data.self_destruct_object;
+        flight.map_min = self.battle.bounds.world_min;
+        flight.map_max = self.battle.bounds.world_max;
+        flight.reinforcement_drop_offset = data.drop_offset.xzy();
+        flight.reinforcement_drop_variance = data.drop_variance.xzy();
+        let visible = data.visible_payload_template_name.as_str();
+        if !visible.is_empty()
+            && let Some(weapon) = data.visible_payload_weapon_template.clone()
+        {
+            flight.payload = Some(ArtilleryPayload::Visible(VisibleArtilleryPayload {
+                object: visible.to_owned(),
+                weapon,
+                bone: data.visible_drop_bone_name.as_str().to_owned(),
+                subobject: data.visible_sub_object_name.as_str().to_owned(),
+                inherit_velocity: data.inherit_transport_velocity,
+            }));
+        } else if !delivery.payload.is_empty() {
+            flight.payload = Some(ArtilleryPayload::ReinforcementPassengers);
+        }
+        flight.start_authored_delivery(door_delay, data.drop_delay, data.max_attempts);
+        if wings {
+            flight.enable_wing_physics();
+        }
+        let launch = flight.launch;
+        self.objects
+            .get_mut(&id)?
+            .aircraft
+            .flights
+            .artillery_barrage_transport = Some(Box::new(flight));
+        if wings {
+            self.issue_artillery_aircraft_move(id, pose.move_to_pos.xzy());
+        }
+        self.special_ops
+            .deliveries
+            .artillery_barrage
+            .record_transport();
+        if lead {
+            self.create_authored_delivery_decal(id, pose.target_pos.xzy(), data, effects);
+        }
+        Some(launch)
     }
 
     #[cfg(test)]
