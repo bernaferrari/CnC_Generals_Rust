@@ -1,19 +1,39 @@
 //! Object and Player upgrade entry points and per-source cost contributions.
 use super::super::*;
 use game_engine::common::system::upgrade::CostModifierUpgradeModuleData;
-use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView};
+use game_engine::common::thing::module::{ModuleData, ModuleDataGuard, ModuleDataHandle};
 
-fn upgrade_data_view<T: ModuleData + 'static>(
-    handle: &ModuleDataHandle,
-) -> Option<ModuleDataView<T>> {
-    if !handle.is::<T>() {
-        return None;
+/// Keep the receiving template's shared definition live across callbacks.
+/// A view never holds a read lock while another module runs.
+struct UpgradeData<T> {
+    handle: ModuleDataHandle,
+    project: fn(&dyn ModuleData) -> Option<&T>,
+}
+
+impl<T: 'static> UpgradeData<T> {
+    fn project(
+        handle: &ModuleDataHandle,
+        project: fn(&dyn ModuleData) -> Option<&T>,
+    ) -> Option<Self> {
+        project(&*handle.read())?;
+        Some(Self {
+            handle: handle.clone(),
+            project,
+        })
     }
-    Some(ModuleDataView::new(handle.clone(), |data| {
-        data.as_any()
-            .downcast_ref::<T>()
-            .expect("upgrade module data type")
-    }))
+
+    fn typed(handle: &ModuleDataHandle) -> Option<Self> {
+        Self::project(handle, |data| data.as_any().downcast_ref::<T>())
+    }
+
+    fn read(&self) -> generals_sim::GameLogicResult<parking_lot::MappedRwLockReadGuard<'_, T>> {
+        ModuleDataGuard::try_map(self.handle.read(), self.project).ok_or_else(|| {
+            generals_sim::GameLogicError::Configuration(format!(
+                "Upgrade module lost its admitted {} definition",
+                std::any::type_name::<T>()
+            ))
+        })
+    }
 }
 
 mod behavior_order;
@@ -22,14 +42,14 @@ mod spawn_effects;
 
 pub(in crate::game_logic) struct AuthoredCostModifierUpgrade {
     state_index: usize,
-    data: ModuleDataView<CostModifierUpgradeModuleData>,
+    data: UpgradeData<CostModifierUpgradeModuleData>,
 }
 
 impl AuthoredCostModifierUpgrade {
     fn from_data(state_index: usize, data: &ModuleDataHandle) -> Option<Self> {
         Some(Self {
             state_index,
-            data: upgrade_data_view(data)?,
+            data: UpgradeData::typed(data)?,
         })
     }
 }
@@ -52,9 +72,11 @@ impl GameLogic {
             return;
         }
         for (child_id, birth) in object.life.spawn_behavior.child_births() {
-            if let Some(child) = self.objects.get_mut(&child_id).filter(|child| {
-                birth != 0 && child.display.visual_object_generation == birth
-            }) {
+            if let Some(child) = self
+                .objects
+                .get_mut(&child_id)
+                .filter(|child| birth != 0 && child.display.visual_object_generation == birth)
+            {
                 child.sensors.concealment.innate_stealth = true;
             }
         }
@@ -85,17 +107,26 @@ impl GameLogic {
             .get_mut(&object_id)
             .and_then(|object| {
                 object
-                    .armament.upgrades.applied_modules.cost_modifier_upgrade_executed
+                    .armament
+                    .upgrades
+                    .applied_modules
+                    .cost_modifier_upgrade_executed
                     .get_mut(module.state_index)
             })
             .filter(|executed| **executed)
         else {
             return;
         };
-        let data = module.data.read();
+        let Ok(data) = module.data.read() else {
+            return;
+        };
         if let Some(player) = old_owner.and_then(|id| self.roster.players.get_mut(&id)) {
             player
                 .remove_authored_kind_of_production_cost_change(data.kind_of(), data.percentage());
+            *executed = false;
+        }
+        // Retirement also releases the slot after its former Player has left.
+        if new_owner.is_none() {
             *executed = false;
         }
         if let Some(player) = new_owner.and_then(|id| self.roster.players.get_mut(&id)) {
@@ -113,24 +144,7 @@ impl GameLogic {
             .objects
             .get(&object_id)
             .and_then(|object| self.player_owner_for_host_object(object));
-        let Some(executed) = self
-            .objects
-            .get_mut(&object_id)
-            .and_then(|object| {
-                object
-                    .armament.upgrades.applied_modules.cost_modifier_upgrade_executed
-                    .get_mut(module.state_index)
-            })
-            .filter(|executed| **executed)
-        else {
-            return;
-        };
-        if let Some(player) = owner.and_then(|id| self.roster.players.get_mut(&id)) {
-            let data = module.data.read();
-            player
-                .remove_authored_kind_of_production_cost_change(data.kind_of(), data.percentage());
-        }
-        *executed = false;
+        self.capture_cost_modifier_slot(object_id, module, owner, None);
     }
 
     #[cfg(test)]
@@ -254,7 +268,9 @@ impl GameLogic {
         let has_admitted_upgrade_roster = self.has_admitted_upgrade_roster(object_id);
         let raw_stealth_triggered = !has_admitted_upgrade_roster
             && self.objects.get(&object_id).is_some_and(|obj| {
-                let player = obj.owner_player_id.and_then(|id| self.roster.players.get(&id));
+                let player = obj
+                    .owner_player_id
+                    .and_then(|id| self.roster.players.get(&id));
                 let had = |name: &str| {
                     obj.has_upgrade_tag(name)
                         || (!name.eq_ignore_ascii_case(upgrade)
@@ -263,7 +279,8 @@ impl GameLogic {
                 let has = |name: &str| had(name) || name.eq_ignore_ascii_case(upgrade);
                 obj.thing()
                     .template
-                    .stealth.stealth_upgrades
+                    .stealth
+                    .stealth_upgrades
                     .iter()
                     .any(|rules| !rules.satisfied_by(&had) && rules.satisfied_by(&has))
             });
@@ -295,7 +312,10 @@ impl GameLogic {
             if let Some(name) = &object_completion_name {
                 // Object::giveUpgrade records any supplied template mask,
                 // regardless of the template's declared UpgradeType.
-                obj.armament.upgrades.completed_object_upgrades.insert(name.clone());
+                obj.armament
+                    .upgrades
+                    .completed_object_upgrades
+                    .insert(name.clone());
             }
             if first_give
                 && let Some(spec) =
@@ -325,7 +345,10 @@ impl GameLogic {
                 });
                 if !shown.is_empty() {
                     let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
-                    self.behavior.upgrade_effects.sub_objects_upgrades.record(&shown);
+                    self.behavior
+                        .upgrade_effects
+                        .sub_objects_upgrades
+                        .record(&shown);
                 }
             }
             if !has_admitted_upgrade_roster {
@@ -333,11 +356,16 @@ impl GameLogic {
                 let flags =
                     obj.apply_raw_template_flag_upgrades(|name| name.eq_ignore_ascii_case(upgrade));
                 if let Some(command_set) = flags.command_set.as_deref() {
-                    self.behavior.upgrade_effects.replace_grant_command_upgrades
+                    self.behavior
+                        .upgrade_effects
+                        .replace_grant_command_upgrades
                         .record_command_set(command_set);
                 }
                 if flags.armor_set {
-                    self.behavior.upgrade_effects.upgrade_module_log.record_armor_set(upgrade);
+                    self.behavior
+                        .upgrade_effects
+                        .upgrade_module_log
+                        .record_armor_set(upgrade);
                 }
             }
             // C++ LocomotorSetUpgrade::upgradeImplementation only — not a
@@ -347,7 +375,10 @@ impl GameLogic {
                 upgrade,
                 self.rules.combat_rules.locomotor_definitions.receiving(),
             ) {
-                self.behavior.upgrade_effects.upgrade_module_log.record_locomotor_set(upgrade);
+                self.behavior
+                    .upgrade_effects
+                    .upgrade_module_log
+                    .record_locomotor_set(upgrade);
             }
             // C++ UnpauseSpecialPowerUpgrade::upgradeImplementation: every
             // authored module triggered by this upgrade unpauses the power
@@ -362,7 +393,10 @@ impl GameLogic {
                 obj.pause_special_power_countdown(power, false);
             }
             if !unpaused.is_empty() {
-                self.behavior.upgrade_effects.upgrade_module_log.record_unpause(upgrade);
+                self.behavior
+                    .upgrade_effects
+                    .upgrade_module_log
+                    .record_unpause(upgrade);
             }
         }
         if raw_stealth_triggered {
@@ -467,9 +501,15 @@ impl GameLogic {
     /// Admitted objects grant upgrades only through their ordered behavior roster.
     pub(super) fn has_admitted_upgrade_roster(&self, object_id: ObjectId) -> bool {
         self.objects.get(&object_id).is_some_and(|object| {
-            self.definitions.object_content.receiving_module_content
+            self.definitions
+                .object_content
+                .receiving_module_content
                 .as_ref()
-                .is_some_and(|content| content.admitted_template(&object.identity.template_name).is_some())
+                .is_some_and(|content| {
+                    content
+                        .admitted_template(&object.identity.template_name)
+                        .is_some()
+                })
         })
     }
 }
@@ -483,8 +523,8 @@ mod cost_modifier_receiving_owner_tests;
 #[cfg(test)]
 mod replace_position_owner_tests;
 #[cfg(test)]
-mod visual_upgrade_tests;
-#[cfg(test)]
 mod stealth_upgrade_tests;
 #[cfg(test)]
 mod upgrade_mux_parity_tests;
+#[cfg(test)]
+mod visual_upgrade_tests;
