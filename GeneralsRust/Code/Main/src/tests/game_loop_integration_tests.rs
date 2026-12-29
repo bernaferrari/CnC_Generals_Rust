@@ -64,7 +64,7 @@ impl GameLoopTestFixture {
         {
             let mut shroud = self
                 .game_logic
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
@@ -176,7 +176,7 @@ fn command_fow_ui_workers_admit_results_on_the_simulation_owner() {
                 fixture.ui_state.current_game_time += delta;
                 let mut shroud = fixture
                     .game_logic
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());

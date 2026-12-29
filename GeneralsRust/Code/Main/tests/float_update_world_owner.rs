@@ -139,11 +139,10 @@ fn float_phase_ignores_foreign_published_terrain() {
         );
         water.set_water_area(true);
         terrain.add_trigger_area(water);
+        let mut surface = 0.0;
+        assert!(terrain.is_underwater(100.0, 100.0, Some(&mut surface), None));
         assert_eq!(
-            generals_main::game_logic::host_float_update::receiving_water_surface_y(
-                &terrain, 100.0, 100.0,
-            ),
-            Some(120.0),
+            surface, 120.0,
             "the published control must contain a distinct water plane"
         );
     }
