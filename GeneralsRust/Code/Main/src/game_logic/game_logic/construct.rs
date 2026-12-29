@@ -197,6 +197,7 @@ impl GameLogic {
                     mission_scripts: mission_hooks,
                     script_broadcasts: Vec::new(),
                     new_script_messages: Vec::new(),
+                    published_script_messages: 0,
                 },
                 objectives: MissionObjectives::default(),
                 map_load: MapLoad {

@@ -211,6 +211,9 @@ pub struct MissionMessages {
     pub new_beacons: Vec<Vec3>,
     /// Active script broadcast texts.
     pub script_messages: Vec<String>,
+    /// Exclusive end of this batch in the live world's notification stream.
+    /// A worker can prepend missed messages without changing this position.
+    pub(super) script_message_end: Option<u64>,
     /// New script messages this frame.
     pub new_script_messages: Vec<String>,
     /// Mission objectives (ObjectiveDisplay clone).

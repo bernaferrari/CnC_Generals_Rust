@@ -80,7 +80,9 @@ pub struct GameHUD {
     beacon_events: Vec<GameMessage>,
     /// Current game time
     game_time: Duration,
-    /// Last PresentationFrame::frame whose events were enqueued on this HUD.
+    /// Next unread DISPLAY_TEXT in this HUD's current world.
+    next_script_message: u64,
+    /// Last PresentationFrame::frame whose radar events were enqueued on this HUD.
     /// `apply_to_game_hud` re-runs every render on the same freeze; events apply once.
     applied_presentation_event_frame: Option<u32>,
     presentation_world_epoch: Option<u64>,

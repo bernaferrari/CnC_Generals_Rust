@@ -305,6 +305,7 @@ impl GameHUD {
             beacon_markers: Vec::new(),
             beacon_events: Vec::new(),
             game_time: Duration::from_secs(0),
+            next_script_message: 0,
             applied_presentation_event_frame: None,
             presentation_world_epoch: None,
         }
@@ -471,11 +472,25 @@ impl GameHUD {
     pub fn prepare_presentation_world(&mut self, world_epoch: u64) {
         if self.presentation_world_epoch != Some(world_epoch) {
             self.presentation_world_epoch = Some(world_epoch);
+            self.next_script_message = 0;
             self.applied_presentation_event_frame = None;
         }
     }
 
-    /// True when this HUD has not yet applied `logic_frame`'s frozen events.
+    /// A query may have displayed a prefix before publication. A newly attached
+    /// HUD can also start partway through a match, without seeing earlier batches.
+    pub(crate) fn apply_script_messages(&mut self, end: u64, messages: &[String]) {
+        if end <= self.next_script_message {
+            return;
+        }
+        let unread = (end - self.next_script_message).min(messages.len() as u64) as usize;
+        for message in &messages[messages.len() - unread..] {
+            self.push_script_message(message);
+        }
+        self.next_script_message = end;
+    }
+
+    /// True when this HUD has not yet applied `logic_frame`'s frozen radar events.
     pub fn begin_presentation_event_apply(&mut self, logic_frame: u32) -> bool {
         if self.applied_presentation_event_frame == Some(logic_frame) {
             return false;

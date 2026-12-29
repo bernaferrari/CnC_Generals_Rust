@@ -243,9 +243,16 @@ impl GameLogic {
         &self.scenario.scripting.new_script_messages
     }
 
+    /// The same pending prefix keeps its identity across queries and publication.
+    pub(crate) fn script_message_end(&self) -> u64 {
+        let scripts = &self.scenario.scripting;
+        scripts.published_script_messages + scripts.new_script_messages.len() as u64
+    }
+
     /// Transfer one-shot notifications to the published frame. Timed broadcasts
     /// remain on the script owner until their own expiry.
     pub(crate) fn take_new_script_messages(&mut self) -> Vec<String> {
+        self.scenario.scripting.published_script_messages = self.script_message_end();
         std::mem::take(&mut self.scenario.scripting.new_script_messages)
     }
 

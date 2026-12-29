@@ -720,6 +720,7 @@ fn execute_tick_and_publish_job(
 pub(super) struct DeferredPresentation {
     events: Vec<PresentationEvent>,
     eva: Vec<EvaOperation>,
+    script_messages: Vec<String>,
 }
 
 impl DeferredPresentation {
@@ -734,17 +735,22 @@ impl DeferredPresentation {
                 .filter(|event| !matches!(event, PresentationEvent::RadarMessage { .. })),
         );
         self.eva.append(&mut frame.eva.delivery.operations);
+        // Only the one-shot feed is drained. The latest snapshot already
+        // contains all active broadcasts, including their expiry.
+        self.script_messages
+            .append(&mut frame.messages.new_script_messages);
     }
 
-    pub(super) fn attach(mut self, frame: &mut PresentationFrame) {
-        if !self.events.is_empty() {
-            self.events.append(&mut frame.events);
-            frame.events = self.events;
+    pub(super) fn attach(self, frame: &mut PresentationFrame) {
+        fn prepend<T>(mut earlier: Vec<T>, current: &mut Vec<T>) {
+            if !earlier.is_empty() {
+                earlier.append(current);
+                *current = earlier;
+            }
         }
-        if !self.eva.is_empty() {
-            self.eva.append(&mut frame.eva.delivery.operations);
-            frame.eva.delivery.operations = self.eva;
-        }
+        prepend(self.events, &mut frame.events);
+        prepend(self.eva, &mut frame.eva.delivery.operations);
+        prepend(self.script_messages, &mut frame.messages.new_script_messages);
     }
 }
 
@@ -784,6 +790,13 @@ impl TickBacklog {
             + locality.players.capacity()
                 * size_of::<(i32, crate::game_logic::audio_dispatch_impl::LiveAudioPlayer)>()
             + size_of_val(frame.events.as_slice())
+            + size_of_val(frame.messages.new_script_messages.as_slice())
+            + frame
+                .messages
+                .new_script_messages
+                .iter()
+                .map(String::capacity)
+                .sum::<usize>()
             + size_of_val(frame.eva.delivery.operations.as_slice());
         self.presentation.take_from(frame);
         self.effects.push((batch, events));

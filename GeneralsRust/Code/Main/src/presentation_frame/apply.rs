@@ -197,7 +197,7 @@ impl PresentationFrame {
         ui.power_used = hud.local_power_consumed.max(0);
         ui.max_power = ui.power_generated.max(1);
         ui.player_id = hud.local_player_id;
-        ui.selected_units = hud.selected.to_vec();
+        ui.selected_units = self.display_selection_ids(&infos).collect();
         ui.match_over = self.match_info.match_over;
         ui.selected_unit_infos = infos;
         self.apply_radar_events(ui);
@@ -466,23 +466,30 @@ impl PresentationFrame {
         self.apply_events_to_game_hud(hud);
     }
 
-    /// Deliver frozen radar and script messages once per HUD, world and logic frame.
+    /// Radar snapshots repeat within a logic frame. Script notifications can
+    /// arrive in several batches before the next logic tick.
     ///
     /// C++ completion/EVA/victory/ownership feedback is voice, radar blip, or
     /// WinLose WND — not `InGameUI::message` overlay text (InGameUI.cpp:1993
     /// callers; Player.cpp:1639 onStructureConstructionComplete; Eva.cpp
     /// setShouldPlay). `apply_to_game_hud` is invoked every render on the
-    /// last freeze, so each LogicFrame is applied once per HUD.
+    /// last freeze, so each notification must be delivered only once per HUD.
     pub fn apply_events_to_game_hud(&self, hud: &mut crate::ui::GameHUD) {
-        if !hud.begin_presentation_event_apply(self.frame.0) {
-            return;
-        }
-        for event in self.radar_events() {
-            hud.add_radar_label(event.text, event.args, event.ping_position(), event.kind);
+        let first_apply = hud.begin_presentation_event_apply(self.frame.0);
+        if first_apply {
+            for event in self.radar_events() {
+                hud.add_radar_label(event.text, event.args, event.ping_position(), event.kind);
+            }
         }
         // ScriptActions.cpp:2523–2525 posts each DISPLAY_TEXT once.
-        for message in &self.messages.new_script_messages {
-            hud.push_script_message(message);
+        let messages = &self.messages.new_script_messages;
+        if let Some(end) = self.messages.script_message_end {
+            hud.apply_script_messages(end, messages);
+        } else if first_apply {
+            // Archived snapshots predate live sequence numbers.
+            for message in messages {
+                hud.push_script_message(message);
+            }
         }
     }
 

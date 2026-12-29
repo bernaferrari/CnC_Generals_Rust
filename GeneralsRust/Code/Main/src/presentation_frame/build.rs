@@ -850,6 +850,7 @@ impl MissionMessages {
             new_beacons,
             script_messages,
             // Queries copy pending messages. Publication transfers them after the freeze.
+            script_message_end: Some(logic.script_message_end()),
             new_script_messages: Vec::new(),
             objectives: logic.mission_objectives().to_vec(),
             pending_movie: logic.peek_pending_movie().map(|s| s.to_string()),

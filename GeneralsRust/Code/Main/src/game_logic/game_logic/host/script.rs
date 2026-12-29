@@ -136,6 +136,8 @@ pub(crate) struct MatchScripts {
     pub(super) mission_scripts: Arc<MissionScriptHooks>,
     pub(super) script_broadcasts: Vec<ScriptBroadcast>,
     pub(super) new_script_messages: Vec<String>,
+    /// Number transferred to presentation in this match. Queries never advance it.
+    pub(super) published_script_messages: u64,
 }
 
 impl MatchScripts {
@@ -145,6 +147,7 @@ impl MatchScripts {
         self.loaded_script_lists.clear();
         self.script_broadcasts.clear();
         self.new_script_messages.clear();
+        self.published_script_messages = 0;
     }
 }
 

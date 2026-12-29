@@ -376,6 +376,31 @@ fn late_host_cannot_skip_checkpoints_orders_or_overflow_effect_queue() {
 
 #[cfg(feature = "game_client")]
 #[test]
+fn missed_draws_retain_script_messages_once_in_publication_order() {
+    let mut world = GameLogic::new();
+    let mut receipts = DeferredPresentation::default();
+    let mut hud = crate::ui::GameHUD::new();
+    world.push_script_ui_message("Seen");
+    let query = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    query.apply_events_to_game_hud(&mut hud);
+    for text in ["First", "Again", "Again"] {
+        world.push_script_ui_message(text);
+        let mut frame = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+        receipts.take_from(&mut frame);
+    }
+    world.push_script_ui_message("Last");
+    let mut latest = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    receipts.attach(&mut latest);
+    let expected = ["Seen", "First", "Again", "Again", "Last"];
+    assert_eq!(latest.messages.new_script_messages, expected);
+    assert_eq!(latest.messages.script_messages, expected);
+    latest.apply_events_to_game_hud(&mut hud);
+    latest.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), expected.len());
+}
+
+#[cfg(feature = "game_client")]
+#[test]
 fn missed_draws_retain_order_without_replaying_a_peer_or_resolving_old_audio() {
     let mut world = GameLogic::new();
     let mut peer = GameLogic::new();

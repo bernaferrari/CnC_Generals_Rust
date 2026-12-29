@@ -246,7 +246,7 @@ fn upgrade_complete_freezes_into_presentation_events() {
 }
 
 #[test]
-fn script_and_radar_delivery_share_the_world_and_frame_guard() {
+fn script_and_radar_delivery_reset_with_the_hud_world() {
     let mut world = crate::game_logic::GameLogic::new();
     world.push_script_ui_message("Hold the line");
     let mut frame = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
@@ -593,4 +593,89 @@ fn mobile_and_producer_freeze_from_host() {
     assert_eq!(frame.first_mobile_friendly_id(Team::USA), Some(u));
     assert_eq!(frame.first_constructed_producer_id(Team::USA), Some(b));
     assert_eq!(frame.friendly_roster(Team::USA).mobile, 1);
+}
+
+#[test]
+fn script_notifications_survive_same_tick_republication_and_query_overlap() {
+    let mut world = GameLogic::new();
+    let mut hud = crate::ui::GameHUD::new();
+    hud.prepare_presentation_world(1);
+    let empty = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    empty.apply_events_to_game_hud(&mut hud);
+
+    // ScriptActions.cpp:2523 posts every DISPLAY_TEXT, even identical labels.
+    world.push_script_ui_message("Hold");
+    let query = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    query.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 1);
+    world.push_script_ui_message("Hold");
+    let first = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    first.apply_events_to_game_hud(&mut hud);
+    first.clone().apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 2);
+
+    world.push_script_ui_message("Hold");
+    let second = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert_eq!(second.frame, empty.frame);
+    second.apply_events_to_game_hud(&mut hud);
+    query.apply_events_to_game_hud(&mut hud);
+    first.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 3);
+    let mut peer = crate::ui::GameHUD::new();
+    second.apply_events_to_game_hud(&mut peer);
+    assert_eq!(peer.message_count_for_test(), 1);
+
+    hud.prepare_presentation_world(2);
+    first.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 5);
+}
+
+#[test]
+fn script_notifications_keep_archive_compatibility_and_reset_with_the_match() {
+    let mut world = GameLogic::new();
+    world.push_script_ui_message("Before save");
+    let frame = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    let encoded = generals_save::codec::encode(&frame).unwrap();
+    let restored: PresentationFrame = generals_save::codec::decode_exact(&encoded).unwrap();
+    assert_eq!(restored.messages.new_script_messages, ["Before save"]);
+    let mut hud = crate::ui::GameHUD::new();
+    hud.prepare_presentation_world(1);
+    restored.apply_events_to_game_hud(&mut hud);
+    restored.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 1);
+
+    world.reset();
+    hud.prepare_presentation_world(2);
+    world.push_script_ui_message("After reset");
+    let next = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
+    assert_eq!(next.messages.new_script_messages, ["After reset"]);
+    next.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 2);
+}
+
+#[test]
+fn selection_ids_follow_drawable_flags_when_the_player_list_is_empty() {
+    use crate::game_logic::Object;
+
+    let mut world = GameLogic::new();
+    let mut template = ThingTemplate::new("Ranger");
+    template.set_health(100.0);
+    template.add_kind_of(KindOf::Selectable);
+    let id = ObjectId(42);
+    world.add_object(Object::new(template, id, Team::USA));
+    let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    frame.objects[0].selected = true;
+    frame.objects[0].selection.unselectable = false;
+    frame.selected.clear();
+    let mut ui = crate::ui::GameUIState::default();
+    let mut hud = crate::ui::GameHUD::new();
+    frame.apply_to_ui_state(&mut ui);
+    frame.apply_to_game_hud_with_selection(&mut hud, ui.selected_unit_infos.clone());
+    assert_eq!(ui.selection_panel.primary_object_id, Some(id));
+    assert_eq!(hud.selected_unit_ids(), &[id]);
+    assert_eq!(ui.selected_units, hud.selected_unit_ids());
+
+    frame.selected = vec![ObjectId(999), id, id];
+    frame.apply_to_ui_state(&mut ui);
+    assert_eq!(ui.selected_units, frame.selected);
 }

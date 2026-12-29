@@ -346,6 +346,7 @@ generals_sim::flat_snapshot! {
             beacons: saved.beacons,
             new_beacons: saved.new_beacons,
             script_messages: saved.script_messages,
+            script_message_end: None,
             new_script_messages: saved.new_script_messages,
             objectives: saved.objectives,
             pending_movie: saved.pending_movie,
