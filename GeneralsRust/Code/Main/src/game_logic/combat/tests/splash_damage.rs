@@ -48,14 +48,13 @@ fn dual_ring_secondary_damage() {
         projectile_speed: 0.0,
         ..Weapon::default()
     };
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(5.0, 0.0, 0.0),
         &w,
         atk,
         Some(near),
         0.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         p.secondary_damage = 25.0;
@@ -103,14 +102,13 @@ fn projectile_with_only_secondary_radius_hits_outer_ring() {
         objects.insert(id, victim);
     }
     let mut combat = CombatSystem::new();
-    let projectile = combat.fire_projectile_ex(
+    let projectile = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(5.0, 0.0, 0.0),
         &Weapon { damage: 25.0, splash_radius: 0.0, projectile_speed: 0.0, ..Weapon::default() },
         shooter,
         Some(target),
         0.0,
-        false,
     );
     let projectile = combat.projectile_mut(projectile).unwrap();
     projectile.secondary_damage = 5.0;
@@ -161,14 +159,13 @@ fn shock_wave_pushes_mobile_units_outward() {
         projectile_speed: 0.0,
         ..Weapon::default()
     };
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(5.0, 0.0, 0.0),
         &w,
         atk,
         Some(tgt),
         0.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         p.explosion_radius = 20.0;
@@ -258,14 +255,13 @@ fn radius_damage_affects_skips_allies_by_default() {
         projectile_speed: 0.0,
         ..Weapon::default()
     };
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(4.0, 0.0, 0.0),
         &w,
         atk,
         Some(enemy),
         0.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         // Weapon.cpp:1080 creates the projectile on the firing player's
@@ -328,14 +324,13 @@ fn radius_damage_affects_cpp_default_hits_allies() {
         projectile_speed: 0.0,
         ..Weapon::default()
     };
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(3.0, 0.0, 0.0),
         &w,
         atk,
         Some(ally),
         0.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         p.explosion_radius = 20.0;
@@ -413,14 +408,13 @@ fn radius_damage_affects_not_airborne_skips_significantly_above() {
         projectile_speed: 0.0,
         ..Weapon::default()
     };
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(5.0, 0.0, 0.0),
         &w,
         atk,
         Some(ground),
         0.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         p.explosion_radius = 20.0;
@@ -478,14 +472,13 @@ fn splash_uses_from_bounding_sphere_3d() {
         projectile_speed: 0.0,
         ..Weapon::default()
     };
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(15.0, 0.0, 0.0),
         &w,
         atk,
         Some(building),
         0.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         p.explosion_radius = 10.0;
@@ -558,14 +551,13 @@ fn splash_primary_victim_skips_radius_damage_affects() {
         projectile_speed: 0.0,
         ..Weapon::default()
     };
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(3.0, 0.0, 0.0),
         &w,
         atk,
         Some(ally),
         0.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         // Weapon.cpp:1080 creates the projectile on the firing player's
@@ -656,14 +648,13 @@ fn moving_splash_applies_kills_self_to_projectile_and_spares_launcher() {
         projectile_speed: 0.0,
         ..Weapon::default()
     };
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(3.0, 0.0, 0.0),
         &w,
         atk,
         Some(enemy),
         0.0,
-        false,
     );
     // Weapon.cpp:1321 compares the victim to the detonating Object.
     // Install that source separately from its producer. The fixture's

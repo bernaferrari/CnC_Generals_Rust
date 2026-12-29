@@ -140,9 +140,18 @@ fn countermeasure_dispatch_respects_following_goal_and_tracks_real_flare_loss() 
         let mut registry = CountermeasuresRegistry::new();
         registry.record_flare_id(aircraft, flare);
         let mut combat = CombatSystem::new();
-        combat.fire_projectile_ex_with_id(shot_id, Vec3::new(0.0, 10.0, 0.0),
-            Vec3::new(1000.0, 10.0, 0.0), &Weapon::default(), ObjectId(1),
-            Some(aircraft), 30.0, follows);
+        let weapon = Weapon::default();
+        combat.projectiles.admit(Projectile::fired(
+            shot_id,
+            Vec3::new(0.0, 10.0, 0.0),
+            Vec3::new(1000.0, 10.0, 0.0),
+            weapon.damage,
+            weapon.splash_radius,
+            ObjectId(1),
+            Some(aircraft),
+            30.0,
+            follows,
+        ));
         let missile = combat.projectile_mut(shot_id).unwrap();
         missile.is_small_missile = true;
         missile.flight = Some(HostProjectileFlight::Missile(HostMissileFlight::default()));

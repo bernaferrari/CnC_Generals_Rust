@@ -1,6 +1,64 @@
 use super::*;
 
 #[test]
+fn delayed_and_flying_splash_share_payload_but_resolve_sources_at_different_times() {
+    use generals_sim::object::ObjectStatusTypes::Aflame;
+
+    let _serial = combat_test_guard();
+    let objects = crate::game_logic::HostObjectStore::new();
+    let mut combat = CombatSystem::new();
+    let at = Vec3::new(50.0, 0.0, 0.0);
+    let mut shot = lifecycle_test_pending_projectile("PatriotMissile", None, at);
+    shot.source_context.as_mut().unwrap().source_owner_player_id = Some(3);
+    shot.damage_type = DamageType::Bullet;
+    shot.damage_status_type = Some(Aflame);
+    shot.secondary_damage = 7.0;
+    shot.secondary_damage_radius = 16.0;
+    shot.shock_wave_amount = 3.0;
+    shot.radius_damage_angle = 0.75;
+    queue_projectile(&mut combat, shot.clone());
+    drain_pending_projectiles(
+        &mut combat,
+        objects.read(),
+        0,
+        &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
+    );
+    let projectile = combat.projectiles_snapshot()[0];
+    let moving = CombatSystem::splash_area_event(projectile, objects.read(), at, true);
+
+    // No launcher remains at impact. A physical missile still owns its
+    // radius filters, while projectileless splash has no live source.
+    shot.projectile_object_name.clear();
+    let delayed = LiveProjectilelessDelayedDamage::new(4, shot, at, None);
+    let events = combat.prepare_projectileless_delayed_shot(&delayed, objects.read(), 4, 0);
+    assert_eq!(events.len(), 1);
+    for (event, owner) in [(&moving, Some(3)), (&events[0], None)] {
+        let DamageEvent::Area {
+            damage_type,
+            damage_status_type,
+            secondary_damage,
+            secondary_radius,
+            shock_wave_amount,
+            radius_damage_angle,
+            shooter_owner_player_id,
+            radius_source_present,
+            ..
+        } = event
+        else {
+            panic!("expected splash damage")
+        };
+        assert_eq!(*damage_type, DamageType::Bullet);
+        assert_eq!(*damage_status_type, Some(Aflame));
+        assert_eq!((*secondary_damage, *secondary_radius), (7.0, 16.0));
+        assert_eq!((*shock_wave_amount, *radius_damage_angle), (3.0, 0.75));
+        assert_eq!(*shooter_owner_player_id, owner);
+        assert_eq!(*radius_source_present, owner.is_some());
+    }
+    assert_eq!(combat.projectile_count(), 1);
+    assert!(combat.take_impact_fx().is_empty());
+}
+
+#[test]
 fn projectile_splash_damages_nearby() {
     let mut _ownership_output = crate::game_logic::host_owner_log::OwnershipEvents::default();
 
@@ -279,24 +337,19 @@ fn homing_projectile_tracks_moving_target() {
     );
     objects.get_mut(&tgt).unwrap().status.airborne_target = true;
     let mut combat = CombatSystem::new();
-    let w = Weapon {
-        damage: 30.0,
-        range: 200.0,
-        projectile_speed: 80.0,
-        can_target_air: true,
-        can_target_ground: false,
-        ..Weapon::default()
-    };
-    // Aim at stale point (origin line); target will drift +Z so ballistic would miss.
-    combat.fire_projectile_ex(
-        Vec3::new(0.0, 0.0, 0.0),
+    // Aim at a stale point. The target will drift +Z away from a ballistic shot.
+    let id = combat.projectiles.allocate_standalone();
+    combat.projectiles.admit(Projectile::fired(
+        id,
+        Vec3::ZERO,
         Vec3::new(30.0, 0.0, 0.0),
-        &w,
+        30.0,
+        Weapon::default().splash_radius,
         atk,
         Some(tgt),
         80.0,
         true,
-    );
+    ));
     assert!(
         combat
             .get_projectiles()
@@ -349,7 +402,7 @@ fn projectile_impact_queues_detonation_fx() {
     objects.insert(target, t);
 
     // Instant residual: same-frame impact (ProjectileDetonationFX at hit).
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(5.0, 0.0, 0.0),
         &Weapon {
@@ -378,7 +431,6 @@ fn projectile_impact_queues_detonation_fx() {
         shooter,
         Some(target),
         0.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         p.detonation_fx_name = "FX_GenericTankShellDetonation".into();
@@ -433,7 +485,7 @@ fn garrison_hit_kill_fx_uses_do_fx_obj_not_detonation_pos() {
     bunker.work.building_data = Some(Box::new(bd));
     objects.insert(building, bunker);
 
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(5.0, 0.0, 0.0),
         &Weapon {
@@ -462,7 +514,6 @@ fn garrison_hit_kill_fx_uses_do_fx_obj_not_detonation_pos() {
         shooter,
         Some(building),
         0.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         p.flight = Some(
@@ -527,7 +578,7 @@ fn missile_calls_on_die_uses_receiving_definition_and_not_global_name_lookup() {
     t.active_body_ledger.health.maximum = 1.0;
     objects.insert(target, t);
 
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::ZERO,
         Vec3::new(5.0, 0.0, 0.0),
         &Weapon {
@@ -556,7 +607,6 @@ fn missile_calls_on_die_uses_receiving_definition_and_not_global_name_lookup() {
         shooter,
         Some(target),
         0.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         p.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Exploded;

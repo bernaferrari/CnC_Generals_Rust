@@ -190,55 +190,9 @@ impl CombatSystem {
         target_id: Option<ObjectId>,
         speed: f32,
     ) -> ObjectId {
-        self.fire_projectile_ex(
-            shooter_pos,
-            target_pos,
-            weapon,
-            shooter_id,
-            target_id,
-            speed,
-            false,
-        )
-    }
-
-    /// Fire with explicit homing.
-    pub fn fire_projectile_ex(
-        &mut self,
-        shooter_pos: Vec3,
-        target_pos: Vec3,
-        weapon: &Weapon,
-        shooter_id: ObjectId,
-        target_id: Option<ObjectId>,
-        speed: f32,
-        is_homing: bool,
-    ) -> ObjectId {
-        let projectile_id = self.projectiles.allocate_standalone();
-
-        self.fire_projectile_ex_with_id(
-            projectile_id,
-            shooter_pos,
-            target_pos,
-            weapon,
-            shooter_id,
-            target_id,
-            speed,
-            is_homing,
-        )
-    }
-    /// Main uses its canonical world allocator; this method never invents IDs.
-    pub(in crate::game_logic) fn fire_projectile_ex_with_id(
-        &mut self,
-        projectile_id: ObjectId,
-        shooter_pos: Vec3,
-        target_pos: Vec3,
-        weapon: &Weapon,
-        shooter_id: ObjectId,
-        target_id: Option<ObjectId>,
-        speed: f32,
-        is_homing: bool,
-    ) -> ObjectId {
+        let id = self.projectiles.allocate_standalone();
         self.projectiles.admit(Projectile::fired(
-            projectile_id,
+            id,
             shooter_pos,
             target_pos,
             weapon.damage,
@@ -246,13 +200,10 @@ impl CombatSystem {
             shooter_id,
             target_id,
             speed,
-            is_homing,
+            false,
         ));
-
-        projectile_id
+        id
     }
-
-    /// Update all projectiles
 
     fn maybe_record_historic_bonus(
         historic_bonus: &mut generals_sim::combat::historic_damage::HistoricDamageHistory,
@@ -875,42 +826,13 @@ impl CombatSystem {
             p.shooter_id,
             shot.damage_id,
         );
-        proj.death_type = p.death_type;
+        apply_pending_payload(&mut proj, p);
         proj.explosion_radius = p.splash_radius.max(0.0);
-        proj.secondary_damage = p.secondary_damage;
-        proj.secondary_damage_radius = p.secondary_damage_radius;
-        proj.shock_wave_amount = p.shock_wave_amount;
-        proj.shock_wave_radius = p.shock_wave_radius;
-        proj.shock_wave_taper_off = p.shock_wave_taper_off;
-        proj.radius_damage_affects = p.radius_damage_affects;
-        proj.radius_damage_angle = p.radius_damage_angle;
-        proj.damage_at_self = p.self_damage_position.is_some();
+        // Projectileless splash reads live ownership at impact. Only the
+        // source faction has a frozen fallback if the shooter has gone.
         proj.source_team = p
             .source_context
-            .map(|c| c.source_team)
-            .unwrap_or(crate::game_logic::Team::Neutral);
-        proj.source_owner_player_id = p
-            .source_context
-            .and_then(|c| c.source_owner_player_id)
-            .or_else(|| {
-                objects
-                    .lookup(&p.shooter_id)
-                    .and_then(|o| o.owner_player_id)
-            });
-        proj.source_team_instance_name = objects
-            .lookup(&p.shooter_id)
-            .map(|o| o.identity.team_instance_name.clone())
-            .unwrap_or_default();
-        proj.source_veterancy = p
-            .source_context
-            .map(|c| c.source_veterancy)
-            .unwrap_or(crate::game_logic::VeterancyLevel::Rookie);
-        proj.historic_weapon_key = p.historic_weapon_key.clone();
-        proj.damage_status_type = p.damage_status_type;
-        proj.historic_bonus_time_frames = p.historic_bonus_time_frames;
-        proj.historic_bonus_count = p.historic_bonus_count;
-        proj.historic_bonus_radius = p.historic_bonus_radius;
-        proj.historic_bonus_weapon = p.historic_bonus_weapon.clone();
+            .map_or(Team::Neutral, |context| context.source_team);
 
         Self::maybe_record_historic_bonus(
             &mut self.historic_bonus,

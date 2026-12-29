@@ -55,14 +55,13 @@ fn projectile_collides_mask_gates_structure_intercept() {
         ..Weapon::default()
     };
     // No structure collide (laser-like).
-    let pid = combat.fire_projectile_ex(
+    let pid = combat.fire_projectile(
         Vec3::new(0.0, 5.0, 0.0),
         Vec3::new(80.0, 5.0, 0.0),
         &w,
         atk,
         Some(tgt),
         500.0,
-        false,
     );
     if let Some(p) = combat.projectile_mut(pid) {
         p.projectile_collides = 0;

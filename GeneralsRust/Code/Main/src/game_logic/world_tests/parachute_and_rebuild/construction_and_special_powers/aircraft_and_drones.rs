@@ -159,14 +159,13 @@ fn countermeasures_diverts_projectile_direct_hits() {
     let air_pos = glam::Vec3::new(0.0, 20.0, 0.0);
     let hp0 = logic.host_object(air).unwrap().active_body_ledger.health.current;
     for i in 0..60u32 {
-        let pid = logic.weapons.combat_system.fire_projectile_ex(
+        let pid = logic.weapons.combat_system.fire_projectile(
             glam::Vec3::new(100.0, 20.0, 0.0),
             air_pos,
             &weapon,
             shooter,
             Some(air),
             f32::INFINITY, // hitscan residual
-            false,
         );
         if let Some(p) = logic.weapons.combat_system.projectile_mut(pid) {
             p.position = air_pos;
