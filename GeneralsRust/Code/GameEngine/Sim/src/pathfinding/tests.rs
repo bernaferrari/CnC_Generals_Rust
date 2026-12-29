@@ -47,14 +47,16 @@ fn ordinary_search_does_not_detour_around_water_for_an_invented_cost() {
 #[test]
 fn cpp_cell_cost_does_not_weight_water_or_rubble() {
     use super::cell::{SURFACE_RUBBLE, SURFACE_WATER};
-    use std::collections::HashMap;
     let mut finder = AStarPathfinder::new(5, 5);
     let from = GridCoord::new(1, 1);
     let orthogonal = GridCoord::new(2, 1);
     let diagonal = GridCoord::new(2, 2);
-    let layer = PathfindLayerEnum::Ground;
     let surfaces = SURFACE_GROUND | SURFACE_WATER | SURFACE_RUBBLE;
-    let mut parents = HashMap::new();
+    let cost = |grid: &AStarPathfinder, to: GridCoord, crusher, previous| {
+        let cell = grid.get_cell(to).expect("fixture step inside the grid");
+        grid.terrain_step(to, cell, surfaces, crusher, None)
+            .cost(previous, (to.x - from.x, to.y - from.y))
+    };
     for terrain in [
         PathfindCellType::Clear,
         PathfindCellType::Water,
@@ -64,38 +66,22 @@ fn cpp_cell_cost_does_not_weight_water_or_rubble() {
         finder.set_cell_type(diagonal, terrain);
         for crusher in [false, true] {
             assert_eq!(
-                finder.movement_cost_with_ignore(
-                    from, orthogonal, layer, surfaces, crusher, None, &parents
-                ),
-                COST_ORTHOGONAL
+                cost(&finder, orthogonal, crusher, None),
+                Some(COST_ORTHOGONAL)
             );
-            assert_eq!(
-                finder.movement_cost_with_ignore(
-                    from, diagonal, layer, surfaces, crusher, None, &parents
-                ),
-                COST_DIAGONAL
-            );
+            assert_eq!(cost(&finder, diagonal, crusher, None), Some(COST_DIAGONAL));
         }
     }
     finder.set_cell_type(orthogonal, PathfindCellType::Clear);
     finder.set_pinched(orthogonal, true);
     assert_eq!(
-        finder.movement_cost_with_ignore(from, orthogonal, layer, surfaces, false, None, &parents),
-        COST_ORTHOGONAL + COST_DIAGONAL
+        cost(&finder, orthogonal, false, None),
+        Some(COST_ORTHOGONAL + COST_DIAGONAL)
     );
     finder.set_pinched(orthogonal, false);
-    parents.insert((from, layer), (GridCoord::new(0, 1), layer));
     assert_eq!(
-        finder.movement_cost_with_ignore(
-            from,
-            GridCoord::new(1, 2),
-            layer,
-            surfaces,
-            false,
-            None,
-            &parents
-        ),
-        COST_ORTHOGONAL + 8
+        cost(&finder, GridCoord::new(1, 2), false, Some((1, 0))),
+        Some(COST_ORTHOGONAL + 8)
     );
 }
 
@@ -873,17 +859,10 @@ fn cpp_open_list_cheaper_line_seed_reinserts_after_peer_and_skips_stale_entry() 
     });
 
     let only_target_on_line = |cell, _layer| cell != goal;
-    pathfinder.examine_cells_toward_goal_with_policy(
-        parent,
-        PathfindLayerEnum::Ground,
-        0,
+    pathfinder.seed_line_for_test(
+        (parent, PathfindLayerEnum::Ground),
         goal,
-        SURFACE_GROUND,
-        false,
-        None,
-        None,
-        Some(&only_target_on_line),
-        None,
+        &only_target_on_line,
         &mut open,
         &mut visits,
     );
@@ -1228,17 +1207,10 @@ fn cpp_cheaper_rediscovery_reinserts_after_older_peer_and_before_later_peer() {
 
     // Line walk stops before the goal so it only re-costs the target.
     let stop_before_goal = |cell: GridCoord, _layer: PathfindLayerEnum| cell != goal;
-    pf.examine_cells_toward_goal_with_policy(
-        parent,
-        layer,
-        0,
+    pf.seed_line_for_test(
+        (parent, layer),
         goal,
-        SURFACE_GROUND,
-        false,
-        None,
-        None,
-        Some(&stop_before_goal),
-        None,
+        &stop_before_goal,
         &mut open,
         &mut visits,
     );
@@ -1310,17 +1282,10 @@ fn line_seed_passes_the_resolved_previous_layer_to_occupancy() {
     };
     let mut open = OpenSet::new();
     let mut visits = SearchVisits::default();
-    pf.examine_cells_toward_goal_with_policy(
-        parent,
-        PathfindLayerEnum::Top,
-        0,
+    pf.seed_line_for_test(
+        (parent, PathfindLayerEnum::Top),
         goal,
-        SURFACE_GROUND,
-        false,
-        None,
-        None,
-        Some(&observe),
-        None,
+        &observe,
         &mut open,
         &mut visits,
     );
@@ -1587,4 +1552,37 @@ fn a_boxed_in_goal_is_refused_without_searching_the_map() {
         search(true).is_ok(),
         "the gap on the far side is still found"
     );
+}
+
+#[test]
+fn nested_search_does_not_replace_the_outer_frontier_or_its_cell_charge() {
+    let mut grid = AStarPathfinder::new(9, 5);
+    grid.set_cell_type(GridCoord::new(4, 2), PathfindCellType::Obstacle);
+    let start = GridCoord::new(0, 2);
+    let goal = GridCoord::new(8, 2);
+    let ordinary = |from, to| {
+        grid.search(from, to, SURFACE_GROUND, SearchOptions::default())
+            .unwrap()
+    };
+    let expected = ordinary(start, goal);
+    let reverse = ordinary(goal, start);
+    let nested = std::cell::Cell::new(false);
+    let observe = |_, _| {
+        if !nested.replace(true) {
+            assert_eq!(ordinary(goal, start), reverse);
+        }
+        false
+    };
+    let actual = grid.search(
+        start,
+        goal,
+        SURFACE_GROUND,
+        SearchOptions {
+            blocked_by_ally: Some(&observe),
+            ..Default::default()
+        },
+    );
+    assert!(nested.get());
+    assert_eq!(actual, Ok(expected));
+    assert_eq!(ordinary(goal, start), reverse);
 }

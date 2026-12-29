@@ -5,46 +5,41 @@
 // Passability and movement cost: C++ validMovementPosition(),
 // validLocomotorSurfacesForCellType() and PathfindCell::costSoFar().
 
-#[cfg(test)]
-use std::collections::HashMap;
 use std::collections::HashSet;
 
 use super::astar::AStarPathfinder;
 use super::cell::{
-    COST_DIAGONAL, COST_ORTHOGONAL, CellFlags, GridCoord, PathfindCellType, PathfindLayerEnum,
-    SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER,
+    COST_DIAGONAL, COST_ORTHOGONAL, CellFlags, GridCoord, PathfindCell, PathfindCellType,
+    PathfindLayerEnum, SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER,
 };
-#[cfg(test)]
-use super::open_set::SearchKey;
 
-impl AStarPathfinder {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Obstacle {
+    Normal,
+    Ignored,
+    CrushableFence,
+}
+
+/// Resolve obstacle ownership once for both admission and step cost.
+pub(super) struct TerrainStep {
+    kind: PathfindCellType,
+    pinched: bool,
+    obstacle: Obstacle,
+    surfaces: u32,
+}
+
+impl TerrainStep {
     #[inline]
-    pub(super) fn is_cell_passable_resolved(
-        cell_type: PathfindCellType,
-        surfaces: u32,
-        is_ignored: bool,
-        crusher_fence: bool,
-    ) -> bool {
-        if is_ignored || (cell_type == PathfindCellType::Obstacle && crusher_fence) {
-            return true;
-        }
-        (Self::valid_locomotor_surfaces_for_cell_type(cell_type) & surfaces) != 0
+    pub(super) fn passable(&self) -> bool {
+        self.obstacle != Obstacle::Normal
+            || AStarPathfinder::valid_locomotor_surfaces_for_cell_type(self.kind) & self.surfaces
+                != 0
     }
 
-    /// Resolved single-step cost (C++ `PathfindCell::costSoFar`), given pre-fetched
-    /// cell facts so the 8-neighbor loop never repeats cell or obstacle hash lookups.
+    /// Base cost, including turn and pinch penalties (AIPathfind.cpp:1691-1720).
     #[inline]
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn resolved_step_cost(
-        cell_type: PathfindCellType,
-        pinched: bool,
-        is_diagonal: bool,
-        surfaces: u32,
-        is_ignored: bool,
-        crusher_fence: bool,
-        prev_dir: Option<(i32, i32)>,
-        curr_dir: (i32, i32),
-    ) -> u32 {
+    pub(super) fn cost(&self, prev_dir: Option<(i32, i32)>, curr_dir: (i32, i32)) -> Option<u32> {
+        let is_diagonal = curr_dir.0 != 0 && curr_dir.1 != 0;
         let mut cost = if is_diagonal {
             COST_DIAGONAL
         } else {
@@ -53,85 +48,74 @@ impl AStarPathfinder {
 
         // C++ costSoFar charges the same base step for clear, water and rubble;
         // examineNeighboringCells adds the cliff and obstacle surcharges.
-        match cell_type {
+        match self.kind {
             PathfindCellType::Clear | PathfindCellType::Water | PathfindCellType::Rubble => {}
             PathfindCellType::Cliff => {
                 // Base cliff surcharge applied when height unavailable; the search
                 // adjusts via ground_height when |dz| is known (C++ AIPathfind.cpp:6263-6276).
                 cost += 7 * COST_DIAGONAL;
             }
-            PathfindCellType::Obstacle => {
-                if is_ignored {
-                    // Treat ignored obstacles as clear.
-                } else if crusher_fence || (surfaces & SURFACE_AIR) != 0 {
-                    // C++ examineNeighboringCells: CELL_OBSTACLE += 100*COST_ORTHOGONAL
-                    // for crushers through fences and AIR over solid buildings.
-                    cost += 100 * COST_ORTHOGONAL;
-                } else {
-                    return u32::MAX; // Impassable solid building
-                }
-            }
+            PathfindCellType::Obstacle => match self.obstacle {
+                Obstacle::Ignored => {}
+                Obstacle::Normal if self.surfaces & SURFACE_AIR == 0 => return None,
+                _ => cost += 100 * COST_ORTHOGONAL,
+            },
             PathfindCellType::BridgeImpassable | PathfindCellType::Impassable => {
-                // C++ validLocomotorSurfacesForCellType: AIR only.
-                if (surfaces & SURFACE_AIR) == 0 {
-                    return u32::MAX;
+                if self.surfaces & SURFACE_AIR == 0 {
+                    return None;
                 }
             }
         }
 
         // Apply pinched cell penalty (AIPathfind.cpp:1701-1703)
         // C++ adds COST_DIAGONAL (14) for pinched cells
-        if pinched {
+        if self.pinched {
             cost += COST_DIAGONAL;
         }
 
-        // Apply turn cost penalty (AIPathfind.cpp:1705-1720)
-        // This adds extra cost for turns in the path
-        if let Some((prev_dir_x, prev_dir_y)) = prev_dir {
-            let (curr_dir_x, curr_dir_y) = curr_dir;
-            // If direction changed, add turn cost
-            if prev_dir_x != curr_dir_x || prev_dir_y != curr_dir_y {
-                // Dot product determines turn angle
-                let dot = prev_dir_x * curr_dir_x + prev_dir_y * curr_dir_y;
-                if dot > 0 {
-                    cost += 4; // 45 degree turn
-                } else if dot == 0 {
-                    cost += 8; // 90 degree turn
-                } else {
-                    cost += 16; // 135 degree turn
-                }
-            }
+        if let Some(previous) = prev_dir
+            && previous != curr_dir
+        {
+            let dot = previous.0 * curr_dir.0 + previous.1 * curr_dir.1;
+            cost += match dot.cmp(&0) {
+                std::cmp::Ordering::Greater => 4,
+                std::cmp::Ordering::Equal => 8,
+                std::cmp::Ordering::Less => 16,
+            };
         }
-
-        cost
+        Some(cost)
     }
+}
 
+impl AStarPathfinder {
     #[inline]
-    pub(super) fn has_crusher_fence(&self, is_crusher: bool) -> bool {
-        is_crusher && self.fence_cell_count != 0
-    }
-
-    #[inline]
-    pub(super) fn is_passable_resolved(
+    pub(super) fn terrain_step(
         &self,
         coord: GridCoord,
-        cell_type: PathfindCellType,
-        resolved_layer: PathfindLayerEnum,
+        cell: &PathfindCell,
         surfaces: u32,
         is_crusher: bool,
         ignore: Option<&HashSet<GridCoord>>,
-        can_crush_fence: bool,
-    ) -> bool {
-        if cell_type == PathfindCellType::Obstacle {
-            if ignore.is_some_and(|cells| cells.contains(&coord)) {
-                return true;
-            }
-            if can_crush_fence && self.crusher_may_cross_obstacle(coord, resolved_layer, is_crusher)
-            {
-                return true;
-            }
+    ) -> TerrainStep {
+        let kind = cell.get_type();
+        let obstacle = if kind != PathfindCellType::Obstacle {
+            Obstacle::Normal
+        } else if ignore.is_some_and(|cells| cells.contains(&coord)) {
+            Obstacle::Ignored
+        } else if is_crusher
+            && self.fence_cell_count != 0
+            && self.is_obstacle_fence_on_layer(coord, cell.get_layer())
+        {
+            Obstacle::CrushableFence
+        } else {
+            Obstacle::Normal
+        };
+        TerrainStep {
+            kind,
+            pinched: cell.is_pinched(),
+            obstacle,
+            surfaces,
         }
-        (Self::valid_locomotor_surfaces_for_cell_type(cell_type) & surfaces) != 0
     }
 
     /// C++ `Pathfinder::validLocomotorSurfacesForCellType` (AIPathfind.cpp:4734-4758).
@@ -180,57 +164,8 @@ impl AStarPathfinder {
             return false;
         };
 
-        let can_crush_fence = self.has_crusher_fence(is_crusher);
-        // Note: Pinched cells are passable but have higher cost in resolved_step_cost.
-        // This matches C++ behavior where pinched cells add COST_DIAGONAL but are not blocked.
-        self.is_passable_resolved(
-            coord,
-            cell.get_type(),
-            cell.get_layer(),
-            surfaces,
-            is_crusher,
-            ignore_cells,
-            can_crush_fence,
-        )
-    }
-
-    /// Calculate movement cost between adjacent cells
-    /// Matches C++ PathfindCell::costSoFar() at AIPathfind.cpp:1691-1711
-    #[cfg(test)]
-    pub(crate) fn movement_cost_with_ignore(
-        &self,
-        from: GridCoord,
-        to: GridCoord,
-        from_layer: PathfindLayerEnum,
-        surfaces: u32,
-        is_crusher: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        came_from: &HashMap<SearchKey, SearchKey>,
-    ) -> u32 {
-        let Some(to_cell) = self.get_cell_on_layer(to, from_layer) else {
-            return u32::MAX;
-        };
-        let cell_type = to_cell.get_type();
-        let resolved_layer = to_cell.get_layer();
-        let is_ignored = cell_type == PathfindCellType::Obstacle
-            && ignore_cells.is_some_and(|cells| cells.contains(&to));
-        let crusher_fence = cell_type == PathfindCellType::Obstacle
-            && !is_ignored
-            && self.has_crusher_fence(is_crusher)
-            && self.crusher_may_cross_obstacle(to, resolved_layer, is_crusher);
-        let prev_dir = came_from
-            .get(&(from, from_layer))
-            .map(|parent| (from.x - parent.0.x, from.y - parent.0.y));
-        Self::resolved_step_cost(
-            cell_type,
-            to_cell.is_pinched(),
-            from.is_diagonal(&to),
-            surfaces,
-            is_ignored,
-            crusher_fence,
-            prev_dir,
-            (to.x - from.x, to.y - from.y),
-        )
+        self.terrain_step(coord, cell, surfaces, is_crusher, ignore_cells)
+            .passable()
     }
 
     /// C++ UNIT_PRESENT_FIXED / UNIT_GOAL occupancy surcharge.
@@ -243,16 +178,5 @@ impl AStarPathfinder {
             CellFlags::UnitPresentMoving | CellFlags::UnitGoalOtherMoving => COST_DIAGONAL,
             CellFlags::NoUnits => 0,
         }
-    }
-
-    /// C++ `isCrusher && toCell->isObstacleFence()` in validMovementPosition.
-    #[inline]
-    pub(super) fn crusher_may_cross_obstacle(
-        &self,
-        coord: GridCoord,
-        layer: PathfindLayerEnum,
-        is_crusher: bool,
-    ) -> bool {
-        is_crusher && self.is_obstacle_fence_on_layer(coord, layer)
     }
 }
