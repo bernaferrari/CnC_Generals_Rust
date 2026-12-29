@@ -574,7 +574,10 @@ fn locomotor_binding_for_set(
     template_name: &str,
     kind: HostLocomotorSetKind,
     store: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
-) -> Option<(&'static str, crate::game_logic::locomotor_bootstrap::LocomotorDefinition)> {
+) -> Option<(
+    &'static str,
+    crate::game_logic::locomotor_bootstrap::LocomotorBinding,
+)> {
     let name = locomotor_name_for_set_kind(template_name, kind)?;
     let binding =
         crate::game_logic::locomotor_bootstrap::resolve_host_locomotor_binding_in(store, name)?;
@@ -869,21 +872,21 @@ pub(crate) fn apply_locomotor_set_upgrade_in(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::locomotor_bootstrap::LocomotorDefinition;
+    use crate::game_logic::locomotor_bootstrap::LocomotorBinding;
 
     const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 
     fn fixture_locomotor_set(
         template: &str,
         kind: HostLocomotorSetKind,
-    ) -> Option<(&'static str, LocomotorDefinition)> {
+    ) -> Option<(&'static str, LocomotorBinding)> {
         locomotor_binding_for_set(template, kind, None)
     }
 
     fn fixture_upgraded_locomotor(
         upgrade: &str,
         template: &str,
-    ) -> Option<(&'static str, LocomotorDefinition)> {
+    ) -> Option<(&'static str, LocomotorBinding)> {
         is_locomotor_set_upgrade_peel(upgrade)
             .then(|| fixture_locomotor_set(template, HostLocomotorSetKind::NormalUpgraded))
             .flatten()
@@ -1495,7 +1498,16 @@ mod tests {
             assert_eq!(worker.motion.locomotor.cur_locomotor_name.as_deref(), Some("WorkerShoesLocomotor"));
             assert!((worker.movement.max_speed - speed).abs() < 0.01);
             assert_eq!(worker.motion.locomotor.locomotor_surfaces, surfaces);
-            assert_eq!(worker.motion.locomotor.selected_locomotor_definition.unwrap().locomotor_surfaces, surfaces);
+            assert_eq!(
+                worker
+                    .motion
+                    .locomotor
+                    .selected_locomotor_definition
+                    .as_deref()
+                    .unwrap()
+                    .locomotor_surfaces,
+                surfaces
+            );
         }
     }
 

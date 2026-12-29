@@ -55,7 +55,12 @@ fn host_wander_choose_hop(
     obj: &crate::game_logic::object::Object,
     origin: glam::Vec3,
 ) -> glam::Vec3 {
-    let radius = obj.motion.locomotor.selected_locomotor_definition.map(|binding| binding.wander_about_point_radius);
+    let radius = obj
+        .motion
+        .locomotor
+        .selected_locomotor_definition
+        .as_deref()
+        .map(|binding| binding.wander_about_point_radius);
     let offset = sample_wander_in_place_offset(radius, |min, max| random.next_int(min, max));
     apply_wander_group_offset(origin, offset)
 }

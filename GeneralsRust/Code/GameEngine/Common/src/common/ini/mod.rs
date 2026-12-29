@@ -50,6 +50,7 @@ pub mod ini_fx_list;
 pub mod ini_game_lod;
 pub mod ini_language;
 pub mod ini_locomotor;
+pub mod locomotor_definition;
 pub mod ini_player_template;
 pub mod ini_rank;
 pub mod ini_road;

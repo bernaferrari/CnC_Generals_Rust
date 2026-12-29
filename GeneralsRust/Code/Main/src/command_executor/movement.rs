@@ -82,7 +82,12 @@ impl<'a> CommandExecutor<'a> {
                 generals_sim::object::BodyDamageType::ReallyDamaged
                     | generals_sim::object::BodyDamageType::Rubble
             ),
-            move_priority: obj.motion.locomotor.selected_locomotor_definition.map(|loco| loco.move_priority),
+            move_priority: obj
+                .motion
+                .locomotor
+                .selected_locomotor_definition
+                .as_deref()
+                .map(|loco| loco.move_priority),
         }
     }
 

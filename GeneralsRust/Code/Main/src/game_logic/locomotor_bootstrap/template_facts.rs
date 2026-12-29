@@ -1,13 +1,13 @@
 //! Reconstruct selected immutable LocomotorTemplate facts without entering a state.
 //! CPP LocomotorSet::xfer creates the named template before Locomotor::xfer
 //! overlays mutable motion/pose. No phase seed, events or physics writes here.
-use super::LocomotorDefinition;
+use super::LocomotorBinding;
 
 pub(crate) fn apply_host_locomotor_template_facts(
     object: &mut crate::game_logic::object::Object,
-    binding: &LocomotorDefinition,
+    binding: &LocomotorBinding,
 ) {
-    object.motion.locomotor.selected_locomotor_definition = Some(*binding);
+    object.motion.locomotor.selected_locomotor_definition = Some(binding.clone());
     object.motion.locomotor.min_speed = binding.min_speed;
     object.motion.locomotor.min_turn_speed = binding.min_turn_speed;
     object.motion.locomotor.loco_behavior_z = binding.behavior_z;
@@ -54,12 +54,25 @@ mod tests {
         assert_eq!(object.motion.locomotor.min_turn_speed, binding.min_turn_speed);
         assert_eq!(object.motion.locomotor.loco_behavior_z, binding.behavior_z);
         assert_eq!(object.motion.locomotor.loco_appearance, binding.appearance);
-        assert_eq!(object.motion.locomotor.selected_locomotor_definition, Some(binding));
-        assert_eq!(object.sensors.vision.airborne_targeting_height, binding.airborne_targeting_height);
+        assert_eq!(
+            object
+                .motion
+                .locomotor
+                .selected_locomotor_definition
+                .as_ref(),
+            Some(&binding)
+        );
+        assert_eq!(
+            object.sensors.vision.airborne_targeting_height,
+            binding.airborne_targeting_height
+        );
         assert_eq!(object.motion.locomotor.downhill_only, binding.downhill_only);
         assert_eq!(
             object
-                .motion.locomotor.selected_locomotor_definition
+                .motion
+                .locomotor
+                .selected_locomotor_definition
+                .as_deref()
                 .unwrap()
                 .max_lift_damaged,
             binding.max_lift_damaged

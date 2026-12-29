@@ -16,16 +16,6 @@ use glam::Vec3;
 const MAX_BRAKING_FACTOR: f32 = 5.0;
 const DONUT_TIME_DELAY_SECONDS: f32 = 2.5;
 
-impl LocomotorAppearance {
-    pub fn is_wheeled(self) -> bool {
-        matches!(self, Self::WheelsFour | Self::Motorcycle)
-    }
-
-    fn turn_scaled(self) -> bool {
-        matches!(self, Self::Treads | Self::LegsTwo | Self::Climber)
-    }
-}
-
 fn normalize_angle_delta(mut delta: f32) -> f32 {
     while delta > std::f32::consts::PI {
         delta -= std::f32::consts::TAU;

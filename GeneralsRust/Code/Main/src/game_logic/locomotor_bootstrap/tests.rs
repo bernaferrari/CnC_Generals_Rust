@@ -391,7 +391,7 @@ fn host_binding_retains_exact_drawable_visual_locomotor_constants() {
     assert_eq!(visual.elevator_correction_degree, 2.55);
     assert_eq!(visual.elevator_correction_rate, 2.66);
 
-    let mut changed = binding;
+    let mut changed = *binding;
     changed.visual_physics.pitch_damping += 1.0;
     assert!(!same_host_locomotor_behavior(&binding, &changed));
 }
@@ -463,7 +463,7 @@ fn slide_into_place_time_binds_duration_real() {
         admit_locomotor_definition(&omitted).expect("bind omitted slide");
     assert_eq!(omitted_binding.ultra_accurate_slide_factor, 0.0);
 
-    let mut changed = binding;
+    let mut changed = *binding;
     changed.ultra_accurate_slide_factor += 1.0;
     assert!(!same_host_locomotor_behavior(&binding, &changed));
 }
@@ -502,7 +502,7 @@ fn locomotor_works_when_dead_binds_and_applies() {
     .expect("parse omitted works-when-dead");
     let omitted_binding = admit_locomotor_definition(&omitted).expect("bind omitted");
     assert!(!omitted_binding.locomotor_works_when_dead);
-    let mut changed = binding;
+    let mut changed = *binding;
     changed.locomotor_works_when_dead = false;
     assert!(!same_host_locomotor_behavior(&binding, &changed));
 }
@@ -536,7 +536,7 @@ fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
     let omitted_binding =
         admit_locomotor_definition(&omitted).expect("bind omitted 3d");
     assert!(!omitted_binding.close_enough_dist_3d);
-    let mut changed = binding;
+    let mut changed = *binding;
     changed.close_enough_dist_3d = false;
     assert!(!same_host_locomotor_behavior(&binding, &changed));
 

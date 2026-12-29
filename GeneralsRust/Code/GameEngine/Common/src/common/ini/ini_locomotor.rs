@@ -10,7 +10,7 @@
 //!
 //! Matches C++ Locomotor.h and Locomotor.cpp field parse table
 
-use std::collections::{BTreeMap, HashMap};
+use super::locomotor_definition::{LocomotorBinding, admit_locomotor_definition};
 use crate::common::ascii_string::AsciiString;
 use crate::common::game_common::{
     convert_acceleration_in_secs_to_frames,
@@ -18,6 +18,8 @@ use crate::common::game_common::{
     convert_velocity_in_secs_to_frames,
 };
 use crate::common::name_key_generator::{NameKeyGenerator, NameKeyNamespace, NameKeyType};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::OnceLock;
 
 /// Result type for locomotor operations
 pub type LocomotorResult<T> = Result<T, LocomotorError>;
@@ -391,6 +393,15 @@ impl LocomotorTemplate {
     }
 }
 
+/// One authored entry and its immutable simulation projection. A catalog
+/// can be read concurrently. Replacing or editing a template invalidates only
+/// future selections, while live actors keep their selected definition.
+#[derive(Debug, Clone)]
+struct LocomotorEntry {
+    template: LocomotorTemplate,
+    binding: OnceLock<Option<LocomotorBinding>>,
+}
+
 /// Locomotor template store.
 ///
 /// Names select definitions; legacy numeric keys only preserve traversal order.
@@ -398,7 +409,7 @@ impl LocomotorTemplate {
 /// namespaces without duplicating or replacing an unrelated template.
 #[derive(Debug, Clone)]
 pub struct LocomotorStore {
-    templates: BTreeMap<(NameKeyType, u64), LocomotorTemplate>,
+    templates: BTreeMap<(NameKeyType, u64), LocomotorEntry>,
     template_order_by_name: HashMap<String, (NameKeyType, u64)>,
     next_registration_ordinal: u64,
     owned_names: Option<NameKeyNamespace>,
@@ -442,8 +453,8 @@ impl LocomotorStore {
             Some(names) => names.name_to_key(template.name.as_str()),
             None => Self::template_key(&template.name),
         };
-        if let Some(&order) = self.template_order_by_name.get(template.name.as_str()) {
-            self.templates.insert(order, template);
+        let order = if let Some(&order) = self.template_order_by_name.get(template.name.as_str()) {
+            order
         } else {
             let order = (key, self.next_registration_ordinal);
             self.next_registration_ordinal = self
@@ -454,33 +465,56 @@ impl LocomotorStore {
                 })?;
             self.template_order_by_name
                 .insert(template.name.to_string(), order);
-            self.templates.insert(order, template);
-        }
+            order
+        };
+        self.templates.insert(
+            order,
+            LocomotorEntry {
+                template,
+                binding: OnceLock::new(),
+            },
+        );
         Ok(())
     }
 
-    pub fn find_template(&self, name: &str) -> Option<&LocomotorTemplate> {
-        // The compatibility adapter retains its original allocation side
-        // effect. Owned catalogs resolve locally without publishing a key.
+    fn lookup_order(&self, name: &str) -> Option<(NameKeyType, u64)> {
+        // Keep the compatibility adapter's allocation side effect. Owned
+        // catalogs resolve locally without publishing a key.
         if self.owned_names.is_none() {
             let _ = Self::template_key_from_str(name);
         }
-        let order = self.template_order_by_name.get(name)?;
-        self.templates.get(order)
+        self.template_order_by_name.get(name).copied()
+    }
+
+    pub fn find_template(&self, name: &str) -> Option<&LocomotorTemplate> {
+        Some(&self.templates.get(&self.lookup_order(name)?)?.template)
     }
 
     pub fn find_template_mut(&mut self, name: &str) -> Option<&mut LocomotorTemplate> {
-        if self.owned_names.is_none() {
-            let _ = Self::template_key_from_str(name);
-        }
-        let order = self.template_order_by_name.get(name)?;
-        self.templates.get_mut(order)
+        let order = self.lookup_order(name)?;
+        let entry = self.templates.get_mut(&order)?;
+        entry.binding.take();
+        Some(&mut entry.template)
+    }
+
+    pub fn binding(&self, name: &str) -> Option<LocomotorBinding> {
+        let entry = self.templates.get(&self.lookup_order(name)?)?;
+        entry
+            .binding
+            .get_or_init(|| {
+                let template = &entry.template;
+                if !template.max_speed.is_finite() || template.max_speed < 0.0 {
+                    return None;
+                }
+                admit_locomotor_definition(template)
+            })
+            .clone()
     }
 
     pub fn get_template_names(&self) -> Vec<&AsciiString> {
         self.templates
             .values()
-            .map(|template| &template.name)
+            .map(|entry| &entry.template.name)
             .collect()
     }
 

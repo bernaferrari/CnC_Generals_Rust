@@ -271,7 +271,7 @@ pub struct LocomotorState {
     /// and KindOf surface fallbacks cannot substitute for this owner.
     #[serde(skip)]
     pub(crate) selected_locomotor_definition:
-        Option<generals_sim::object::locomotor_definition::LocomotorDefinition>,
+        Option<generals_sim::object::locomotor_definition::LocomotorBinding>,
     /// C++ Locomotor IS_BRAKING flag.
     #[serde(default)]
     pub is_braking: bool,

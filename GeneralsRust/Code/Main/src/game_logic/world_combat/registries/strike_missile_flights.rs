@@ -1169,7 +1169,11 @@ impl GameLogic {
             object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
             if definition.is_some_and(|nugget| nugget.start_at_max_speed)
                 && object.authors_behavior_module("PhysicsBehavior")
-                && let Some(locomotor) = object.motion.locomotor.selected_locomotor_definition
+                && let Some(locomotor) = object
+                    .motion
+                    .locomotor
+                    .selected_locomotor_definition
+                    .as_deref()
             {
                 let speed = locomotor.movement.max_speed;
                 object.apply_motive_force(

@@ -210,7 +210,7 @@ fn dead_without_works_when_dead_skips_locomotor() {
         crate::game_logic::locomotor_bootstrap::RAPTOR_JET_LOCOMOTOR,
     )
     .expect("fixture jet locomotor");
-    definition.locomotor_works_when_dead = true;
+    std::sync::Arc::make_mut(&mut definition).locomotor_works_when_dead = true;
     jet.motion.locomotor.selected_locomotor_definition = Some(definition);
     assert!(!jet.host_skip_dead_locomotor());
     jet.motion.locomotor.selected_locomotor_definition = None;

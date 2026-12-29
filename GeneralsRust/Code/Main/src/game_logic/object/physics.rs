@@ -1564,7 +1564,16 @@ mod source_lift_cap_tests {
         object.active_body_ledger.body_damage_state = generals_sim::object::BodyDamageType::Pristine;
         object.motion.locomotor.max_lift = 0.05;
         assert_eq!(object.max_lift_per_tick_squared(), 0.05);
-        assert_eq!(object.motion.locomotor.selected_locomotor_definition.unwrap().max_lift, 0.2);
+        assert_eq!(
+            object
+                .motion
+                .locomotor
+                .selected_locomotor_definition
+                .as_deref()
+                .unwrap()
+                .max_lift,
+            0.2
+        );
     }
     #[test]
     fn actual_admitted_damaged_lift_can_exceed_healthy_until_source_cap() {

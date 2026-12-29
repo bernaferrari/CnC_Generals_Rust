@@ -305,7 +305,7 @@ impl LocomotorSnapshot {
     fn apply(
         &self,
         object: &mut Object,
-        selected_locomotor: Option<generals_sim::object::locomotor_definition::LocomotorDefinition>,
+        selected_locomotor: Option<generals_sim::object::locomotor_definition::LocomotorBinding>,
     ) {
         object.motion.locomotor.selected_locomotor_definition = None;
         object

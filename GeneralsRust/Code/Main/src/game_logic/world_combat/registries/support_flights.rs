@@ -334,7 +334,11 @@ impl GameLogic {
         }
         if start_at_preferred_height
             && let Some(plane) = self.objects.get(&tid)
-            && let Some(locomotor) = plane.motion.locomotor.selected_locomotor_definition
+            && let Some(locomotor) = plane
+                .motion
+                .locomotor
+                .selected_locomotor_definition
+                .as_deref()
         {
             // DeliverPayloadNugget::create moves the transport to its
             // selected locomotor's preferred height above the launch ground.

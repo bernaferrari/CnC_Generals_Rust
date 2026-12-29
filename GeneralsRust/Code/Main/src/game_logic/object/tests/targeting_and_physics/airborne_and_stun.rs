@@ -394,7 +394,7 @@ fn airborne_target_prefers_current_locomotor_template_over_detached_cache() {
     let mut binding =
         crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding("BasicHumanLocomotor")
             .expect("fixture locomotor");
-    binding.airborne_targeting_height = 0;
+    std::sync::Arc::make_mut(&mut binding).airborne_targeting_height = 0;
 
     let mut tmpl = ThingTemplate::new("SelectedLocomotorThreshold");
     tmpl.add_kind_of(KindOf::Vehicle);

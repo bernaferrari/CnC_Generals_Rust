@@ -34,8 +34,13 @@ fn missile_launch_uses_receiving_locomotor_and_physics_content() {
     }
     let a = first.rules.combat_rules.projectile_definitions.get("OwnedMissile").unwrap();
     let b = second.rules.combat_rules.projectile_definitions.get("OwnedMissile").unwrap();
-    assert_eq!(a.locomotor.unwrap().movement.max_speed, 60.0);
-    assert_eq!(b.locomotor.unwrap().movement.max_speed, 120.0);
+    let selected = a.locomotor.as_ref().unwrap();
+    assert_eq!(selected.movement.max_speed, 60.0);
+    assert_eq!(b.locomotor.as_ref().unwrap().movement.max_speed, 120.0);
+    assert!(std::sync::Arc::ptr_eq(
+        selected,
+        &first.locomotor_catalog().binding("OwnedMissileLoco").unwrap(),
+    ));
     assert_eq!(a.behaviors.iter().find_map(|module| module.physics.as_ref()).unwrap().mass, 7.0);
     let launch = a.missile_launch.unwrap();
     assert_eq!(launch.initial_velocity_per_frame, 3.0);

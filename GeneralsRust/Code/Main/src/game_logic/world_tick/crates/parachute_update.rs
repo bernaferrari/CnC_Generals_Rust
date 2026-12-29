@@ -224,7 +224,13 @@ impl GameLogic {
             let Some(object) = self.objects.get(&id) else {
                 return Ok(true);
             };
-            if let Some(definition) = object.motion.locomotor.selected_locomotor_definition {
+            if let Some(visual) = object
+                .motion
+                .locomotor
+                .selected_locomotor_definition
+                .as_ref()
+                .map(|definition| definition.visual_physics)
+            {
                 let current_rider = object.transit.occupants.first().copied();
                 let altitude_damping = current_rider
                     .and_then(|rider| self.objects.get(&rider))
@@ -240,7 +246,6 @@ impl GameLogic {
                     })
                     .unwrap_or(0.);
                 if opened && let Some(object) = self.objects.get_mut(&id) {
-                    let visual = definition.visual_physics;
                     let state = object.status.parachute_mut();
                     state.pitch_rate += -visual.pitch_stiffness * state.pitch
                         - (visual.pitch_damping + altitude_damping) * state.pitch_rate;

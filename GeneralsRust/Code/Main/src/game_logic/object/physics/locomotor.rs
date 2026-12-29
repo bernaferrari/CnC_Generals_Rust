@@ -685,7 +685,10 @@ impl Object {
     pub fn locomotor_definition(
         &self,
     ) -> Option<&generals_sim::object::locomotor_definition::LocomotorDefinition> {
-        self.motion.locomotor.selected_locomotor_definition.as_ref()
+        self.motion
+            .locomotor
+            .selected_locomotor_definition
+            .as_deref()
     }
 
     pub fn allows_airborne_motive_force(&self) -> bool {

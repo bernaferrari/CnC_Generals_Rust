@@ -161,7 +161,10 @@ pub(super) fn authored_match() -> (GameLogic, ObjectId, ObjectId) {
     );
     assert!(
         (transport_object
-            .motion.locomotor.selected_locomotor_definition
+            .motion
+            .locomotor
+            .selected_locomotor_definition
+            .as_deref()
             .unwrap()
             .max_lift_damaged
             - 300.0 / 900.0)

@@ -400,6 +400,6 @@ mod tests {
     /// need behind `Rare` or an optional box.
     #[test]
     fn object_stays_small() {
-        assert!(std::mem::size_of::<super::super::Object>() <= 5200);
+        assert!(std::mem::size_of::<super::super::Object>() <= 4096);
     }
 }

@@ -567,7 +567,11 @@ fn actual_parachute_missing_optional_set_retains_current_locomotor_without_failu
     );
     let before = (
         object.motion.locomotor.cur_locomotor_name.clone(),
-        object.motion.locomotor.selected_locomotor_definition,
+        object
+            .motion
+            .locomotor
+            .selected_locomotor_definition
+            .clone(),
     );
     world
         .tick_parachute_contain_owned(chute, &mut effects)
@@ -576,7 +580,11 @@ fn actual_parachute_missing_optional_set_retains_current_locomotor_without_failu
     assert_eq!(
         (
             object.motion.locomotor.cur_locomotor_name.clone(),
-            object.motion.locomotor.selected_locomotor_definition
+            object
+                .motion
+                .locomotor
+                .selected_locomotor_definition
+                .clone()
         ),
         before
     );

@@ -66,7 +66,7 @@ mod ids;
 pub mod lifetime;
 pub mod veterancy;
 pub mod locomotor;
-pub mod locomotor_definition;
+pub use game_engine::common::ini::locomotor_definition;
 pub mod locomotor_motion;
 pub mod locomotor_set_upgrade;
 pub mod minefield_behavior;

@@ -1,6 +1,6 @@
 // RiderChangeContain.cpp:140–322. Save data contains IDs only. While callbacks
 // run, both ends of the relationship must still be the admitted roster entries.
-use crate::game_logic::locomotor_bootstrap::{self, LocomotorDefinition};
+use crate::game_logic::locomotor_bootstrap::{self, LocomotorBinding};
 use crate::game_logic::{ObjectAudio, RiderChangeRiderMetadata, ScriptPresentationEffects};
 use generals_sim::object::ActorHandle;
 
@@ -73,7 +73,7 @@ struct RiderInstallation {
     command_set: String,
     locomotor_set: String,
     locomotor_name: String,
-    locomotor: LocomotorDefinition,
+    locomotor: LocomotorBinding,
     veterancy: VeterancyLevel,
     selection_player: Option<u32>,
 }
@@ -148,7 +148,7 @@ impl GameLogic {
         &self,
         bike: &Object,
         row: &RiderChangeRiderMetadata,
-    ) -> Option<(String, LocomotorDefinition)> {
+    ) -> Option<(String, LocomotorBinding)> {
         if !row.locomotor_set.eq_ignore_ascii_case("SET_NORMAL")
             && !row.locomotor_set.eq_ignore_ascii_case("SET_SLUGGISH")
         {

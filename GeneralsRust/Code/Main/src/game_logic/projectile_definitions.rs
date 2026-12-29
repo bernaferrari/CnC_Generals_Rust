@@ -68,12 +68,8 @@ pub(in crate::game_logic) struct ProjectileBehaviorDefinition {
 #[derive(Debug, Clone)]
 pub(in crate::game_logic) struct ProjectileLocomotorSet {
     pub(in crate::game_logic) name: String,
-    pub(in crate::game_logic) members: Box<
-        [(
-            String,
-            Option<super::locomotor_bootstrap::LocomotorDefinition>,
-        )],
-    >,
+    pub(in crate::game_logic) members:
+        Box<[(String, Option<super::locomotor_bootstrap::LocomotorBinding>)]>,
 }
 #[derive(Debug, Clone, Copy)]
 pub(in crate::game_logic) struct ProjectileMissileLaunch {
@@ -89,7 +85,7 @@ pub(in crate::game_logic) struct ProjectileProfile {
     pub(in crate::game_logic) lifecycle: HostProjectileLifecycle,
     pub(in crate::game_logic) behaviors: Box<[ProjectileBehaviorDefinition]>,
     pub(in crate::game_logic) locomotor_sets: Box<[ProjectileLocomotorSet]>,
-    pub(in crate::game_logic) locomotor: Option<super::locomotor_bootstrap::LocomotorDefinition>,
+    pub(in crate::game_logic) locomotor: Option<super::locomotor_bootstrap::LocomotorBinding>,
     pub(in crate::game_logic) missile_launch: Option<ProjectileMissileLaunch>,
     pub(in crate::game_logic) gravity: f32,
 }
@@ -193,7 +189,11 @@ impl ProjectileDefinitions {
                 .iter()
                 .find(|set| set.name.eq_ignore_ascii_case("SET_NORMAL"))
                 .and_then(|set| {
-                    let bindings = || set.members.iter().filter_map(|(_, binding)| *binding);
+                    let bindings = || {
+                        set.members
+                            .iter()
+                            .filter_map(|(_, binding)| binding.as_ref())
+                    };
                     bindings()
                         .find(|binding| {
                             binding.locomotor_surfaces & super::object::LOCO_SURFACE_AIR != 0
@@ -204,6 +204,7 @@ impl ProjectileDefinitions {
                             })
                         })
                         .or_else(|| bindings().next())
+                        .cloned()
                 });
         }
         self

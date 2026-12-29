@@ -273,3 +273,21 @@ fn owned_locomotor_catalog_cross_thread_override_retains_order_and_other_definit
     .join()
     .expect("foreign-key override thread");
 }
+
+#[test]
+fn selected_bindings_share_one_revision_and_outlive_edits() {
+    use std::sync::Arc;
+    let mut catalog = LocomotorStore::new_owned();
+    catalog.add_template(authored("Tank", "30")).unwrap();
+    let first = catalog.binding("Tank").unwrap();
+    assert!(Arc::ptr_eq(&first, &catalog.binding("Tank").unwrap()));
+    let mut peer = catalog.clone();
+    catalog.find_template_mut("Tank").unwrap().max_speed = -1.0;
+    assert!(catalog.binding("Tank").is_none());
+    assert!(Arc::ptr_eq(&first, &peer.binding("Tank").unwrap()));
+    peer.add_template(authored("Tank", "60")).unwrap();
+    let replacement = peer.binding("Tank").unwrap();
+    assert!(!Arc::ptr_eq(&first, &replacement));
+    assert_ne!(first.movement.max_speed, replacement.movement.max_speed);
+    assert!(catalog.binding("Tank").is_none());
+}

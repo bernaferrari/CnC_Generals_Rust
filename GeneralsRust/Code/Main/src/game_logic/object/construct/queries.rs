@@ -43,7 +43,10 @@ impl Object {
     pub fn host_skip_dead_locomotor(&self) -> bool {
         !self.is_alive()
             && self
-                .motion.locomotor.selected_locomotor_definition
+                .motion
+                .locomotor
+                .selected_locomotor_definition
+                .as_deref()
                 .is_none_or(|definition| !definition.locomotor_works_when_dead)
     }
 

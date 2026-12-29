@@ -521,8 +521,8 @@ fn thrust_and_non_thrust_surface_relative_lift_produce_same_altitude_delta() {
             "BasicHumanLocomotor",
         )
         .expect("fixture locomotor");
-        binding.max_lift = 3.0;
-        binding.max_lift_damaged = 3.0;
+        std::sync::Arc::make_mut(&mut binding).max_lift = 3.0;
+        std::sync::Arc::make_mut(&mut binding).max_lift_damaged = 3.0;
         o.motion.locomotor.selected_locomotor_definition = Some(binding);
         o.motion.locomotor.loco_appearance = appearance;
         o.motion.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;

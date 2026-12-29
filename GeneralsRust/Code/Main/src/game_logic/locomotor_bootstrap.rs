@@ -27,9 +27,11 @@ use game_engine::common::ini::ini_locomotor::{
     LocomotorAppearance as SourceLocomotorAppearance, LocomotorStore, LocomotorTemplate,
     parse_locomotor_template_definition,
 };
-use generals_sim::object::locomotor_definition::{admit_locomotor_definition, movement_rates};
+use generals_sim::object::locomotor_definition::movement_rates;
+#[cfg(test)]
+use generals_sim::object::locomotor_definition::admit_locomotor_definition;
 pub use generals_sim::object::locomotor_definition::{
-    LocomotorDefinition, LocomotorMovementRates, LocomotorVisualPhysics,
+    LocomotorBinding, LocomotorDefinition, LocomotorMovementRates, LocomotorVisualPhysics,
 };
 pub(crate) use generals_sim::object::locomotor_definition::{
     DEFAULT_LOCOMOTOR_BRAKING as DEFAULT_HOST_BRAKING,
@@ -338,7 +340,7 @@ fn seed_set_switch_locomotor(store: &mut LocomotorStore, name: &str) {
 
 /// A binding from a fresh fallback catalog (fixtures without a GameLogic).
 #[cfg(not(test))]
-pub fn fixture_locomotor_binding(name: &str) -> Option<LocomotorDefinition> {
+pub fn fixture_locomotor_binding(name: &str) -> Option<LocomotorBinding> {
     resolve_host_locomotor_binding_from_store(&default_host_locomotor_store(), name)
 }
 
@@ -350,7 +352,7 @@ pub(crate) fn fixture_locomotor_store() -> LocomotorStore {
 }
 
 #[cfg(test)]
-pub fn fixture_locomotor_binding(name: &str) -> Option<LocomotorDefinition> {
+pub fn fixture_locomotor_binding(name: &str) -> Option<LocomotorBinding> {
     resolve_host_locomotor_binding_from_store(&fixture_locomotor_store(), name)
 }
 
@@ -470,18 +472,14 @@ pub fn locomotor_set_names_for_unit(template_name: &str) -> Vec<String> {
 pub fn resolve_host_locomotor_binding_from_store(
     store: &LocomotorStore,
     locomotor_name: &str,
-) -> Option<LocomotorDefinition> {
-    let template = store.find_template(locomotor_name)?;
-    if !template.max_speed.is_finite() || template.max_speed < 0.0 {
-        return None;
-    }
-    admit_locomotor_definition(template)
+) -> Option<LocomotorBinding> {
+    store.binding(locomotor_name)
 }
 
 pub(crate) fn resolve_host_locomotor_binding_in(
     store: Option<&LocomotorStore>,
     name: &str,
-) -> Option<LocomotorDefinition> {
+) -> Option<LocomotorBinding> {
     // A storeless call has no owning world. Production fails closed; lib
     // tests read the immutable fixture catalog instead.
     #[cfg(test)]
@@ -557,7 +555,7 @@ impl crate::game_logic::GameLogic {
         Ok(())
     }
 
-    pub(crate) fn resolve_receiving_locomotor(&self, name: &str) -> Option<LocomotorDefinition> {
+    pub(crate) fn resolve_receiving_locomotor(&self, name: &str) -> Option<LocomotorBinding> {
         resolve_host_locomotor_binding_from_store(self.rules.combat_rules.locomotor_definitions.store(), name)
     }
 
@@ -616,7 +614,7 @@ pub(crate) fn choose_host_locomotor_set_member_for_surfaces(
     locomotor_names: &[String],
     acceptable: u32,
     store: Option<&LocomotorStore>,
-) -> Option<(String, LocomotorDefinition)> {
+) -> Option<(String, LocomotorBinding)> {
     let mut candidates = [
         choose_best_locomotor_name_for_surfaces_in(locomotor_names, acceptable, store),
         choose_best_locomotor_name_for_surfaces_in(
@@ -695,7 +693,7 @@ pub fn movement_from_store(store: &LocomotorStore, name: &str) -> Option<Locomot
 /// [`apply_host_locomotor_facts`] + [`seed_locomotor_set_wander_phase`].
 pub fn apply_host_locomotor_binding(
     object: &mut crate::game_logic::object::Object,
-    binding: &LocomotorDefinition,
+    binding: &LocomotorBinding,
 ) {
     apply_host_locomotor_facts(object, binding);
     seed_locomotor_set_wander_phase(object, 1, Some((0, binding.wander_length_factor)));
@@ -706,7 +704,7 @@ pub fn apply_host_locomotor_binding(
 /// except the wander-phase stream draws).
 pub fn apply_host_locomotor_facts(
     object: &mut crate::game_logic::object::Object,
-    binding: &LocomotorDefinition,
+    binding: &LocomotorBinding,
 ) {
     apply_host_locomotor_template_facts(object, binding);
     object.movement.max_speed = binding.movement.max_speed;

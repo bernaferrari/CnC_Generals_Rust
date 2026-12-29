@@ -233,8 +233,12 @@ impl GameLogic {
                     nugget.data.drop_delay,
                     nugget.data.max_attempts,
                 );
-                data.speed_per_frame =
-                    object.motion.locomotor.selected_locomotor_definition.map_or(0.0, |binding| {
+                data.speed_per_frame = object
+                    .motion
+                    .locomotor
+                    .selected_locomotor_definition
+                    .as_deref()
+                    .map_or(0.0, |binding| {
                         binding.movement.max_speed * SECONDS_PER_LOGICFRAME_REAL
                     });
             }

@@ -209,7 +209,10 @@ impl GameLogic {
                                 | generals_sim::object::BodyDamageType::Rubble
                         ),
                         move_priority: obj
-                            .motion.locomotor.selected_locomotor_definition
+                            .motion
+                            .locomotor
+                            .selected_locomotor_definition
+                            .as_deref()
                             .map(|loco| loco.move_priority),
                     }
                 })

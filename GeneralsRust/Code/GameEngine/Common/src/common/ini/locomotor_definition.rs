@@ -3,12 +3,16 @@
 //! C++ Locomotor.cpp:417–488 defines the authored field units, and
 //! LocomotorSet selects one of these definitions for the actor's surface.
 
-use crate::time::LOGIC_FRAMES_PER_SECOND as LOGIC_FPS;
-use game_engine::common::ini::ini_locomotor::{
+const LOGIC_FPS: f32 = crate::common::game_common::LOGICFRAMES_PER_SECOND as f32;
+use super::ini_locomotor::{
     LocomotorAppearance as SourceLocomotorAppearance,
     LocomotorBehaviorZ as SourceLocomotorBehaviorZ, LocomotorTemplate,
 };
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+/// Actors retain a specific admitted template across future catalog overrides.
+pub type LocomotorBinding = Arc<LocomotorDefinition>;
 
 const LOCO_BIGNUM: f32 = 99999.0;
 pub const DEFAULT_MIN_TURN_SPEED: f32 = LOCO_BIGNUM;
@@ -70,6 +74,14 @@ pub enum LocomotorAppearance {
 }
 
 impl LocomotorAppearance {
+    pub fn is_wheeled(self) -> bool {
+        matches!(self, Self::WheelsFour | Self::Motorcycle)
+    }
+
+    pub fn turn_scaled(self) -> bool {
+        matches!(self, Self::Treads | Self::LegsTwo | Self::Climber)
+    }
+
     pub fn to_ordinal(self) -> u8 {
         self as u8
     }
@@ -232,7 +244,7 @@ pub fn movement_rates(t: &LocomotorTemplate) -> LocomotorMovementRates {
     }
 }
 
-pub fn admit_locomotor_definition(t: &LocomotorTemplate) -> Option<LocomotorDefinition> {
+pub fn admit_locomotor_definition(t: &LocomotorTemplate) -> Option<LocomotorBinding> {
     const FPS: f32 = LOGIC_FPS;
     let movement = movement_rates(t);
     let acceleration = |value: f32| {
@@ -256,7 +268,7 @@ pub fn admit_locomotor_definition(t: &LocomotorTemplate) -> Option<LocomotorDefi
     if surface_mask == 0 {
         return None;
     }
-    Some(LocomotorDefinition {
+    Some(Arc::new(LocomotorDefinition {
         movement,
         visual_physics: LocomotorVisualPhysics {
             accel_pitch_limit: t.accel_pitch_limit,
@@ -360,5 +372,5 @@ pub fn admit_locomotor_definition(t: &LocomotorTemplate) -> Option<LocomotorDefi
         ),
         locomotor_surfaces: surface_mask,
         move_priority: t.move_priority as i32,
-    })
+    }))
 }
