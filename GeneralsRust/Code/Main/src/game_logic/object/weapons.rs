@@ -159,8 +159,11 @@ impl Object {
     /// weapons retain their legacy air/ground booleans only when no exact
     /// store template is available.
     pub(super) fn selected_slot_has_ammo_for_shot(&self, slot: u8, weapon: &Weapon) -> bool {
-        let rule = self.selected_native_weapon_rule(slot);
-        Self::weapon_has_ammo_selected(weapon, self.weapon_name_for_slot(slot), rule.as_deref())
+        Self::weapon_has_ammo_selected(
+            weapon,
+            self.weapon_name_for_slot(slot),
+            self.borrow_selected_native_weapon_rule(slot),
+        )
     }
 
     pub fn weapon_allows_target_anti_mask(
@@ -563,49 +566,45 @@ impl Object {
         }
     }
 
-    /// C++ `Weapon::reloadWithBonus` (Weapon.cpp:1884-1912) refills the clip
-    /// at reload start. Live host defers that refill until `ClipReloadTime`
-    /// elapses so `ammo == 0` can still mark `RELOADING_CLIP`. Completing here
-    /// matches leftover `Weapon::update` late refill + C++ `getStatus` READY.
-    #[cfg(test)]
-    fn complete_elapsed_auto_reload_clips(&mut self, current_time: f32) -> bool {
-        self.complete_elapsed_auto_reload_clips_with_optional_solo_set(current_time, None, None)
-    }
-
-    fn complete_elapsed_auto_reload_clips_with_optional_solo_set(
-        &mut self,
-        current_time: f32,
+    /// World callers already computed a rate for each slot. Standalone
+    /// weapons share the active bonus, sampled once before changing timers.
+    fn weapon_slot_rates(
+        &self,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
         owned_rof: Option<&[f32; 3]>,
-    ) -> bool {
-        use crate::game_logic::weapon_bootstrap::{
-            HostReloadType, host_reload_type_for_weapon_name,
-        };
-        let rates = owned_rof.copied().unwrap_or_else(|| {
-            [solo_set.map_or_else(
+    ) -> [f32; 3] {
+        owned_rof.copied().unwrap_or_else(|| {
+            let rate = solo_set.map_or_else(
                 || self.weapon_bonus_fields().2,
                 |set| self.weapon_bonus_fields_with_solo_set(set).2,
-            ); 3]
-        });
+            );
+            [rate; 3]
+        })
+    }
+
+    #[cfg(test)]
+    fn complete_elapsed_auto_reload_clips(&mut self, current_time: f32) -> bool {
+        self.complete_elapsed_auto_reload_clips_with_rates(
+            current_time,
+            self.weapon_slot_rates(None, None),
+        )
+    }
+
+    /// C++ Weapon::reloadWithBonus refills immediately. Only the seconds-based
+    /// fallback still needs its ammo restored when the reload deadline passes.
+    fn complete_elapsed_auto_reload_clips_with_rates(
+        &mut self,
+        current_time: f32,
+        rates: [f32; 3],
+    ) -> bool {
+        use crate::game_logic::weapon_bootstrap::HostReloadType;
         let mut completed = false;
-        for slot in [0u8, 1, 2] {
-            let rof = rates[slot as usize];
-            let name = self.weapon_name_for_slot(slot).map(str::to_owned);
-            let reload_type = self
-                .selected_native_weapon_rule(slot)
-                .map(|rule| match rule.reload_type {
-                    generals_sim::weapon::WeaponReloadType::AutoReload => HostReloadType::Auto,
-                    generals_sim::weapon::WeaponReloadType::ReturnToBaseToReload => {
-                        HostReloadType::ReturnToBase
-                    }
-                    _ => HostReloadType::Manual,
-                })
-                .unwrap_or_else(|| {
-                    name.as_deref()
-                        .map(host_reload_type_for_weapon_name)
-                        .unwrap_or(HostReloadType::Auto)
-                });
-            if reload_type != HostReloadType::Auto {
+        for (index, rof) in rates.into_iter().enumerate() {
+            let slot = index as u8;
+            let name = self.weapon_name_for_slot(slot);
+            if Self::selected_reload_policy(name, self.borrow_selected_native_weapon_rule(slot))
+                != HostReloadType::Auto
+            {
                 continue;
             }
             let Some(weapon) = self.armament.slot(slot) else {
@@ -628,7 +627,7 @@ impl Object {
             if !waiting {
                 continue;
             }
-            let reload = self.live_reload_interval(weapon, name.as_deref(), rof);
+            let reload = self.live_reload_interval(weapon, name, rof);
             if current_time - weapon.last_fire_time + 1e-6 < reload {
                 continue;
             }
@@ -645,8 +644,11 @@ impl Object {
                 weapon.reloading_clip = false;
             }
             let shot_interval = self
-                .armament.slot(slot)
-                .map(|weapon| self.live_reload_interval(weapon, name.as_deref(), rof))
+                .armament
+                .slot(slot)
+                .map(|weapon| {
+                    self.live_reload_interval(weapon, self.weapon_name_for_slot(slot), rof)
+                })
                 .unwrap_or(0.0);
             if let Some(weapon) = self.armament.slot_mut(slot) {
                 weapon.last_fire_time =
@@ -679,57 +681,38 @@ impl Object {
             self.refresh_weapon_fire_status_at_frame((current_time * 30.0).round() as u32, &rates);
             return;
         }
-        if let Some(rates) = owned_rof {
-            self.apply_weapon_bonus_rof_restart_with_rates(current_time, rates);
-        } else {
-            self.apply_weapon_bonus_rof_restart_with_optional_solo_set(current_time, solo_set);
-        }
-        self.complete_elapsed_auto_reload_clips_with_optional_solo_set(
-            current_time,
-            solo_set,
-            owned_rof,
-        );
-        // Pre-attack wind-up wins while armed.
+        let rates = self.weapon_slot_rates(solo_set, owned_rof);
+        self.apply_weapon_bonus_rof_restart_with_rates(current_time, &rates);
+        self.complete_elapsed_auto_reload_clips_with_rates(current_time, rates);
+        self.armament.firing.weapon_fire_status = self.active_weapon_status(current_time, &rates);
+        self.sync_weapon_model_conditions_from_status();
+    }
+
+    fn active_weapon_status(&self, current_time: f32, rates: &[f32; 3]) -> WeaponFireStatus {
         if self.armament.firing.pre_attack_ready_at > current_time + 1e-6 {
-            self.armament.firing.weapon_fire_status = WeaponFireStatus::PreAttack;
-            self.sync_weapon_model_conditions_from_status();
-            return;
+            return WeaponFireStatus::PreAttack;
         }
         let slot = self.armament.firing.active_weapon_slot;
         let Some(weapon) = self.armament.slot(slot) else {
-            self.armament.firing.weapon_fire_status = WeaponFireStatus::OutOfAmmo;
-            self.sync_weapon_model_conditions_from_status();
-            return;
+            return WeaponFireStatus::OutOfAmmo;
         };
-        let name = self.weapon_name_for_slot(slot);
+        if !self.selected_slot_has_ammo_for_shot(slot, weapon) {
+            return WeaponFireStatus::OutOfAmmo;
+        }
         let reload = self.live_reload_interval(
             weapon,
-            name,
-            owned_rof
-                .map(|rates| rates[slot as usize])
-                .unwrap_or_else(|| {
-                    solo_set.map_or_else(
-                        || self.weapon_bonus_fields().2,
-                        |set| self.weapon_bonus_fields_with_solo_set(set).2,
-                    )
-                }),
+            self.weapon_name_for_slot(slot),
+            rates[usize::from(slot)],
         );
-        if !self.selected_slot_has_ammo_for_shot(slot, weapon) {
-            self.armament.firing.weapon_fire_status = WeaponFireStatus::OutOfAmmo;
-            self.sync_weapon_model_conditions_from_status();
-            return;
-        }
         if current_time - weapon.last_fire_time < reload - 1e-6 {
             if weapon.reloading_clip || (weapon.clip_size > 0 && weapon.ammo == Some(0)) {
-                self.armament.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+                WeaponFireStatus::ReloadingClip
             } else {
-                self.armament.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
+                WeaponFireStatus::BetweenFiringShots
             }
-            self.sync_weapon_model_conditions_from_status();
-            return;
+        } else {
+            WeaponFireStatus::ReadyToFire
         }
-        self.armament.firing.weapon_fire_status = WeaponFireStatus::ReadyToFire;
-        self.sync_weapon_model_conditions_from_status();
     }
 
     /// Authored getStatus observes the owned deadline, never a derived interval.
@@ -785,50 +768,53 @@ impl Object {
         current_time: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
-        // C++ Object::canFireWeapon: DISABLED_SUBDUED / weapons_jammed.
-        // Shock stun residual blocks weapon fire while flailing/stunned.
-        // C++ Object::isAbleToAttack: UNDER_CONSTRUCTION / SOLD cannot fire.
-        if self.status.weapon.jammed
-            || self.is_disabled()
-            || self.is_shock_stunned()
-            || self.status.under_construction
-            || self.status.sold
-        {
+        if !self.can_issue_fire_order() {
             return false;
         }
-        let primary_name = self.primary_weapon_name().map(str::to_owned);
-        let secondary_name = self.thing.template.weapons.secondary_weapon_name.clone();
-        let tertiary_name = self.thing.template.weapons.tertiary_weapon_name.clone();
-        let rof = solo_set.map_or_else(
-            || self.weapon_bonus_fields().2,
-            |set| self.weapon_bonus_fields_with_solo_set(set).2,
-        );
-        if let Some(weapon) = self.armament.slot(0) {
-            let reload = self.live_reload_interval(weapon, primary_name.as_deref(), rof);
-            if Self::weapon_ready_named(weapon, current_time, primary_name.as_deref(), reload) {
-                return true;
-            }
-        }
-        if let Some(weapon) = &self.armament.secondary_weapon {
-            let name = secondary_name.as_deref().or(primary_name.as_deref());
-            let reload = self.live_reload_interval(weapon, name, rof);
-            if Self::weapon_ready_named(weapon, current_time, name, reload) {
-                return true;
-            }
-        }
-        if let Some(weapon) = &self.armament.tertiary_weapon {
-            let reload = self.live_reload_interval(weapon, tertiary_name.as_deref(), rof);
-            if Self::weapon_ready_named(weapon, current_time, tertiary_name.as_deref(), reload) {
-                return true;
-            }
-        }
-        false
+        let rates = self.weapon_slot_rates(solo_set, None);
+        let primary = self.primary_weapon_name();
+        let weapons = &self.thing.template.weapons;
+        let names = [
+            primary,
+            weapons.secondary_weapon_name.as_deref().or(primary),
+            weapons.tertiary_weapon_name.as_deref(),
+        ];
+        names.into_iter().enumerate().any(|(slot, name)| {
+            self.seconds_weapon_ready(slot as u8, current_time, name, rates[slot])
+        })
     }
 
-    /// Ground attack fires one slot. Another slot being ready must not
-    /// discharge this one while it is still reloading.
+    /// An issued order is stricter than a passive discharge: held and
+    /// shock-stunned units cannot start one.
+    fn can_issue_fire_order(&self) -> bool {
+        !self.status.weapon.jammed
+            && !self.is_disabled()
+            && !self.is_shock_stunned()
+            && !self.status.sold
+    }
+
+    fn seconds_weapon_ready(
+        &self,
+        slot: u8,
+        current_time: f32,
+        name: Option<&str>,
+        rate: f32,
+    ) -> bool {
+        self.armament.slot(slot).is_some_and(|weapon| {
+            let reload = self.live_reload_interval(weapon, name, rate);
+            Self::weapon_ready_named(weapon, current_time, name, reload)
+        })
+    }
+
+    /// Ground fire cannot borrow the readiness of another slot.
     pub fn can_fire_slot(&self, slot: u8, current_time: f32) -> bool {
-        self.can_fire_slot_with_rate(slot, current_time, || self.weapon_bonus_fields().2)
+        self.can_issue_fire_order()
+            && self.seconds_weapon_ready(
+                slot,
+                current_time,
+                self.weapon_name_for_slot(slot),
+                self.weapon_bonus_fields().2,
+            )
     }
 
     pub(crate) fn can_fire_slot_at_frame_with_owned_rof(
@@ -837,45 +823,8 @@ impl Object {
         frame: u32,
         rof: f32,
     ) -> bool {
-        if self.status.weapon.jammed
-            || self.is_disabled()
-            || self.is_shock_stunned()
-            || self.status.under_construction
-            || self.status.sold
-        {
-            return false;
-        }
-        let Some(weapon) = self.armament.slot(slot) else {
-            return false;
-        };
-        let rule = self.selected_native_weapon_rule(slot);
-        if rule.is_some() || weapon.frame_clock_active {
-            Self::weapon_ready_at_frame(weapon, frame)
-        } else {
-            self.can_fire_slot_with_rate(slot, frame as f32 / 30.0, || rof)
-        }
-    }
-
-    fn can_fire_slot_with_rate(
-        &self,
-        slot: u8,
-        current_time: f32,
-        rate: impl FnOnce() -> f32,
-    ) -> bool {
-        if self.status.weapon.jammed
-            || self.is_disabled()
-            || self.is_shock_stunned()
-            || self.status.under_construction
-            || self.status.sold
-        {
-            return false;
-        }
-        let Some(weapon) = self.armament.slot(slot) else {
-            return false;
-        };
-        let name = self.weapon_name_for_slot(slot).map(str::to_owned);
-        let reload = self.live_reload_interval(weapon, name.as_deref(), rate());
-        Self::weapon_ready_named(weapon, current_time, name.as_deref(), reload)
+        self.can_issue_fire_order()
+            && self.selected_weapon_ready_at_frame(slot, frame as f32 / 30.0, frame, rof)
     }
 
     /// Residual seconds-only adapter for ShareWeaponReloadTime. Authored
@@ -900,12 +849,7 @@ impl Object {
         }) {
             return;
         }
-        let rates = owned_rof.copied().unwrap_or_else(|| {
-            [solo_set.map_or_else(
-                || self.weapon_bonus_fields().2,
-                |set| self.weapon_bonus_fields_with_solo_set(set).2,
-            ); 3]
-        });
+        let rates = self.weapon_slot_rates(solo_set, owned_rof);
         let mut latest = f32::NEG_INFINITY;
         let mut firing_slot = 0u8;
         for slot in [0u8, 1, 2] {
@@ -991,6 +935,9 @@ impl Object {
     ) {
         let current_time = frame as f32 / 30.0;
         for slot in [0u8, 1, 2] {
+            let Some(rate) = super::attack::ShotRate::new(rates[slot as usize]) else {
+                continue;
+            };
             if let Some(rule) = self.selected_native_weapon_rule(slot) {
                 let Some(weapon) = self.armament.slot(slot) else {
                     continue;
@@ -1001,10 +948,9 @@ impl Object {
                     WeaponFireStatus::BetweenFiringShots | WeaponFireStatus::ReloadingClip
                 );
                 if waiting {
-                    let delay = Self::authored_weapon_delay_frames(
+                    let delay = rate.delay_frames(
                         &rule,
                         status == WeaponFireStatus::ReloadingClip,
-                        rates[slot as usize],
                         Some(random),
                     );
                     if let Some(weapon) = self.armament.slot_mut(slot) {
@@ -1072,18 +1018,6 @@ impl Object {
                 weapon.last_bonus_rof = rates[slot as usize];
             }
         }
-    }
-
-    pub(crate) fn apply_weapon_bonus_rof_restart_with_optional_solo_set(
-        &mut self,
-        current_time: f32,
-        solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
-    ) {
-        let rof = solo_set.map_or_else(
-            || self.weapon_bonus_fields().2,
-            |set| self.weapon_bonus_fields_with_solo_set(set).2,
-        );
-        self.apply_weapon_bonus_rof_restart_with_rates(current_time, &[rof; 3]);
     }
 
     pub(super) fn apply_weapon_bonus_rof_restart_with_rates(
@@ -1350,21 +1284,27 @@ impl Object {
     }
 
     /// C++ Weapon::getPreAttackDelay: whether PreAttackDelay applies this shot.
-    pub fn pre_attack_delay_applies(
+    pub(super) fn pre_attack_delay_applies(
         &self,
         slot: u8,
         target_id: ObjectId,
-        prefire: crate::game_logic::weapon_bootstrap::HostPrefireType,
-        pre_delay: f32,
+        rule: Option<&generals_sim::weapon::WeaponDefinition>,
     ) -> bool {
-        use crate::game_logic::weapon_bootstrap::HostPrefireType;
-        if pre_delay <= 0.0 {
-            return false;
-        }
-        let prefire_type = match prefire {
-            HostPrefireType::PerShot => generals_sim::weapon::WeaponPrefireType::PrefirePerShot,
-            HostPrefireType::PerAttack => generals_sim::weapon::WeaponPrefireType::PrefirePerAttack,
-            HostPrefireType::PerClip => generals_sim::weapon::WeaponPrefireType::PrefirePerClip,
+        use crate::game_logic::weapon_bootstrap::{
+            HostPrefireType, host_prefire_type_for_weapon_name,
+        };
+        use generals_sim::weapon::WeaponPrefireType;
+        let prefire_type = if let Some(rule) = rule {
+            rule.prefire_type
+        } else {
+            match self
+                .weapon_name_for_slot(slot)
+                .map(host_prefire_type_for_weapon_name)
+            {
+                Some(HostPrefireType::PerClip) => WeaponPrefireType::PrefirePerClip,
+                Some(HostPrefireType::PerAttack) => WeaponPrefireType::PrefirePerAttack,
+                _ => WeaponPrefireType::PrefirePerShot,
+            }
         };
         let weapon = self.armament.slot(slot);
         generals_sim::weapon::WeaponPreFireFacts {
@@ -1421,17 +1361,11 @@ impl Object {
             return weapon.next_fire_frame;
         }
         let delay = self.armament.slot(slot).map_or(0.0, |weapon| {
+            let rates = self.weapon_slot_rates(solo_set, owned_rof);
             self.live_reload_interval(
                 weapon,
                 self.weapon_name_for_slot(slot),
-                owned_rof
-                    .map(|rates| rates[slot as usize])
-                    .unwrap_or_else(|| {
-                        solo_set.map_or_else(
-                            || self.weapon_bonus_fields().2,
-                            |set| self.weapon_bonus_fields_with_solo_set(set).2,
-                        )
-                    }),
+                rates[usize::from(slot)],
             )
         });
         frame.wrapping_add((delay * 30.0).ceil() as u32)

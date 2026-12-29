@@ -13,8 +13,7 @@ enum WeaponShotRoute {
     Passive {
         slot: u8,
         origin: Vec3,
-        damage_bonus: Option<f32>,
-        pre_attack_bonus: Option<f32>,
+        bonuses: Option<ShotBonuses>,
         owned_rof: Option<[f32; 3]>,
         allow_held: bool,
     },
@@ -70,6 +69,201 @@ impl ShotVictim {
         match self {
             Self::Object(_) => None,
             Self::Position(pos) => Some(pos),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ShotBonuses {
+    damage: f32,
+    windup: f32,
+    radius: f32,
+}
+
+/// A malformed modifier cannot arm a shot or replace a running reload.
+#[derive(Clone, Copy)]
+pub(super) struct ShotRate(f32);
+
+impl ShotRate {
+    pub(super) fn new(value: f32) -> Option<Self> {
+        (value.is_finite() && value > 0.0).then_some(Self(value))
+    }
+
+    pub(super) fn delay_frames(
+        self,
+        rule: &generals_sim::weapon::WeaponDefinition,
+        reloading: bool,
+        random: Option<&game_engine::common::random_value::SessionRandom>,
+    ) -> u32 {
+        let mut bonus = generals_sim::weapon::WeaponBonus::new();
+        bonus.set_field(generals_sim::weapon::WeaponBonusField::RateOfFire, self.0);
+        let frames = if reloading {
+            rule.get_clip_reload_time(&bonus)
+        } else {
+            crate::game_logic::weapon_bootstrap::weapon_delay_between_shots(rule, &bonus, random)
+        };
+        frames as u32
+    }
+}
+
+struct ShotSelection {
+    slot: u8,
+    rate: ShotRate,
+    owned_rof: Option<[f32; 3]>,
+    bonuses: Option<ShotBonuses>,
+}
+
+impl WeaponShotRoute {
+    fn rates(&self) -> Option<[f32; 3]> {
+        match self {
+            Self::Passive { owned_rof, .. } | Self::Autonomous { owned_rof, .. } => *owned_rof,
+        }
+    }
+
+    fn bonuses(&self, slot: u8) -> Option<ShotBonuses> {
+        match self {
+            Self::Passive { bonuses, .. } => *bonuses,
+            Self::Autonomous { owned_bonuses, .. } => {
+                let &(damage, _, _, windup, radius) =
+                    owned_bonuses.as_ref()?.get(usize::from(slot))?;
+                Some(ShotBonuses {
+                    damage,
+                    windup,
+                    radius,
+                })
+            }
+        }
+    }
+}
+
+impl ShotContext<'_, '_, '_> {
+    fn bonus_fields(&self, source: &Object) -> (f32, f32, f32, f32, f32) {
+        match self.commit {
+            ShotCommit::Immediate => source.weapon_bonus_fields(),
+            ShotCommit::AfterDelivery { solo_set, .. } => {
+                source.weapon_bonus_fields_with_solo_set(solo_set)
+            }
+        }
+    }
+}
+
+/// Inputs specific to this launch. The immutable rule and slot stay with
+/// the commit, so no weapon or asset lookup can accidentally switch slots.
+struct ProjectileLaunch {
+    shooter_id: ObjectId,
+    origin: Vec3,
+    source: super::combat::ProjectileLaunchContext,
+    victim: ShotVictim,
+    target_is_infantry: bool,
+    bonuses: ShotBonuses,
+    scatter: Option<glam::Vec2>,
+}
+
+impl ProjectileLaunch {
+    fn into_pending(
+        self,
+        shot: &super::PendingWeaponFireCommit,
+        weapon: &Weapon,
+        content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
+    ) -> super::combat::PendingProjectile {
+        use super::combat::{
+            DamageType, PendingProjectile, ProjectileSpeedUnit, ProjectileStreamBinding,
+        };
+        use generals_sim::weapon::{WeaponAffectsMask, WeaponCollideMask};
+        let rule = shot.rule.as_deref();
+        let rank = self.source.source_veterancy;
+        let (damage_type, death_type) = rule.map_or(
+            (
+                DamageType::Explosive,
+                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+            ),
+            |r| r.combat_damage_types(),
+        );
+        let projectile_object_name = rule.map(|r| r.projectile_name.clone()).unwrap_or_default();
+        let projectile_lifecycle = content
+            .and_then(|definitions| definitions.get(&projectile_object_name))
+            .map(|profile| profile.lifecycle);
+        // ScatterTarget clears the infantry victim bonus, but the authored
+        // ScatterRadius still applies (Weapon.cpp:954-995, 2584-2609).
+        let scatter_radius = rule.map_or(0.0, |r| {
+            r.scatter_radius
+                + if self.scatter.is_none() && self.target_is_infantry {
+                    r.infantry_inaccuracy_dist
+                } else {
+                    0.0
+                }
+        });
+        PendingProjectile {
+            shooter_id: self.shooter_id,
+            shooter_pos: self.origin,
+            source_context: Some(self.source),
+            // The intended target controls travel time even for self damage.
+            target_id: self.victim.object(),
+            target_pos: self.victim.position(),
+            self_damage_position: rule
+                .filter(|r| r.damage_dealt_at_self_position)
+                .map(|_| self.origin),
+            selected_weapon_is_laser: rule.is_some_and(|r| r.is_laser()),
+            stream_binding: rule.map(|r| ProjectileStreamBinding {
+                slot: shot.slot,
+                name: r.projectile_stream_name.clone(),
+            }),
+            damage: rule.map_or(weapon.damage, |r| r.primary_damage) * self.bonuses.damage,
+            speed: rule.map_or(weapon.projectile_speed, |r| r.weapon_speed),
+            speed_unit: ProjectileSpeedUnit::DistancePerLogicFrame,
+            splash_radius: weapon.splash_radius * self.bonuses.radius,
+            is_homing: weapon.can_target_air && !weapon.can_target_ground,
+            damage_type,
+            death_type,
+            projectile_object_name,
+            projectile_lifecycle,
+            fire_fx_name: rule
+                .and_then(|r| r.get_fire_fx(rank))
+                .map_or("", |fx| fx.name())
+                .to_owned(),
+            fire_ocl_name: rule
+                .and_then(|r| r.get_fire_ocl_name(rank))
+                .unwrap_or_default()
+                .to_owned(),
+            detonation_fx_name: rule
+                .and_then(|r| r.get_projectile_detonate_fx(rank))
+                .map_or("", |fx| fx.name())
+                .to_owned(),
+            detonation_ocl_name: rule
+                .and_then(|r| r.get_projectile_detonation_ocl_name(rank))
+                .unwrap_or_default()
+                .to_owned(),
+            exhaust_name: rule
+                .and_then(|r| r.get_projectile_exhaust_name(rank))
+                .unwrap_or_default()
+                .to_owned(),
+            secondary_damage: rule.map_or(0.0, |r| r.secondary_damage) * self.bonuses.damage,
+            secondary_damage_radius: self.bonuses.radius
+                * rule.map_or(0.0, |r| r.secondary_damage_radius),
+            shock_wave_amount: rule.map_or(0.0, |r| r.shock_wave_amount),
+            shock_wave_radius: rule.map_or(0.0, |r| r.shock_wave_radius),
+            shock_wave_taper_off: rule.map_or(0.0, |r| r.shock_wave_taper_off),
+            radius_damage_angle: rule.map_or(std::f32::consts::PI, |r| r.radius_damage_angle),
+            radius_damage_affects: rule
+                .map_or(WeaponAffectsMask::DEFAULT, |r| r.affects_mask.bits()),
+            projectile_collides: rule
+                .map_or(WeaponCollideMask::STRUCTURES, |r| r.collide_mask.bits()),
+            scatter_radius,
+            scatter_table_offset: self.scatter,
+            min_weapon_speed: rule.map_or(0.0, |r| r.min_weapon_speed),
+            scale_weapon_speed: rule.is_some_and(|r| r.is_scale_weapon_speed),
+            // ScaleWeaponSpeed reads raw template distances, never bonused slot range.
+            attack_range: rule.map_or(0.0, |r| r.attack_range),
+            min_attack_range: rule.map_or(0.0, |r| r.minimum_attack_range),
+            historic_weapon_key: shot.fire_weapon_name.clone().unwrap_or_default(),
+            damage_status_type: rule.map(|r| r.damage_status_type.into()),
+            historic_bonus_time_frames: rule.map_or(0, |r| r.historic_bonus_time),
+            historic_bonus_count: rule.map_or(0, |r| r.historic_bonus_count),
+            historic_bonus_radius: rule.map_or(0.0, |r| r.historic_bonus_radius.max(0.0)),
+            historic_bonus_weapon: rule
+                .map(|r| r.historic_bonus_weapon_name.clone())
+                .unwrap_or_default(),
+            die_on_detonate: rule.is_some_and(|r| r.die_on_detonate),
         }
     }
 }
@@ -174,9 +368,7 @@ impl Object {
                     .ok()
                     .map(|bones| bones.into_iter().next())
             };
-            let mut first = None;
-            let mut selected = None;
-            for index in 1..=i32::from(barrel) + 1 {
+            let barrel_attachment = |index| {
                 let mut found = false;
                 let mut launch = None;
                 for (kind, base) in bases.iter().enumerate() {
@@ -188,31 +380,22 @@ impl Object {
                         }
                     }
                 }
-                if !found {
+                // A barrel with no launch bone still has an identity attachment.
+                Some(found.then_some(launch))
+            };
+            let mut first = None;
+            let mut selected = None;
+            for index in 1..=i32::from(barrel) + 1 {
+                let Some(attachment) = barrel_attachment(index)? else {
                     break;
-                }
-                if first.is_none() {
-                    first = Some(launch);
-                    }
+                };
+                first.get_or_insert(attachment);
                 if index == i32::from(barrel) + 1 {
-                    selected = Some(launch);
+                    selected = Some(attachment);
                 }
             }
             if first.is_none() {
-                let mut found = false;
-                let mut launch = None;
-                for (kind, base) in bases.iter().enumerate() {
-                    if let Some(base) = base {
-                        let value = bone(base, 0)?;
-                        found |= value.is_some();
-                        if kind == 3 {
-                            launch = value;
-                    }
-                }
-            }
-                if found {
-                    first = Some(launch);
-                }
+                first = barrel_attachment(0)?;
             }
             let Some(launch) = selected.or(first) else {
                 continue;
@@ -314,17 +497,10 @@ impl Object {
         ) else {
             return false;
         };
+        // C++ Weapon.cpp:2509-2554: DAMAGE_DISARM skips barrel advance.
+        let is_disarm = matches!(pending.damage_type, super::combat::DamageType::Disarm);
         super::combat::queue_projectile(combat, pending);
         self.blow_defector_cover();
-        // C++ Weapon.cpp:2509-2554: DAMAGE_DISARM skips barrel advance.
-        let is_disarm = self
-            .selected_native_weapon_rule(slot)
-            .is_some_and(|rule| {
-                matches!(
-                    crate::game_logic::armor::map_store_damage_type(rule.damage_type),
-                    super::combat::DamageType::Disarm
-                )
-            });
         if !is_disarm {
             self.advance_weapon_barrel_after_shot(slot);
         }
@@ -352,8 +528,7 @@ impl Object {
             WeaponShotRoute::Passive {
                 slot,
                 origin: muzzle_origin,
-                damage_bonus: None,
-                pre_attack_bonus: None,
+                bonuses: None,
                 owned_rof: None,
                 allow_held: false,
             },
@@ -385,8 +560,11 @@ impl Object {
             WeaponShotRoute::Passive {
                 slot: shot.slot,
                 origin: shot.origin,
-                damage_bonus: Some(shot.damage_bonus),
-                pre_attack_bonus: Some(shot.pre_attack_bonus),
+                bonuses: Some(ShotBonuses {
+                    damage: shot.damage_bonus,
+                    windup: shot.pre_attack_bonus,
+                    radius: 1.0,
+                }),
                 owned_rof: Some(shot.rates),
                 allow_held: shot.allow_held,
             },
@@ -425,510 +603,296 @@ impl Object {
         victim: ShotVictim,
         target_is_infantry: bool,
         operation_frame: u32,
-        context: ShotContext<'_, '_, '_>,
+        mut context: ShotContext<'_, '_, '_>,
     ) -> Option<(u8, super::combat::PendingProjectile)> {
-        let ShotContext {
-            current_time, logic_frame, sound_events, attack_events, content, audio,
-            effects: operation_effects, commit,
-        } = context;
-        let (solo_set, random, projectile_team_id, defer_post_fire_commit) = match commit {
-            ShotCommit::Immediate => (None, None, None, false),
-            ShotCommit::AfterDelivery { solo_set, random, projectile_team_id } => {
-                (Some(solo_set), Some(random), projectile_team_id, true)
-            }
-        };
-        let autonomous = matches!(route, WeaponShotRoute::Autonomous { .. });
-        // Fired in passing by a hull under orders: it does not turn to attack.
-        let takes_up_attack = matches!(route, WeaponShotRoute::Autonomous { drives_on: false, .. });
-        // C++ Weapon::fireWeapon(source, victim) vs fireWeapon(source, pos).
-        let target_object = victim.object();
-        let owned_rof = match &route {
-            WeaponShotRoute::Passive { owned_rof, .. } => owned_rof.as_ref(),
-            WeaponShotRoute::Autonomous { owned_rof, .. } => owned_rof.as_ref(),
-        };
-        // C++ Weapon::getMaxShotCount residual — AI burst / scatter limits.
-        if !self.has_max_shots_remaining() {
-            return None;
-        }
-
-        // Spawn-point soldiers are held in place yet autonomously fire.
-        // Passive passenger routes retain their explicit containment policy.
-        let held_passenger = (autonomous && self.transit.contained_by.is_none())
-            || matches!(
-                route,
-                WeaponShotRoute::Passive {
-                    allow_held: true,
-                    ..
-                }
-            );
-        let disabled = if held_passenger {
-            self.status.under_construction || self.has_disabled_type_except_held()
-        } else {
-            self.is_disabled()
-        };
-        if self.status.weapon.jammed || disabled {
-            return None;
-        }
-        // C++ Object::isAbleToAttack (Object.cpp:3171-3176): sold / under
-        // construction cannot discharge even if a weapon is otherwise ready.
-        if self.status.under_construction || self.status.sold {
-            return None;
-        }
-        // C++ setWeaponBonusCondition → onWeaponBonusChange: restart an
-        // in-progress wait with the new RATE_OF_FIRE delay before the ready
-        // check so mid-reload bonuses cannot fire sooner than C++.
-        if let Some(rates) = owned_rof {
-            self.apply_weapon_bonus_rof_restart_with_rates(current_time, rates);
-        } else {
-            self.apply_weapon_bonus_rof_restart_with_optional_solo_set(current_time, solo_set);
-        }
-
-        // Prefer an explicit locked/active slot when ready.  The normal
-        // fallback remains PRIMARY then SECONDARY; TERTIARY is deliberately
-        // excluded from autonomous selection (retail Comanche rocket pods
-        // declare `AutoChooseSources = TERTIARY NONE`).
-        let slot = if let WeaponShotRoute::Passive { slot, .. } = route {
-            // C++ FiringTracker.cpp:66-81: TARGET_FAERIE_FIRE is an attacker
-            // WeaponBonusCondition set only after the first shot at a painted
-            // victim; the rate read here already carries it when present.
-            let rof = owned_rof
-                .map(|rates| rates[slot as usize])
-                .unwrap_or_else(|| {
-                    solo_set.map_or_else(
-                        || self.weapon_bonus_fields().2,
-                        |set| self.weapon_bonus_fields_with_solo_set(set).2,
-                    )
-                });
-            if !self.selected_weapon_ready_at_frame(slot, current_time, logic_frame, rof) {
-                return None;
-            }
-            slot
-        } else {
-            let rates = owned_rof.copied().unwrap_or_else(|| {
-                [solo_set.map_or_else(
-                    || self.weapon_bonus_fields().2,
-                    |set| self.weapon_bonus_fields_with_solo_set(set).2,
-                ); 3]
-            });
-            let rof = |slot: usize| rates[slot];
-            let primary_ready =
-                self.selected_weapon_ready_at_frame(0, current_time, logic_frame, rof(0));
-            let secondary_ready =
-                self.selected_weapon_ready_at_frame(1, current_time, logic_frame, rof(1));
-            let tertiary_ready =
-                self.selected_weapon_ready_at_frame(2, current_time, logic_frame, rof(2));
-
-            if self.selected_authored_weapon_row().is_some() {
-                // AIStates.cpp fires the selected weapon. The chooser may keep
-                // a preferred weapon while it reloads, so wait for that slot.
-                let slot = self.armament.selected_slot()?;
-                [primary_ready, secondary_ready, tertiary_ready][usize::from(slot)]
-                    .then_some(slot)?
-            } else if self.armament.firing.weapon_lock_type != WeaponLockType::NotLocked {
-                // The lock owns its own concrete slot identity.  Do not use
-                // `active_weapon_slot` here: an asynchronous UI/writeback
-                // update can change the displayed slot while a permanent
-                // lock is still in effect, and must not redirect a tertiary
-                // command into PRIMARY or SECONDARY.
-                match self.armament.firing.weapon_lock_slot {
-                    0 if primary_ready => 0u8,
-                    1 if secondary_ready => 1u8,
-                    2 if tertiary_ready => 2u8,
-                    // A lock must not silently redirect an explicit manual
-                    // weapon command to PRIMARY when the requested slot is
-                    // unavailable or still reloading.
-                    _ => return None,
-                }
-            } else if self.armament.firing.active_weapon_slot == 2 && tertiary_ready {
-                // Active TERTIARY is an explicit weapon toggle, not an auto
-                // candidate.  Preserve that user selection.
-                2u8
-            } else if self.armament.firing.active_weapon_slot == 1 && secondary_ready {
-                1u8
-            } else if primary_ready {
-                0u8
-            } else if secondary_ready && self.thing.template.slot_allows_auto_choose(1) {
-                1u8
-            } else {
-                return None;
-            }
-        };
-
-        // C++ Weapon::getPreAttackDelay / PreAttackType.
-        let pre_delay = {
-            let base = self
-                .armament.slot(slot)
-                .map(|w| w.pre_attack_delay.max(0.0))
-                .unwrap_or(0.0);
-            let bonus = match route {
-                WeaponShotRoute::Passive {
-                    pre_attack_bonus, ..
-                } => pre_attack_bonus,
-                WeaponShotRoute::Autonomous { owned_bonuses, .. } => {
-                    owned_bonuses.map(|values| values[slot as usize].3)
-                }
-            };
-            if let Some(bonus) = bonus {
-                self.selected_native_weapon_rule(slot)
-                    .map_or(base * bonus, |rule| {
-                        ((rule.pre_attack_delay.max(0) as f32 * bonus) as u32) as f32 / 30.0
-                    })
-            } else {
-                base * solo_set.map_or_else(
-                    || self.weapon_bonus_fields().3,
-                    |set| self.weapon_bonus_fields_with_solo_set(set).3,
-                )
-            }
-        };
-        let prefire = {
-            let name = self.weapon_name_for_slot(slot);
-            self.selected_native_weapon_rule(slot)
-                .map(|rule| {
-                    use crate::game_logic::weapon_bootstrap::HostPrefireType as Host;
-                    use generals_sim::weapon::WeaponPrefireType as Native;
-                    match rule.prefire_type {
-                        Native::PrefirePerShot => Host::PerShot,
-                        Native::PrefirePerAttack => Host::PerAttack,
-                        Native::PrefirePerClip => Host::PerClip,
-                    }
-                })
-                .unwrap_or_else(|| {
-                    name.map(crate::game_logic::weapon_bootstrap::host_prefire_type_for_weapon_name)
-                        .unwrap_or(crate::game_logic::weapon_bootstrap::HostPrefireType::PerShot)
-                })
-        };
-        // Ground-position AI fire enters its null-victim wind-up before this
-        // shared passive shot operation; do not arm it a second time here.
-        let apply_delay = target_object.is_some_and(|target_id| {
-            self.pre_attack_delay_applies(slot, target_id, prefire, pre_delay)
-        });
-        if apply_delay {
-            // Arm a wind-up when:
-            // - new target, or
-            // - ready_at == 0 (previous shot completed / no active cycle).
-            // Once armed, wait until ready_at; do NOT re-arm while ready_at is set
-            // (even after it elapses) until record_shot_at_target clears it.
-            let needs_arm =
-                self.armament.firing.pre_attack_target != target_object || self.armament.firing.pre_attack_ready_at <= 0.0;
-            if needs_arm {
-                self.armament.firing.pre_attack_target = target_object;
-
-                self.armament.firing.pre_attack_ready_at = current_time + pre_delay;
-                self.armament.firing.weapon_fire_status = WeaponFireStatus::PreAttack;
-                self.sync_weapon_model_conditions_from_status();
-
-                // C++ Weapon::preFireWeapon LeechRange activate.
-                self.activate_leech_range_for_slot(slot);
-                if autonomous {
-                    self.blow_defector_cover();
-                }
-            }
-            if current_time + 1e-6 < self.armament.firing.pre_attack_ready_at {
-                if let Some(target_id) = target_object {
-                    self.note_attack_target_with_operation(
-                        target_id,
-                        attack_events,
-                        audio,
-                        operation_frame,
-                        operation_effects,
-                    );
-                }
-                let entered_attack = !matches!(
-                    self.ai_state(),
-                    AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
-                );
-                if takes_up_attack && entered_attack {
-                    self.set_ai_state(AIState::Attacking, logic_frame, audio);
-                }
-                {}
-                return None;
-            }
-            // Delay complete — fall through to fire; record_shot clears ready_at.
-        } else if let Some(target_id) = target_object {
-            self.armament.firing.pre_attack_target = Some(target_id);
-        }
-
-        if let Some(target_id) = target_object {
-            self.note_attack_target_with_operation(
-                target_id,
-                attack_events,
-                audio,
+        let selection = self.select_ready_shot(&route, &context)?;
+        if let Some(target) = victim.object()
+            && !self.begin_or_resume_attack(
+                &selection,
+                &route,
+                target,
                 operation_frame,
-                operation_effects,
-            );
-        }
-        let entered_attack = !matches!(
-            self.ai_state(),
-            AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
-        );
-        if takes_up_attack && entered_attack {
-            self.set_ai_state(AIState::Attacking, logic_frame, audio);
-        }
-
-        let shot_rof = owned_rof
-            .map(|rates| rates[slot as usize])
-            .unwrap_or_else(|| {
-            solo_set.map_or_else(
-                || self.weapon_bonus_fields().2,
-                |set| self.weapon_bonus_fields_with_solo_set(set).2,
+                &mut context,
             )
-            });
-        let fire_weapon_name = self.weapon_name_for_slot(slot).map(str::to_owned);
-        // C++ WeaponTemplate keeps each of these references per veterancy
-        // level. Capture the shooter rank before the mutable weapon-slot
-        // borrow below so the launched projectile carries the exact names
-        // selected for this shot.
-        let veterancy = self.veterancy.experience.level;
-        let fallback_damage = self
-            .armament.slot(slot)
-            .map(|weapon| weapon.damage)
-            .unwrap_or(0.0);
-        // The selected template holds raw damage before veterancy bonuses.
-        let native_rule = self.selected_native_weapon_rule(slot);
-        let weapon_dtype = native_rule.as_ref().map_or(
-            super::combat::DamageType::Explosive,
-            |rule| crate::game_logic::armor::map_store_damage_type(rule.damage_type),
-        );
-        let template_damage = native_rule.as_ref().map_or(fallback_damage, |rule| rule.primary_damage);
-        let damage_bonus = match route {
-            WeaponShotRoute::Passive { damage_bonus, .. } => damage_bonus,
-            WeaponShotRoute::Autonomous { owned_bonuses, .. } => {
-                owned_bonuses.map(|values| values[slot as usize].0)
-            }
-        };
-        let weapon_damage = damage_bonus.map_or_else(
-            || {
-                solo_set.map_or_else(
-                    || self.effective_weapon_damage(template_damage),
-                    |set| template_damage * self.weapon_bonus_fields_with_solo_set(set).0,
-                )
-            },
-            |bonus| template_damage * bonus,
-        );
-
-        // Keep delivery and effects on the same WeaponSet slot for this shot.
-        let projectile_object_name = native_rule
-            .as_ref()
-            .map(|rule| rule.projectile_name.clone())
-            .unwrap_or_default();
-        let fire_fx_name = native_rule.as_ref()
-            .and_then(|rule| rule.get_fire_fx(veterancy))
-            .map_or("", |fx| fx.name())
-            .to_owned();
-        let fire_ocl_name = native_rule.as_ref()
-            .and_then(|rule| rule.get_fire_ocl_name(veterancy))
-            .unwrap_or_default()
-            .to_owned();
-        let detonation_fx_name = native_rule.as_ref()
-            .and_then(|rule| rule.get_projectile_detonate_fx(veterancy))
-            .map_or("", |fx| fx.name())
-            .to_owned();
-        let detonation_ocl_name = native_rule.as_ref()
-            .and_then(|rule| rule.get_projectile_detonation_ocl_name(veterancy))
-            .unwrap_or_default()
-            .to_owned();
-        let exhaust_name = native_rule.as_ref()
-            .and_then(|rule| rule.get_projectile_exhaust_name(veterancy))
-            .unwrap_or_default()
-            .to_owned();
-        // C++ getSecondaryDamage(bonus) — WeaponBonus::DAMAGE at fire time.
-        let secondary_base = native_rule.as_ref().map_or(0.0, |rule| rule.secondary_damage);
-        let secondary_damage = damage_bonus.map_or_else(
-            || {
-                solo_set.map_or_else(
-                    || self.effective_weapon_damage(secondary_base),
-                    |set| secondary_base * self.weapon_bonus_fields_with_solo_set(set).0,
-                )
-            },
-            |bonus| secondary_base * bonus,
-        );
-        let radius_bonus = match route {
-            WeaponShotRoute::Autonomous { owned_bonuses, .. } => {
-                owned_bonuses.map_or(1.0, |values| values[slot as usize].4)
-            }
-            WeaponShotRoute::Passive { .. } => 1.0,
-        };
-        let secondary_damage_radius =
-            radius_bonus * native_rule.as_ref().map_or(0.0, |rule| rule.secondary_damage_radius);
-        let (shock_wave_amount, shock_wave_radius, shock_wave_taper_off) =
-            native_rule.as_ref().map_or((0.0, 0.0, 0.0), |rule| {
-                (rule.shock_wave_amount, rule.shock_wave_radius, rule.shock_wave_taper_off)
-            });
-        let radius_damage_affects = native_rule.as_ref().map_or(
-            generals_sim::weapon::WeaponAffectsMask::DEFAULT,
-            |rule| rule.affects_mask.bits(),
-        );
-        let projectile_collides = native_rule.as_ref().map_or(
-            generals_sim::weapon::WeaponCollideMask::STRUCTURES,
-            |rule| rule.collide_mask.bits(),
-        );
-        let is_disarm_shot = matches!(weapon_dtype, super::combat::DamageType::Disarm);
-        // Resolve the concrete weapon before consuming its first scatter entry.
         {
-            let _ = self.capture_pending_weapon_visual_dispatch(
-                slot,
-                logic_frame,
-                target_object,
-                victim.position(),
-            );
+            return None;
         }
-        // C++ Weapon.cpp:2509-2554: DAMAGE_DISARM returns before scatter-table
-        // consumption, barrel advance, and between-shots deadline.
-        let scatter_table_offset = if is_disarm_shot {
-            None
-        } else {
-            self.take_scatter_table_offset(slot, random)
-        };
-        // C++ Weapon.cpp:2584-2609 & :954-995: ScatterTarget clears victimObj
-        // and applies table offset, then fireWeaponTemplate STILL rolls ScatterRadius
-        // (without the infantry inaccuracy bonus when victimObj was cleared).
-        let scatter_radius = native_rule.as_ref().map_or(0.0, |rule| {
-            rule.scatter_radius
-                + if scatter_table_offset.is_none() && target_is_infantry {
-                    rule.infantry_inaccuracy_dist
-                } else {
-                    0.0
-                }
-        });
+        // Ground-position AI has already performed its null-victim wind-up.
+        let slot = selection.slot;
+        let (shot, bonuses) = self.freeze_weapon_commit(selection, victim, &context)?;
+        let pending =
+            self.prepare_projectile(&shot, bonuses, victim, target_is_infantry, &route, &context)?;
 
-        let launch_transform = if projectile_object_name.is_empty() {
-            None
-        } else {
-            let barrel = self
-                .display.visuals.pending_weapon_visual_capture
-                .as_ref()
-                .map_or(0, |capture| capture.fired_barrel);
-            self.projectile_launch_transform(slot, barrel, operation_effects.pristine_bones)
-        };
-        // Read peels before optional ammo commit. GameLogic-owned paths defer
-        // C++ Weapon.cpp2617–2669 mutations until after FireFX/FireOCL.
-        let (weapon_speed, weapon_splash, weapon_homing) = {
-            let weapon = self.armament.slot(slot)?;
-            (
-                weapon.projectile_speed,
-                weapon.splash_radius,
-                // AA residual: air-only weapons home on the live target.
-                weapon.can_target_air && !weapon.can_target_ground,
-            )
-        };
-        // Freeze the same weapon and timing inputs for both delivery paths.
-        let shot = super::PendingWeaponFireCommit {
-            slot,
-            weapon_revision: self.weapon_instance_revision(slot)?,
-            rule: native_rule,
-            current_time,
-            logic_frame,
-            target_id: target_object,
-            shot_rof,
-            fire_weapon_name,
-            owned_rof: owned_rof.copied(),
-            disarm_early_return: is_disarm_shot,
-        };
-        let native_rule = &shot.rule;
-        let auto_reloaded_clip = if defer_post_fire_commit {
-            self.armament.firing.pending_weapon_fire_commit = None;
-            false
-        } else {
-            self.commit_weapon_ammo_and_clock(&shot, owned_rof, random)?
-        };
-        let shooter_id = self.id;
-        let shooter_pos = match route {
-            WeaponShotRoute::Autonomous { .. } => self.get_position(),
-            WeaponShotRoute::Passive { origin, .. } => origin,
-        };
-        if let Some(target_id) = target_object {
-            self.targeting.target = Some(target_id);
-        }
-
-        let at_self = native_rule
-            .as_ref()
-            .is_some_and(|rule| rule.damage_dealt_at_self_position);
-        // One receiving CombatSystem owns projectileless travel and damage.
-        // Never mirror the shot into a different Core world's WeaponStore.
-        let projectile_lifecycle = content
-            .and_then(|definitions| definitions.get(&projectile_object_name))
-            .map(|profile| profile.lifecycle);
-        let pending = super::combat::PendingProjectile {
-            shooter_id,
-            shooter_pos,
-            source_context: Some(self.projectile_launch_context(projectile_team_id, launch_transform)),
-            // Weapon.cpp uses the intended target to determine travel time,
-            // even when the eventual projectileless damage is at the source.
-            target_id: target_object,
-            target_pos: victim.position(),
-            self_damage_position: at_self.then_some(shooter_pos),
-            selected_weapon_is_laser: native_rule.as_ref().is_some_and(|rule| rule.is_laser()),
-            stream_binding: native_rule.as_ref().map(|rule| super::combat::ProjectileStreamBinding {
-                slot,
-                name: rule.projectile_stream_name.clone(),
-            }),
-            damage: weapon_damage,
-            // Weapon.cpp uses the raw template speed, including its 999999
-            // sentinel. Programmatic weapons without a template use the slot.
-            speed: native_rule.as_ref().map_or(weapon_speed, |rule| rule.weapon_speed),
-            speed_unit: super::combat::ProjectileSpeedUnit::DistancePerLogicFrame,
-            splash_radius: weapon_splash * radius_bonus,
-            is_homing: weapon_homing,
-            damage_type: weapon_dtype,
-            death_type: native_rule.as_ref().map_or(
-                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                |rule| crate::game_logic::host_usa_pilot::HostDeathType::from_store(rule.death_type),
-            ),
-            projectile_object_name,
-            projectile_lifecycle,
-            fire_fx_name,
-            fire_ocl_name,
-            detonation_fx_name,
-            detonation_ocl_name,
-            exhaust_name,
-            secondary_damage,
-            secondary_damage_radius,
-            shock_wave_amount,
-            shock_wave_radius,
-            shock_wave_taper_off,
-            radius_damage_angle: native_rule
-                .as_ref()
-                .map_or(std::f32::consts::PI, |rule| rule.radius_damage_angle),
-            radius_damage_affects,
-            projectile_collides,
-            // C++ ScatterRadius + ScatterRadiusVsInfantry.
-            scatter_radius,
-            scatter_table_offset,
-            min_weapon_speed: native_rule.as_ref().map_or(0.0, |rule| rule.min_weapon_speed),
-            scale_weapon_speed: native_rule.as_ref().is_some_and(|rule| rule.is_scale_weapon_speed),
-            // C++ DumbProjectileBehavior reads the fired WeaponTemplate itself:
-            // authored minimum here, unmodified maximum here. Never substitute
-            // the mutable slot's effective range for missing/zero authored data.
-            attack_range: native_rule.as_ref().map_or(0.0, |rule| rule.attack_range),
-            min_attack_range: native_rule.as_ref().map_or(0.0, |rule| rule.minimum_attack_range),
-            historic_weapon_key: shot.fire_weapon_name.clone().unwrap_or_default(),
-            damage_status_type: native_rule
-                .as_ref()
-                .map(|rule| rule.damage_status_type.into()),
-            historic_bonus_time_frames: native_rule.as_ref().map_or(0, |rule| rule.historic_bonus_time),
-            historic_bonus_count: native_rule.as_ref().map_or(0, |rule| rule.historic_bonus_count),
-            historic_bonus_radius: native_rule.as_ref().map_or(0.0, |rule| rule.historic_bonus_radius.max(0.0)),
-            historic_bonus_weapon: native_rule
-                .as_ref()
-                .map(|rule| rule.historic_bonus_weapon_name.clone())
-                .unwrap_or_default(),
-            die_on_detonate: native_rule.as_ref().is_some_and(|rule| rule.die_on_detonate),
-        };
-
-        // C++ fireWeaponTemplate LeechRange activate.
-        self.activate_leech_range_for_slot(slot);
-        if defer_post_fire_commit {
-            // CPP privateFireWeapon commits ammo/timers only after fireWeaponTemplate.
-            self.armament.firing.pending_weapon_fire_commit = Some(Box::new(shot));
-        } else {
-            self.apply_weapon_fire_post_effects_commit(
-                &shot,
-                solo_set,
-                auto_reloaded_clip,
-                Some(sound_events),
-            );
+        // World-owned shots defer the C++ Weapon.cpp:2617-2669 mutations
+        // until after FireFX, FireOCL and delivery. Standalone shots commit now.
+        match context.commit {
+            ShotCommit::AfterDelivery { .. } => {
+                self.activate_leech_range_for_slot(slot);
+                self.armament.firing.pending_weapon_fire_commit = Some(Box::new(shot));
+            }
+            ShotCommit::Immediate => {
+                let reloaded =
+                    self.commit_weapon_ammo_and_clock(&shot, shot.owned_rof.as_ref(), None)?;
+                self.activate_leech_range_for_slot(slot);
+                self.apply_weapon_fire_post_effects_commit(
+                    &shot,
+                    None,
+                    reloaded,
+                    Some(context.sound_events),
+                );
+            }
         }
         Some((slot, pending))
+    }
+
+    /// C++ Object::isAbleToAttack. Held spawn-point soldiers can fire in
+    /// place. A contained passenger needs permission from its own carrier.
+    fn can_begin_shot(&self, route: &WeaponShotRoute) -> bool {
+        let allow_held = match route {
+            WeaponShotRoute::Autonomous { .. } => self.transit.contained_by.is_none(),
+            WeaponShotRoute::Passive { allow_held, .. } => *allow_held,
+        };
+        self.has_max_shots_remaining()
+            && !self.status.weapon.jammed
+            && !self.status.sold
+            && !self.status.under_construction
+            && !self.has_disabled_type_except_held()
+            && (allow_held || !self.status.disabled.held)
+    }
+
+    fn select_ready_shot(
+        &mut self,
+        route: &WeaponShotRoute,
+        context: &ShotContext<'_, '_, '_>,
+    ) -> Option<ShotSelection> {
+        if !self.can_begin_shot(route) {
+            return None;
+        }
+        let owned_rof = route.rates();
+        let rates = owned_rof.unwrap_or_else(|| [context.bonus_fields(self).2; 3]);
+        // Reject malformed passive identities before any clock or AI mutation.
+        if let WeaponShotRoute::Passive { slot, .. } = route {
+            ShotRate::new(*rates.get(usize::from(*slot))?)?;
+        }
+        // A change in RATE_OF_FIRE can restart an in-progress wait. Apply
+        // this before testing readiness, including on a rejected attempt.
+        self.apply_weapon_bonus_rof_restart_with_rates(context.current_time, &rates);
+        let ready = |slot| {
+            let rate = ShotRate::new(*rates.get(usize::from(slot))?)?;
+            self.selected_weapon_ready_at_frame(
+                slot,
+                context.current_time,
+                context.logic_frame,
+                rate.0,
+            )
+            .then_some((slot, rate))
+        };
+        let firing = &self.armament.firing;
+        let (slot, rate) = if let WeaponShotRoute::Passive { slot, .. } = route {
+            ready(*slot)?
+        } else if self.selected_authored_weapon_row().is_some()
+            || firing.weapon_lock_type != WeaponLockType::NotLocked
+        {
+            // Authored choices and explicit locks must wait for their exact slot.
+            ready(self.armament.selected_slot()?)?
+        } else {
+            // A displayed SECONDARY or TERTIARY is an explicit toggle. Never
+            // choose TERTIARY automatically (e.g. Comanche rocket pods).
+            let active = firing.active_weapon_slot;
+            if let Some(selected) = ready(active) {
+                selected
+            } else if active != 0
+                && let Some(primary) = ready(0)
+            {
+                primary
+            } else if active != 1 && self.thing.template.slot_allows_auto_choose(1) {
+                ready(1)?
+            } else {
+                return None;
+            }
+        };
+        Some(ShotSelection {
+            slot,
+            rate,
+            owned_rof,
+            bonuses: route.bonuses(slot),
+        })
+    }
+
+    /// Both the waiting and firing frames observe the target once. A hull
+    /// firing in passing retains its movement orders, as do passive turrets.
+    fn begin_or_resume_attack(
+        &mut self,
+        selection: &ShotSelection,
+        route: &WeaponShotRoute,
+        target: ObjectId,
+        operation_frame: u32,
+        context: &mut ShotContext<'_, '_, '_>,
+    ) -> bool {
+        let slot = selection.slot;
+        let delay = self.shot_windup(selection, target, context);
+        let firing = &mut self.armament.firing;
+        let changed_target = firing.pre_attack_target != Some(target);
+        firing.pre_attack_target = Some(target);
+        if delay > 0.0 && (changed_target || firing.pre_attack_ready_at <= 0.0) {
+            firing.pre_attack_ready_at = context.current_time + delay;
+            firing.weapon_fire_status = WeaponFireStatus::PreAttack;
+            self.sync_weapon_model_conditions_from_status();
+            self.activate_leech_range_for_slot(slot);
+            if matches!(route, WeaponShotRoute::Autonomous { .. }) {
+                self.blow_defector_cover();
+            }
+        }
+        let waiting =
+            delay > 0.0 && context.current_time + 1e-6 < self.armament.firing.pre_attack_ready_at;
+        self.note_attack_target_with_operation(
+            target,
+            context.attack_events,
+            context.audio,
+            operation_frame,
+            context.effects,
+        );
+        if matches!(
+            route,
+            WeaponShotRoute::Autonomous {
+                drives_on: false,
+                ..
+            }
+        ) && !matches!(
+            self.ai_state(),
+            AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
+        ) {
+            self.set_ai_state(AIState::Attacking, context.logic_frame, context.audio);
+        }
+        !waiting
+    }
+
+    fn shot_windup(
+        &self,
+        selection: &ShotSelection,
+        target: ObjectId,
+        context: &ShotContext<'_, '_, '_>,
+    ) -> f32 {
+        let slot = selection.slot;
+        let rule = self.borrow_selected_native_weapon_rule(slot);
+        let base = self
+            .armament
+            .slot(slot)
+            .map_or(0.0, |weapon| weapon.pre_attack_delay.max(0.0));
+        let delay = match (selection.bonuses, rule) {
+            (Some(bonus), Some(rule)) => {
+                ((rule.pre_attack_delay.max(0) as f32 * bonus.windup) as u32) as f32 / 30.0
+            }
+            (Some(bonus), None) => base * bonus.windup,
+            (None, _) => base * context.bonus_fields(self).3,
+        };
+        if delay > 0.0 && self.pre_attack_delay_applies(slot, target, rule) {
+            delay
+        } else {
+            0.0
+        }
+    }
+
+    fn freeze_weapon_commit(
+        &self,
+        selection: ShotSelection,
+        victim: ShotVictim,
+        context: &ShotContext<'_, '_, '_>,
+    ) -> Option<(super::PendingWeaponFireCommit, ShotBonuses)> {
+        let slot = selection.slot;
+        // A standalone unit can change bonuses when accepting the target
+        // (for example, by taking off). World-owned bonuses are already frozen.
+        let (rate, bonuses) = if let Some(bonuses) = selection.bonuses {
+            (selection.rate, bonuses)
+        } else {
+            let (damage, _, rate, windup, _) = context.bonus_fields(self);
+            (
+                ShotRate::new(rate)?,
+                ShotBonuses {
+                    damage,
+                    windup,
+                    radius: 1.0,
+                },
+            )
+        };
+        let rule = self.selected_native_weapon_rule(slot);
+        let disarm_early_return = rule.as_ref().is_some_and(|rule| {
+            matches!(
+                rule.combat_damage_types().0,
+                super::combat::DamageType::Disarm
+            )
+        });
+        let commit = super::PendingWeaponFireCommit {
+            slot,
+            weapon_revision: self.weapon_instance_revision(slot)?,
+            rule,
+            current_time: context.current_time,
+            logic_frame: context.logic_frame,
+            target_id: victim.object(),
+            shot_rof: rate.0,
+            fire_weapon_name: self.weapon_name_for_slot(slot).map(str::to_owned),
+            owned_rof: selection.owned_rof,
+            disarm_early_return,
+        };
+        Some((commit, bonuses))
+    }
+
+    fn prepare_projectile(
+        &mut self,
+        shot: &super::PendingWeaponFireCommit,
+        bonuses: ShotBonuses,
+        victim: ShotVictim,
+        target_is_infantry: bool,
+        route: &WeaponShotRoute,
+        context: &ShotContext<'_, '_, '_>,
+    ) -> Option<super::combat::PendingProjectile> {
+        let slot = shot.slot;
+        let rule = shot.rule.as_deref();
+        let (random, team) = match context.commit {
+            ShotCommit::Immediate => (None, None),
+            ShotCommit::AfterDelivery {
+                random,
+                projectile_team_id,
+                ..
+            } => (Some(random), projectile_team_id),
+        };
+        // Resolve the concrete barrel before consuming any randomness. A
+        // disarm spends ammo but never advances scatter or the barrel.
+        self.capture_pending_weapon_visual_dispatch(
+            slot,
+            shot.logic_frame,
+            shot.target_id,
+            victim.position(),
+        );
+        let scatter = rule
+            .filter(|_| !shot.disarm_early_return)
+            .and_then(|rule| self.consume_scatter_offset(slot, rule, random));
+        let launch = if rule.is_some_and(|r| !r.projectile_name.is_empty()) {
+            let barrel = self
+                .display
+                .visuals
+                .pending_weapon_visual_capture
+                .as_ref()
+                .map_or(0, |capture| capture.fired_barrel);
+            self.projectile_launch_transform(slot, barrel, context.effects.pristine_bones)
+        } else {
+            None
+        };
+        let origin = match route {
+            WeaponShotRoute::Autonomous { .. } => self.get_position(),
+            WeaponShotRoute::Passive { origin, .. } => *origin,
+        };
+        let source = self.projectile_launch_context(team, launch);
+        let projectile = ProjectileLaunch {
+            shooter_id: self.id,
+            origin,
+            source,
+            victim,
+            target_is_infantry,
+            bonuses,
+            scatter,
+        };
+        Some(projectile.into_pending(shot, self.armament.slot(slot)?, context.content))
     }
 
     /// Apply C++ Weapon.cpp2617–2669 ammo/timer/tracker commit after FireFX/FireOCL.
@@ -969,8 +933,14 @@ impl Object {
         let slot = shot.slot;
         let frame = shot.logic_frame;
         let current_time = shot.current_time;
-        let rof = shot.shot_rof;
-        let reload_rof = reload_rates.map_or(rof, |rates| rates[usize::from(slot)]);
+        let rate = ShotRate::new(shot.shot_rof)?;
+        let rof = rate.0;
+        // A callback can change bonuses after delivery. A malformed change
+        // cannot cancel a delivered shot: retain its accepted rate instead.
+        let reload_rate = reload_rates
+            .and_then(|rates| rates.get(usize::from(slot)))
+            .and_then(|&value| ShotRate::new(value))
+            .unwrap_or(rate);
         let name = shot.fire_weapon_name.as_deref();
         let rule = shot.rule.as_deref();
         let weapon = self.armament.slot_mut(slot)?;
@@ -989,12 +959,8 @@ impl Object {
             let deadline = if empty && !auto_reload {
                 0x7fff_ffff
             } else {
-                frame.wrapping_add(Self::authored_weapon_delay_frames(
-                    rule,
-                    auto_reload,
-                    if auto_reload { reload_rof } else { rof },
-                    random,
-                ))
+                let rate = if auto_reload { reload_rate } else { rate };
+                frame.wrapping_add(rate.delay_frames(rule, auto_reload, random))
             };
             weapon.frame_clock_active = true;
             weapon.next_fire_frame = deadline;
@@ -1034,28 +1000,6 @@ impl Object {
             }
         }
         Some(auto_reload)
-    }
-
-    pub(super) fn authored_weapon_delay_frames(
-        rule: &generals_sim::weapon::WeaponDefinition,
-        reloading: bool,
-        rof: f32,
-        random: Option<&game_engine::common::random_value::SessionRandom>,
-    ) -> u32 {
-        // C++ divides directly then REAL_TO_INT_FLOOR. Nonpositive/nonfinite
-        // ROF has no supported portable conversion; do not invent a .01 floor.
-        assert!(
-            rof.is_finite() && rof > 0.0,
-            "unsupported authored weapon RATE_OF_FIRE"
-        );
-        let mut bonus = generals_sim::weapon::WeaponBonus::new();
-        bonus.set_field(generals_sim::weapon::WeaponBonusField::RateOfFire, rof);
-        let frames = if reloading {
-            rule.get_clip_reload_time(&bonus)
-        } else {
-            crate::game_logic::weapon_bootstrap::weapon_delay_between_shots(rule, &bonus, random)
-        };
-        frames as u32
     }
 
     fn apply_weapon_fire_post_effects_commit(
@@ -1303,6 +1247,15 @@ impl Object {
         }
     }
 
+    fn native_weapon_rule_named(
+        &self,
+        name: &str,
+    ) -> Option<&generals_sim::weapon::WeaponDefinition> {
+        (0..3)
+            .filter_map(|slot| self.borrow_selected_native_weapon_rule(slot))
+            .find(|rule| rule.name.eq_ignore_ascii_case(name))
+    }
+
     /// C++ FiringTracker::shotFired FireSoundLoopTime.
     /// Extends the looping fire-audio deadline; records start when newly armed.
     pub fn stamp_fire_sound_loop_after_shot(
@@ -1311,19 +1264,14 @@ impl Object {
         weapon_name: Option<&str>,
         events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
     ) {
-        let native = (0..3).find_map(|slot| {
-            let rule = self.selected_native_weapon_rule(slot)?;
-            weapon_name
-                .is_some_and(|name| rule.name.eq_ignore_ascii_case(name))
-                .then_some(rule)
+        let native = weapon_name.and_then(|name| self.native_weapon_rule_named(name));
+        let loop_frames = native.map(|rule| rule.fire_sound_loop_time).unwrap_or_else(|| {
+            weapon_name.map(crate::game_logic::weapon_bootstrap::host_fire_sound_loop_frames_for_weapon_name).unwrap_or(0)
         });
-        let loop_frames = native.as_ref().map(|rule| rule.fire_sound_loop_time).unwrap_or_else(||
-            weapon_name.map(crate::game_logic::weapon_bootstrap::host_fire_sound_loop_frames_for_weapon_name).unwrap_or(0));
         if loop_frames == 0 {
             return;
         }
         let sound = native
-            .as_ref()
             .map(|rule| rule.fire_sound.name().to_owned())
             .unwrap_or_else(|| {
                 weapon_name
@@ -1427,12 +1375,7 @@ impl Object {
     ) -> f32 {
         // A supplied immutable row is authoritative even when its delay is zero.
         // Readiness uses the minimum yardstick; only accepted fire draws the range.
-        let native = (0..3).find_map(|slot| {
-            let rule = self.selected_native_weapon_rule(slot)?;
-            weapon_name
-                .is_some_and(|name| rule.name.eq_ignore_ascii_case(name))
-                .then_some(rule)
-        });
+        let native = weapon_name.and_then(|name| self.native_weapon_rule_named(name));
         if let Some(rule) = native {
             let waiting_clip = weapon.reloading_clip
                 || (rule.get_auto_reloads_clip() && weapon.clip_size > 0 && weapon.ammo == Some(0));
@@ -1472,18 +1415,32 @@ impl Object {
     }
 
     /// C++ Weapon.cpp:2584–2609 consumes one unused ScatterTarget per shot.
+    #[cfg(test)]
     pub(crate) fn take_scatter_table_offset(
         &mut self,
         slot: u8,
         random: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> Option<glam::Vec2> {
         let rule = self.selected_native_weapon_rule(slot)?;
-        self.armament.firing.weapon_instances.get_mut(usize::from(slot))?.take_scatter_offset(&rule, |last| {
-            random.map_or_else(
-                || game_engine::common::random_value::get_game_logic_random_value(0, last),
-                |random| random.next_int(0, last),
-            ) as usize
-        })
+        self.consume_scatter_offset(slot, &rule, random)
+    }
+
+    fn consume_scatter_offset(
+        &mut self,
+        slot: u8,
+        rule: &generals_sim::weapon::WeaponDefinition,
+        random: Option<&game_engine::common::random_value::SessionRandom>,
+    ) -> Option<glam::Vec2> {
+        self.armament
+            .firing
+            .weapon_instances
+            .get_mut(usize::from(slot))?
+            .take_scatter_offset(rule, |last| {
+                random.map_or_else(
+                    || game_engine::common::random_value::get_game_logic_random_value(0, last),
+                    |random| random.next_int(0, last),
+                ) as usize
+            })
     }
 }
 

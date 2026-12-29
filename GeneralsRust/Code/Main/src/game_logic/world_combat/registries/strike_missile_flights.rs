@@ -852,21 +852,25 @@ impl GameLogic {
                 continue;
             }
             let transport_id = ObjectId(delivery.transport_id);
-            let transport = self.objects.get(&transport_id);
-            let transport_alive = transport.is_some_and(|o| o.is_alive());
-            if !transport_alive {
+            let Some(transport) = self
+                .objects
+                .get(&transport_id)
+                .filter(|actor| actor.is_alive())
+            else {
                 // C++ contained items are destroyed with their transport.
-                for index in delivery.next_payload as usize..delivery.payload_ids.len() {
-                    dead_transport_payloads.push(delivery.payload_ids[index]);
-                }
+                dead_transport_payloads.extend(
+                    delivery
+                        .payload_ids
+                        .iter()
+                        .skip(delivery.next_payload as usize)
+                        .copied(),
+                );
                 delivery.phase =
                     crate::game_logic::host_carpet_bomb_flight::CarpetBombDeliveryPhase::Done;
                 finished_transports.push(delivery.transport_id);
                 continue;
-            }
-            let transport_pos = transport
-                .map(|o| o.get_position())
-                .unwrap_or(delivery.target);
+            };
+            let transport_pos = transport.get_position();
             let in_band = delivery.in_delivery_band(transport_pos);
             if let Some(payload_id) = delivery.advance(in_band) {
                 release_plan.push((payload_id, transport_pos, delivery.target));
@@ -966,35 +970,29 @@ impl GameLogic {
         // Impact accounting: a released payload whose object died
         // (native HeightDie kill) or left the world completed its warhead
         // lifecycle exactly once.
-        let mut completed: Vec<u32> = Vec::new();
-        for delivery in &self.special_ops.deliveries.carpet_bomb.deliveries {
-            for index in 0..(delivery.next_payload as usize).min(delivery.payload_ids.len()) {
-                let payload = delivery.payload_ids[index];
-                if self.special_ops.deliveries.carpet_bomb.impact_counted.contains(&payload) {
+        let mut completed = Vec::new();
+        let carpet = &self.special_ops.deliveries.carpet_bomb;
+        for delivery in &carpet.deliveries {
+            for &payload in delivery
+                .payload_ids
+                .iter()
+                .take(delivery.next_payload as usize)
+            {
+                if carpet.impact_counted.contains(&payload) {
                     continue;
                 }
-                let done = self
-                    .objects
-                    .get(&ObjectId(payload))
-                    .is_none_or(|object| !object.is_alive());
-                if done {
-                    completed.push(payload);
+                let actor = self.objects.get(&ObjectId(payload));
+                if actor.is_none_or(|actor| !actor.is_alive()) {
+                    // Retain the owning delivery's target as the fallback.
+                    // Re-scanning all deliveries by id can select an older wave.
+                    completed.push((
+                        payload,
+                        actor.map_or(delivery.target, |actor| actor.get_position()),
+                    ));
                 }
             }
         }
-        for payload in completed {
-            let epicenter = self
-                .objects
-                .get(&ObjectId(payload))
-                .map(|object| object.get_position())
-                .or_else(|| {
-                    self.special_ops.deliveries.carpet_bomb
-                        .deliveries
-                        .iter()
-                        .find(|delivery| delivery.payload_ids.contains(&payload))
-                        .map(|delivery| delivery.target)
-                })
-                .unwrap_or(Vec3::ZERO);
+        for (payload, epicenter) in completed {
             self.special_ops.deliveries.carpet_bomb.impact_counted.push(payload);
             self.special_ops.deliveries.carpet_bomb.record_impact();
             // Strike bookkeeping: the authored warhead applies its
@@ -1142,8 +1140,10 @@ impl GameLogic {
             ) else {
                 break;
             };
-            let Some(generation) = self.objects.get(&tid).map(|object| object.display.visual_object_generation)
-            else { break };
+            let Some(object) = self.objects.get_mut(&tid) else {
+                break;
+            };
+            let generation = object.display.visual_object_generation;
             let epoch = self.view.visual_world_epoch;
             let mut data = A10Flight::new(launch, aim, exit);
             data.move_to = move_to;
@@ -1159,25 +1159,26 @@ impl GameLogic {
                     data.delay_until = Some(self.timing.frame.wrapping_add(delay));
                 }
             }
-            if let Some(object) = self.objects.get_mut(&tid) {
-                object.note_producer(source_id);
-                object.set_script_targetable(true);
-                object.bind_special_power_completion_creator(if index == 0 {
-                    source_id.0
-                } else {
-                    generals_game_domain::primitives::INVALID_ID
-                });
-                object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-                if definition.is_some_and(|nugget| nugget.start_at_max_speed)
-                    && object.authors_behavior_module("PhysicsBehavior")
-                    && let Some(locomotor) = object.motion.locomotor.selected_locomotor_definition
-                {
-                    let speed = locomotor.movement.max_speed;
-                    object.apply_motive_force(heading * speed * object.physics_get_mass(), self.timing.frame);
-                }
+            object.note_producer(source_id);
+            object.set_script_targetable(true);
+            object.bind_special_power_completion_creator(if index == 0 {
+                source_id.0
+            } else {
+                generals_game_domain::primitives::INVALID_ID
+            });
+            object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
+            if definition.is_some_and(|nugget| nugget.start_at_max_speed)
+                && object.authors_behavior_module("PhysicsBehavior")
+                && let Some(locomotor) = object.motion.locomotor.selected_locomotor_definition
+            {
+                let speed = locomotor.movement.max_speed;
+                object.apply_motive_force(
+                    heading * speed * object.physics_get_mass(),
+                    self.timing.frame,
+                );
             }
             if definition.is_some_and(|nugget| nugget.start_at_preferred_height) {
-                let preferred = self.objects[&tid].motion.locomotor.loco_preferred_height;
+                let preferred = object.motion.locomotor.loco_preferred_height;
                 launch.y = self.raw_terrain_ground_height_at(launch) + preferred;
                 if !self.set_owned_object_position_with_effects(tid, launch, self.timing.frame, presentation_effects) {
                     continue;
@@ -1190,19 +1191,27 @@ impl GameLogic {
             let Some(transport) = self.objects.get_mut(&tid) else {
                 continue;
             };
+            let registry = &mut self.special_ops.deliveries.a10_strike;
+            let admitted = registry.bind_transport(delivery_id, tid);
+            if !admitted
+                || !registry.bind_transport_lifetime(
+                    delivery_id,
+                    tid,
+                    &transport.display.visual_draw_identity_token,
+                )
+            {
+                // A reused id can still belong to an earlier delivery. Only
+                // retire our own admission, never the prior carrier's work.
+                if admitted {
+                    registry.note_transport_exit(delivery_id, tid);
+                }
+                log::warn!("Cannot bind A10 transport {tid:?} to delivery {delivery_id:?}");
+                if let Err(error) = self.destroy_object_with_effects(tid, presentation_effects) {
+                    log::error!("Failed to remove unbound A10 transport {tid:?}: {error:?}");
+                }
+                break;
+            }
             transport.aircraft.flights.a10_strike_transport = Some(Box::new(data));
-            let bound = self.special_ops.deliveries.a10_strike.bind_transport(delivery_id, tid);
-            assert!(bound, "new A10 transport ID must bind exactly once");
-            let identity = &self
-                .objects
-                .get(&tid)
-                .expect("newly bound A10 actor")
-                .display.visual_draw_identity_token;
-            assert!(
-                self.special_ops.deliveries.a10_strike
-                    .bind_transport_lifetime(delivery_id, tid, identity),
-                "new A10 transport lifetime must bind exactly once"
-            );
             if first.is_none() {
                 first = Some(tid);
                 if let Some(nugget) = definition {

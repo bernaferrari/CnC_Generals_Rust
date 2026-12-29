@@ -465,6 +465,28 @@ mod tests {
     }
 
     #[test]
+    fn unbound_missile_retires_before_advancing_its_flight_clock() {
+        let (mut missile, _) = falling_projectile(Vec3::Y, Vec3::ZERO);
+        let lifetime = missile.lifetime;
+        assert_eq!(
+            advance_projectile_flight(
+                &mut missile,
+                1.0 / 30.0,
+                true,
+                None,
+                None,
+                None,
+                None,
+                Some(1),
+                &mut (),
+            ),
+            ProjectileStep::Remove,
+        );
+        assert_eq!(missile.lifetime, lifetime);
+        assert_eq!(missile.position, Vec3::Y);
+    }
+
+    #[test]
     fn ground_detonation_keeps_missile_for_authored_kill_self_delay() {
         let (mut projectile, mut actor) = falling_projectile(Vec3::Y, Vec3::ZERO);
         assert_eq!(

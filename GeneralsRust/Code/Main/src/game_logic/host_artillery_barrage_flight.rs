@@ -252,138 +252,18 @@ impl HostArtilleryBarrageFlightData {
         flight: ArtilleryFlightFrame,
     ) -> ArtilleryDeliveryEvent {
         use ArtilleryDeliveryEvent as Event;
-        use ArtilleryDeliveryPhase as Phase;
-
-        let pos = flight.position;
-        let Some(phase) = self.authored.as_ref().map(|state| state.phase) else {
+        let Some(mut delivery) = self.authored.take() else {
             return if self.payload.is_none() && self.self_destruct_on_departure {
                 Event::Depart { close_door: false }
-            } else if self.payload.is_some() && self.in_delivery_band(pos) {
+            } else if self.payload.is_some() && self.in_delivery_band(flight.position) {
                 Event::Release
             } else {
                 Event::Continue
             };
         };
-        match phase {
-            Phase::Approach => {
-                if self.in_delivery_band(pos) {
-                    let state = self.authored.as_mut().expect("authored delivery");
-                    state.phase = Phase::Delivering {
-                        frames_left: state.door_delay,
-                    };
-                    Event::OpenDoor
-                } else if self.wing_physics && flight.move_finished {
-                    self.consider_new_approach(flight, false)
-                } else {
-                    Event::Continue
-                }
-            }
-            Phase::Delivering { frames_left } if frames_left > 0 => {
-                self.set_phase(Phase::Delivering {
-                    frames_left: frames_left - 1,
-                });
-                Event::Continue
-            }
-            Phase::Delivering { .. } => {
-                if !self.in_delivery_band(pos) {
-                    return self.consider_new_approach(flight, true);
-                }
-                if self.payload.is_some() {
-                    let state = self.authored.as_mut().expect("authored delivery");
-                    state.phase = Phase::Delivering {
-                        frames_left: state.drop_delay,
-                    };
-                    return Event::Release;
-                }
-                self.depart(flight, true)
-            }
-            Phase::Reapproach { destination } => {
-                let arrived = if self.wing_physics {
-                    flight.move_finished
-                } else {
-                    (destination - pos).with_y(0.0).length_squared() < 1.0
-                };
-                if arrived {
-                    self.set_phase(Phase::Approach);
-                    Event::ResumeApproach
-                } else if flight.is_off_map() {
-                    self.begin_recovery(flight, false)
-                } else {
-                    Event::Continue
-                }
-            }
-            Phase::RecoveringOffMap { reentry_frame } if flight.frame >= reentry_frame => {
-                self.set_phase(Phase::Approach);
-                Event::Reenter
-            }
-            Phase::RecoveringOffMap { .. } => Event::Continue,
-            Phase::HeadOffMap { entry_forward, .. } => {
-                let outside = flight.map.map_or_else(
-                    || {
-                        let (min_x, min_z, max_x, max_z) = self.map_edges(None);
-                        is_off_map_residual(pos, min_x, min_z, max_x, max_z)
-                    },
-                    |extent| extent.is_off_map(pos),
-                );
-                if outside {
-                    Event::FinishDeparture
-                } else if flight.turning
-                    && entry_forward.dot(flight.forward.normalize_or_zero()) < 0.3
-                {
-                    Event::KillStalledDeparture
-                } else {
-                    Event::Continue
-                }
-            }
-        }
-    }
-
-    fn set_phase(&mut self, phase: ArtilleryDeliveryPhase) {
-        self.authored.as_mut().expect("authored delivery").phase = phase;
-    }
-
-    fn consider_new_approach(
-        &mut self,
-        flight: ArtilleryFlightFrame,
-        close_door: bool,
-    ) -> ArtilleryDeliveryEvent {
-        let state = self.authored.as_mut().expect("authored delivery");
-        if state.attempts_left == 0 {
-            return self.depart(flight, close_door);
-        }
-        state.attempts_left -= 1;
-        // The off-map condition runs as soon as ConsiderNewApproach enters.
-        if flight.is_off_map() {
-            return self.begin_recovery(flight, close_door);
-        }
-        let (sin, cos) = flight.heading.p_sin_cos();
-        let destination =
-            flight.position.with_y(0.0) + Vec3::new(cos, 0.0, sin) * (2.2 * flight.turn_radius());
-        self.set_phase(ArtilleryDeliveryPhase::Reapproach { destination });
-        ArtilleryDeliveryEvent::Retry { close_door }
-    }
-
-    fn begin_recovery(
-        &mut self,
-        flight: ArtilleryFlightFrame,
-        close_door: bool,
-    ) -> ArtilleryDeliveryEvent {
-        self.set_phase(ArtilleryDeliveryPhase::RecoveringOffMap {
-            reentry_frame: flight.reentry_frame(),
-        });
-        ArtilleryDeliveryEvent::BeginRecovery { close_door }
-    }
-
-    fn depart(&mut self, flight: ArtilleryFlightFrame, close_door: bool) -> ArtilleryDeliveryEvent {
-        let (min_x, min_z, max_x, max_z) = self.map_edges(flight.map);
-        let (sin, cos) = flight.heading.p_sin_cos();
-        let destination =
-            head_off_map_exit_point_residual(flight.position, cos, sin, min_x, min_z, max_x, max_z);
-        self.set_phase(ArtilleryDeliveryPhase::HeadOffMap {
-            destination,
-            entry_forward: flight.forward.normalize_or_zero(),
-        });
-        ArtilleryDeliveryEvent::Depart { close_door }
+        let event = delivery.advance(self, flight);
+        self.authored = Some(delivery);
+        event
     }
 
     pub(crate) fn may_release_payload(&self) -> bool {
@@ -456,6 +336,137 @@ impl HostArtilleryBarrageFlightData {
         } else {
             pos
         }
+    }
+}
+
+impl AuthoredArtilleryDelivery {
+    fn advance(
+        &mut self,
+        carrier: &mut HostArtilleryBarrageFlightData,
+        flight: ArtilleryFlightFrame,
+    ) -> ArtilleryDeliveryEvent {
+        use ArtilleryDeliveryEvent as Event;
+        use ArtilleryDeliveryPhase as Phase;
+        let pos = flight.position;
+        match self.phase {
+            Phase::Approach => {
+                if carrier.in_delivery_band(pos) {
+                    self.phase = Phase::Delivering {
+                        frames_left: self.door_delay,
+                    };
+                    Event::OpenDoor
+                } else if carrier.wing_physics && flight.move_finished {
+                    self.consider_new_approach(carrier, flight, false)
+                } else {
+                    Event::Continue
+                }
+            }
+            Phase::Delivering { frames_left } if frames_left > 0 => {
+                self.phase = Phase::Delivering {
+                    frames_left: frames_left - 1,
+                };
+                Event::Continue
+            }
+            Phase::Delivering { .. } => {
+                if !carrier.in_delivery_band(pos) {
+                    return self.consider_new_approach(carrier, flight, true);
+                }
+                if carrier.payload.is_some() {
+                    self.phase = Phase::Delivering {
+                        frames_left: self.drop_delay,
+                    };
+                    return Event::Release;
+                }
+                self.depart(carrier, flight, true)
+            }
+            Phase::Reapproach { destination } => {
+                let arrived = if carrier.wing_physics {
+                    flight.move_finished
+                } else {
+                    (destination - pos).with_y(0.0).length_squared() < 1.0
+                };
+                if arrived {
+                    self.phase = Phase::Approach;
+                    Event::ResumeApproach
+                } else if flight.is_off_map() {
+                    self.begin_recovery(flight, false)
+                } else {
+                    Event::Continue
+                }
+            }
+            Phase::RecoveringOffMap { reentry_frame } if flight.frame >= reentry_frame => {
+                self.phase = Phase::Approach;
+                Event::Reenter
+            }
+            Phase::RecoveringOffMap { .. } => Event::Continue,
+            Phase::HeadOffMap { entry_forward, .. } => {
+                let outside = flight.map.map_or_else(
+                    || {
+                        let (min_x, min_z, max_x, max_z) = carrier.map_edges(None);
+                        is_off_map_residual(pos, min_x, min_z, max_x, max_z)
+                    },
+                    |extent| extent.is_off_map(pos),
+                );
+                if outside {
+                    Event::FinishDeparture
+                } else if flight.turning
+                    && entry_forward.dot(flight.forward.normalize_or_zero()) < 0.3
+                {
+                    Event::KillStalledDeparture
+                } else {
+                    Event::Continue
+                }
+            }
+        }
+    }
+
+    fn consider_new_approach(
+        &mut self,
+        carrier: &HostArtilleryBarrageFlightData,
+        flight: ArtilleryFlightFrame,
+        close_door: bool,
+    ) -> ArtilleryDeliveryEvent {
+        if self.attempts_left == 0 {
+            return self.depart(carrier, flight, close_door);
+        }
+        self.attempts_left -= 1;
+        // The off-map condition runs as soon as ConsiderNewApproach enters.
+        if flight.is_off_map() {
+            return self.begin_recovery(flight, close_door);
+        }
+        let (sin, cos) = flight.heading.p_sin_cos();
+        let destination =
+            flight.position.with_y(0.0) + Vec3::new(cos, 0.0, sin) * (2.2 * flight.turn_radius());
+        self.phase = ArtilleryDeliveryPhase::Reapproach { destination };
+        ArtilleryDeliveryEvent::Retry { close_door }
+    }
+
+    fn begin_recovery(
+        &mut self,
+        flight: ArtilleryFlightFrame,
+        close_door: bool,
+    ) -> ArtilleryDeliveryEvent {
+        self.phase = ArtilleryDeliveryPhase::RecoveringOffMap {
+            reentry_frame: flight.reentry_frame(),
+        };
+        ArtilleryDeliveryEvent::BeginRecovery { close_door }
+    }
+
+    fn depart(
+        &mut self,
+        carrier: &HostArtilleryBarrageFlightData,
+        flight: ArtilleryFlightFrame,
+        close_door: bool,
+    ) -> ArtilleryDeliveryEvent {
+        let (min_x, min_z, max_x, max_z) = carrier.map_edges(flight.map);
+        let (sin, cos) = flight.heading.p_sin_cos();
+        let destination =
+            head_off_map_exit_point_residual(flight.position, cos, sin, min_x, min_z, max_x, max_z);
+        self.phase = ArtilleryDeliveryPhase::HeadOffMap {
+            destination,
+            entry_forward: flight.forward.normalize_or_zero(),
+        };
+        ArtilleryDeliveryEvent::Depart { close_door }
     }
 }
 

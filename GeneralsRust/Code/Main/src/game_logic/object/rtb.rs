@@ -60,11 +60,10 @@ impl Object {
         &self, slot: u8, current_time: f32, frame: u32, rof: f32,
     ) -> bool {
         let Some(weapon) = self.armament.slot(slot) else { return false };
-        let rule = self.selected_native_weapon_rule(slot);
-        let name = self.weapon_name_for_slot(slot);
-        if rule.is_some() || weapon.frame_clock_active {
+        if weapon.frame_clock_active || self.borrow_selected_native_weapon_rule(slot).is_some() {
             Self::weapon_ready_at_frame(weapon, frame)
         } else {
+            let name = self.weapon_name_for_slot(slot);
             let reload = self.live_reload_interval(weapon, name, rof);
             Self::weapon_ready_selected(weapon, current_time, name, reload, None)
         }
@@ -96,7 +95,7 @@ impl Object {
         )
     }
 
-    fn selected_reload_policy(
+    pub(super) fn selected_reload_policy(
         weapon_name: Option<&str>,
         rule: Option<&generals_sim::weapon::WeaponDefinition>,
     ) -> crate::game_logic::weapon_bootstrap::HostReloadType {

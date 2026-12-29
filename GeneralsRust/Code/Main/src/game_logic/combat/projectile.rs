@@ -58,10 +58,35 @@ struct ProjectileWorld<'borrow, 'terrain> {
 }
 
 impl ProjectileWorld<'_, '_> {
-    fn actor(&self) -> &Object {
-        self.actor
-            .as_deref()
-            .expect("missile motion requires its world Object")
+    /// Motion needs a live actor. Reject the step before the simulation
+    /// advances time, publishes effects or invokes any physics callbacks.
+    fn step(
+        &mut self,
+        projectile: &mut Projectile,
+        dt: f32,
+        target_is_live: bool,
+        kill_target: Option<MissileKillTarget>,
+        goal: Option<generals_sim::combat::missile_goal::MissileGoalObjectFacts>,
+        frame: Option<u32>,
+    ) -> ProjectileStep {
+        if projectile.missile_motion.is_some() && self.actor.is_none() {
+            return ProjectileStep::Remove;
+        }
+        projectile.advance_flight(dt, target_is_live, kill_target, goal, frame, self)
+    }
+
+    fn record_ground_strike(
+        &mut self,
+        start: Vec3,
+        end: Vec3,
+        (fraction, point): (f32, Vec3),
+    ) -> Vec3 {
+        self.ground_strike = Some(GroundStrike {
+            start,
+            end,
+            fraction,
+        });
+        point
     }
 }
 
@@ -77,18 +102,21 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
     }
 
     fn missile_max_speed(&self) -> f32 {
-        self.actor().movement.max_speed
+        self.actor
+            .as_deref()
+            .map_or(0.0, |actor| actor.movement.max_speed)
     }
 
     fn missile_close_enough_distance(&self) -> f32 {
-        self.actor().host_close_enough_dist()
+        self.actor
+            .as_deref()
+            .map_or(0.0, Object::host_close_enough_dist)
     }
 
     fn set_missile_position(&mut self, position: Vec3, frame: u32) {
-        let actor = self
-            .actor
-            .as_deref_mut()
-            .expect("missile motion requires its world Object");
+        let Some(actor) = self.actor.as_deref_mut() else {
+            return;
+        };
         let mut effects = crate::game_logic::ScriptPresentationEffects::default();
         if let Some(owner) = self.partition.as_deref_mut() {
             actor.set_position_with_partition_owner(position, frame, &mut effects, owner);
@@ -98,20 +126,15 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
     }
 
     fn shell_ground_hit(&mut self, start: Vec3, end: Vec3) -> Option<Vec3> {
-        let actor = self.actor();
+        let actor = self.actor.as_deref()?;
         if !missile_motion::is_artillery_locomotor(actor.motion.locomotor.cur_locomotor_name.as_deref()?) {
             return None;
         }
-        let (fraction, point) = missile_motion::first_shell_contact(start, end, |point| {
+        let contact = missile_motion::first_shell_contact(start, end, |point| {
             self.terrain_height_at(point.x, point.z)
                 .unwrap_or(actor.motion.surface.ground_height)
         })?;
-        self.ground_strike = Some(GroundStrike {
-            start,
-            end,
-            fraction,
-        });
-        Some(point)
+        Some(self.record_ground_strike(start, end, contact))
     }
 
     fn advance_missile(
@@ -124,10 +147,9 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
         frame: u32,
     ) -> bool {
         use missile_motion::MissileMotionForObject;
-        let actor = self
-            .actor
-            .as_deref_mut()
-            .expect("missile motion requires its world Object");
+        let Some(actor) = self.actor.as_deref_mut() else {
+            return false;
+        };
         motion.advance(
             actor,
             goal,
@@ -142,10 +164,9 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
 
     fn advance_held_missile(&mut self, motion: &mut MissileMotion, goal: Vec3, frame: u32) -> bool {
         use missile_motion::MissileMotionForObject;
-        let actor = self
-            .actor
-            .as_deref_mut()
-            .expect("missile motion requires its world Object");
+        let Some(actor) = self.actor.as_deref_mut() else {
+            return false;
+        };
         motion.advance_held(
             actor,
             goal,
@@ -175,15 +196,10 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
         launch_origin: Option<Vec3>,
         target_position: Vec3,
     ) -> Option<Vec3> {
-        let (fraction, point) =
+        let contact =
             self.terrain?
                 .terrain_segment_hit(start, end, launch_origin, target_position)?;
-        self.ground_strike = Some(GroundStrike {
-            start,
-            end,
-            fraction,
-        });
-        Some(point)
+        Some(self.record_ground_strike(start, end, contact))
     }
 
     fn publish_pose(&mut self, projectile: &Projectile) {
@@ -212,19 +228,20 @@ fn advance_projectile_flight(
     world_frame: Option<u32>,
     presentation: &mut dyn ProjectilePresentationRuntime,
 ) -> ProjectileStep {
-    projectile.advance_flight(
+    ProjectileWorld {
+        actor,
+        terrain,
+        partition,
+        presentation,
+        ground_strike: None,
+    }
+    .step(
+        projectile,
         dt,
         target_is_live,
         kill_target,
         None,
         world_frame,
-        &mut ProjectileWorld {
-            actor,
-            terrain,
-            partition,
-            presentation,
-            ground_strike: None,
-        },
     )
 }
 

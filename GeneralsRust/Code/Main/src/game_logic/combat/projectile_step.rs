@@ -408,20 +408,12 @@ impl CombatSystem {
                     let (step, ground_strike) = if retarget_failed {
                         (ProjectileStep::DETONATE, None)
                     } else {
-                        let actor = if projectile.missile_motion.is_some() {
-                            let expected = projectile.projectile_actor_birth.map(|birth| birth.0);
-                            match objects.get_mut(&proj_id) {
-                                Some(actor) if Some(actor.display.visual_object_generation) == expected => {
-                                    Some(actor)
-                                }
-                                _ => {
-                                    result.retired.push(proj_id);
-                                    return result;
-                                }
-                            }
-                        } else {
-                            None
-                        };
+                        // The birth check above runs before any callbacks. Retargeting
+                        // only reads the object registry and cannot replace this actor.
+                        let actor = projectile
+                            .missile_motion
+                            .as_ref()
+                            .and_then(|_| objects.get_mut(&proj_id));
                         let mut world = ProjectileWorld {
                             actor,
                             terrain,
@@ -429,13 +421,13 @@ impl CombatSystem {
                             presentation: runtime,
                             ground_strike: None,
                         };
-                        let step = projectile.advance_flight(
+                        let step = world.step(
+                            projectile,
                             dt,
                             target_exists,
                             kill_target,
                             homing_goal_target,
                             Some(frame),
-                            &mut world,
                         );
                         (step, world.ground_strike)
                     };
