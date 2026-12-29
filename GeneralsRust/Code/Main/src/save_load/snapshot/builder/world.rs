@@ -843,7 +843,7 @@ impl SnapshotBuilder {
         let player_chunk_has_squads = player_team_chunks.players.is_some();
         let object_order = &snapshot.lifecycle_records.object_order;
         // Apply the saved rules before constructing any actors or paths.
-        game_logic.rules.motion_rules = snapshot.world_runtime.motion_rules;
+        game_logic.apply_motion_rules(snapshot.world_runtime.motion_rules);
         game_logic.view.draw_effects.native_hulk_max_lifetime_override =
             snapshot.native_hulk_max_lifetime_override;
         game_logic.definitions.player_setup.replay_fork_origin =

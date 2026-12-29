@@ -100,8 +100,7 @@ impl GameLogic {
     pub(crate) fn finish_clear_game_data_after_reset(&mut self) {
         self.rules.match_rules.game_mode = GameMode::None;
         // A replay or restored world can override the build's new-match rules.
-        self.rules.motion_rules = Default::default();
-        self.pathfinding_system.grid.courtesy = self.rules.motion_rules.enhanced();
+        self.apply_motion_rules(Default::default());
         self.scenario.map_load.map_name.clear();
         self.scenario.map_load.last_map_settings = None;
         self.scenario.map_load.map_loaded = false;

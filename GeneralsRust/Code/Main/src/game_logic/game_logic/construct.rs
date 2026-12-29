@@ -49,6 +49,18 @@ impl GameLogic {
         Self::from_world_services(gamelogic::system::engine_stores::new_world_services())
     }
 
+    /// Start a standalone match with explicit movement and combat timing rules.
+    pub fn with_motion_rules(rules: generals_sim::world_rules::MotionRules) -> Self {
+        let mut world = Self::new();
+        world.apply_motion_rules(rules);
+        world
+    }
+
+    pub(crate) fn apply_motion_rules(&mut self, rules: generals_sim::world_rules::MotionRules) {
+        self.rules.motion_rules = rules;
+        self.pathfinding_system.grid.courtesy = rules.enhanced();
+    }
+
     pub(crate) fn in_application(
         application: &Arc<game_engine::common::common_services::ApplicationChannels>,
     ) -> Self {

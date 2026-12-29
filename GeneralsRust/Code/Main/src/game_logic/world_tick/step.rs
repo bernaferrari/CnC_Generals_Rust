@@ -323,8 +323,11 @@ impl GameLogic {
             .admitted_seed?;
         use generals_sim::world_rules::MotionRules;
         let info = self.timing.replay_pending.recorder_owned().get_game_info();
-        self.rules.motion_rules = if info.enhanced_rules() { MotionRules::Enhanced } else { MotionRules::Classic };
-        self.pathfinding_system.grid.courtesy = self.rules.motion_rules.enhanced();
+        self.apply_motion_rules(if info.enhanced_rules() {
+            MotionRules::Enhanced
+        } else {
+            MotionRules::Classic
+        });
         #[cfg(feature = "game_client")]
         {
             self.view.session_view.audio_random.seed_random(seed);
