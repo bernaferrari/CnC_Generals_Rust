@@ -148,22 +148,14 @@ impl CnCGameEngine {
                     self.queue_unit_production_from_ui(&template_name, qty);
                 }
                 UIEvent::CancelUnitProduction {
-                    template_name,
+                    template_name: _,
                     production_id,
                     queue_index,
                 } => {
-                    self.cancel_unit_production_from_ui(&template_name, production_id, queue_index);
+                    self.cancel_unit_production_from_ui(production_id, queue_index);
                 }
-                UIEvent::CancelUpgradeProduction {
-                    upgrade_name,
-                    production_id,
-                    queue_index,
-                } => {
-                    self.cancel_upgrade_production_from_ui(
-                        &upgrade_name,
-                        production_id,
-                        queue_index,
-                    );
+                UIEvent::CancelUpgradeProduction { upgrade_name, .. } => {
+                    self.cancel_upgrade_production_from_ui(upgrade_name);
                 }
                 UIEvent::IssueCommand { command_name } => {
                     self.issue_named_command_from_ui(&command_name);
@@ -274,9 +266,8 @@ impl CnCGameEngine {
         pres: &crate::presentation_frame::PresentationFrame,
         selection: crate::ui::hud_state::SelectionRows,
     ) {
-        // One HUD receives each snapshot apply; events are applied once per LogicFrame.
-        // Resources/minimap/selection re-sync every render; events apply once
-        // per LogicFrame inside apply_events_to_game_hud (same freeze is reused).
+        // The HUD refreshes selection on every render. Radar uses the logic
+        // frame, while script messages may arrive in multiple batches per tick.
         let world_epoch = self.render.host_direct_visual_world_epoch;
         self.game_hud_mut().prepare_presentation_world(world_epoch);
         pres.apply_to_game_hud_with_selection(self.game_hud_mut(), selection);

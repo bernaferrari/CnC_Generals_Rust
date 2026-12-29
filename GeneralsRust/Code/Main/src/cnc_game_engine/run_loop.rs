@@ -1,18 +1,6 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
-#[derive(Debug, Clone, Copy)]
-pub(super) enum SoundType {
-    Select,
-    Command,
-    ConstructionComplete,
-    UnitReady,
-    UpgradeComplete,
-    Hit,
-    Explosion,
-    Build,
-}
-
 pub(super) struct NoopWake;
 
 impl Wake for NoopWake {

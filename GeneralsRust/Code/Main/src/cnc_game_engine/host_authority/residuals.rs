@@ -696,12 +696,9 @@ impl CnCGameEngine {
         ok
     }
 
-    /// shell/menu frame process_commands residual (no Command SFX).
-    /// Distinct from InGame `host_process_commands_with_command_sound`.
-    #[inline]
-    pub(in crate::cnc_game_engine) fn host_process_shell_menu_commands(&mut self) {
-        // shell/menu command drain via command-pipeline authority.
-        // Empty queue skips process dual-write; stamp only when work ran without freeze.
+    /// Explicit drain for the shell and the synchronous runtime harness.
+    /// In-game input runs in the logic-frame command phase.
+    pub(in crate::cnc_game_engine) fn process_pending_host_commands(&mut self) {
         let processed = self
             .host_apply_command_pipeline_op(crate::game_logic::CommandPipelineOp::ProcessIfNeeded);
         if processed && self.last_presentation_frame.is_none() {

@@ -43,12 +43,6 @@ enum ControlGroupAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ProductionCancel {
-    Head,
-    All,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HeldAction {
     RotateLeft,
     RotateRight,
@@ -375,7 +369,6 @@ impl CnCGameEngine {
                 // Record the actual edited roster so playback and the next
                 // order see exactly the same units as the selection tray.
                 self.host_set_selection_no_sound(self.current_player_id, selection);
-                self.play_sound_effect(SoundType::Select);
             }
             // Shift+1 then 1 requests two different selections. Only treat
             // two plain presses of the same digit as a camera shortcut.
@@ -421,9 +414,6 @@ impl CnCGameEngine {
         };
         // C++ MSG_ADD_TEAM0..9 — m_teamExists only, no pickAndPlay.
         self.host_mirror_owned_selection(self.current_player_id, selection);
-        if !live_ui.is_empty() {
-            self.play_sound_effect(SoundType::Select);
-        }
     }
 
     /// C++ `MSG_META_VIEW_TEAM`: `if (group >= 1 && group <= 10) getHotkeySquad(group)`.
@@ -477,7 +467,6 @@ impl CnCGameEngine {
                 }
                 GroupRecall::SelectMembers(ids) => {
                     self.host_set_selection_no_sound(self.current_player_id, ids);
-                    self.play_sound_effect(SoundType::Select);
                     return;
                 }
                 GroupRecall::SelectTeam => {}
@@ -508,9 +497,6 @@ impl CnCGameEngine {
             .map(|frame| frame.filter_live_squad_ids(&stored, true))
             .unwrap_or_default();
         self.host_mirror_owned_selection(self.current_player_id, selection);
-        if !stored.is_empty() {
-            self.play_sound_effect(SoundType::Select);
-        }
         if stored.is_empty() {
             info!("Control group {} is empty", group_num);
         }
@@ -789,11 +775,10 @@ impl CnCGameEngine {
                 }
             }
             NamedKey::Delete => {
-                let cancelled = match delete_shortcut(mods.ctrl, mods.shift) {
-                    None => return Ok(true),
-                    Some(ProductionCancel::Head) => self.cancel_selected_production_queue_head(),
-                    Some(ProductionCancel::All) => self.cancel_all_selected_production(),
+                let Some(scope) = delete_shortcut(mods.ctrl, mods.shift) else {
+                    return Ok(true);
                 };
+                let cancelled = self.cancel_selected_production(scope);
                 // CommandXlat.cpp:3082-3090, DELETE_BEACON fallback.
                 if !cancelled
                     && !self.command_map_binds_host("DELETE_BEACON")

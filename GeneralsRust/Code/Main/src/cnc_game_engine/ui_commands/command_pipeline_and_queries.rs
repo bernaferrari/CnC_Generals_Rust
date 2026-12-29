@@ -1,25 +1,4 @@
 impl CnCGameEngine {
-    /// Legacy/test-only explicit command drain with Command SFX feedback.
-    ///
-    /// Real user input must use [`Self::host_admit_user_command`] instead:
-    /// C++ admits translated commands at input time but executes them only in
-    /// the logic-frame command phase. Keep this drain for tests and runtime
-    /// harnesses that intentionally exercise the pre-cutover synchronous path.
-    pub(super) fn host_process_commands_with_command_sound(&mut self) {
-        // Process + Command SFX via command-pipeline authority.
-        // Empty queue skips process dual-write and Command SFX (no has_pending dual-read).
-        if !self
-            .host_apply_command_pipeline_op(crate::game_logic::CommandPipelineOp::ProcessIfNeeded)
-        {
-            return;
-        }
-        self.play_sound_effect(SoundType::Command);
-        // Skip mid-command stamp when presentation freeze owns clocks.
-        if self.last_presentation_frame.is_none() {
-            self.host_stamp_sim_timing();
-        }
-    }
-
     /// Host queue-command (no immediate process flush).
     #[inline]
     pub(super) fn host_queue_command(&mut self, command: crate::command_system::GameCommand) {

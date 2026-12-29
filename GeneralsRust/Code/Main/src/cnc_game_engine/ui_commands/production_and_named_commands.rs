@@ -173,7 +173,6 @@ impl CnCGameEngine {
         }
         // C++ InGameUI.cpp:2981 protects the next alternate-mouse blank LMB.
         self.host_set_prevent_left_click_deselection(true);
-        self.play_sound_effect(SoundType::Command);
 
         // Keep the same builder and facing for consecutive Shift placements.
         if !from_layout && self.modern_shift_order() && line_end.is_none() {
@@ -260,134 +259,63 @@ impl CnCGameEngine {
         debug!("Control Bar host request rejected: {reason}");
     }
 
-    /// Cancel production queue head on selected producers (Delete key).
-    pub(super) fn cancel_selected_production_queue_head(&mut self) -> bool {
-        let player_id = self.current_player_id;
-        // Selection via presentation-first ui_selected_ids.
-        let selected = self.ui_selected_ids(player_id);
-        if selected.is_empty() {
-            return false;
-        }
-        let mut any = false;
-        for id in selected {
-            if self.host_queue_cancel_production_head(id) {
-                any = true;
-            }
-        }
-        if any {
-            self.play_sound_effect(SoundType::Command);
-        }
-        any
-    }
-
-    /// Cancel entire production queue on selected producers (Ctrl+Delete).
-    pub(super) fn cancel_all_selected_production(&mut self) -> bool {
-        let player_id = self.current_player_id;
-        // Selection via presentation-first ui_selected_ids.
-        let selected = self.ui_selected_ids(player_id);
-        if selected.is_empty() {
-            return false;
-        }
-        let mut any = false;
-        for id in selected {
-            // Commands execute later, so snapshot the displayed queue length
-            // before admission. Repeating positional index zero is intentional:
-            // each executed command removes the then-current head, matching the
-            // synchronous drain order without mutating the world at input time.
-            let queue_len = if self.last_presentation_frame.is_none() {
+    /// Delete removes one head. Ctrl+Delete queues the same operation for
+    /// each displayed slot because commands execute after input admission.
+    pub(super) fn cancel_selected_production(&mut self, scope: ProductionCancel) -> bool {
+        let player = self.current_player_id;
+        let mut queued = false;
+        for id in self.ui_selected_ids(player) {
+            let count = if scope == ProductionCancel::Head {
+                1
+            } else if self.last_presentation_frame.is_some() {
+                self.presentation_ro(id)
+                    .map_or(0, |object| object.production.queue.len())
+            } else {
                 self.game_logic
                     .host_object(id)
                     .and_then(|object| object.work.building_data.as_ref())
-                    .map(|building| building.production_queue.len())
-                    .unwrap_or(0)
-            } else {
-                self.presentation_ro(id)
-                    .map(|object| object.production.queue.len())
-                    .unwrap_or(0)
+                    .map_or(0, |building| building.production_queue.len())
             };
-            for _ in 0..queue_len {
-                if self.host_queue_cancel_production_head(id) {
-                    any = true;
-                }
+            for _ in 0..count {
+                queued |= self.host_queue_cancel_production_at_index(player, id, 0);
             }
         }
-        if any {
-            self.play_sound_effect(SoundType::Command);
-        }
-        any
+        queued
+    }
+
+    /// ControlBarCommandProcessing.cpp:466–479, 592–601. Both queue buttons
+    /// address one producer, even when several buildings are selected.
+    fn selected_producer_for_cancel(&self) -> Option<crate::game_logic::ObjectId> {
+        let selected = self.ui_selected_ids(self.current_player_id);
+        selected
+            .iter()
+            .copied()
+            .find(|&id| self.ui_object_can_produce(id))
+            .or_else(|| selected.first().copied())
     }
 
     pub(super) fn cancel_unit_production_from_ui(
         &mut self,
-        template_name: &str,
         production_id: u32,
         queue_index: usize,
     ) {
-        let _ = template_name;
-        let player_id = self.current_player_id;
-        let selected = self.ui_selected_ids(player_id);
-        if selected.is_empty() {
-            return;
-        }
-        let producers: Vec<_> = selected
-            .iter()
-            .copied()
-            .filter(|&id| self.ui_object_can_produce(id))
-            .collect();
-        let targets = if producers.is_empty() {
-            selected
-        } else {
-            producers
-        };
-        // C++ ControlBarCommandProcessing.cpp:466-479 — cancel the clicked
-        // slot productionID. Host ProductionItem aliases production_id as index.
-        let cancel_index = if production_id != 0 {
-            production_id as usize
-        } else {
-            queue_index
-        };
-        let mut any = false;
-        // C++ ControlBarCommandProcessing.cpp:469-479 — one producer, one slot.
-        if let Some(&id) = targets.first() {
-            if self.host_queue_cancel_production_at_index(player_id, id, cancel_index) {
-                any = true;
-            }
-        }
-        if any {
-            self.play_sound_effect(SoundType::Command);
+        if let Some(id) = self.selected_producer_for_cancel() {
+            let index = if production_id == 0 {
+                queue_index
+            } else {
+                production_id as usize
+            };
+            self.host_queue_cancel_production_at_index(self.current_player_id, id, index);
         }
     }
 
-    pub(super) fn cancel_upgrade_production_from_ui(
-        &mut self,
-        upgrade_name: &str,
-        _production_id: u32,
-        _queue_index: usize,
-    ) {
-        let player_id = self.current_player_id;
-        let selected = self.ui_selected_ids(player_id);
-        if selected.is_empty() {
-            return;
-        }
-        let producers: Vec<_> = selected
-            .iter()
-            .copied()
-            .filter(|&id| self.ui_object_can_produce(id))
-            .collect();
-        let targets = if producers.is_empty() {
-            selected
-        } else {
-            producers
-        };
-        // C++ ControlBarCommandProcessing.cpp:592-601 — MSG_CANCEL_UPGRADE
-        // by name on the single UI producer. Do not also cancel_at_index:
-        // execute_cancel_upgrade already refunds and strips the queue entry.
-        if let Some(&id) = targets.first() {
+    pub(super) fn cancel_upgrade_production_from_ui(&mut self, upgrade_name: String) {
+        // CancelUpgrade refunds and removes the entry by name. A second
+        // cancellation by index would remove the next item in the queue.
+        if let Some(id) = self.selected_producer_for_cancel() {
             self.host_admit_user_command(crate::command_system::GameCommand {
-                command_type: crate::command_system::CommandType::CancelUpgrade {
-                    upgrade_name: upgrade_name.to_string(),
-                },
-                player_id,
+                command_type: crate::command_system::CommandType::CancelUpgrade { upgrade_name },
+                player_id: self.current_player_id,
                 command_id: 0,
                 timestamp: crate::platform::wall_time_now(),
                 selected_units: vec![id],

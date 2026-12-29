@@ -270,14 +270,6 @@ impl CnCGameEngine {
         self.pointer.rmb_deselect_down_screen = None;
         self.pointer.rmb_deselect_down_camera = None;
 
-        for sink in &self.sound.sound_effects {
-            sink.stop();
-        }
-        self.sound.sound_effects.clear();
-        if let Some(sink) = self.sound.background_music.take() {
-            sink.stop();
-        }
-
         self.outcome.match_over = false;
         self.pause.game_paused = false;
         self.outcome.victory_summary = None;

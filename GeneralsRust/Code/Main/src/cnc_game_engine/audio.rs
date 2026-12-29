@@ -1,8 +1,5 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
-use rodio::buffer::SamplesBuffer;
-
-const TONE_SAMPLE_RATE: rodio::SampleRate = rodio::SampleRate::new(44_100).expect("44_100 is non-zero");
 
 impl CnCGameEngine {
     /// Move full resolved GameLogic requests into this engine's AudioManager
@@ -147,83 +144,6 @@ impl CnCGameEngine {
         {
             audio.toggle_music();
         }
-    }
-
-    /// Via `host_play_sound_effect`.
-    pub(super) fn play_sound_effect(&mut self, sound_type: SoundType) {
-        // Thin wrapper — UI SFX via host helper.
-        self.host_play_sound_effect(sound_type);
-    }
-
-    pub(super) fn host_play_sound_effect(&mut self, sound_type: SoundType) {
-        // Host UI SFX.
-        // C++ `TheAudio->addAudioEvent` (`AudioManager::addAudioEvent`, GameAudio.cpp).
-        // One play API: Common TheAudio / AudioManager when a live handle exists.
-        // C++ CommandXlat.cpp:271-731 pickAndPlayUnitVoiceResponse — VoiceSelect /
-        // VoiceMove / VoiceAttack from ThingTemplate. Never invent UnitSelect or
-        // UnitCommand (those tokens are not in MiscAudio.ini / Voice.ini).
-        let kind = match sound_type {
-            SoundType::Select | SoundType::Command => return,
-            SoundType::ConstructionComplete => "ConstructionComplete",
-            SoundType::UnitReady => "UnitReady",
-            SoundType::UpgradeComplete => "UpgradeComplete",
-            SoundType::Hit => "WeaponHit",
-            SoundType::Explosion => "Explosion",
-            SoundType::Build => "BuildingComplete",
-        };
-        let audio = gamelogic::helpers::TheAudio::of(&self.game_logic.services.world_services);
-        if crate::assets::audio::play_sound_through_the_audio(&audio, kind).is_some() {
-            log::trace!("🔊 UI SFX via TheAudio: {kind}");
-            return;
-        }
-
-        // Prefer presentation/host audio event residual when a frame is installed
-        // (InGame path). Avoid dual synthetic rodio tones competing with event queue.
-        if self.last_presentation_frame.is_some() {
-            // Presentation path: leftover AudioManagerSubsystem queue only if
-            // TheAudio produced no live handle. No GameLogic dual-write.
-            let event = crate::game_logic::AudioEventRequest::new(kind);
-            log::trace!("🔊 UI presentation audio: {}", event.event_type);
-            self.queue_receiving_audio_event(event);
-            return;
-        }
-
-        // Boot residual only — synthetic tones when no TheAudio handle.
-        let output = match &self.sound.audio_output {
-            Some(output) => output,
-            None => {
-                return;
-            }
-        };
-
-        let sink = Player::connect_new(output.mixer());
-
-        let (frequency, duration) = match sound_type {
-            SoundType::Select | SoundType::Command => return,
-            SoundType::ConstructionComplete => (900.0, 0.25),
-            SoundType::UnitReady => (700.0, 0.2),
-            SoundType::UpgradeComplete => (750.0, 0.22),
-            SoundType::Hit => (300.0, 0.2),
-            SoundType::Explosion => (150.0, 0.5),
-            SoundType::Build => (1000.0, 0.3),
-        };
-
-        let sample_rate = TONE_SAMPLE_RATE.get();
-        let samples: Vec<f32> = (0..(sample_rate as f32 * duration) as usize)
-            .map(|i| {
-                let t = i as f32 / sample_rate as f32;
-                let envelope = 1.0 - (t / duration); // Fade out
-                (t * frequency * 2.0 * std::f32::consts::PI).sin() * 0.2 * envelope
-            })
-            .collect();
-
-        let source = SamplesBuffer::new(rodio::ChannelCount::MIN, TONE_SAMPLE_RATE, samples);
-        sink.append(source);
-        self.sound.sound_effects.push(sink);
-    }
-
-    pub(super) fn cleanup_sound_effects(&mut self) {
-        self.sound.sound_effects.retain(|sink| !sink.empty());
     }
 
     /// C++ `GameEngine::update` `TheAudio->UPDATE()` (`GameEngine.cpp:736`).

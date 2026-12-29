@@ -715,7 +715,6 @@ impl CnCGameEngine {
         }
         // C++ SelectionXlat.cpp:704-705: successful LMB select resets last group.
         self.selection.last_control_group_select = None;
-        self.play_sound_effect(SoundType::Select);
     }
 
     /// Whether the frozen object is a locally owned target that SelectionXlat
@@ -778,7 +777,6 @@ impl CnCGameEngine {
         }
         // C++ SelectionXlat.cpp:704-705 after DESTROY_MESSAGE LMB select.
         self.selection.last_control_group_select = None;
-        self.play_sound_effect(SoundType::Select);
     }
 
     /// Ctrl+LMB ForceAttack (object or ground).
@@ -1003,7 +1001,6 @@ impl CnCGameEngine {
         }
         let selection = union_object_ids(current, matching);
         self.host_set_selection(self.current_player_id, selection);
-        self.play_sound_effect(SoundType::Select);
     }
 
     /// C++ `MSG_MOUSE_LEFT_DOUBLE_CLICK` (`SelectionXlat.cpp:466,486-517`).

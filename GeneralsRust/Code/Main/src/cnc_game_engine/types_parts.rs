@@ -2,11 +2,6 @@ pub(crate) struct HostAudio {
     #[cfg(feature = "game_client")]
     pub(super) menu_audio: super::menu_audio::NativeMenuAudioService,
     pub(crate) subsystem_audio_has_focus: bool,
-    // Audio system
-    #[allow(dead_code)] // C++ parity: audio stream handle kept alive to prevent drop
-    pub(crate) audio_output: Option<Arc<MixerDeviceSink>>,
-    pub(crate) background_music: Option<Player>,
-    pub(crate) sound_effects: Vec<Player>,
 }
 
 pub(crate) struct EngineStartup {

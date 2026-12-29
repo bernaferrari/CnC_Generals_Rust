@@ -17,7 +17,7 @@ use ini_baselines::StartupTerrainLod;
 pub(super) use workers::{BootStageTimer, StartupHeadlessWw3dWorker, StartupPrewarmWorkers};
 
 use crate::assets::archive::ArchiveImage;
-use crate::config::startup_paths::StartupUserData;
+use crate::config::startup_paths::StartupSettings;
 use crate::subsystem_manager::ApplicationServices;
 
 /// A standalone window prewarms its own device. Each tile instead receives
@@ -36,9 +36,11 @@ pub(super) struct EngineBoot {
     host: StartupHost,
 }
 
+type GameDataSources = Vec<(&'static str, String)>;
+
 struct StartupProfile {
-    sources: Vec<(&'static str, String)>,
-    paths: StartupUserData,
+    sources: GameDataSources,
+    settings: StartupSettings,
 }
 
 impl EngineBoot {
@@ -88,10 +90,10 @@ impl EngineBoot {
             .map_err(anyhow::Error::msg)?;
         timer.finish();
         let timer = BootStageTimer::start("runloop.startup_userdata_admit");
-        let paths =
-            StartupUserData::admit(sources.iter().map(|(_, text)| text), &self.command_line)?;
+        let settings =
+            StartupSettings::admit(sources.iter().map(|(_, text)| text), &self.command_line)?;
         timer.finish();
-        Ok(StartupProfile { sources, paths })
+        Ok(StartupProfile { sources, settings })
     }
 
     pub(super) async fn start(self) -> Result<(CnCGameEngine, ApplicationServices)> {

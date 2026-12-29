@@ -471,11 +471,12 @@ impl CnCGameEngine {
         } else {
             self.auto_select_for_order(args, crate::presentation_frame::PresentationFrame::first_local_upgrade_producer);
             let all = argument(args, &["all"]).is_some_and(affirmative);
-            let ok = if all {
-                self.cancel_all_selected_production()
+            let scope = if all {
+                ProductionCancel::All
             } else {
-                self.cancel_selected_production_queue_head()
+                ProductionCancel::Head
             };
+            let ok = self.cancel_selected_production(scope);
             self.host.last_gameplay_cmd = if ok {
                 format!("cancel_production_ok:{}", if all { "all" } else { "head" })
             } else if self.ui_selected_ids(self.current_player_id).is_empty() {
@@ -598,7 +599,7 @@ impl CnCGameEngine {
         // `place_structure_from_ui` queues `DozerConstruct` through the command
         // pipeline; flush the queued batch so the admitted build scaffold is
         // visible immediately for this runtime-host observation.
-        self.host_process_commands_with_command_sound();
+        self.process_pending_host_commands();
         self.host.construction = self
             .game_logic
             .host_object(builder)
@@ -705,7 +706,7 @@ impl CnCGameEngine {
                 return;
             };
             self.host_set_selection(player, vec![builder]);
-            self.host_process_commands_with_command_sound();
+            self.process_pending_host_commands();
 
             // Location: explicit xyz, else near builder / local CC.
             let loc = if let (Some(x), Some(z)) = (

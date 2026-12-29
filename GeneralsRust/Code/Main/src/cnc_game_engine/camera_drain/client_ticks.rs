@@ -46,7 +46,6 @@ impl CnCGameEngine {
 
     /// Play presentation-frozen script/radar movies (C++ script display residual).
     /// Drains live pending movie queues after apply. Fail-closed: not full BINK parity.
-    /// Pairs with `apply_boot_movie` for freeze/boot split.
     pub(in crate::cnc_game_engine) fn apply_presentation_movie(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
@@ -98,49 +97,6 @@ impl CnCGameEngine {
                 }
             }
         }
-    }
-
-    /// Boot residual movies when no presentation freeze is installed.
-    /// Presentation path uses `apply_presentation_movie` (peek freeze + drain).
-    /// Fail-closed: not full BINK parity / playable_claim.
-
-    /// Presentation popup/music residual — apply freeze fields then drain live queues.
-    /// Callers should follow with `apply_presentation_movie`.
-    pub(in crate::cnc_game_engine) fn apply_presentation_popup_music(
-        &mut self,
-        pres: &crate::presentation_frame::PresentationFrame,
-    ) {
-        // C++ InGameUI has one active popup layout. Only its final frozen
-        // record may own Main's pause; older historical requests must not
-        // repeatedly re-pause an acknowledged dialog.
-        if let Some(popup) = pres.messages.pending_popup_messages.last() {
-            self.host_reconcile_active_popup_pause(Some((popup.pause, popup.pause_music)));
-            if popup.pause_music {
-                if let Some(sink) = self.sound.background_music.take() {
-                    sink.stop();
-                }
-            }
-        } else {
-            self.host_reconcile_active_popup_pause(None);
-        }
-        if pres.messages.pending_music_stop {
-            if let Some(sink) = self.sound.background_music.take() {
-                sink.stop();
-            }
-        }
-        // No live popup/music drain dual-read after presentation apply.
-    }
-
-    /// Boot residual popup/music — live take only (no presentation freeze).
-    /// Callers should follow with `apply_boot_movie`.
-    pub(in crate::cnc_game_engine) fn apply_boot_popup_music(&mut self) {
-        // Fail-closed no-op (no popup/music take dual-read).
-        // InGame uses apply_presentation_popup_music when freeze is installed.
-    }
-
-    pub(in crate::cnc_game_engine) fn apply_boot_movie(&mut self) {
-        // Fail-closed no-op (no take_pending_* dual-read).
-        // InGame uses apply_presentation_movie when freeze is installed.
     }
 
     /// Apply camera residual frozen on `PresentationFrame` (no live take dual-read).
@@ -220,7 +176,6 @@ impl CnCGameEngine {
             }
         }
         // Menu client.
-        self.cleanup_sound_effects();
         let menu_tick_started = Instant::now();
         let shell_update_started = Instant::now();
         // Menu residual via presentation_affirms_shell_or_boot
@@ -236,7 +191,7 @@ impl CnCGameEngine {
         // the shell-map viewport even when not in InGame state.
         let process_commands_started = Instant::now();
         // shell/menu command residual via helper.
-        self.host_process_shell_menu_commands();
+        self.process_pending_host_commands();
         let process_commands_elapsed = process_commands_started.elapsed();
         let script_camera_started = Instant::now();
         self.apply_pending_script_camera_requests();
@@ -428,7 +383,6 @@ impl CnCGameEngine {
         // C++ GameClient.cpp:560-565 — snow + Anim2D still run while paused.
         self.host_update_cpp_snow_and_anim2d();
         self.update_camera(visual_dt);
-        self.cleanup_sound_effects();
         self.set_runtime_ui_state_projection(Screen::PauseMenu);
         if let Err(err) = self.control.ui_manager.update(dt) {
             warn!("UI manager update failed in paused state: {}", err);
@@ -446,7 +400,6 @@ impl CnCGameEngine {
         // C++ shows the score screen then transitions to Menu on user input.
         self.host_update_cpp_snow_and_anim2d();
         self.update_camera(visual_dt);
-        self.cleanup_sound_effects();
         if let Err(err) = self.control.ui_manager.update(dt) {
             warn!("UI manager update failed in endgame state: {}", err);
         }

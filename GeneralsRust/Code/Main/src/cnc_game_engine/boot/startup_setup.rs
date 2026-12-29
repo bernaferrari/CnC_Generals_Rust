@@ -12,8 +12,12 @@ impl CnCGameEngine {
         game_engine::common::system::disabled_types::init_disabled_masks();
     }
 
-    pub(in super::super) fn startup_audio_should_quit(no_audio: bool, audio_ready: bool) -> bool {
-        !no_audio && !audio_ready
+    pub(in super::super) fn startup_audio_should_quit(
+        disabled: bool,
+        prewarmed: bool,
+        retry_output: impl FnOnce() -> bool,
+    ) -> bool {
+        !disabled && !prewarmed && !retry_output()
     }
 
     pub(in super::super) fn apply_startup_audio_channel_flags(

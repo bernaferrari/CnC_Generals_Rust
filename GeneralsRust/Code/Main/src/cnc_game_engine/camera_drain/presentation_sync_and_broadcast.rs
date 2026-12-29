@@ -256,10 +256,6 @@ impl CnCGameEngine {
             self.update_camera(visual_dt);
         }
 
-        // Update audio
-        if self.transition.current_state != GameState::Menu {
-            self.cleanup_sound_effects();
-        }
         if self.transition.current_state == GameState::InGame {
             self.set_runtime_ui_state_projection(Screen::GameHUD);
             if let Err(err) = self.control.ui_manager.update(dt) {
@@ -273,15 +269,11 @@ impl CnCGameEngine {
             self.apply_pending_script_camera_requests();
         }
 
-        // Presentation-or-boot popup/music residual via helpers.
         if let Some(pres) = self.last_presentation_frame.clone() {
-            self.apply_presentation_popup_music(&pres);
-            // Presentation movie: play via GameClient script display, then drain.
+            let pause = pres.messages.pending_popup_messages.last()
+                .map(|popup| (popup.pause, popup.pause_music));
+            self.host_reconcile_active_popup_pause(pause);
             self.apply_presentation_movie(&pres);
-        } else {
-            self.apply_boot_popup_music();
-            // Boot residual movies via helper (no presentation frame).
-            self.apply_boot_movie();
         }
     }
 

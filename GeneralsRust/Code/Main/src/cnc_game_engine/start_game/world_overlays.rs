@@ -9,7 +9,7 @@ use glam::Mat4;
 use glam::{Vec2, Vec3};
 
 use super::super::{
-    CnCGameEngine, MinimapActionKind, MinimapInteraction, PendingMapCommand, SoundType,
+    CnCGameEngine, MinimapActionKind, MinimapInteraction, PendingMapCommand,
 };
 #[cfg(feature = "game_client")]
 use crate::assets::AssetManager;
@@ -389,7 +389,6 @@ impl CnCGameEngine {
             selected_units: selected,
             modifier_keys: ModifierKeys::default(),
         });
-        self.play_sound_effect(SoundType::Command);
     }
 
     /// World-command admission clips to map extents, independently of the camera.

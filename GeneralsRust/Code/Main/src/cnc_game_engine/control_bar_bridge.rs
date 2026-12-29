@@ -968,9 +968,7 @@ impl CnCGameEngine {
             return;
         }
         self.host_set_selection(player_id, selected);
-        if self.host_queue_cancel_production_at_index(player_id, producer, cancel_index) {
-            self.play_sound_effect(SoundType::Command);
-        } else {
+        if !self.host_queue_cancel_production_at_index(player_id, producer, cancel_index) {
             self.host_reject_control_bar_request(
                 "production cancellation queue entry is stale",
             );

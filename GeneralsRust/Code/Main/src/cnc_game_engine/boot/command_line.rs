@@ -5,30 +5,10 @@ use super::*;
 impl CnCGameEngine {
     pub(in super::super) fn apply_command_line_overrides(command_line: &CommandLineArgs) {
         let allow_debug_flags = Self::allow_debug_startup_flags();
-        let shell_map_override = if allow_debug_flags {
-            Self::command_line_option_value_case_insensitive(command_line, "shellmap")
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-        } else {
-            None
-        };
-
-        let initial_file_override = if allow_debug_flags {
-            Self::command_line_option_value_case_insensitive(command_line, "file")
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-        } else {
-            None
-        };
-        let map_name_override = if allow_debug_flags {
-            command_line
-                .map_name
-                .as_ref()
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-        } else {
-            None
-        };
+        let option = |name| Self::startup_option(command_line, name, allow_debug_flags);
+        let shell_map_override = option("shellmap");
+        let initial_file_override = option("file");
+        let map_name_override = Self::startup_map_name(command_line);
 
         {
             let mut global = game_engine::common::global_data::write();
@@ -38,12 +18,12 @@ impl CnCGameEngine {
             if let Some(height) = command_line.height {
                 global.writable.y_resolution = i32::try_from(height).unwrap_or(i32::MAX);
             }
-            if let Some(initial_file) = initial_file_override.as_ref() {
-                global.writable.initial_file = initial_file.clone();
+            if let Some(initial_file) = initial_file_override {
+                initial_file.clone_into(&mut global.writable.initial_file);
             }
-            if let Some(map_name) = map_name_override.as_ref() {
+            if let Some(map_name) = map_name_override {
                 // C++ parseMapName updates the writable startup map path.
-                global.writable.map_name = map_name.clone();
+                map_name.clone_into(&mut global.writable.map_name);
             }
             Self::apply_ordered_startup_overrides_from_raw_args(
                 &command_line.raw_args,
@@ -51,7 +31,7 @@ impl CnCGameEngine {
                 allow_debug_flags,
             );
             if let Some(shell_map_name) = shell_map_override {
-                global.writable.shell_map_name = shell_map_name;
+                shell_map_name.clone_into(&mut global.writable.shell_map_name);
             }
             if let Some(lang) = command_line.language.as_deref() {
                 global.set_override(
@@ -358,17 +338,22 @@ impl CnCGameEngine {
         value.trim().parse::<i32>().unwrap_or(0)
     }
 
-    pub(in super::super) fn command_line_option_value_case_insensitive(
-        command_line: &CommandLineArgs,
-        option: &str,
-    ) -> Option<String> {
-        command_line.options.iter().find_map(|(name, value)| {
-            if name.eq_ignore_ascii_case(option) {
-                value.clone()
-            } else {
-                None
-            }
-        })
+    pub(super) fn startup_map_name(args: &CommandLineArgs) -> Option<&str> {
+        args.map_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|map| Self::allow_debug_startup_flags() && !map.is_empty())
+    }
+
+    fn startup_option<'a>(args: &'a CommandLineArgs, key: &str, enabled: bool) -> Option<&'a str> {
+        if !enabled {
+            return None;
+        }
+        args.options
+            .iter()
+            .find_map(|(name, value)| value.as_deref().filter(|_| name.eq_ignore_ascii_case(key)))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
     }
 
     pub(in super::super) fn startup_initial_file_from_command_line(
@@ -387,26 +372,7 @@ impl CnCGameEngine {
             return Some(runtime_initial_file);
         }
 
-        Self::command_line_option_value_case_insensitive(command_line, "file")
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-    }
-
-    pub(in super::super) fn split_startup_initial_file(
-        initial_file: Option<String>,
-    ) -> (Option<String>, Option<String>) {
-        let Some(initial_file) = initial_file else {
-            return (None, None);
-        };
-
-        let lower = initial_file.to_ascii_lowercase();
-        if lower.ends_with(".map") {
-            (Some(initial_file), None)
-        } else if lower.ends_with(".rep") {
-            (None, Some(initial_file))
-        } else {
-            (None, None)
-        }
+        Self::startup_option(command_line, "file", allow_debug_flags).map(str::to_owned)
     }
 
     pub(in super::super) fn sync_after_intro_when_intro_disabled() {
@@ -414,5 +380,25 @@ impl CnCGameEngine {
         if !global.writable.play_intro {
             global.writable.after_intro = true;
         }
+    }
+}
+
+impl super::super::shell::StartupTarget {
+    /// A replay goes to the recorder. Only a map disables the shell and intro.
+    pub(in super::super) fn from_initial_file(
+        file: Option<String>,
+        shell_map: impl FnOnce() -> Option<String>,
+    ) -> Self {
+        if let Some(file) = file
+            && let Some((_, suffix)) = file.rsplit_once('.')
+        {
+            if suffix.eq_ignore_ascii_case("map") {
+                return Self::Map(file);
+            }
+            if suffix.eq_ignore_ascii_case("rep") {
+                return Self::Replay(file);
+            }
+        }
+        Self::Menu(shell_map())
     }
 }

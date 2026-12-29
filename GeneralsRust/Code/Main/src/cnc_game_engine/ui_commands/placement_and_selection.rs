@@ -496,17 +496,6 @@ impl CnCGameEngine {
         true
     }
 
-    /// Queue-head cancellation used by Delete/Ctrl+Delete.  No queue row is
-    /// removed optimistically here: the paid production entry, refund, and HUD
-    /// queue display all become authoritative when the queued command executes
-    /// and the next presentation frame is published.
-    pub(super) fn host_queue_cancel_production_head(
-        &mut self,
-        id: crate::game_logic::ObjectId,
-    ) -> bool {
-        self.host_queue_cancel_production_at_index(self.current_player_id, id, 0)
-    }
-
     pub(super) fn live_max_select_count(&self) -> i32 {
         #[cfg(feature = "game_client")]
         {

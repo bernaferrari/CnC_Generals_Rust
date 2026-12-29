@@ -1,15 +1,16 @@
-//! Immutable application paths admitted before preference IO or game construction.
+//! Profile and replay settings from the ordered GameData layers.
 use super::GlobalData;
 use crate::command_line::CommandLineArgs;
 use anyhow::{Result, ensure};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StartupUserData {
+pub(crate) struct StartupSettings {
     root: PathBuf,
+    replay_fast_forward: bool,
 }
 
-impl StartupUserData {
+impl StartupSettings {
     pub(crate) fn admit<'a>(
         texts: impl IntoIterator<Item = &'a String>,
         command_line: &CommandLineArgs,
@@ -27,12 +28,29 @@ impl StartupUserData {
                 Some(Path::new(value))
             }
         };
-        let (root, _) = GlobalData::startup_options_from_texts(texts, explicit)?;
+        let (root, replay_fast_forward) = GlobalData::startup_options_from_texts(texts, explicit)?;
         ensure!(
             root.is_absolute() || (cfg!(target_arch = "wasm32") && root.has_root()),
             "application user data root must be absolute"
         );
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            replay_fast_forward,
+        })
+    }
+
+    /// A mod can replace GameData, but cannot redirect an admitted profile.
+    pub(crate) fn apply_mod<'a>(
+        &mut self,
+        texts: impl IntoIterator<Item = &'a String>,
+    ) -> Result<()> {
+        let (_, fast_forward) = GlobalData::startup_options_from_texts(texts, Some(&self.root))?;
+        self.replay_fast_forward = fast_forward;
+        Ok(())
+    }
+
+    pub(crate) fn replay_fast_forward(&self) -> bool {
+        self.replay_fast_forward
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -79,14 +97,27 @@ mod tests {
     }
 
     #[test]
+    fn mod_can_override_replay_speed_but_not_the_profile() {
+        let profile = tempfile::tempdir().unwrap();
+        let base = ["[Debug]\nTiVOFastMode = true\n".to_owned()];
+        let mut settings =
+            StartupSettings::admit(&base, &args(profile.path().to_str().unwrap())).unwrap();
+        assert!(settings.replay_fast_forward());
+        let overlay = "[Paths]\nUserDataPath = Foreign\n[Debug]\nTiVOFastMode = false\n".to_owned();
+        settings.apply_mod(base.iter().chain([&overlay])).unwrap();
+        assert!(!settings.replay_fast_forward());
+        assert_eq!(settings.root(), profile.path());
+    }
+
+    #[test]
     fn actual_cli_admission_keeps_two_preference_owners_independent() {
         let a = tempfile::tempdir().unwrap();
         let b = tempfile::tempdir().unwrap();
         std::fs::write(a.path().join("Options.ini"), "ScrollFactor = 21\n").unwrap();
         std::fs::write(b.path().join("Options.ini"), "ScrollFactor = 77\n").unwrap();
         let sources = ["[Paths]\nUserDataPath = ForeignRoot\n".into()];
-        let a = StartupUserData::admit(&sources, &args(a.path().to_str().unwrap())).unwrap();
-        let b = StartupUserData::admit(&sources, &args(b.path().to_str().unwrap())).unwrap();
+        let a = StartupSettings::admit(&sources, &args(a.path().to_str().unwrap())).unwrap();
+        let b = StartupSettings::admit(&sources, &args(b.path().to_str().unwrap())).unwrap();
         let mut preferences_a = game_engine::common::user_preferences::UserPreferences::new();
         let mut preferences_b = game_engine::common::user_preferences::UserPreferences::new();
         assert!(preferences_a.load(a.options_path().to_str().unwrap()));
@@ -108,8 +139,8 @@ mod tests {
         .unwrap();
         let equal = args(private.path().to_str().unwrap());
         assert_eq!(
-            StartupUserData::admit(&[], &separate).unwrap(),
-            StartupUserData::admit(&[], &equal).unwrap()
+            StartupSettings::admit(&[], &separate).unwrap(),
+            StartupSettings::admit(&[], &equal).unwrap()
         );
     }
 
@@ -122,7 +153,7 @@ mod tests {
                 let private = tempfile::tempdir().unwrap();
                 std::fs::write(private.path().join("Options.ini"), "ScrollFactor = 43\n").unwrap();
                 let paths =
-                    StartupUserData::admit(&[], &args(private.path().to_str().unwrap())).unwrap();
+                    StartupSettings::admit(&[], &args(private.path().to_str().unwrap())).unwrap();
                 let result = paths.initialize_with_admitted_paths(|| {
                     let mut preferences =
                         game_engine::common::user_preferences::UserPreferences::new();
@@ -160,19 +191,19 @@ mod tests {
             let args =
                 CommandLineArgs::parse_from_args(vec!["generals".into(), option.into()]).unwrap();
             assert_eq!(
-                StartupUserData::admit(&[], &args).unwrap().root(),
+                StartupSettings::admit(&[], &args).unwrap().root(),
                 cwd.join("RelativeOwner")
             );
         }
         let empty = CommandLineArgs::parse_from_args(vec!["generals".into(), "--userdata=".into()])
             .unwrap();
-        assert!(StartupUserData::admit(&[], &empty).is_err());
+        assert!(StartupSettings::admit(&[], &empty).is_err());
     }
 
     #[test]
     fn missing_explicit_preference_file_does_not_select_another_root() {
         let private = tempfile::tempdir().unwrap();
-        let paths = StartupUserData::admit(&[], &args(private.path().to_str().unwrap())).unwrap();
+        let paths = StartupSettings::admit(&[], &args(private.path().to_str().unwrap())).unwrap();
         let mut preferences = game_engine::common::user_preferences::UserPreferences::new();
         assert!(!preferences.load(paths.options_path().to_str().unwrap()));
         assert_eq!(
@@ -190,13 +221,13 @@ mod tests {
             vec!["generals".into(), "-userdata=".into()],
         ] {
             match CommandLineArgs::parse_from_args(raw) {
-                Ok(args) => assert!(StartupUserData::admit(&[], &args).is_err()),
+                Ok(args) => assert!(StartupSettings::admit(&[], &args).is_err()),
                 Err(_) => {}
             }
         }
         let args = CommandLineArgs::parse_from_args(vec!["generals".into()]).unwrap();
         let paths =
-            StartupUserData::admit(&["[Paths]\nUserDataPath = AuthoredData\n".into()], &args)
+            StartupSettings::admit(&["[Paths]\nUserDataPath = AuthoredData\n".into()], &args)
                 .unwrap();
         assert_eq!(
             paths.root(),

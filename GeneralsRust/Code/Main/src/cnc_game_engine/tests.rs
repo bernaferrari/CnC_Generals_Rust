@@ -1078,15 +1078,22 @@ fn startup_initial_file_helper_prefers_runtime_initial_file_state() {
 
 #[test]
 fn startup_initial_file_split_matches_cpp_suffix_rules() {
-    let (map_file, replay_file) =
-        CnCGameEngine::split_startup_initial_file(Some("Maps\\Test\\Test.map".to_string()));
-    assert_eq!(map_file, Some("Maps\\Test\\Test.map".to_string()));
-    assert!(replay_file.is_none());
-
-    let (map_file, replay_file) =
-        CnCGameEngine::split_startup_initial_file(Some("Replays\\demo.rep".to_string()));
-    assert!(map_file.is_none());
-    assert_eq!(replay_file, Some("Replays\\demo.rep".to_string()));
+    use super::shell::StartupTarget;
+    let resolve = |file: &str| {
+        StartupTarget::from_initial_file(Some(file.into()), || {
+            panic!("explicit file must skip shell lookup")
+        })
+    };
+    assert!(
+        matches!(resolve(r"Maps\Test\Test.MAP"), StartupTarget::Map(path) if path == r"Maps\Test\Test.MAP")
+    );
+    assert!(
+        matches!(resolve(r"Replays\demo.ReP"), StartupTarget::Replay(path) if path == r"Replays\demo.ReP")
+    );
+    for file in [None, Some("test.map.bak".into()), Some("rep".into())] {
+        let target = StartupTarget::from_initial_file(file, || Some("ShellMap".into()));
+        assert!(matches!(target, StartupTarget::Menu(Some(path)) if path == "ShellMap"));
+    }
 }
 
 #[test]
@@ -1360,9 +1367,27 @@ fn startup_ai_data_preload_paths_match_cpp_order() {
 
 #[test]
 fn startup_audio_failure_quits_only_when_audio_is_enabled() {
-    assert!(CnCGameEngine::startup_audio_should_quit(false, false));
-    assert!(!CnCGameEngine::startup_audio_should_quit(true, false));
-    assert!(!CnCGameEngine::startup_audio_should_quit(false, true));
+    let unexpected_open = || panic!("must not open a second mixer or enable disabled audio");
+    assert!(!CnCGameEngine::startup_audio_should_quit(
+        true,
+        false,
+        unexpected_open
+    ));
+    assert!(!CnCGameEngine::startup_audio_should_quit(
+        false,
+        true,
+        unexpected_open
+    ));
+    assert!(!CnCGameEngine::startup_audio_should_quit(
+        false,
+        false,
+        || true
+    ));
+    assert!(CnCGameEngine::startup_audio_should_quit(
+        false,
+        false,
+        || false
+    ));
 }
 
 #[test]
@@ -1380,10 +1405,10 @@ fn explicit_replay_file_is_admitted_in_player_and_debug_builds() {
             &parsed,
             CnCGameEngine::allow_debug_startup_flags(),
         );
-        assert_eq!(
-            CnCGameEngine::split_startup_initial_file(initial),
-            (None, Some(path.to_owned()))
-        );
+        assert!(matches!(
+            super::shell::StartupTarget::from_initial_file(initial, || None),
+            super::shell::StartupTarget::Replay(file) if file == path
+        ));
     });
 }
 

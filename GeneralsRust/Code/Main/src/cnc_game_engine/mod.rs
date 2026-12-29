@@ -27,7 +27,7 @@ pub use game_engine::common::game_engine::GameState;
 use game_engine::common::game_engine::register_command_list_init;
 use glam::{Mat4, Vec2, Vec3};
 use log::{debug, error, info, warn};
-use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player, Source};
+use rodio::{DeviceSinkBuilder, MixerDeviceSink};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::f32::consts::{PI, TAU};
 use std::fs;
@@ -170,13 +170,14 @@ mod shell;
 mod start_game;
 pub(crate) use start_game::PLAN_DRAWABLES;
 mod types;
+use ui_commands::ProductionCancel;
 mod ui_commands;
 
 #[cfg(gpui_menu_native)]
 pub use gpui_single_host::run_cnc_game_in_gpui;
 pub use run_loop::run_cnc_game_with_archive_images;
 use presentation_terrain_cache::PresentationTerrainCache;
-use run_loop::{SoundType, resolve_ui_structure_template_name};
+use run_loop::resolve_ui_structure_template_name;
 use runtime::{RuntimeHostBridge, RuntimeHostSnapshot};
 #[cfg(feature = "internal")]
 pub use types::parity_test_support;

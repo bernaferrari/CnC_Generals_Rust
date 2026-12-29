@@ -867,7 +867,6 @@ impl CnCGameEngine {
         };
 
         self.host_set_selection(local_player_id, vec![target.selection_id]);
-        self.play_sound_effect(SoundType::Select);
         if modern {
             self.modern_focus_group(target.focus_position);
         } else {
@@ -896,7 +895,6 @@ impl CnCGameEngine {
         };
         self.host_set_selection(frame.local.player_id, vec![target.selection_id]);
         self.modern_focus_group(target.focus_position);
-        self.play_sound_effect(SoundType::Select);
     }
 
     /// Retail SELECT_NEXT/PREV_UNIT.
@@ -942,7 +940,6 @@ impl CnCGameEngine {
         if let Some(pos) = look {
             self.host_player_look_at(pos);
         }
-        self.play_sound_effect(SoundType::Select);
     }
 
     /// Retail SELECT_NEXT/PREV_WORKER — KINDOF_DOZER only, lookAt the chosen dozer.
@@ -995,7 +992,6 @@ impl CnCGameEngine {
 
         self.host_set_selection(self.current_player_id, vec![next.0]);
         self.host_player_look_at(next.1);
-        self.play_sound_effect(SoundType::Select);
     }
 
     /// Resume unfinished construction with Alt+E or the command bar.
@@ -1060,7 +1056,6 @@ impl CnCGameEngine {
             .and_then(|frame| frame.objects.matching(next, |o| !o.destroyed))
             .map(|o| o.position);
         self.host_set_selection(self.current_player_id, vec![next]);
-        self.play_sound_effect(SoundType::Select);
         if let Some(pos) = cam_pos {
             self.host_player_look_at(pos);
         }
@@ -1135,7 +1130,6 @@ impl CnCGameEngine {
             return;
         }
         self.host_set_selection(self.current_player_id, ids);
-        self.play_sound_effect(SoundType::Select);
     }
 
     pub(super) fn select_all_repairing_units(&mut self) {
@@ -1206,15 +1200,12 @@ impl CnCGameEngine {
     /// Clear movement path / waypoints on selection (Alt+Z).
     pub(super) fn clear_selected_path_waypoints(&mut self) {
         let selected = self.editable_selected_ids();
-        let mut changed = std::mem::take(&mut self.orders.sticky_waypoint_mode);
+        self.orders.sticky_waypoint_mode = false;
         if !selected.is_empty() {
-            changed |= self.orders.planned_orders.clear_routes_for(&selected);
+            self.orders.planned_orders.clear_routes_for(&selected);
             for id in selected {
-                changed |= self.host_clear_unit_movement_path(id);
+                self.host_clear_unit_movement_path(id);
             }
-        }
-        if changed {
-            self.play_sound_effect(SoundType::Command);
         }
     }
 
@@ -1356,7 +1347,6 @@ impl CnCGameEngine {
         };
         self.host_set_selection(self.current_player_id, selection);
         self.selection.last_control_group_select = Some((group_num, self.game_logic.get_frame()));
-        self.play_sound_effect(SoundType::Select);
     }
 
     /// Select all friendly effectively stealthed units (Ctrl+Alt+K).
@@ -1483,7 +1473,6 @@ impl CnCGameEngine {
         }
         // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, selection);
-        self.play_sound_effect(SoundType::Select);
     }
 
     /// Select friendly dozers/workers currently constructing (Ctrl+Alt+B).
@@ -1583,9 +1572,6 @@ impl CnCGameEngine {
         };
         kept.extend(added);
         self.host_set_selection(self.current_player_id, kept);
-        if !self.selection.selected_objects.is_empty() {
-            self.play_sound_effect(SoundType::Select);
-        }
         if let Some(msg) = msg {
             self.host_push_localized_info_message(msg);
         }
@@ -1606,7 +1592,6 @@ impl CnCGameEngine {
             return;
         };
         self.host_set_selection(self.current_player_id, vec![target_id]);
-        self.play_sound_effect(SoundType::Select);
         let _ = self.host_center_camera_and_request_focus(look);
     }
 
