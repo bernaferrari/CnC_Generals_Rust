@@ -5,6 +5,20 @@ use super::super::*;
 
 use crate::{read_factory_without_flushing, read_or_recover};
 
+/// Dock availability has already been reconciled. Equal distances keep the
+/// first entry in the world's registration order.
+fn nearest_supply(
+    from: Vec3,
+    range: f32,
+    candidates: impl Iterator<Item = (ObjectId, Vec3)>,
+) -> Option<ObjectId> {
+    candidates
+        .map(|(id, position)| (id, from.distance(position)))
+        .filter(|(id, distance)| *id != ObjectId(u32::MAX) && *distance <= range)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
+}
+
 impl GameLogic {
     /// Resolve a missing transitional name through this world's TeamFactory.
     /// An existing identity always wins, even when its Team has since gone.
@@ -223,62 +237,44 @@ impl GameLogic {
     /// C++ `computeRelativeCost` returns FLT_MAX when `!isClearToApproach`.
     pub(in super::super) fn find_nearest_harvestable_supply_within(
         &mut self,
-        team: Team,
+        _team: Team,
         from: Vec3,
         max_scan: Option<f32>,
         query_id: ObjectId,
     ) -> Option<ObjectId> {
-        let _ = team; // supplies are neutral/shared residual
-        let preferred = self
-            .objects
-            .get(&query_id)
-            .filter(|collector| collector.thing().template.docking.supply_truck_metadata.is_some())
-            .and_then(|collector| collector.work.supply.preferred_dock_id);
-        if let Some(preferred) = preferred
+        let truck = self.objects.get(&query_id).filter(|collector| {
+            collector.thing().template.docking.supply_truck_metadata.is_some()
+        });
+        let supply_truck_query = truck.is_some();
+        if let Some(preferred) = truck.and_then(|truck| truck.work.supply.preferred_dock_id)
             && self.supply_warehouse_available_for(preferred, query_id)
         {
             return Some(preferred);
         }
-        let supply_truck_query = self
-            .objects
-            .get(&query_id)
-            .is_some_and(|collector| collector.thing().template.docking.supply_truck_metadata.is_some());
         // Snapshot object facts first so cancellation reconciliation can
         // mutably borrow this world without retaining an ObjectStore borrow.
-        let candidates: Vec<_> = self
+        let candidates: smallvec::SmallVec<[_; 16]> = self
             .objects
             .registered()
             .filter_map(|(&id, obj)| {
                 if !obj.is_alive() || obj.status.destroyed {
                     return None;
                 }
-                let harvestable = obj.is_kind_of(KindOf::SupplySource)
+                let supply = obj.is_kind_of(KindOf::SupplySource)
                     || obj.is_kind_of(KindOf::Harvestable)
-                    || obj.is_kind_of(KindOf::Resource)
                     || obj.identity.object_type == ObjectType::Supply;
-                if !harvestable {
-                    return None;
-                }
-                if obj.warehouse_boxes() == 0
-                    && (obj.is_kind_of(KindOf::SupplySource)
-                        || obj.is_kind_of(KindOf::Harvestable)
-                        || obj.identity.object_type == ObjectType::Supply)
-                    && obj.thing().template.docking.dock_kind == DockKind::SupplyWarehouse
+                let dock_kind = obj.thing().template.docking.dock_kind;
+                if !supply && !obj.is_kind_of(KindOf::Resource)
+                    || supply && dock_kind == DockKind::SupplyWarehouse && obj.warehouse_boxes() == 0
                 {
                     return None;
                 }
-                Some((
-                    id,
-                    obj.team,
-                    obj.get_position(),
-                    obj.status.under_construction,
-                    obj.thing().template.docking.dock_kind,
-                ))
+                Some((id, obj.get_position(), dock_kind))
             })
             .collect();
-        let candidates: Vec<_> = candidates
+        let available = candidates
             .into_iter()
-            .filter_map(|(id, team, position, under_construction, dock_kind)| {
+            .filter_map(|(id, position, dock_kind)| {
                 if dock_kind == DockKind::SupplyWarehouse {
                     if supply_truck_query {
                         if let Some(scan_limit) = max_scan {
@@ -304,32 +300,10 @@ impl GameLogic {
                         }
                     }
                 }
-                Some(
-                    generals_sim::target_acquisition::AcquisitionCandidate {
-                        id,
-                        team,
-                        position,
-                        is_alive: true,
-                        is_neutral: team == Team::Neutral,
-                        under_construction,
-                        combat_kind: true,
-                        effectively_stealthed: false,
-                        is_air: false,
-                        eject_invulnerable: false,
-                    },
-                )
-            })
-            .collect();
+                Some((id, position))
+            });
         let scan = max_scan.filter(|d| *d > 0.0).unwrap_or(f32::MAX);
-        generals_sim::target_acquisition::pick_nearest_target(
-            ObjectId(u32::MAX),
-            Team::Neutral,
-            from,
-            candidates,
-            |_| scan,
-            |_| true,
-        )
-        .map(|(id, _, _)| id)
+        nearest_supply(from, scan, available)
     }
 
     pub(in super::super) fn find_nearest_supply_center(
@@ -343,10 +317,10 @@ impl GameLogic {
             .and_then(|pid| self.roster.players.get(&pid))
             .map(|player| player.resource_gathering.get_supply_centers())
             .unwrap_or_default();
-        let candidates: Vec<_> = self
+        let candidates: smallvec::SmallVec<[_; 16]> = self
             .objects
             .registered()
-            .filter_map(|(&obj_id, obj)| {
+            .filter_map(|(&id, obj)| {
                 if obj.team != team
                     || !obj.is_alive()
                     || !obj.is_constructed()
@@ -354,55 +328,22 @@ impl GameLogic {
                 {
                     return None;
                 }
-                let on_manager = manager_ids.contains(&obj_id);
-                let kind_fallback = obj.thing().template.docking.dock_kind
-                    == crate::game_logic::DockKind::SupplyCenter
-                    || obj.is_kind_of(KindOf::SupplyCenter)
-                    || obj.thing().template.modules.has_supply_center_create;
-                if !manager_ids.is_empty() {
-                    if !on_manager {
-                        return None;
-                    }
-                } else if !kind_fallback {
-                    return None;
-                }
-                Some(
-                    generals_sim::target_acquisition::AcquisitionCandidate {
-                        id: obj_id,
-                        team: obj.team,
-                        position: obj.get_position(),
-                        is_alive: true,
-                        is_neutral: false,
-                        under_construction: false,
-                        combat_kind: true,
-                        effectively_stealthed: false,
-                        is_air: false,
-                        eject_invulnerable: false,
-                    },
-                )
+                let is_center = if manager_ids.is_empty() {
+                    obj.thing().template.docking.dock_kind == DockKind::SupplyCenter
+                        || obj.is_kind_of(KindOf::SupplyCenter)
+                        || obj.thing().template.modules.has_supply_center_create
+                } else {
+                    manager_ids.contains(&id)
+                };
+                is_center.then(|| (id, obj.get_position()))
             })
             .collect();
-        // C++ computeRelativeCost rejects a supply center whose DockUpdate
-        // approach vector is full before distance ordering. Reconciling queue
-        // cancellations is mutable, so filter after candidate snapshotting.
-        let mut clear_candidates = Vec::with_capacity(candidates.len());
-        for candidate in candidates {
-            let center_id = candidate.id;
-            if self.supply_center_accepts_deposit(center_id, team, owner_player_id)
-                && self.supply_center_clear_to_approach(center_id, query_id)
-            {
-                clear_candidates.push(candidate);
-            }
-        }
-        generals_sim::target_acquisition::pick_nearest_target(
-            ObjectId(u32::MAX),
-            team,
-            from_position,
-            clear_candidates,
-            |_| f32::MAX,
-            |_| true,
-        )
-        .map(|(id, _, _)| id)
+        // Reconcile mutable approach queues after releasing the roster borrow.
+        let available = candidates.into_iter().filter(|&(id, _)| {
+            self.supply_center_accepts_deposit(id, team, owner_player_id)
+                && self.supply_center_clear_to_approach(id, query_id)
+        });
+        nearest_supply(from_position, f32::MAX, available)
     }
 
     /// C++ `SupplyTruckAIUpdate::m_preferredDock` overrides the ordinary

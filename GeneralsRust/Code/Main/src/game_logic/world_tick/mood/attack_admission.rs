@@ -166,7 +166,7 @@ impl GameLogic {
                 victim.is_kind_of(KindOf::Aircraft),
             )
             && (victim.team != Team::Neutral || self.has_object_ownership_provenance(source, victim))
-            && self.candidate_is_enemy(source, source.team, victim)
+            && self.candidate_is_enemy(source, victim)
             && !self.screened(source, victim)
             && self.admit_attack_victim(source, victim, AbleToAttackType::NewTarget, false)
                 == CanAttackResult::Possible

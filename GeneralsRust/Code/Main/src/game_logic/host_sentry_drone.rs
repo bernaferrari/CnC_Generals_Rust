@@ -122,23 +122,6 @@ pub fn sentry_auto_fire_eligible(
     is_sentry && has_weapon && is_alive && can_attack && idle_or_attacking
 }
 
-/// Legal residual target for Sentry auto-fire.
-pub fn is_legal_sentry_auto_fire_target(
-    is_alive: bool,
-    same_team: bool,
-    is_neutral: bool,
-    under_construction: bool,
-    is_attackable_or_combat_kind: bool,
-    effectively_stealthed_hidden: bool,
-) -> bool {
-    is_alive
-        && !same_team
-        && !is_neutral
-        && !under_construction
-        && is_attackable_or_combat_kind
-        && !effectively_stealthed_hidden
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,31 +159,6 @@ mod tests {
         assert!(!sentry_auto_fire_eligible(true, true, false, true, true));
         assert!(!sentry_auto_fire_eligible(true, true, true, false, true));
         assert!(!sentry_auto_fire_eligible(true, true, true, true, false));
-    }
-
-    #[test]
-    fn legal_target_matrix() {
-        assert!(is_legal_sentry_auto_fire_target(
-            true, false, false, false, true, false
-        ));
-        assert!(!is_legal_sentry_auto_fire_target(
-            false, false, false, false, true, false
-        ));
-        assert!(!is_legal_sentry_auto_fire_target(
-            true, true, false, false, true, false
-        ));
-        assert!(!is_legal_sentry_auto_fire_target(
-            true, false, true, false, true, false
-        ));
-        assert!(!is_legal_sentry_auto_fire_target(
-            true, false, false, true, true, false
-        ));
-        assert!(!is_legal_sentry_auto_fire_target(
-            true, false, false, false, false, false
-        ));
-        assert!(!is_legal_sentry_auto_fire_target(
-            true, false, false, false, true, true
-        ));
     }
 
     #[test]

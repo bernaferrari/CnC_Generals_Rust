@@ -105,7 +105,9 @@ fn world_for_target(target_kind: RetailTarget, superweapon: bool) -> (GameLogic,
     world.bind_application_assets(std::sync::Arc::new(std::sync::Mutex::new(assets)));
     world.admit_locomotor_definitions(locomotors).unwrap();
     let mut map = game_engine::map_data::MapData::new();
-    let size = if superweapon { 64 } else { 32 };
+    // The AA target sits at x=350, beyond a 32-cell map. Auto-acquisition
+    // requires both actors on the same side of the playable boundary.
+    let size = if superweapon || air_target { 64 } else { 32 };
     map.width = size;
     map.height = size;
     map.heightmap = vec![0; (size * size) as usize];
@@ -184,6 +186,7 @@ fn world_for_target(target_kind: RetailTarget, superweapon: bool) -> (GameLogic,
     let target = world.create_object_for_player("RetailPatriotTarget", 1, target_position).unwrap();
     if air_target {
         world.objects.get_mut(&target).unwrap().status.airborne_target = true;
+        assert!(!world.objects[&target].status.off_map, "AA fixture must be on the map");
     }
     world.timing.frame = 100;
     let target_pos = world.objects[&target].get_position();

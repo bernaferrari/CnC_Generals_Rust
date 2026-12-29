@@ -8,7 +8,9 @@ const TARGET: ObjectId = ObjectId(2);
 
 fn world(deployed: bool, pre_delay: f32) -> GameLogic {
     let mut game = GameLogic::new();
-    game.add_player(Player::new(0, Team::USA, "source", true));
+    let mut source_player = Player::new(0, Team::USA, "source", true);
+    source_player.alliance_team = 0;
+    game.add_player(source_player);
     let mut target_player = Player::new(1, Team::China, "target", false);
     target_player.alliance_team = 1;
     game.add_player(target_player);
@@ -214,4 +216,102 @@ fn hellfire_projectileless_variant_consumes_once_and_deals_damage_at_impact_phas
     assert_eq!(health(&game), 63.0);
     assert_eq!(ammo(&peer), Some(2));
     assert_eq!(health(&peer), 100.0);
+}
+
+fn auto_fire_target(game: &GameLogic) -> Option<ObjectId> {
+    super::super::auto_fire::closest_enemy(game, game.host_object(SOURCE).unwrap(), None)
+        .map(|(id, _)| id)
+}
+
+#[test]
+fn auto_fire_uses_controller_diplomacy_and_live_visibility() {
+    use crate::game_logic::host_defection_helper::HostDefectionHelperData;
+    use game_engine::common::game_common::Relationship;
+
+    let mut game = world(true, 0.0);
+    game.roster.players.get_mut(&0).unwrap().alliance_team = -1;
+    assert_eq!(auto_fire_target(&game), None, "unaffiliated neutral");
+    game.roster
+        .players
+        .get_mut(&0)
+        .unwrap()
+        .set_map_relationship(1, Relationship::Allies);
+    assert_eq!(auto_fire_target(&game), None, "cross-faction ally");
+    game.roster
+        .players
+        .get_mut(&0)
+        .unwrap()
+        .set_map_relationship(1, Relationship::Enemies);
+    game.host_object_mut(TARGET).unwrap().team = Team::USA;
+    assert_eq!(auto_fire_target(&game), Some(TARGET), "same-faction enemy");
+
+    game.host_object_mut(TARGET).unwrap().status.stealthed = true;
+    assert_eq!(auto_fire_target(&game), None);
+    game.host_object_mut(TARGET).unwrap().status.detected = true;
+    assert_eq!(auto_fire_target(&game), Some(TARGET));
+    for id in [TARGET, SOURCE] {
+        game.host_object_mut(id)
+            .unwrap()
+            .abilities
+            .interactions
+            .defection_helper = Some(HostDefectionHelperData {
+            undetected_defector: true,
+            ..Default::default()
+        });
+        assert_eq!(auto_fire_target(&game), None);
+        game.host_object_mut(id).unwrap().blow_defector_cover();
+        assert_eq!(auto_fire_target(&game), Some(TARGET));
+    }
+    game.host_object_mut(TARGET)
+        .unwrap()
+        .status
+        .under_construction = true;
+    assert_eq!(auto_fire_target(&game), None);
+    game.host_object_mut(TARGET)
+        .unwrap()
+        .status
+        .under_construction = false;
+    game.host_object_mut(TARGET).unwrap().status.off_map = true;
+    assert_eq!(auto_fire_target(&game), None);
+    game.host_object_mut(TARGET).unwrap().status.off_map = false;
+    game.host_object_mut(TARGET)
+        .unwrap()
+        .status
+        .effectively_dead = true;
+    assert_eq!(auto_fire_target(&game), None);
+}
+
+#[test]
+fn auto_fire_preserves_registration_ties_and_includes_unpublished_movers() {
+    let mut game = world(true, 0.0);
+    let newer = game
+        .create_object_for_player("OwnedDroneVictim", 1, Vec3::new(-90., 0., 0.))
+        .unwrap();
+    assert_eq!(auto_fire_target(&game), Some(newer));
+    let mut last = newer;
+    for index in 0..64 {
+        let far = Vec3::new(
+            400. + (index % 8) as f32 * 40.,
+            0.,
+            (index / 8) as f32 * 40.,
+        );
+        last = game
+            .create_object_for_player("OwnedDroneVictim", 1, far)
+            .unwrap();
+    }
+    let mut effects = crate::game_logic::ScriptPresentationEffects::default();
+    game.update_owned_partition_with_effects(&mut effects)
+        .unwrap();
+    assert_eq!(
+        game.partition_manager.registered_count(),
+        game.objects.registered_len()
+    );
+    assert_eq!(auto_fire_target(&game), Some(newer));
+    assert!(game.set_owned_object_position_with_effects(
+        last,
+        Vec3::new(40., 0., 0.),
+        31,
+        &mut effects
+    ));
+    assert_eq!(auto_fire_target(&game), Some(last));
 }

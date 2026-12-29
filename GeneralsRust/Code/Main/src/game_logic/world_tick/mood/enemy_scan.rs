@@ -262,7 +262,6 @@ impl GameLogic {
         if (qualifiers & CAN_ATTACK) != 0 && !me.can_attack() {
             return None;
         }
-        let me_team = me.team;
         let attack_buildings = (qualifiers & ATTACK_BUILDINGS) != 0;
         let within_ar = (qualifiers & WITHIN_ATTACK_RANGE) != 0;
         let need_los = (qualifiers & CAN_SEE) != 0;
@@ -410,7 +409,7 @@ impl GameLogic {
             if dist > range || best_dist.is_some_and(|(_, best)| dist >= best) {
                 continue;
             }
-            if !self.candidate_is_enemy(me, me_team, obj) {
+            if !self.candidate_is_enemy(me, obj) {
                 continue;
             }
             let is_bldg = obj.is_kind_of(crate::game_logic::KindOf::Structure)
@@ -513,16 +512,15 @@ impl GameLogic {
         }
     }
 
-    pub(super) fn candidate_is_enemy(&self, me: &Object, me_team: Team, obj: &Object) -> bool {
-        if me.is_undetected_defector() || obj.is_undetected_defector() {
-            // C++ Object::getRelationship: self undetected → Neutral,
-            // that undetected → Allies. Neither is ENEMIES.
-            false
-        } else if self.has_object_ownership_provenance(me, obj) {
+    pub(in crate::game_logic) fn candidate_is_enemy(&self, me: &Object, obj: &Object) -> bool {
+        if self.has_object_ownership_provenance(me, obj) {
+            // Object::getRelationship includes both defector overrides.
             self.object_relationship(me, obj)
                 == game_engine::common::game_common::Relationship::Enemies
         } else {
-            obj.is_targetable_by_enemy_of(me_team)
+            !me.is_undetected_defector()
+                && !obj.is_undetected_defector()
+                && obj.is_targetable_by_enemy_of(me.team)
         }
     }
 
@@ -535,7 +533,7 @@ impl GameLogic {
         }
     }
 
-    fn partition_target_is_hidden(&self, source: &Object, target: &Object) -> bool {
+    pub(in crate::game_logic) fn partition_target_is_hidden(&self, source: &Object, target: &Object) -> bool {
         use std::convert::Infallible;
 
         let hidden = generals_sim::object::stealth_update::partition_stealth_hides(

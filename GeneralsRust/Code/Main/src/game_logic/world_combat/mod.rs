@@ -4,6 +4,8 @@
 #![allow(unused_imports, non_snake_case)]
 
 mod air_and_mig;
+mod auto_fire;
+mod base_defense;
 mod base_defense_lasers;
 mod drones_and_garrison;
 mod fire_spread;

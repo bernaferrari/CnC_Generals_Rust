@@ -885,8 +885,6 @@ impl GameLogic {
         sentry_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_sentry_drone::is_legal_sentry_auto_fire_target;
-
         let Some(attacker) = self.objects.get(&sentry_id) else {
             return Ok(());
         };
@@ -907,91 +905,23 @@ impl GameLogic {
         {
             return Ok(());
         }
-        let Some(weapon) = attacker.armament.weapon.as_ref() else {
-            return Ok(());
-        };
-
-        let team = attacker.team;
-        let range = attacker.attack_range_for_slot_with_solo_set(0, weapon.range, &self.rules.combat_rules.solo_weapon_bonus_set);
         let fire_pos = attacker.get_position();
-
-        let candidates: Vec<_> = self
-            .objects
-            .registered()
-            .map(|(&id, obj)| {
-                let combat_kind = generals_sim::target_acquisition::combat_target_kind(
-                    obj.is_kind_of(KindOf::Attackable),
-                    obj.is_kind_of(KindOf::Structure),
-                    obj.is_kind_of(KindOf::Infantry),
-                    obj.is_kind_of(KindOf::Vehicle),
-                    obj.is_kind_of(KindOf::Aircraft),
-                );
-                generals_sim::target_acquisition::AcquisitionCandidate {
-                    id,
-                    team: obj.team,
-                    position: obj.get_position(),
-                    is_alive: obj.is_alive(),
-                    is_neutral: obj.team == Team::Neutral,
-                    under_construction: obj.status.under_construction,
-                    combat_kind,
-                    effectively_stealthed: obj.is_effectively_stealthed(),
-                    is_air: obj.is_kind_of(KindOf::Aircraft) || obj.status.airborne_target,
-                    eject_invulnerable: obj.is_eject_invulnerable(),
-                }
-            })
-            .collect();
-        let best = generals_sim::target_acquisition::pick_nearest_target(
-            sentry_id,
-            team,
-            fire_pos,
-            candidates,
-            |_| range,
-            |c| {
-                let stealthed_hidden = c.effectively_stealthed && c.team != team;
-                is_legal_sentry_auto_fire_target(
-                    c.is_alive,
-                    c.team == team,
-                    c.is_neutral,
-                    c.under_construction,
-                    c.combat_kind,
-                    stealthed_hidden,
-                )
-            },
-        );
-
-        let Some((target_id, _, _)) = best else {
+        let Some((target_id, _)) = super::auto_fire::closest_enemy(self, attacker, None) else {
             return Ok(());
         };
-
-        // Keep an acquired target while the unpack timer runs. The regular
-        // combat path owns subsequent target validity checks, so a destroyed
-        // target is cleared through stop_attack_decision_aware before it can
-        // become a stale post-deploy shot.
-        if let Some(attacker) = self.objects.get_mut(&sentry_id) {
-            attacker.note_attack_target_with_operation(
-                target_id,
-                &mut self.events.attack_events,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.timing.frame,
-                &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-            );
-            let entered_attack = !matches!(
-                attacker.ai_state(),
-                AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
-            );
-            if entered_attack {
-                attacker.set_ai_state(
-                    AIState::Attacking,
-                    self.timing.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-            }
-            {}
-        }
+        // Keep the target while the deploy timer runs.
+        super::auto_fire::track(self, sentry_id, target_id, presentation_effects);
         if !self.ensure_deploy_style_ready_to_fire(sentry_id) {
             return Ok(());
         }
 
+        // A weapon callback can retire an actor and immediately reuse its ID.
+        let (Some(source), Some(target)) = (
+            self.objects.handle(sentry_id),
+            self.objects.handle(target_id),
+        ) else {
+            return Ok(());
+        };
         if !self.fire_owned_passive_weapon_with_effects(
             sentry_id,
             target_id,
@@ -1001,17 +931,16 @@ impl GameLogic {
         )? {
             return Ok(());
         }
-        if self
-            .objects
-            .get(&target_id)
-            .is_none_or(|target| !target.is_alive())
+        if self.objects.resolve(&source).is_some()
+            && self.objects.resolve(&target).is_none_or(|victim| !victim.is_alive())
         {
             self.stop_attack_decision_aware(sentry_id);
         }
 
-        #[cfg(test)] {
-        self.observations.combat.sentry_drone_auto_fires =
-            self.observations.combat.sentry_drone_auto_fires.saturating_add(1);
+        #[cfg(test)]
+        {
+            let count = &mut self.observations.combat.sentry_drone_auto_fires;
+            *count = count.saturating_add(1);
         }
         Ok(())
     }
