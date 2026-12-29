@@ -83,7 +83,7 @@ export function board(canvas: HTMLCanvasElement, w: World) {
       c.lineWidth = selected ? 1.8 : 1.1
       c.globalAlpha = selected ? 0.7 : 0.22
       c.beginPath()
-      c.arc(a.gx, a.gy, a.kind === 2 ? 2.3 : 6, 0, Math.PI * 2)
+      c.arc(a.gx, a.gy, a.kind === "infantry" ? 2.3 : 6, 0, Math.PI * 2)
       c.stroke()
       c.globalAlpha = selected ? 0.46 : 0.23
       const trail = traces[i]
@@ -97,8 +97,8 @@ export function board(canvas: HTMLCanvasElement, w: World) {
     }
     c.globalAlpha = 1
     for (const a of w.units) {
-      const l = a.length,
-        b = a.width
+      const l = a.halfLength,
+        b = a.halfWidth
       c.save()
       c.translate(a.x, a.y)
       c.rotate(a.angle)
@@ -110,7 +110,7 @@ export function board(canvas: HTMLCanvasElement, w: World) {
         c.arc(0, 0, l + 5, 0, Math.PI * 2)
         c.stroke()
       }
-      if (a.kind === 2) {
+      if (a.kind === "infantry") {
         c.fillStyle = color
         c.beginPath()
         c.arc(0, 0, l, 0, Math.PI * 2)
@@ -121,12 +121,13 @@ export function board(canvas: HTMLCanvasElement, w: World) {
         c.fillStyle = color
         c.fillRect(-l, -b, 2 * l, 2 * b)
         c.fillStyle = "#111c26aa"
-        if (a.kind === 0) {
-          c.fillRect(-l, -b + 1, 2 * l, 3)
-          c.fillRect(-l, b - 4, 2 * l, 3)
+        if (a.kind !== "car") {
+          const tread = b * 0.3
+          c.fillRect(-l, -b + 1, 2 * l, tread)
+          c.fillRect(-l, b - 1 - tread, 2 * l, tread)
           c.fillRect(-l * 0.5, -b * 0.54, l * 0.85, b * 1.08)
           c.fillStyle = "#ffe6c5"
-          c.fillRect(0, -1.5, l + 4, 3)
+          c.fillRect(0, -tread / 2, l * 1.25, tread)
         } else {
           c.fillRect(0, -b * 0.8, l * 0.46, b * 1.6)
           c.fillRect(-l * 0.7, -b * 0.8, l * 0.26, b * 1.6)

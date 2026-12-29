@@ -3,7 +3,14 @@
 use super::*;
 use crate::{baselines, hybrid, scenarios, solver};
 
-const COURSES: [&str; 5] = ["gate", "intersection", "bypass", "evacuation", "open"];
+const COURSES: [&str; 6] = [
+    "gate",
+    "intersection",
+    "bypass",
+    "evacuation",
+    "open",
+    "armor",
+];
 
 enum Planner {
     Starter(Box<solver::Solver>),
@@ -34,7 +41,10 @@ struct Demo {
 
 impl Demo {
     fn new(course: usize, policy: u32) -> Option<Self> {
-        let scene = scenarios::build(COURSES.get(course)?, 0)?;
+        let scene = match *COURSES.get(course)? {
+            "armor" => scenarios::mixed_armor(),
+            name => scenarios::build(name, 0)?,
+        };
         let planner = match policy {
             0 => Planner::Starter(Box::default()),
             1 => Planner::Hybrid(Box::default()),
@@ -154,6 +164,7 @@ impl Demo {
                 a.kind as u8 as f32,
                 a.group as f32,
                 status,
+                g.speed(a.kind),
             ]);
         }
         self.frame.as_ptr()
@@ -210,7 +221,7 @@ mod tests {
                 d.snapshot();
                 assert_eq!(
                     d.frame.len(),
-                    7 + d.scene.grid.blocked.len() + 10 * d.actors.len()
+                    7 + d.scene.grid.blocked.len() + 11 * d.actors.len()
                 );
                 assert_eq!(
                     d.tracks.iter().filter(|t| t.still >= HOLD).count(),

@@ -226,7 +226,7 @@ pub(crate) fn wreck_cells(grid: &Grid, a: &Agent) -> Vec<usize> {
 fn drive(grid: &Grid, a: &mut Agent, cmd: Command) -> Hull {
     let mut hull = Hull::of(grid, a);
     let limits = grid.limits(a.kind, a.pos);
-    let reverse = cmd.reverse && a.kind == Kind::Tank;
+    let reverse = cmd.reverse && a.kind.tracked();
     let max_speed = if reverse {
         limits.speed * 0.6
     } else {
@@ -451,6 +451,101 @@ mod tests {
             velocity: Vec2::ZERO,
             goal: None,
         }
+    }
+
+    #[cfg(feature = "demo")]
+    #[test]
+    fn tank_classes_share_track_rules_but_have_distinct_driving_limits() {
+        let mut grid = Grid::new(100, 100, 10.);
+        let mut previous = None;
+        for kind in [Kind::LightTank, Kind::Tank, Kind::HeavyTank] {
+            let start = agent(kind, 500., 500.);
+            let mut tank = start;
+            let straight = Command {
+                velocity: Vec2::X * 100.,
+                reverse: false,
+            };
+            drive(&grid, &mut tank, straight);
+            let first = tank.velocity.x;
+            for _ in 1..2 * crate::HZ {
+                drive(&grid, &mut tank, straight);
+            }
+            let top = tank.velocity.x;
+            assert!((top - grid.speed(kind)).abs() < 1e-4);
+            tank = start;
+            drive(
+                &grid,
+                &mut tank,
+                Command {
+                    velocity: Vec2::Y * 100.,
+                    reverse: false,
+                },
+            );
+            let turn = tank.heading;
+            assert!(first > 0. && turn > 0.);
+            if let Some((accel, speed, yaw)) = previous {
+                assert!(first < accel && top < speed && turn < yaw);
+            }
+            previous = Some((first, top, turn));
+
+            tank = start;
+            for _ in 0..crate::HZ {
+                drive(
+                    &grid,
+                    &mut tank,
+                    Command {
+                        velocity: -straight.velocity,
+                        reverse: true,
+                    },
+                );
+            }
+            assert_eq!(tank.heading, 0.);
+            assert!((tank.velocity.x + 0.6 * top).abs() < 1e-4);
+            let cell = 50 * grid.width + 50;
+            grid.ground[cell] = crate::Ground::Mud;
+            assert_eq!(grid.limits(kind, start.pos).speed, 0.68 * top);
+            grid.ground[cell] = crate::Ground::Firm;
+        }
+    }
+
+    #[cfg(feature = "demo")]
+    #[test]
+    fn mixed_armor_posts_fit_and_the_shortcut_excludes_heavies() {
+        let scene = crate::scenarios::mixed_armor();
+        let grid = &scene.grid;
+        let mut actors = scene.agents;
+        for goals in [false, true] {
+            for (i, a) in actors.iter_mut().enumerate() {
+                if goals {
+                    a.pos = a.goal.unwrap();
+                }
+                assert!(!hits_wall(grid, a), "unit {i} in wall");
+            }
+            for (i, a) in actors.iter().enumerate() {
+                for b in &actors[..i] {
+                    assert_eq!(overlap(grid, a, b), 0.);
+                }
+            }
+        }
+
+        let crosses = |kind, y| {
+            let mut tank = agent(kind, 350., y);
+            for _ in 0..7 * crate::HZ {
+                drive(
+                    grid,
+                    &mut tank,
+                    Command {
+                        velocity: Vec2::X * 100.,
+                        reverse: false,
+                    },
+                );
+                assert!(!hits_wall(grid, &tank));
+            }
+            tank.pos.x - grid.half(kind).x > 470.
+        };
+        assert!(crosses(Kind::LightTank, 150.));
+        assert!(!crosses(Kind::HeavyTank, 150.));
+        assert!(crosses(Kind::HeavyTank, 345.));
     }
 
     #[test]

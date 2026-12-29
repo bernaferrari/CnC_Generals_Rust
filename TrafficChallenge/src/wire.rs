@@ -1,5 +1,7 @@
 //! ABI 4 uses little-endian 32-bit words, never a Rust struct layout.
-use crate::{Agent, Kind};
+use crate::Agent;
+#[cfg(any(target_arch = "wasm32", test))]
+use crate::Kind;
 #[cfg(any(target_arch = "wasm32", test))]
 use glam::Vec2;
 pub const RECORD: usize = 40;
@@ -7,14 +9,9 @@ pub const COMMAND: usize = 12;
 
 #[cfg(any(feature = "judge", test))]
 pub fn encode(a: &Agent, bytes: &mut [u8]) {
-    let kind = match a.kind {
-        Kind::Tank => 0,
-        Kind::Car => 1,
-        Kind::Infantry => 2,
-    };
     let goal = a.goal.unwrap_or_default();
     let words = [
-        kind,
+        a.kind as u32,
         u32::from(a.group),
         a.pos.x.to_bits(),
         a.pos.y.to_bits(),
@@ -38,6 +35,10 @@ pub fn decode(bytes: &[u8; RECORD]) -> Agent {
         kind: match word(0) {
             0 => Kind::Tank,
             1 => Kind::Car,
+            #[cfg(feature = "demo")]
+            3 => Kind::LightTank,
+            #[cfg(feature = "demo")]
+            4 => Kind::HeavyTank,
             _ => Kind::Infantry,
         },
         group: word(1) as u16,

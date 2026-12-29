@@ -1,14 +1,25 @@
 // Exercise the actual packaged binary and JS frame decoder before publishing.
 import assert from "node:assert/strict"
+import { courses } from "./courses"
 import { open } from "./engine"
 
-for (const [course, count] of [24, 36, 72, 432, 20].entries()) {
+for (const [course, { id, count }] of courses.entries()) {
   for (let planner = 0; planner < 4; planner++) {
     const world = await open(course, planner)
     try {
       assert.equal(world.hz, 30)
       assert.equal(world.units.length, count)
       assert.equal(world.walls.length, world.cols * world.rows)
+      if (id === "armor") {
+        assert.deepEqual(
+          world.groups.map(({ kind, length, width, speed }) => [kind, length, width, speed]),
+          [
+            ["light", 22, 14, 68],
+            ["medium", 32, 20, 48],
+            ["heavy", 44, 28, 30],
+          ],
+        )
+      }
       const start = structuredClone(world.units)
       assert.equal(world.advance(0), 0)
       assert.deepEqual(world.units, start)
@@ -27,7 +38,7 @@ for (const [course, count] of [24, 36, 72, 432, 20].entries()) {
         )
         assert.ok([0, 1, 2].includes(a.status))
       }
-      if (course === 0) {
+      if (id === "gate") {
         assert.equal(world.order(0, 380, 215), false)
         assert.equal(world.order(0, 140, 120), true)
         assert.equal(world.advance(0), world.duration)
@@ -39,4 +50,4 @@ for (const [course, count] of [24, 36, 72, 432, 20].entries()) {
     }
   }
 }
-console.log("Playground verified all 20 course and planner combinations")
+console.log(`Playground verified all ${courses.length * 4} course and planner combinations`)

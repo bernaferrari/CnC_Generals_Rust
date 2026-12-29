@@ -33,7 +33,7 @@ impl Grid {
     pub fn limits(&self, kind: Kind, p: Vec2) -> Limits {
         let (pace, grip) = match (self.ground_at(p), kind) {
             (Ground::Mud, Kind::Infantry) => (0.85, 0.90_f32),
-            (Ground::Mud, Kind::Tank) => (0.68, 0.72),
+            (Ground::Mud, k) if k.tracked() => (0.68, 0.72),
             (Ground::Mud, Kind::Car) => (0.38, 0.50),
             _ => (1., 1.),
         };

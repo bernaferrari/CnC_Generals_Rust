@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge"
 import { useEffect, useRef, useState } from "react"
 import { CourseSelect, PlannerSelect, policies } from "./Selectors"
+import { courses, mixedArmor } from "./courses"
 import { Squads } from "./Squads"
 import { Playback, type Preferences, type Stats } from "./Playback"
 import { cn } from "@/lib/utils"
@@ -118,7 +119,9 @@ function Match({
             aria-describedby="order-help"
             className={cn(
               "block max-h-[560px] w-full cursor-crosshair focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white lg:max-h-[clamp(340px,calc(100svh-282px),560px)]",
-              course === 1 ? "aspect-square lg:aspect-[16/10]" : "aspect-[16/10]",
+              courses[course].id === "intersection"
+                ? "aspect-square lg:aspect-[16/10]"
+                : "aspect-[16/10]",
             )}
             onClick={(e) => feedback(game.current?.click(e.clientX, e.clientY))}
             onKeyDown={(e) => {
@@ -198,7 +201,7 @@ function Match({
 
 export function Playground() {
   const [preferences, update] = useState<Preferences>({ speed: 1, playing: null })
-  const [course, choose] = useState(0)
+  const [course, choose] = useState(mixedArmor)
   const [planner, change] = useState(0)
   const [round, reset] = useState(0)
   return (
@@ -215,7 +218,9 @@ export function Playground() {
             </Badge>
           </div>
           <p className="text-muted-foreground mt-2 text-sm">
-            Switch course or planner to start a new unranked run.
+            {course === mixedArmor
+              ? "Try the upper gap with light tanks. Heavy tanks need the wider road."
+              : "Switch course or planner to start a new unranked run."}
           </p>
         </div>
         <div className="grid w-full grid-cols-[1.13fr_1fr] gap-2 sm:w-96 sm:gap-3">

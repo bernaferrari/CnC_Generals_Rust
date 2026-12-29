@@ -12,9 +12,11 @@ Version **0.5** runs offline after setup. It needs no game, assets, GPU, account
 
 Open the release site's `index.html` and choose **Try live demo**. Playground runs the benchmark's Rust movement code, four built-in planners and per-unit arrival and stall checks in WebAssembly at 30 Hz. Canvas 2D shows the latest positions, trails and orders. The site includes the module and runs offline.
 
-Try Single gate with Starter, then Direct. Select a numbered squad and click or tap to translate its formation. The whole formation must fit on clear ground. On a focused map, use arrows to aim, Enter to issue the order and Space to pause. A new order gives you another full course interval. Switching planners or courses resets the simulation. The clock pauses offscreen.
+Start with **Mixed armor**. Six light tanks (22×14, 68 units/s) catch a column of four heavy tanks (44×28, 30 units/s) while six medium tanks (32×20, 48 units/s) approach from the other side. The upper gap is 20 units wide. Heavy tanks need the 90-unit lower road. Compare Starter and Direct to see how they handle the two crossings. These are synthetic profiles with different acceleration and turn limits. All three use the same tracked movement, reversing and hull collision rules.
 
-Playground uses the public seed-zero layouts of five static courses. These runs are unranked. The browser also runs the physics in Wasm, while the official judge runs physics natively. Small numerical differences can change crowd outcomes. Use the judge for competition and the replay lab for exact recorded results.
+Select a numbered squad and click or tap to translate its formation. The whole formation must fit on clear ground. On a focused map, use arrows to aim, Enter to issue the order and Space to pause. A new order gives you another full course interval. Switching planners or courses resets the simulation. The clock pauses offscreen.
+
+Playground includes five public seed-zero layouts and the demo-only Mixed armor course. These runs are unranked. The browser also runs the physics in Wasm, while the official judge runs physics natively. Small numerical differences can change crowd outcomes. Use the judge for competition and the replay lab for exact recorded results.
 
 ## See a run
 

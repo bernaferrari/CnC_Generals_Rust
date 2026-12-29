@@ -69,44 +69,56 @@ pub const HZ: u32 = 30;
 pub const DT: f32 = 1.0 / HZ as f32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, serde::Deserialize)]
+#[repr(u8)]
 pub enum Kind {
-    Tank,
-    Car,
-    Infantry,
+    Tank = 0,
+    Car = 1,
+    Infantry = 2,
+    // Fixed playground profiles. ABI 4 and imported traces have three slots.
+    #[cfg(feature = "demo")]
+    LightTank = 3,
+    #[cfg(feature = "demo")]
+    HeavyTank = 4,
 }
 
 impl Kind {
+    fn profile(self) -> Profile {
+        let (length, width, speed, acceleration, turn_rate) = match self {
+            Self::Tank => (32., 20., 48., 55., 1.65),
+            Self::Car => (24., 16., 72., 95., 2.4),
+            Self::Infantry => (5., 5., 38., 160., 7.),
+            #[cfg(feature = "demo")]
+            Self::LightTank => (22., 14., 68., 88., 2.45),
+            #[cfg(feature = "demo")]
+            Self::HeavyTank => (44., 28., 30., 32., 1.05),
+        };
+        Profile {
+            half: Vec2::new(length, width) * 0.5,
+            speed,
+            acceleration,
+            turn_rate,
+        }
+    }
+
+    pub fn tracked(self) -> bool {
+        !matches!(self, Self::Car | Self::Infantry)
+    }
+
     /// Half length along the heading and half width across it.
     pub fn half(self) -> Vec2 {
-        match self {
-            Self::Tank => Vec2::new(16., 10.),
-            Self::Car => Vec2::new(12., 8.),
-            Self::Infantry => Vec2::splat(2.5),
-        }
+        self.profile().half
     }
 
     pub fn speed(self) -> f32 {
-        match self {
-            Self::Tank => 48.,
-            Self::Car => 72.,
-            Self::Infantry => 38.,
-        }
+        self.profile().speed
     }
 
     pub fn accel(self) -> f32 {
-        match self {
-            Self::Tank => 55.,
-            Self::Car => 95.,
-            Self::Infantry => 160.,
-        }
+        self.profile().acceleration
     }
 
     pub fn turn_rate(self) -> f32 {
-        match self {
-            Self::Tank => 1.65,
-            Self::Car => 2.4,
-            Self::Infantry => 7.,
-        }
+        self.profile().turn_rate
     }
 }
 
@@ -130,7 +142,7 @@ impl Agent {
     pub fn tolerance(&self) -> f32 {
         match self.kind {
             Kind::Infantry => 5.,
-            Kind::Tank | Kind::Car => 10.,
+            _ => 10.,
         }
     }
 }
@@ -228,23 +240,26 @@ impl Grid {
         }
     }
 
+    fn profile(&self, kind: Kind) -> Profile {
+        self.objective
+            .profiles
+            .get(kind as usize)
+            .copied()
+            .flatten()
+            .unwrap_or_else(|| kind.profile())
+    }
+
     pub fn speed(&self, kind: Kind) -> f32 {
-        self.objective.profiles[kind as usize].map_or_else(|| kind.speed(), |p| p.speed)
-            * self.dynamics.speed
+        self.profile(kind).speed * self.dynamics.speed
     }
     pub fn accel(&self, kind: Kind) -> f32 {
-        self.objective.profiles[kind as usize].map_or_else(|| kind.accel(), |p| p.acceleration)
-            * self.dynamics.acceleration
-            * self.dynamics.grip
+        self.profile(kind).acceleration * self.dynamics.acceleration * self.dynamics.grip
     }
     pub fn turn_rate(&self, kind: Kind) -> f32 {
-        self.objective.profiles[kind as usize].map_or_else(|| kind.turn_rate(), |p| p.turn_rate)
-            * self.dynamics.steering
-            * self.dynamics.grip.sqrt()
+        self.profile(kind).turn_rate * self.dynamics.steering * self.dynamics.grip.sqrt()
     }
     pub fn half(&self, kind: Kind) -> Vec2 {
-        self.objective.profiles[kind as usize].map_or_else(|| kind.half(), |p| p.half)
-            * self.dynamics.size
+        self.profile(kind).half * self.dynamics.size
     }
 
     pub fn block(&mut self, x: usize, y: usize) {

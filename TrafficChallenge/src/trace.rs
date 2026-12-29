@@ -140,7 +140,12 @@ impl Capture {
                 acceleration: u.acceleration,
                 turn_rate: u.turn_rate,
             };
-            let slot = &mut scene.grid.objective.profiles[u.kind as usize];
+            let slot = scene
+                .grid
+                .objective
+                .profiles
+                .get_mut(u.kind as usize)
+                .ok_or("unsupported trace unit class")?;
             if slot.is_some_and(|prior| prior != profile) {
                 return Err("use one initial movement profile per unit class".into());
             }

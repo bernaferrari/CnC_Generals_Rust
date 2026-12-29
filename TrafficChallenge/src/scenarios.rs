@@ -170,6 +170,44 @@ fn divider(grid: &mut Grid, columns: Range<usize>, is_open: impl Fn(usize) -> bo
     }
 }
 
+/// A narrow northern cut and a two-way southern road. Fast tanks start
+/// behind the heavy column, with medium tanks coming the other way.
+#[cfg(all(feature = "demo", any(test, target_arch = "wasm32")))]
+pub(crate) fn mixed_armor() -> Scene {
+    let mut s = course("armor", 88, 52, 40);
+    divider(&mut s.grid, 41..47, |y| {
+        (14..16).contains(&y) || (30..39).contains(&y)
+    });
+    deploy(
+        &mut s,
+        Kind::LightTank,
+        6,
+        3,
+        32.,
+        vec2(110., 260.),
+        Some(vec2(765., 145.)),
+    );
+    deploy(
+        &mut s,
+        Kind::Tank,
+        6,
+        3,
+        42.,
+        vec2(745., 315.),
+        Some(vec2(135., 370.)),
+    );
+    deploy(
+        &mut s,
+        Kind::HeavyTank,
+        4,
+        2,
+        58.,
+        vec2(265., 345.),
+        Some(vec2(715., 395.)),
+    );
+    s
+}
+
 fn open() -> Scene {
     let mut s = course("open", 82, 44, 20);
     deploy(

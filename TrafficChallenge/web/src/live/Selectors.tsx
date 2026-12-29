@@ -9,22 +9,8 @@ import { planners } from "@/planners"
 import type { Planner } from "@/model"
 import { cn } from "@/lib/utils"
 
-// Values follow the public demo exports in evaluation/demo.rs.
-const courses = [
-  { name: "Single gate", count: 24, path: "M19 0h3v10h-3zM19 16h3v10h-3z" },
-  {
-    name: "Intersection",
-    count: 36,
-    path: "M0 0h15v8H0zM25 0h15v8H25zM0 18h15v8H0zM25 18h15v8H25z",
-  },
-  { name: "Island bypass", count: 72, path: "M12 5h16v16H12z" },
-  {
-    name: "Evacuation",
-    count: 432,
-    path: "M13 0h2v6h-2zM13 9h2v10h-2zM13 22h2v4h-2zM24 0h2v4h-2zM24 7h2v9h-2zM24 19h2v7h-2z",
-  },
-  { name: "Open field", count: 20, path: "" },
-]
+import { courses } from "./courses"
+
 const order = ["starter", "hybrid", "flow", "direct"] as const satisfies readonly Planner[]
 export const policies = order.map((id) => planners[id])
 
