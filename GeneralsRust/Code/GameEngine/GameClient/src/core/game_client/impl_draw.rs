@@ -267,10 +267,7 @@ client_random: &mut self.client_random,
     /// `flush_ui_to_frame` submits them after the 3D scene (C++ postDraw).
     pub fn draw_live_ingame_hud(&mut self, frame: u32) -> LiveInGameHudDrawCounts {
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            {
-                let guard = ui;
-                guard.expire_hud_messages(frame);
-            }
+            ui.expire_hud_messages(frame);
         }
         let mut counts = LiveInGameHudDrawCounts::default();
         self.draw_ingame_post_draw_hud(frame, &mut counts);
@@ -294,11 +291,9 @@ client_random: &mut self.client_random,
             return (Vec::new(), false, Vec::new(), Vec::new(), Vec::new());
         };
         let guard = ui;
-        let messages: Vec<(String, [f32; 4])> = guard
-            .hud_messages()
-            .iter()
-            .rev()
-            .take(6)
+        let messages = guard.hud_messages();
+        let messages = messages
+            .range(messages.len().saturating_sub(6)..)
             .map(|m| {
                 let a = ((m.color >> 24) & 0xFF) as f32 / 255.0;
                 let r = ((m.color >> 16) & 0xFF) as f32 / 255.0;
@@ -306,9 +301,6 @@ client_random: &mut self.client_random,
                 let b = (m.color & 0xFF) as f32 / 255.0;
                 (m.text.clone(), [r, g, b, a])
             })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
             .collect();
 
         crate::gui::ingame_ui::step_live_hud(&mut guard.live_hud, frame);
@@ -563,29 +555,28 @@ client_random: &mut self.client_random,
             return;
         }
 
-        let overlays: Vec<_> = self
-            .drawables
+        let drawables = &mut self.drawables.state;
+        let overlays = drawables
             .drawable_map
-            .iter()
-            .filter(|(_, drawable)| drawable.is_visible())
-            .filter_map(|(&id, drawable)| {
-                drawable
-                    .downcast_ref::<crate::drawable::drawable::BasicDrawable>()
-                    .filter(|basic| !basic.icon_ui_hidden_by_shroud())
-                    .map(|basic| (id, basic.overlay_data.clone()))
-            })
-            .filter(|(_, overlay)| {
-                overlay.visible
+            .values_mut()
+            .filter(|drawable| drawable.is_visible())
+            .filter_map(|drawable| drawable.downcast_mut::<BasicDrawable>())
+            .filter(|basic| {
+                let overlay = &basic.overlay_data;
+                !basic.icon_ui_hidden_by_shroud()
+                    && overlay.visible
                     && (overlay.health_region.is_some()
                         || overlay.construct_center.is_some()
                         || overlay.caption.as_ref().is_some_and(|c| !c.is_empty()))
-            })
-            .collect();
-        counts.icon_overlays = overlays.len() as u32;
+            });
 
         let display_facts = self.scripts.display.fx().draw_facts();
+        let mut animated = Vec::new();
+        counts.icon_overlays = 0;
         if let Some(renderer) = self.ui.ui_renderer.as_mut() {
-            for (_, overlay) in &overlays {
+            for drawable in overlays {
+                counts.icon_overlays += 1;
+                let overlay = &drawable.overlay_data;
                 let Some(region) = overlay.health_region else {
                     draw_cpp_construct_percent(renderer, overlay);
                     draw_cpp_drawable_caption(renderer, overlay);
@@ -775,29 +766,27 @@ client_random: &mut self.client_random,
                     }
                 }
 
-                // Anim2D overlays are submitted after this lock (Anim2D::draw
-                // acquires the UI renderer itself).
-
-                // Group and formation text are queued once, after the icon
-                // pass, by flush_text_bearing_drawables (Drawable.cpp:3094).
                 draw_cpp_drawable_caption(renderer, overlay);
-            }
-        };
 
-        if let Some(renderer) = self.ui.ui_renderer.as_mut() {
-            let drawables = &mut self.drawables.state;
+                // Keep the second pass in drawable order without cloning captions
+                // or looking drawables up again for each animated icon.
+                if overlay.show_healing
+                    || overlay.show_disabled
+                    || overlay.show_bombed
+                    || overlay.show_enthusiastic
+                    || overlay.show_emoticon
+                {
+                    animated.push((drawable, region));
+                }
+            }
+
             let content = self.effects.owned_world_animations.drawable_icon_content(self.input.authority);
-            for (id, overlay) in &overlays {
+            for (drawable, region) in animated {
                 use crate::drawable::drawable::IconType;
-                let Some(region) = overlay.health_region else {
-                    continue;
-                };
-                let mut draw_icon = |kind, renderer: &mut crate::gui::UIRenderer, random: &mut game_engine::common::random_value::RandomState| {
-                    let Some(drawable) = drawables.drawable_map.get_mut(id)
-                        .and_then(|drawable| drawable.downcast_mut::<BasicDrawable>())
-                    else {
-                        return;
-                    };
+                let mut draw_icon = |drawable: &mut BasicDrawable,
+                                     kind,
+                                     renderer: &mut crate::gui::UIRenderer,
+                                     random: &mut game_engine::common::random_value::RandomState| {
                     if let Some(icon) = drawable.hud_icon_for_draw(
                         kind, &drawables.anim2d, content, random,
                     ) {
@@ -806,19 +795,21 @@ client_random: &mut self.client_random,
                         );
                     }
                 };
-                if overlay.show_healing {
-                    let heal = match overlay.healing_icon_type {
+                if drawable.overlay_data.show_healing {
+                    let heal = match drawable.overlay_data.healing_icon_type {
                         1 => IconType::StructureHeal,
                         2 => IconType::VehicleHeal,
                         _ => IconType::DefaultHeal,
                     };
-                    draw_icon(heal, renderer, &mut self.client_random);
+                    draw_icon(drawable, heal, renderer, &mut self.client_random);
                 }
-                draw_overlay_anim2d_icons(renderer, overlay, &mut self.client_random);
-                if overlay.show_disabled {
-                    draw_icon(IconType::Disabled, renderer, &mut self.client_random);
+                draw_overlay_anim2d_icons(renderer, &drawable.overlay_data, &mut self.client_random);
+                if drawable.overlay_data.show_disabled {
+                    draw_icon(drawable, IconType::Disabled, renderer, &mut self.client_random);
                 }
             }
+        } else {
+            counts.icon_overlays = overlays.count() as u32;
         }
     }
 
