@@ -14,7 +14,43 @@ mod destination_checks;
 mod line_and_optimize;
 mod occupancy;
 
+pub(super) const DESTINATION_BUDGET: i32 = 400;
+
+/// AIPathfind.cpp:5331–5487 checks the seed for free and tests the
+/// budget only between complete turns. A budget of 1 still visits six
+/// neighbors. Landing seeds can be off-map, so advance without wrapping.
+pub(super) fn destination_spiral(seed: GridPos, budget: i32) -> impl Iterator<Item = GridPos> {
+    let mut remaining = budget.max(1);
+    let turns = (1..).step_by(2).map_while(move |side| {
+        if remaining <= 0 {
+            return None;
+        }
+        remaining -= 4 * side + 2;
+        Some([(1, 0, side), (0, 1, side), (-1, 0, side + 1), (0, -1, side + 1)])
+    });
+    let steps = turns.flatten().flat_map(|(dx, dy, count)| {
+        std::iter::repeat_n((dx, dy), count as usize)
+    });
+    std::iter::once(seed).chain(steps.scan(seed, |cell, (dx, dy)| {
+        cell.x = cell.x.saturating_add(dx);
+        cell.y = cell.y.saturating_add(dy);
+        Some(*cell)
+    }))
+}
+
 impl PathfindingGrid {
+    /// Aircraft landing and attack positions use truncation after the
+    /// half-cell offset. Ground zone queries floor instead.
+    pub(super) fn aircraft_destination_seed(&self, mut dest: Vec3, unit_radius: f32) -> (GridPos, i32, bool) {
+        let (radius, centered) = Self::radius_and_center(unit_radius, self.grid_size);
+        if !centered {
+            let half = self.grid_size * 0.5;
+            dest.x += half;
+            dest.z += half;
+        }
+        (self.world_to_grid(dest), radius, centered)
+    }
+
     /// Clamp a grid position into the playable rectangle.
     pub fn clamp_pos(&self, pos: GridPos) -> GridPos {
         GridPos::new(

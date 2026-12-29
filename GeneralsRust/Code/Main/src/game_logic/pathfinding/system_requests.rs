@@ -1,3 +1,4 @@
+use super::grid_routing::{DESTINATION_BUDGET, destination_spiral};
 use super::movement_footprint::MovementFootprint;
 use super::*;
 
@@ -190,27 +191,14 @@ impl PathfindingSystem {
         if self.leftover_should_force_direct_path_for_off_map_start(from, dest, ground_source) {
             return dest;
         }
-        let (cell, radius, centered) = self.landing_seed(dest, unit_radius);
+        let (cell, radius, centered) = self.grid.aircraft_destination_seed(dest, unit_radius);
         let layer = self.grid.layer_for_destination(dest, ground_source);
-        let Some(adj) = self.grid.adjust_to_landing_destination_for(cell, 400, layer, radius, centered)
+        let Some(adj) = self.grid.adjust_to_landing_destination_for(cell, DESTINATION_BUDGET, layer, radius, centered)
         else {
             return dest;
         };
         let (landing_layer, _) = self.grid.path_cell_on_layer(adj, layer);
         self.grid.adjust_coord_to_cell_on_layer(adj, centered, landing_layer, ground_source)
-    }
-
-    fn landing_seed(&self, dest: Vec3, unit_radius: f32) -> (GridPos, i32, bool) {
-        let (radius, center_in_cell) =
-            PathfindingGrid::radius_and_center(unit_radius, self.grid.grid_size());
-        let mut adjust = dest;
-        if !center_in_cell {
-            let half = self.grid.grid_size() * 0.5;
-            adjust.x += half;
-            adjust.z += half;
-        }
-        let dest_cell = self.grid.world_to_grid(adjust);
-        (dest_cell, radius, center_in_cell)
     }
 
     /// Check the surface under each snapped approach, including the vertical
@@ -227,27 +215,22 @@ impl PathfindingSystem {
         if self.leftover_should_force_direct_path_for_off_map_start(from, dest, ground) {
             return Some(dest);
         }
-        let (seed, radius, centered) = self.landing_seed(dest, unit_radius);
+        let (seed, radius, centered) = self.grid.aircraft_destination_seed(dest, unit_radius);
         let terrain = match ground {
             PathfindingGround::Receiving(geometry) => Some(*geometry),
             _ => None,
         };
-        let mut site = None;
-        self.grid.landing_spiral(seed, 400, |cell| {
-            if !self.grid.is_valid_pos(cell) { return false; }
+        destination_spiral(seed, DESTINATION_BUDGET).find_map(|cell| {
+            if !self.grid.is_valid_pos(cell) { return None; }
             let point = self.grid.adjust_coord_to_cell_on_layer(
                 cell, centered, PathfindLayerEnum::Ground, ground,
             );
             let support = self.grid.support_below(terrain, point.with_y(from.y), point.y, true);
             let layer = PathfindLayerEnum::from_u32(u32::from(support.layer));
             let point = point.with_y(support.height);
-            if self.grid.check_for_landing(cell, layer, radius, centered, Some(owner)) && accepts(point) {
-                site = Some(point);
-                return true;
-            }
-            false
-        });
-        site
+            (self.grid.check_for_landing(cell, layer, radius, centered, Some(owner)) && accepts(point))
+                .then_some(point)
+        })
     }
 
     /// C++ `Weapon::computeApproachTarget` aircraft branch + leftover
@@ -281,12 +264,8 @@ impl PathfindingSystem {
         let claimed = self.grid.aircraft_goal_claims(objects, seeker);
 
         let mut out = dest;
-        if self.grid.adjust_target_destination(
-            &mut out, unit_radius, seeker, &claimed, ground_source, in_range,
-        ) {
-            return out;
-        }
-        dest
+        self.grid.adjust_target_destination(&mut out, unit_radius, &claimed, ground_source, in_range);
+        out
     }
 
     /// Resolve the aircraft's footprint. The landing search reads cell

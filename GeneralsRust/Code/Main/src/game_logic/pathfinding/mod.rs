@@ -324,14 +324,6 @@ impl LineReceiver<'_> {
     }
 }
 
-/// Receiver-specific state for one synchronous possible-destination query.
-#[derive(Clone, Copy)]
-struct PossibleDestinationReceiver<'a> {
-    source_layer: PathfindLayerEnum,
-    mover: &'a Object,
-    objects: HostObjectRead<'a>,
-}
-
 /// C++ `LAYER_WALL = LAYER_LAST = 15` (GameType.h:167).
 const LAYER_WALL_ID: u8 = 15;
 /// C++ `MAX_WALL_PIECES` (AIPathfind.h:181).

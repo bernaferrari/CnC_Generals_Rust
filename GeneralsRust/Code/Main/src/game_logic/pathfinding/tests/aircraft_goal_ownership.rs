@@ -229,6 +229,37 @@ fn aircraft_attack_query_uses_current_goals_instead_of_old_occupancy() {
 }
 
 #[test]
+fn aircraft_search_includes_the_last_turn_and_stops_before_the_next_one() {
+    let grid = PathfindingGrid::new(500.0, 500.0, 10.0);
+    let dest = Vec3::new(205.0, 50.0, 205.0);
+    let ground = PathfindingGround::Flat(3.0);
+    let mut out = dest;
+    // Turns 1, 3, ... 19 consume 420 steps. The 400-cell check happens
+    // after the final southward leg, ten cells west and south of the seed.
+    let last = Vec3::new(105.0, 3.0, 105.0);
+    assert!(grid.adjust_target_destination(&mut out, 2.0, &HashSet::new(), &ground, |p| p == last));
+    assert_eq!(out, last);
+    let mut out = dest;
+    let next = Vec3::new(115.0, 3.0, 105.0);
+    assert!(!grid.adjust_target_destination(&mut out, 2.0, &HashSet::new(), &ground, |p| p == next));
+    assert_eq!(out, dest);
+}
+
+#[test]
+fn landing_finishes_each_turn_before_testing_the_search_budget() {
+    let mut grid = PathfindingGrid::new(120.0, 120.0, 10.0);
+    let seed = GridPos::new(5, 5);
+    let layer = PathfindLayerEnum::Ground;
+    for (x, y) in [(5, 5), (6, 5), (6, 6), (5, 6), (4, 6), (4, 5), (4, 4)] {
+        let expected = GridPos::new(x, y);
+        assert_eq!(grid.adjust_to_landing_destination(seed, 1, layer), Some(expected));
+        grid.set_cell_type(expected, PathfindCellType::Obstacle);
+    }
+    assert_eq!(grid.adjust_to_landing_destination(seed, 6, layer), None);
+    assert_eq!(grid.adjust_to_landing_destination(seed, 7, layer), Some(GridPos::new(5, 4)));
+}
+
+#[test]
 fn aircraft_attack_spiral_preserves_original_candidate_order_and_failure() {
     let mut grid = PathfindingGrid::new(200.0, 200.0, 10.0);
     let dest = Vec3::new(75.0, 40.0, 75.0);
@@ -236,7 +267,7 @@ fn aircraft_attack_spiral_preserves_original_candidate_order_and_failure() {
     grid.set_cell_type(GridPos::new(8, 7), PathfindCellType::Water);
     let mut out = dest;
     assert!(grid.adjust_target_destination(
-        &mut out, 2.0, 1, &claims, &PathfindingGround::Flat(0.0), |_| true,
+        &mut out, 2.0, &claims, &PathfindingGround::Flat(0.0), |_| true,
     ));
     assert_eq!(
         out,
@@ -245,7 +276,7 @@ fn aircraft_attack_spiral_preserves_original_candidate_order_and_failure() {
     );
     let mut impossible = dest;
     assert!(!grid.adjust_target_destination(
-        &mut impossible, 2.0, 1, &claims, &PathfindingGround::Flat(0.0), |_| false,
+        &mut impossible, 2.0, &claims, &PathfindingGround::Flat(0.0), |_| false,
     ));
     assert_eq!(
         impossible, dest,
@@ -254,7 +285,7 @@ fn aircraft_attack_spiral_preserves_original_candidate_order_and_failure() {
     let mut off_map = Vec3::new(205.0, 40.0, 75.0);
     let before = off_map;
     assert!(!grid.adjust_target_destination(
-        &mut off_map, 8.0, 1, &HashSet::new(), &PathfindingGround::Flat(0.0), |_| true,
+        &mut off_map, 8.0, &HashSet::new(), &PathfindingGround::Flat(0.0), |_| true,
     ));
     assert_eq!(off_map, before);
 }

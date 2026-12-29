@@ -131,102 +131,9 @@ impl PathfindingGrid {
         radius: i32,
         center_in_cell: bool,
     ) -> Option<GridPos> {
-        self.landing_spiral(dest, max_cells, |cell| {
+        destination_spiral(dest, max_cells).find(|&cell| {
             self.check_for_landing(cell, layer, radius, center_in_cell, None)
         })
-    }
-
-    pub(in super::super) fn landing_spiral(
-        &self,
-        dest: GridPos,
-        max_cells: i32,
-        mut accepts: impl FnMut(GridPos) -> bool,
-    ) -> Option<GridPos> {
-        if accepts(dest) {
-            return Some(dest);
-        }
-        let mut i = dest.x;
-        let mut j = dest.y;
-        let mut delta = 1;
-        let mut limit = max_cells.max(1);
-        while limit > 0 {
-            for _ in 0..delta {
-                i = i.saturating_add(1);
-                limit -= 1;
-                let c = GridPos::new(i, j);
-                if accepts(c) {
-                    return Some(c);
-                }
-            }
-            for _ in 0..delta {
-                j = j.saturating_add(1);
-                limit -= 1;
-                let c = GridPos::new(i, j);
-                if accepts(c) {
-                    return Some(c);
-                }
-            }
-            delta += 1;
-            for _ in 0..delta {
-                i = i.saturating_sub(1);
-                limit -= 1;
-                let c = GridPos::new(i, j);
-                if accepts(c) {
-                    return Some(c);
-                }
-            }
-            for _ in 0..delta {
-                j = j.saturating_sub(1);
-                limit -= 1;
-                let c = GridPos::new(i, j);
-                if accepts(c) {
-                    return Some(c);
-                }
-            }
-            delta += 1;
-        }
-        None
-    }
-
-    /// C++ `Pathfinder::checkForTarget` (AIPathfind.cpp:5409-5421).
-    /// Aircraft `checkDestination` only refuses another unit's goalAircraft.
-    pub fn check_for_target(
-        &self,
-        cell_x: i32,
-        cell_y: i32,
-        radius: i32,
-        center_in_cell: bool,
-        _seeker_id: u32,
-        claimed: &HashSet<GridPos>,
-        ground_source: &PathfindingGround<'_>,
-        in_range: impl Fn(Vec3) -> bool,
-        dest: &mut Vec3,
-    ) -> bool {
-        let cell = GridPos::new(cell_x, cell_y);
-        if !self.is_valid_pos(cell) {
-            return false;
-        }
-        let mut num_above = radius;
-        if center_in_cell {
-            num_above += 1;
-        }
-        for i in (cell.x - radius)..(cell.x + num_above) {
-            for j in (cell.y - radius)..(cell.y + num_above) {
-                let p = GridPos::new(i, j);
-                if !self.is_valid_pos(p) {
-                    return false;
-                }
-                if claimed.contains(&p) {
-                    return false;
-                }
-            }
-        }
-        let adjust = self.adjust_coord_to_ground_cell(cell, center_in_cell, ground_source);
-        if !in_range(adjust) {
-            return false;
-        }
-        *dest = adjust;
-        true
     }
 
     /// C++ `Pathfinder::adjustTargetDestination` (AIPathfind.cpp:5428-5487).
@@ -234,113 +141,36 @@ impl PathfindingGrid {
         &self,
         dest: &mut Vec3,
         unit_radius: f32,
-        seeker_id: u32,
         claimed: &HashSet<GridPos>,
         ground_source: &PathfindingGround<'_>,
         in_range: impl Fn(Vec3) -> bool,
     ) -> bool {
-        let (radius, center_in_cell) = Self::radius_and_center(unit_radius, self.grid_size);
-        let mut adjust_dest = *dest;
-        if !center_in_cell {
-            let half = self.grid_size * 0.5;
-            adjust_dest.x += half;
-            adjust_dest.z += half;
-        }
-        let cell = self.world_to_grid(adjust_dest);
-        if !self.is_valid_pos(cell) {
+        let (seed, radius, centered) = self.aircraft_destination_seed(*dest, unit_radius);
+        if !self.is_valid_pos(seed) {
             return false;
         }
-        if self.check_for_target(
-            cell.x,
-            cell.y,
-            radius,
-            center_in_cell,
-            seeker_id,
-            claimed,
-            ground_source,
-            &in_range,
-            dest,
-        ) {
-            return true;
-        }
-        const MAX_CELLS_TO_TRY: i32 = 400;
-        let mut limit = MAX_CELLS_TO_TRY;
-        let mut i = cell.x;
-        let mut j = cell.y;
-        let mut delta = 1;
-        while limit > 0 {
-            for _ in 0..delta {
-                i += 1;
-                limit -= 1;
-                if self.check_for_target(
-                    i,
-                    j,
-                    radius,
-                    center_in_cell,
-                    seeker_id,
-                    claimed,
-                    ground_source,
-                    &in_range,
-                    dest,
-                ) {
-                    return true;
+        // checkForTarget checks only aircraft goal claims, then attack
+        // range. Leave the original point untouched on failure.
+        let above = radius + i32::from(centered);
+        destination_spiral(seed, DESTINATION_BUDGET).any(|cell| {
+            if !self.is_valid_pos(cell) {
+                return false;
+            }
+            for x in cell.x - radius..cell.x + above {
+                for y in cell.y - radius..cell.y + above {
+                    let point = GridPos::new(x, y);
+                    if !self.is_valid_pos(point) || claimed.contains(&point) {
+                        return false;
+                    }
                 }
             }
-            for _ in 0..delta {
-                j += 1;
-                limit -= 1;
-                if self.check_for_target(
-                    i,
-                    j,
-                    radius,
-                    center_in_cell,
-                    seeker_id,
-                    claimed,
-                    ground_source,
-                    &in_range,
-                    dest,
-                ) {
-                    return true;
-                }
+            let point = self.adjust_coord_to_ground_cell(cell, centered, ground_source);
+            if !in_range(point) {
+                return false;
             }
-            delta += 1;
-            for _ in 0..delta {
-                i -= 1;
-                limit -= 1;
-                if self.check_for_target(
-                    i,
-                    j,
-                    radius,
-                    center_in_cell,
-                    seeker_id,
-                    claimed,
-                    ground_source,
-                    &in_range,
-                    dest,
-                ) {
-                    return true;
-                }
-            }
-            for _ in 0..delta {
-                j -= 1;
-                limit -= 1;
-                if self.check_for_target(
-                    i,
-                    j,
-                    radius,
-                    center_in_cell,
-                    seeker_id,
-                    claimed,
-                    ground_source,
-                    &in_range,
-                    dest,
-                ) {
-                    return true;
-                }
-            }
-            delta += 1;
-        }
-        false
+            *dest = point;
+            true
+        })
     }
 
     /// C++ checkDestination for the receiving object. Unlike
