@@ -81,7 +81,6 @@ struct StartupWorker {
 
 struct StartupCatalogs {
     objects: crate::assets::ReceivingObjectContent,
-    compatibility_view: game_engine::common::thing::thing_factory::ThingFactory,
     ai: game_engine::common::ini::AIData,
     command_map_sources: Vec<String>,
     ini_crc: u32,
@@ -212,15 +211,16 @@ impl StartupWorker {
                     .run(|| parse_startup_command_map(&lang_path, &read))
             });
 
+            self.progress(0.16, "Loading object templates");
             let timer = BootStageTimer::start("worker.object_admission");
             let mut objects = objects.admit_with_catalogs(sciences, Arc::new(actions))?;
             let total_loaded = objects.module_content().admitted_templates().count();
-            let compatibility_view = objects.module_content().compatibility_template_view();
             info!(
                 "Bootstrapped {total_loaded} receiving object templates from ordered archive sources"
             );
             timer.finish();
 
+            self.progress(0.17, "Checking startup definitions");
             let timer = BootStageTimer::start("worker.ini_crc");
             let ini_crc = crc()?;
             super::ini_crc_boot::publish_ini_crc(ini_crc);
@@ -230,24 +230,11 @@ impl StartupWorker {
             let timer = BootStageTimer::start("worker.command_catalog_commit");
             objects.admit_action_catalog(commands()?);
             timer.finish();
-            let timer = BootStageTimer::start("worker.control_bar_bridge_refresh");
-            if let Err(err) = gamelogic::control_bar::refresh_control_bar_bridge_for_world(
-                &self.services.world,
-                Some(rules.upgrade_definitions()),
-            ) {
-                warn!(
-                    "Failed to refresh parsed ControlBar bridge; production catalog unavailable: {}",
-                    err
-                );
-            }
-
-            timer.finish();
             let timer = BootStageTimer::start("worker.command_map_parse");
             let command_map_sources = command_map()?;
             timer.finish();
             Ok(StartupCatalogs {
                 objects,
-                compatibility_view,
                 ai,
                 command_map_sources,
                 ini_crc,
@@ -313,6 +300,10 @@ impl StartupWorker {
             .rank = startup_ranks;
         game_logic.bind_application_assets(Arc::clone(&self.assets));
         simulation_rules.admit_locomotors_before_objects(&mut game_logic)?;
+        let compatibility_view = catalogs
+            .objects
+            .module_content()
+            .compatibility_template_view();
         game_logic.admit_startup_content(crate::assets::ReceivingStartupContent::from_admitted(
             catalogs.objects,
             weapons,
@@ -321,7 +312,23 @@ impl StartupWorker {
         // an accepted detached view. Native plans move with their exact owner.
         *game_engine::common::thing::thing_factory::get_thing_factory()
             .map_err(|_| "Thing factory compatibility publication lock poisoned".to_owned())? =
-            Some(catalogs.compatibility_view);
+            Some(compatibility_view);
+        // CommandButton resolves object references through TheThingFactory.
+        // Before admission that lookup would parse the retail objects again
+        // and could bind buttons to a different set of template handles.
+        self.progress(0.20, "Binding command buttons to object templates");
+        let timer = BootStageTimer::start("worker.control_bar_bridge_refresh");
+        if let Err(err) = gamelogic::control_bar::refresh_control_bar_bridge_for_world(
+            world,
+            Some(simulation_rules.upgrade_definitions()),
+        ) {
+            warn!(
+                "Failed to refresh parsed ControlBar bridge; production catalog unavailable: {}",
+                err
+            );
+        }
+
+        timer.finish();
         game_logic.admit_terrain_definitions(terrain)?;
         game_logic.admit_armor_definitions(armor);
         recorder_inputs.seed = game_logic.timing.logic_base_seed;
