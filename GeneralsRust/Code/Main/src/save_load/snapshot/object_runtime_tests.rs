@@ -122,7 +122,7 @@ fn malformed_turret_state_rejects_before_replacing_receiving_objects() {
             saved.id = ObjectId(0);
             "roster key"
         } else {
-            saved.lifecycle.runtime.turret_angle_deg = f32::NAN;
+            saved.lifecycle.runtime.turret.turret_angle_deg = f32::NAN;
             "non-finite runtime scalar"
         };
         let error = builder
@@ -254,6 +254,7 @@ fn malformed_object_payload_preserves_receiving_script_flags_and_clocks() {
         .unwrap()
         .lifecycle
         .runtime
+        .controls
         .vision_range = f32::NAN;
     assert!(restore_test_record(&record, &mut receiving).is_err());
     let object = receiving.host_object(id).unwrap();
@@ -704,24 +705,50 @@ fn owned_runtime_round_trips_health_box_last_fire_recruit_ignore() {
 
 #[test]
 fn direct_object_runtime_preserves_exact_float_bits() {
-    let object = ObjectRuntimeSnapshot {
-        loose: None,
-        vision_range: -0.0,
-        close_enough_dist: Some(f32::MIN_POSITIVE),
-        health_box_offset: [1.0e-42, -0.0, 2.5],
-        nationalism: true,
-        selectable: true,
-        ..Default::default()
-    };
+    let mut object = ObjectRuntimeSnapshot::default();
+    object.controls.vision_range = -0.0;
+    object.locomotor.close_enough_dist = Some(f32::MIN_POSITIVE);
+    object.combat.health_box_offset = [1.0e-42, -0.0, 2.5];
+    object.nationalism = true;
+    object.selectable = true;
     let bytes = generals_save::codec::encode(&object).unwrap();
     let decoded: ObjectRuntimeSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     decoded.validate().unwrap();
-    assert_eq!(decoded.vision_range.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(decoded.controls.vision_range.to_bits(), (-0.0f32).to_bits());
     assert_eq!(
-        decoded.close_enough_dist.unwrap().to_bits(),
+        decoded.locomotor.close_enough_dist.unwrap().to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
-    assert_eq!(decoded.health_box_offset[0].to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(decoded.combat.health_box_offset[0].to_bits(), 1.0e-42f32.to_bits());
+}
+
+#[test]
+fn runtime_components_preserve_flat_keys_and_ordered_motion_tail() {
+    let mut legacy = serde_json::to_value(ObjectRuntimeSnapshot::default()).unwrap();
+    let fields = legacy.as_object_mut().unwrap();
+    assert_eq!(fields.len(), 79);
+    fields.remove("loose");
+    legacy["turret_target_id"] = 531.into();
+    legacy["turret_substate"] = 2.into();
+    legacy["maintain_pos"] = serde_json::json!([31.5, 2.0, 0.25]);
+    legacy["wander_angle_offset"] = 1.25.into();
+    legacy["wander_offset_increment"] = 0.125.into();
+    legacy["cur_locomotor_name"] = "Scout".into();
+    legacy["valid_locomotor_surfaces"] = 5.into();
+    legacy["downhill_only"] = true.into();
+
+    let record: ObjectRuntimeSnapshot = serde_json::from_value(legacy).unwrap();
+    assert_eq!(record.turret.turret_target_id, Some(ObjectId(531)));
+    assert!(record.loose.is_none());
+    let bytes = generals_save::codec::encode(&record).unwrap();
+    let tail = generals_save::codec::encode(&(
+        Some([31.5f32, 2.0, 0.25]), 1.25f32, 0.125f32, Some("Scout"), 5u32, true,
+    )).unwrap();
+    assert!(bytes.ends_with(&tail));
+
+    let named = generals_save::named::encode(&record).unwrap();
+    let restored: ObjectRuntimeSnapshot = generals_save::named::decode_exact(&named).unwrap();
+    assert_eq!(generals_save::codec::encode(&restored).unwrap(), bytes);
 }
 
 #[test]
@@ -808,12 +835,12 @@ fn motion_overflow_rejects_before_replacing_the_receiving_world() {
         |saved| {
             let mut body = generals_sim::body::loose::Loose::new(Vec3::ONE);
             body.spin.x = f32::MAX;
-            saved.lifecycle.runtime.loose = Some(body);
+            saved.lifecycle.runtime.loose = Some(Box::new(body));
         },
         |saved| {
             let mut body = generals_sim::body::loose::Loose::new(Vec3::ONE);
             body.half.z = f32::MAX;
-            saved.lifecycle.runtime.loose = Some(body);
+            saved.lifecycle.runtime.loose = Some(Box::new(body));
         },
     ];
     for corrupt in corruptions {
