@@ -49,121 +49,6 @@ impl MovementFootprint {
             }
             return check;
         }
-        // Fast unrolled ground path for 2x2 (radius=1, center=false) and 3x3
-        // (radius=1, center=true) vehicles using row bitwise OR to skip empty rows
-        // with one branch.
-        if self.radius == 1 && !layer.is_elevated() {
-            let x0 = position.x - 1;
-            let y0 = position.y - 1;
-            let span = if self.center_in_cell { 3 } else { 2 };
-            if x0 < 0 || y0 < 0 || x0 + span > grid.width || y0 + span > grid.height {
-                check.movement_invalid = true;
-                return check;
-            }
-            let width = grid.width as usize;
-            let occ_pos = grid.occ_pos_unit.as_slice();
-            let occ_goal = grid.occ_goal_unit.as_slice();
-            let mut row = y0 as usize * width + x0 as usize;
-            if span == 3 {
-                for _ in 0..3 {
-                    let a = occ_pos[row];
-                    let b = occ_pos[row + 1];
-                    let c = occ_pos[row + 2];
-                    if (a | b | c) != 0 {
-                        if a != 0 && self.check_occupant(grid, a, occ_goal[row], &mut check) {
-                            return check;
-                        }
-                        if b != 0 && self.check_occupant(grid, b, occ_goal[row + 1], &mut check) {
-                            return check;
-                        }
-                        if c != 0 && self.check_occupant(grid, c, occ_goal[row + 2], &mut check) {
-                            return check;
-                        }
-                    }
-                    row += width;
-                }
-            } else {
-                for _ in 0..2 {
-                    let a = occ_pos[row];
-                    let b = occ_pos[row + 1];
-                    if (a | b) != 0 {
-                        if a != 0 && self.check_occupant(grid, a, occ_goal[row], &mut check) {
-                            return check;
-                        }
-                        if b != 0 && self.check_occupant(grid, b, occ_goal[row + 1], &mut check) {
-                            return check;
-                        }
-                    }
-                    row += width;
-                }
-            }
-            return check;
-        }
-        // Fast unrolled ground path for 4x4 (radius=2, center=false) and 5x5
-        // (radius=2, center=true) large vehicles (dozers, heavy tanks, trucks).
-        if self.radius == 2 && !layer.is_elevated() {
-            let x0 = position.x - 2;
-            let y0 = position.y - 2;
-            let span = if self.center_in_cell { 5 } else { 4 };
-            if x0 < 0 || y0 < 0 || x0 + span > grid.width || y0 + span > grid.height {
-                check.movement_invalid = true;
-                return check;
-            }
-            let width = grid.width as usize;
-            let occ_pos = grid.occ_pos_unit.as_slice();
-            let occ_goal = grid.occ_goal_unit.as_slice();
-            let mut row = y0 as usize * width + x0 as usize;
-            if span == 4 {
-                for _ in 0..4 {
-                    let a = occ_pos[row];
-                    let b = occ_pos[row + 1];
-                    let c = occ_pos[row + 2];
-                    let d = occ_pos[row + 3];
-                    if (a | b | c | d) != 0 {
-                        if a != 0 && self.check_occupant(grid, a, occ_goal[row], &mut check) {
-                            return check;
-                        }
-                        if b != 0 && self.check_occupant(grid, b, occ_goal[row + 1], &mut check) {
-                            return check;
-                        }
-                        if c != 0 && self.check_occupant(grid, c, occ_goal[row + 2], &mut check) {
-                            return check;
-                        }
-                        if d != 0 && self.check_occupant(grid, d, occ_goal[row + 3], &mut check) {
-                            return check;
-                        }
-                    }
-                    row += width;
-                }
-            } else {
-                for _ in 0..5 {
-                    let a = occ_pos[row];
-                    let b = occ_pos[row + 1];
-                    let c = occ_pos[row + 2];
-                    let d = occ_pos[row + 3];
-                    let e = occ_pos[row + 4];
-                    if (a | b | c | d | e) != 0 {
-                        if a != 0 && self.check_occupant(grid, a, occ_goal[row], &mut check) {
-                            return check;
-                        }
-                        if b != 0 && self.check_occupant(grid, b, occ_goal[row + 1], &mut check) {
-                            return check;
-                        }
-                        if c != 0 && self.check_occupant(grid, c, occ_goal[row + 2], &mut check) {
-                            return check;
-                        }
-                        if d != 0 && self.check_occupant(grid, d, occ_goal[row + 3], &mut check) {
-                            return check;
-                        }
-                        if e != 0 && self.check_occupant(grid, e, occ_goal[row + 4], &mut check) {
-                            return check;
-                        }
-                    }
-                    row += width;
-                }
-            }
-            return check;
-        }
         let above = self.radius + i32::from(self.center_in_cell);
         let xs = position.x - self.radius..position.x + above;
         let ys = position.y - self.radius..position.y + above;
@@ -189,28 +74,61 @@ impl MovementFootprint {
                 }
             }
         } else {
-            // Ground stamps are row-major. Scan contiguous IDs, and read
-            // the goal and live facts only for occupied cells.
-            let width = grid.width as usize;
-            for y in ys {
-                let row = y as usize * width;
-                let start = row + xs.start as usize;
-                let end = row + xs.end as usize;
-                for (offset, &position) in grid.occ_pos_unit[start..end].iter().enumerate() {
-                    if position != 0
-                        && self.check_occupant(
+            // The common 2..=5 footprints keep a compile-time row width
+            // so an empty row costs one reduction and one branch.
+            let start = ys.start as usize * grid.width as usize + xs.start as usize;
+            match xs.len() {
+                2 => self.check_square::<2>(grid, start, &mut check),
+                3 => self.check_square::<3>(grid, start, &mut check),
+                4 => self.check_square::<4>(grid, start, &mut check),
+                5 => self.check_square::<5>(grid, start, &mut check),
+                _ => {
+                    for row in (start..).step_by(grid.width as usize).take(ys.len()) {
+                        if self.check_row(
                             grid,
-                            position,
-                            grid.occ_goal_unit[start + offset],
+                            row,
+                            &grid.occ_pos_unit[row..row + xs.len()],
                             &mut check,
-                        )
-                    {
-                        return check;
+                        ) {
+                            break;
+                        }
                     }
                 }
             }
         }
         check
+    }
+
+    #[inline]
+    fn check_square<const N: usize>(
+        &self,
+        grid: &PathfindingGrid,
+        mut row: usize,
+        check: &mut MovementCheck,
+    ) {
+        for _ in 0..N {
+            let positions = &grid.occ_pos_unit[row..row + N];
+            if positions.iter().fold(0, |ids, &id| ids | id) != 0
+                && self.check_row(grid, row, positions, check)
+            {
+                break;
+            }
+            row += grid.width as usize;
+        }
+    }
+
+    #[inline]
+    fn check_row(
+        &self,
+        grid: &PathfindingGrid,
+        row: usize,
+        positions: &[u32],
+        check: &mut MovementCheck,
+    ) -> bool {
+        positions.iter().enumerate().any(|(offset, &position)| {
+            position != 0
+                && self.check_occupant(grid, position, grid.occ_goal_unit[row + offset], check)
+        })
     }
 
     /// Returns true when C++ `checkForMovement` returns false immediately

@@ -20,9 +20,6 @@ const FRESH: u64 = 150;
 /// their searches push each other out and start over for every unit.
 const KEPT: usize = 32;
 const FAR: u32 = u32::MAX;
-const STEPS: [(i32, i32); 8] = [
-    (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1),
-];
 
 /// What makes two travellers see the same ground.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +47,7 @@ impl Traveller {
     fn fits(self, grid: &PathfindingGrid, at: GridPos) -> bool {
         self.passes(grid, at)
             && (!self.wide(grid)
-                || STEPS
+                || NEIGHBOR_STEPS
                     .iter()
                     .all(|&(dx, dy)| self.passes(grid, GridPos::new(at.x + dx, at.y + dy))))
     }
@@ -64,7 +61,7 @@ impl Traveller {
         if let Some(&inside) = grid.parked.get(&at) {
             toll += match (inside, self.foot) { (true, true) => 15, (true, false) => 30, (false, true) => 4, (false, false) => 8 };
         }
-        if STEPS[..4].iter().any(|&(x, y)| !self.passes(grid, GridPos::new(at.x + x, at.y + y))) {
+        if NEIGHBOR_STEPS[..4].iter().any(|&(x, y)| !self.passes(grid, GridPos::new(at.x + x, at.y + y))) {
             toll += 5;
         }
         toll
@@ -166,7 +163,7 @@ impl Shared {
             looked += 1;
             let at = GridPos::new(cell as i32 % grid.width, cell as i32 / grid.width);
             let toll = self.by.toll(grid, at);
-            for (n, &(dx, dy)) in STEPS.iter().enumerate() {
+            for (n, &(dx, dy)) in NEIGHBOR_STEPS.iter().enumerate() {
                 let from = GridPos::new(at.x + dx, at.y + dy);
                 if !self.admits(grid, from) {
                     continue;
@@ -212,7 +209,7 @@ impl Shared {
             if at == self.centre || !self.settled[i] {
                 return None;
             }
-            let (dx, dy) = STEPS[self.toward[i] as usize];
+            let (dx, dy) = NEIGHBOR_STEPS[self.toward[i] as usize];
             at = GridPos::new(at.x - dx, at.y - dy);
             cells.push(at);
         }

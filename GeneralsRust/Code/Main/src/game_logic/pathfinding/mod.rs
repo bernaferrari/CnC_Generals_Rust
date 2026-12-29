@@ -28,6 +28,12 @@ impl std::fmt::Debug for HostCrateAStar {
 
 pub use generals_sim::pathfinding::{PathRequest as PendingHostPath, QueuedPath as QueuedHostPath};
 
+/// Orthogonal cells first, then diagonals. Queue ties, squeeze checks,
+/// and the direction indices stored by crowd routing depend on this order.
+const NEIGHBOR_STEPS: [(i32, i32); 8] = [
+    (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1),
+];
+
 /// Grid-based pathfinding node
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GridPos {

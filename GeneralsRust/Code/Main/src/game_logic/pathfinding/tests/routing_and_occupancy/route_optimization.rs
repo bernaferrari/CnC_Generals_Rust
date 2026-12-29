@@ -551,3 +551,41 @@ fn internal_astar_routes_infantry_and_vehicle_through_single_cell_opening() {
         "vehicle route should reach beyond wall x=8: {vehicle_end:?}"
     );
 }
+
+#[test]
+fn ground_footprints_include_the_last_row_and_column_and_exclude_adjacent_cells() {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+
+    let mut template = ThingTemplate::new("FootprintVehicle");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.0);
+    template.set_authored_ai_update_interface(Some(false));
+    sphere(&mut template, 2.0);
+    let mover = Object::new(template.clone(), ObjectId(1), Team::USA);
+    let mut blocker = Object::new(template, ObjectId(2), Team::USA);
+    blocker.set_position(Vec3::new(85.0, 0.0, 85.0));
+    let mut finder = PathfindingSystem::new(180.0, 180.0);
+    stamp_position(&mut finder.grid, &blocker);
+    let objects = registered_path_fixture([(mover.id, mover), (blocker.id, blocker)]);
+    finder.bind_seeker_from_mover(objects.read(), Some(ObjectId(1)));
+
+    for width in 1..=6 {
+        let footprint = movement_footprint::MovementFootprint {
+            mover: ObjectId(1),
+            start: GridPos::new(4, 4),
+            radius: width / 2,
+            center_in_cell: width % 2 == 1,
+            is_infantry: false,
+        };
+        for left in 8 - width..=9 {
+            for top in 8 - width..=9 {
+                let center = GridPos::new(left + width / 2, top + width / 2);
+                let blocked = (left..left + width).contains(&8) && (top..top + width).contains(&8);
+                assert_eq!(
+                    footprint.cost(&finder.grid, center, PathfindLayerEnum::Ground).is_none(),
+                    blocked,
+                    "width {width} at {center:?}",
+                );
+            }
+        }
+    }
+}
