@@ -21,10 +21,6 @@ mod partition_grid;
 mod world_bridges;
 #[path = "world_save/world_load.rs"]
 mod world_load;
-#[path = "world_save/world_paths.rs"]
-mod world_paths;
-#[path = "world_save/follow_path.rs"]
-mod follow_path;
 #[path = "world_save/world_players.rs"]
 mod world_players;
 #[path = "world_save/campaign_initial_build.rs"]
@@ -82,8 +78,6 @@ mod prepared_side_owner_tests;
 #[path = "world_save/non_skirmish_cash_tests.rs"]
 mod non_skirmish_cash_tests;
 
-#[path = "world_save/attack_path_requests.rs"]
-mod attack_path_requests;
 
 #[cfg(test)]
 #[path = "world_save/partition_grid_owner_tests.rs"]

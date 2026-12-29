@@ -14,74 +14,8 @@ mod replay_observer_color_tests;
 
 use crate::{read_or_recover, write_or_recover};
 
-// Host weather, replay, terrain, and bridge subsystem state.
+// Map object admission, replay, terrain, and bridge subsystem state.
 impl GameLogic {
-    pub fn weather_state(&self) -> &RuntimeWeatherState {
-        &self.battle.environment.weather_state
-    }
-
-    /// The sky above this world right now: the forecast for its seed and
-    /// land, unless a map or script asked for something else.
-    pub fn sky(&self) -> generals_sim::sky::Sky {
-        self.sky_at(self.timing.frame)
-    }
-
-    pub(in crate::game_logic) fn sky_at(&self, frame: u32) -> generals_sim::sky::Sky {
-        use generals_sim::sky::{Land, Sky};
-        if !self.rules.motion_rules.enhanced() { return Sky::default(); }
-        let seed = self.timing.logic_base_seed;
-        let sky = match &self.battle.environment.ground_surface {
-            Some(ground) if !self.isInShellGame() => {
-                Sky::at(frame, seed, Land { aridity: ground.aridity, snowy: self.battle.environment.weather_state.is_snowy() })
-            }
-            _ => Sky::default(),
-        };
-        let asked = &self.battle.environment.weather_state;
-        sky.authored(&asked.current_weather, asked.intensity)
-    }
-
-    /// Scripted/authored weather write. Normalization (trim/empty fallback,
-    /// intensity clamp, timer floors) is owned by `generals_sim::weather`.
-    pub fn set_weather_state(
-        &mut self,
-        current_weather: impl Into<String>,
-        intensity: f32,
-        duration_remaining: f32,
-        next_change_time: f32,
-    ) {
-        self.battle.environment.weather_state.set_weather(
-            current_weather,
-            intensity,
-            duration_remaining,
-            next_change_time,
-        );
-    }
-
-    /// C++ `WorldHeightMap::ParseWorldDictDataChunk` writes `m_weather` when
-    /// WorldInfo carries `TheKey_weather` (`WEATHER_NORMAL=0` / `WEATHER_SNOWY=1`).
-    pub fn apply_world_info_weather(&mut self, weather: Option<i32>) {
-        self.battle.environment.weather_state.apply_world_info_weather(weather);
-    }
-
-    pub(in super::super) fn apply_spawned_object_weather(
-        &mut self,
-        id: ObjectId,
-        object_weather: i32,
-    ) {
-        let follow = self.lighting_rules().force_models_to_follow_weather;
-        let world_is_snow = follow && self.battle.environment.weather_state.is_snowy();
-        let snow = super::script_loader::resolve_object_weather_snow(object_weather, world_is_snow);
-        let snow_b = crate::game_logic::host_enum_table_residual::snow_model_bit();
-        if let Some(created) = self.objects.get_mut(&id) {
-            created.display.appearance.object_weather = object_weather;
-            if snow {
-                created.model_condition_bits |= 1u128 << snow_b;
-            } else {
-                created.model_condition_bits &= !(1u128 << snow_b);
-            }
-        }
-    }
-
     /// C++ `W3DTerrainVisual::load` (`W3DTerrainVisual.cpp:671-678`): map
     /// objects whose Dict has `scorchType` are `MO_SCORCH` and stamp
     /// `TheTerrainRenderObject->addScorch(loc, objectRadius, scorchType)`.
@@ -296,45 +230,6 @@ impl GameLogic {
         }
 
         self.apply_map_drawable_ambient(id, properties, effects)
-    }
-
-    /// Authored presentation intent; an explicit Client loan delivers physical snow.
-    pub fn set_weather_visible(&mut self, visible: bool) {
-        self.battle.environment.weather_state.set_visible(visible);
-    }
-
-    pub fn queue_pending_special_ability(
-        &mut self,
-        object_id: ObjectId,
-        ability: PendingSpecialAbility,
-    ) {
-        self.queue_pending_special_ability_with_effects(object_id, ability, &mut Default::default())
-    }
-
-    pub(crate) fn queue_pending_special_ability_with_effects(
-        &mut self,
-        object_id: ObjectId,
-        ability: PendingSpecialAbility,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        if Self::special_ability_exclusive_pending(ability) {
-            self.abort_special_ability_on_new_order_with_effects(object_id, effects);
-        }
-        self.special_ops.tactical_powers.pending_special_abilities.insert(object_id, ability);
-    }
-
-    /// Live pending special-ability command (C++ SpecialAbilityUpdate target).
-    pub fn pending_special_ability(&self, object_id: ObjectId) -> Option<PendingSpecialAbility> {
-        self.special_ops.tactical_powers.pending_special_abilities.get(&object_id).copied()
-    }
-
-    /// Load-time pending ability insert. Does not abort an already-restored leftover channel.
-    pub fn restore_pending_special_ability(
-        &mut self,
-        object_id: ObjectId,
-        ability: PendingSpecialAbility,
-    ) {
-        self.special_ops.tactical_powers.pending_special_abilities.insert(object_id, ability);
     }
 
     /// C++ GameLogic.cpp:1436-1459 always adds a ReplayObserver side/team.

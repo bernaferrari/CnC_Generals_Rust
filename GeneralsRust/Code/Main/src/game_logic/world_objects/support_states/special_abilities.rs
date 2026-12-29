@@ -19,6 +19,8 @@ pub(super) enum SpecialAbilityTick {
 
 use generals_sim::combat::laser_beam::LaserBeamKind;
 
+mod pending;
+
 include!("special_abilities/channels_and_audio.rs");
 include!("special_abilities/fx_and_targeting.rs");
 include!("special_abilities/leftover_lifecycle.rs");

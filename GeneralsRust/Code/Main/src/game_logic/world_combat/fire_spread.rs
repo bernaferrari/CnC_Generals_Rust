@@ -5,6 +5,8 @@ use glam::{Vec3, Vec3Swizzles};
 /// Height of the burning stem, matching the foliage exposure probe.
 const STEM: Vec3 = Vec3::new(0., 2., 0.);
 
+mod target;
+
 impl GameLogic {
     fn fire_flooded(&self, object: &Object) -> bool {
         if object.motion.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
@@ -365,68 +367,7 @@ impl GameLogic {
                     log::error!("{error}");
                 }
             }
-            // C++ FireSpreadUpdate.cpp:118 getClosestObject +
-            // PartitionFilterFlammable::allow (FireSpreadUpdate.cpp:36-48):
-            // admit only objects whose FlammableUpdate wouldIgnite();
-            // destroyed objects left the partition. The cell walk keeps the
-            // original strict 3-D range and first COI on ties — no
-            // whole-world scan.
-            let nearest = if range != 0.0 {
-                // Sample the current wake rather than adding the previous
-                // surface step's stored gust again. Wind and wash can cancel.
-                let air = if self.rules.motion_rules.enhanced() {
-                    let wind = self.ember_wind(id, position + STEM);
-                    (self.aircraft_airflow(position)
-                        + wind / crate::game_logic::atmosphere::SURFACE_WAKE_SPEED)
-                        .clamp_length_max(1.)
-                } else {
-                    glam::Vec2::ZERO
-                };
-                self.partition_manager.closest_in_radius(
-                    position.x,
-                    position.z,
-                    range,
-                    |raw| {
-                        let candidate = ObjectId(raw);
-                        if candidate == id {
-                            return None;
-                        }
-                        let object = self.objects.lookup(&candidate)?;
-                        if object.status.destroyed || !object.condition.damage.fire_spread.as_ref().is_some_and(|fire| fire.would_ignite()) {
-                            return None;
-                        }
-                        let destination = object.get_position();
-                        let offset = destination - position;
-                        let distance = offset.length_squared();
-                        // Reject distant candidates before any geometry query.
-                        if distance >= range * range {
-                            return Some(distance);
-                        }
-                        if !self.rules.motion_rules.enhanced() {
-                            return Some(distance);
-                        }
-                        if self.fire_flooded(object)
-                            || !self.ember_path_clear(id, candidate, position, destination)
-                        {
-                            return None;
-                        }
-                        let (heat, vapor) = self.ignition_air(destination + STEM, candidate)?;
-                        // Authored fire eligibility and radius remain hard limits.
-                        // Only bias the rank inside the current partition ring.
-                        let body = object.physical_profile(self.battle.environment.ground_surface.as_ref(), self.timing.frame);
-                        let along = glam::Vec2::new(offset.x, offset.z).dot(air);
-                        let wind = 0.45 * along.max(0.) / distance.sqrt().max(0.01);
-                        let warmth = body.heat * body.ignition_readiness();
-                        // Warm, dry targets win ties. Vapor cools the path, but cannot
-                        // extend the authored transfer radius or ignite a blocked target.
-                        let environment = 1. + 0.55 * vapor - 0.15 * heat.min(1.);
-                        Some(distance * (1. - wind) * (1. - 0.25 * warmth) * environment)
-                    },
-                ).map(ObjectId)
-            } else {
-                None
-            };
-            if let Some(target) = nearest
+            if let Some(target) = self.ember_target(id, position, range)
                 && self.ignite_object_fire_spread(target, presentation_effects)
             {
                 ignited_this_update.insert(target);

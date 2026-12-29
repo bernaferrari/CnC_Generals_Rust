@@ -606,7 +606,7 @@ impl GameLogic {
         unit.motion.locomotor.desired_speed = 999_999.0;
     }
 
-    pub(in super::super::super) fn route_is_already_there(
+    pub(in super::super) fn route_is_already_there(
         start: Vec3,
         destination: Vec3,
         waypoints: &[Vec3],
@@ -630,7 +630,7 @@ impl GameLogic {
     /// `findClosestPath` once, only when `findPath` returned null and `m_path` is null.
     /// `is_human` is the controlling player. A path that comes back is a ground install,
     /// so allies are still asked to move unless the unit is `NoCollide`.
-    pub(in super::super::super) fn try_closest_path_when_none(
+    pub(in super::super) fn try_closest_path_when_none(
         &mut self,
         unit_id: ObjectId,
         start: Vec3,
@@ -689,7 +689,7 @@ impl GameLogic {
     }
 
     /// Bottom of C++ `computePath`: stamp the clock and clear stuck. No snap.
-    pub(in super::super) fn clear_compute_path_blocked(&mut self, unit_id: ObjectId) {
+    pub(super) fn clear_compute_path_blocked(&mut self, unit_id: ObjectId) {
         let Some(unit) = self.objects.get_mut(&unit_id) else {
             return;
         };
@@ -700,7 +700,7 @@ impl GameLogic {
     }
 
     /// C++ `computePath` when `findPath` returns null (AIUpdate.cpp:1731-1754).
-    pub(in super::super::super) fn note_compute_path_failed(&mut self, unit_id: ObjectId) {
+    pub(in super::super) fn note_compute_path_failed(&mut self, unit_id: ObjectId) {
         let Some(unit) = self.objects.lookup(&unit_id) else {
             return;
         };
@@ -857,7 +857,7 @@ impl GameLogic {
         }
     }
 
-    pub(in super::super) fn settle_try_one_more_repath(&mut self, unit_id: ObjectId) {
+    pub(super) fn settle_try_one_more_repath(&mut self, unit_id: ObjectId) {
         let Some(unit) = self.objects.get_mut(&unit_id) else {
             return;
         };

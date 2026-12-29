@@ -27,6 +27,8 @@ mod observations;
 pub(crate) use host::{ReceivingTemplateBaseline, TickWork};
 mod host_object_store;
 mod map_loading;
+mod navigation;
+mod weather;
 #[path = "../kill_credit.rs"]
 pub(crate) mod kill_credit;
 mod player;

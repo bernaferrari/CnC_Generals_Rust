@@ -4,7 +4,7 @@ use crate::game_logic::pathfinding::{PathGoals, PathQuery, Traversal};
 
 impl GameLogic {
     /// C++ `canComputeQuickPath` + non-aircraft `computeQuickPath`.
-    pub(in super::super::super) fn try_install_flying_quick_path(
+    pub(in super::super) fn try_install_flying_quick_path(
         &mut self,
         unit_id: ObjectId,
         destination: Vec3,
@@ -139,7 +139,7 @@ impl GameLogic {
         Some(path)
     }
 
-    pub(in super::super::super) fn compute_assigned_unit_path(
+    pub(in super::super) fn compute_assigned_unit_path(
         &mut self,
         unit_id: ObjectId,
         start: Vec3,
@@ -423,7 +423,7 @@ impl GameLogic {
         Some((full_path, ground_search))
     }
 
-    pub(in super::super::super) fn apply_computed_unit_path(
+    pub(in super::super) fn apply_computed_unit_path(
         &mut self,
         unit_id: ObjectId,
         _start: Vec3,

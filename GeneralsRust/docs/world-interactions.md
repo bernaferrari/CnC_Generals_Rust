@@ -52,7 +52,7 @@ The [heightmap reader](../Code/GameEngine/Map/src/heightmap.rs) checks the sampl
 
 [Ground orders](../Code/Main/src/game_logic/world_tick/street_traffic.rs) can preserve a click inside the accepted cell. The approach must clear the grid and the footprint must fit. The search can still choose another cell beside a blocked destination. During arrival the final swept position becomes the parking position.
 
-[Appending a waypoint](../Code/Main/src/game_logic/world_save/world_paths/attack_and_waypoints.rs) pins the old destination, even if the click landed exactly on a grid cell center. Steering may skip an ordinary bend when the path beyond it is clear. It keeps the approach to a requested stop until the unit is within one cell. Otherwise advancing to a short return leg can put the vehicle past the stop before it gets there.
+[Appending a waypoint](../Code/Main/src/game_logic/game_logic/navigation/attack_and_waypoints.rs) pins the old destination, even if the click landed exactly on a grid cell center. Steering may skip an ordinary bend when the path beyond it is clear. It keeps the approach to a requested stop until the unit is within one cell. Otherwise advancing to a short return leg can put the vehicle past the stop before it gets there.
 
 A long hull can reach a low bridge before its center reaches the ramp. The nose may overlap a ground cell blocked by the underside only when the route approaches that bridge through a clear entrance. The center still has to qualify for the deck. A destroyed bridge and a sideways approach keep their normal collision rules.
 

@@ -55,7 +55,7 @@ impl GameLogic {
         }
     }
 
-    pub(in super::super::super) fn path_layer_for_point(&self, point: Vec3) -> u8 {
+    pub(in super::super) fn path_layer_for_point(&self, point: Vec3) -> u8 {
         let ground_owner = self.services.world_services.terrain();
         let ground = read_or_recover(ground_owner);
         let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
