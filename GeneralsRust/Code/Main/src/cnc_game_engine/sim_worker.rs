@@ -241,14 +241,16 @@ pub(super) struct StepSample {
     pub parcels: usize,
 }
 
+/// Bucket n ends at n ms. The final bucket includes all samples over 100 ms.
+const TICK_BUCKETS: usize = 102;
+pub(super) type TickHistogram = [u64; TICK_BUCKETS];
+
 /// Bounded presentation handoff. The expensive world walk and all mesh work
 /// happen outside the lock. Only immutable step data and vacant buffers cross.
 #[cfg(feature = "game_client")]
 #[derive(Default)]
 struct StepExchange {
-    // Cumulative, not a sampled last-frame cost. Bucket n ends at n ms.
-    // The final bucket represents anything over 100 ms.
-    tick_ms: Vec<u64>,
+    tick_ms: Option<TickHistogram>,
     sample: StepSample,
     late: std::collections::VecDeque<StepSample>,
     drain_until: Option<Instant>,
@@ -263,6 +265,19 @@ struct StepExchange {
 
 #[cfg(feature = "game_client")]
 impl StepExchange {
+    fn record_step(&mut self, sample: StepSample, elapsed: Duration) {
+        self.sample = sample;
+        if elapsed > STEP {
+            if self.late.len() == 16 {
+                self.late.pop_front();
+            }
+            self.late.push_back(sample);
+        }
+        let buckets = self.tick_ms.get_or_insert_with(|| [0; TICK_BUCKETS]);
+        let ms = elapsed.as_nanos().div_ceil(1_000_000);
+        buckets[ms.min((TICK_BUCKETS - 1) as u128) as usize] += 1;
+    }
+
     fn publish(&mut self, step: crate::presentation_frame::render_worker::WorldStep) {
         if self.pending.len() == MAX_BATCH as usize && let Some(oldest) = self.pending.pop_front() {
             self.spare.push(oldest.changes);
@@ -287,6 +302,20 @@ impl StepExchange {
         self.spare
             .extend(self.pending.drain(..).map(|step| step.changes));
     }
+}
+
+#[cfg(all(test, feature = "game_client"))]
+#[test]
+fn worker_histogram_rounds_up_and_caps_at_the_overflow_bucket() {
+    let mut steps = StepExchange::default();
+    assert!(steps.tick_ms.is_none());
+    for micros in [0, 1, 1000, 1001, 100_000, 100_001, 300_000] {
+        steps.record_step(StepSample::default(), Duration::from_micros(micros));
+    }
+    let counts = steps.tick_ms.unwrap();
+    assert_eq!(&counts[..3], &[1, 2, 1]);
+    assert_eq!(&counts[100..], &[1, 2]);
+    assert_eq!(counts.iter().sum::<u64>(), 7);
 }
 
 /// Dedicated simulation thread owned by one `CnCGameEngine`.
@@ -508,16 +537,7 @@ fn execute_tick_and_publish_job(
                         parcels: logic.battle.environment.atmosphere.parcels().len(),
                     };
                     let mut exchange = steps.lock();
-                    exchange.sample = sample;
-                    if started.elapsed() > STEP {
-                        if exchange.late.len() == 16 {
-                            exchange.late.pop_front();
-                        }
-                        exchange.late.push_back(sample);
-                    }
-                    let ms = started.elapsed().as_nanos().div_ceil(1_000_000).min(101) as usize;
-                    if exchange.tick_ms.is_empty() { exchange.tick_ms.resize(102, 0); }
-                    exchange.tick_ms[ms] += 1;
+                    exchange.record_step(sample, started.elapsed());
                     exchange.publish(step);
                 }
                 batch_steps += 1;
@@ -1053,11 +1073,17 @@ impl SimWorker {
         }
     }
 
-    pub(super) fn tick_histogram(&self) -> Vec<u64> {
+    /// Take both diagnostics from the same completed step.
+    pub(super) fn step_statistics(&self) -> (StepSample, Option<TickHistogram>) {
         #[cfg(feature = "game_client")]
-        { self.steps.lock().tick_ms.clone() }
+        {
+            let steps = self.steps.lock();
+            (steps.sample, steps.tick_ms)
+        }
         #[cfg(not(feature = "game_client"))]
-        { Vec::new() }
+        {
+            Default::default()
+        }
     }
 
     pub(super) fn record_rendered_step(&mut self, epoch: u64, tick: u32, surface: bool) {

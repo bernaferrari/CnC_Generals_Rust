@@ -99,11 +99,11 @@ pub(crate) fn run() -> anyhow::Result<()> {
     let eye = away.session_view.camera.camera_position;
     away.session_view.camera.camera_position.x += 100.0;
     let during = engine.runtime_host_status_snapshot();
-    assert_eq!(during.camera_pos, before.camera_pos);
-    assert_eq!(during.camera_local_base, before.camera_local_base);
-    assert_eq!(during.radar_pixels, before.radar_pixels);
-    assert_eq!(during.radar_capture_reference, before.radar_capture_reference);
-    assert_eq!(during.construction, before.construction);
+    assert_eq!(during.camera, before.camera);
+    assert_eq!(during.world.local_base, before.world.local_base);
+    assert_eq!(during.world.radar_pixels, before.world.radar_pixels);
+    assert_eq!(during.world.radar_reference, before.world.radar_reference);
+    assert_eq!(during.world.construction, before.world.construction);
     assert!(engine.host_save_game_from_ui(missing, "unavailable").is_err());
     assert!(engine.host_load_game_from_ui(missing).is_err());
     assert!(engine.host_reset_game_logic().is_err());

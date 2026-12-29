@@ -2,6 +2,18 @@ use super::*;
 use glam::{Mat4, Vec2, Vec3};
 use generals_sim::object::ai::AIState;
 
+/// Friendly statistics from one frozen roster. The local build position uses
+/// controller ownership, which can differ from faction in a mirror match.
+#[derive(Debug, Default)]
+pub(crate) struct FriendlyRoster {
+    pub mobile: u32,
+    pub selected: u32,
+    pub under_construction: u32,
+    pub sample: Option<String>,
+    pub construction_sample: Option<String>,
+    pub build_position: Option<String>,
+}
+
 impl PresentationFrame {
     /// Hotkey residual: idle selectable friendly workers/dozers/chinooks/supply/hack.
     pub fn alive_selectable_friendly_idle_worker_ids(
@@ -40,58 +52,43 @@ impl PresentationFrame {
             || n.contains("crane")
     }
 
-    /// Runtime-host residual: count of alive mobile friendlies.
-    pub fn count_mobile_friendlies(&self, player_team: crate::game_logic::Team) -> u32 {
+    pub(crate) fn friendly_roster(&self, team: Team) -> FriendlyRoster {
         use crate::unit_control::UnitControlSystem;
-        // Mobile count residual uses presentation selectable legality.
-        self.objects
-            .iter()
-            .filter(|o| {
-                o.team == player_team
-                    && o.is_mobile
-                    && UnitControlSystem::presentation_is_selectable(o)
-            })
-            .count() as u32
-    }
 
-    /// Runtime-host residual: selected friendly count from snapshot.
-    pub fn count_selected_friendlies(&self, player_team: crate::game_logic::Team) -> u32 {
-        use crate::unit_control::UnitControlSystem;
-        // Selected count residual uses presentation selectable legality.
-        self.objects
-            .iter()
-            .filter(|o| {
-                o.team == player_team
-                    && o.selected
-                    && UnitControlSystem::presentation_is_selectable(o)
-            })
-            .count() as u32
-    }
-
-    /// Runtime-host residual: under-construction friendly count from snapshot.
-    pub fn count_under_construction_friendlies(&self, player_team: crate::game_logic::Team) -> u32 {
-        // Fail-closed on sold UC residual count.
-        self.objects
-            .iter()
-            .filter(|o| o.team == player_team && !o.destroyed && !o.construction.sold && o.construction.under_construction)
-            .count() as u32
-    }
-
-    /// Runtime-host residual: first alive friendly sample pose + name.
-    pub fn first_friendly_sample_label(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Option<String> {
-        // Sample label residual fail-closed on sold.
-        self.objects
-            .iter()
-            .find(|o| o.team == player_team && !o.destroyed && !o.construction.sold)
-            .map(|o| {
-                format!(
+        let mut roster = FriendlyRoster::default();
+        for object in &self.objects {
+            let friendly = object.team == team;
+            if friendly
+                && (object.is_mobile || object.selected)
+                && UnitControlSystem::presentation_is_selectable(object)
+            {
+                roster.mobile += u32::from(object.is_mobile);
+                roster.selected += u32::from(object.selected);
+            }
+            if object.destroyed || object.construction.sold {
+                continue;
+            }
+            let pos = object.position;
+            if friendly && roster.sample.is_none() {
+                roster.sample = Some(format!(
                     "{:.1},{:.1},{:.1}:{}",
-                    o.position.x, o.position.y, o.position.z, o.template_name
-                )
-            })
+                    pos.x, pos.y, pos.z, object.template_name
+                ));
+            }
+            if !object.construction.under_construction {
+                continue;
+            }
+            if friendly {
+                roster.under_construction += 1;
+                roster.construction_sample.get_or_insert_with(|| {
+                    format!("{}:{:.6}", object.template_name, object.construction.construction_percent)
+                });
+            }
+            if roster.build_position.is_none() && self.is_owned_by_local(object) {
+                roster.build_position = Some(format!("{:.2},{:.2}", pos.x, pos.z));
+            }
+        }
+        roster
     }
 
     pub fn centroid_of_ids(&self, ids: &[ObjectId]) -> Option<glam::Vec3> {

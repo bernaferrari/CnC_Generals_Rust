@@ -47,6 +47,34 @@ mod runtime_host_windowed_bridge_tests {
         assert!(snapshot.lines().any(|line| line == "windowed_presented_frames=2"));
         assert!(snapshot.lines().any(|line| line == "windowed_surface_presents=1"));
         assert!(snapshot.lines().any(|line| line == "windowed_occlusion_frames=1"));
+        assert_eq!(snapshot.matches("bootstage.").count(), 1);
+        assert!(snapshot.contains("camera_pos=\ncamera_target=\ncamera_constraints=\ncamera_local_base=\n"));
+        assert!(snapshot.contains("construction_sample=-\nbuild_preview=-\nbuild_position=-\n"));
+        let mut next = RuntimeHostSnapshot {
+            state: "InGame".into(),
+            startup_phase: "Running".into(),
+            camera: Some(runtime::CameraStatus {
+                displayed: [7., 8., 9.],
+                position: glam::Vec3::new(1., 2., 3.),
+                target: glam::Vec3::ZERO,
+                constraints: None,
+            }),
+            present_period_ms: Some(12.5),
+            ..Default::default()
+        };
+        next.world.damage = 3.5;
+        next.world.kills = 7;
+        bridge.publish_status(&next);
+        let live = std::fs::read_to_string(&status).unwrap();
+        assert_eq!(live.matches("bootstage.").count(), 2);
+        assert!(live.contains("match_damage_applied=3.500\nmatch_kills=7\n"));
+        assert!(live.contains("camera_pos=1.0,2.0,3.0\n"));
+        assert!(live.contains("camera_constraints=none\ncamera_local_base=none\n"));
+        assert!(live.contains("present_period_ms=12.500\n"));
+        next.present_period_ms = None;
+        bridge.publish_status(&next);
+        let refreshed = std::fs::read_to_string(&status).unwrap();
+        assert_eq!(refreshed, live.replace("present_period_ms=12.500\n", ""));
     }
 
     #[test]

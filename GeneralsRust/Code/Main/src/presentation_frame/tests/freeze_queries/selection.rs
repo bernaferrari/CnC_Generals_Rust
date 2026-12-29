@@ -38,7 +38,26 @@ fn runtime_host_presentation_query_helpers() {
     assert_eq!(frame.first_mobile_friendly_id(Team::USA), Some(u));
     assert_eq!(frame.first_constructed_producer_id(Team::USA), Some(p));
     assert_eq!(frame.first_enemy_attackable_id(Team::USA), Some(e));
-    assert_eq!(frame.count_mobile_friendlies(Team::USA), 1);
+    assert_eq!(frame.friendly_roster(Team::USA).mobile, 1);
+
+    // Same faction does not imply the same controller. The scaffold sample
+    // follows faction, while the build position follows local ownership.
+    let mut frame = frame;
+    let local = frame.local.player_id;
+    for row in frame.objects.iter_mut() {
+        row.owner_player_id = Some(if row.id == p { local } else { local.wrapping_add(1) });
+        row.selected = row.id == u;
+        row.construction.under_construction = true;
+        row.construction.construction_percent = 0.25;
+    }
+    let roster = frame.friendly_roster(Team::USA);
+    assert_eq!((roster.mobile, roster.selected, roster.under_construction), (1, 1, 2));
+    assert_eq!(roster.construction_sample.as_deref(), Some("Ranger:0.250000"));
+    assert_eq!(roster.build_position.as_deref(), Some("20.00,0.00"));
+    frame.objects.iter_mut().find(|row| row.id == u).unwrap().construction.sold = true;
+    let roster = frame.friendly_roster(Team::USA);
+    assert_eq!((roster.mobile, roster.selected, roster.under_construction), (0, 0, 1));
+    assert_eq!(roster.construction_sample.as_deref(), Some("WarFactory:0.250000"));
 }
 
 #[test]

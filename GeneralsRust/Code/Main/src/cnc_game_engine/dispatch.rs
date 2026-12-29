@@ -9,12 +9,12 @@ use crate::lock_or_recover;
 #[derive(Clone, Debug, Default)]
 pub(super) struct RuntimeWorldStatus {
     epoch: u64,
-    damage: f32,
-    kills: u32,
-    construction: Option<crate::executable_smoke::ConstructionStatus>,
-    radar_pixels: u32,
-    radar_reference: String,
-    local_base: Option<glam::Vec3>,
+    pub(super) damage: f32,
+    pub(super) kills: u32,
+    pub(super) construction: Option<crate::executable_smoke::ConstructionStatus>,
+    pub(super) radar_pixels: u32,
+    pub(super) radar_reference: String,
+    pub(super) local_base: Option<glam::Vec3>,
 }
 
 /// Last campaign/Challenge NewGame identity so Restart Mission can re-post
@@ -1106,9 +1106,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn take_runtime_host_pending_capture(&mut self) -> bool {
-        let pending = self.host.pending_capture;
-        self.host.pending_capture = false;
-        pending
+        std::mem::take(&mut self.host.pending_capture)
     }
 
     pub(super) fn capture_runtime_world_status(&self) -> RuntimeWorldStatus {
@@ -1151,233 +1149,148 @@ impl CnCGameEngine {
         // re-evaluate dual-read). Boot residual only without freeze.
         let (match_over, victory_label) = self.presentation_or_boot_match_over_label();
 
-        // Presentation freeze owns host status map residual when
-        // installed (even if empty — no host dual-read mid-frame). Empty → "-".
-        let map_name = {
-            let m = self.presentation_or_boot_map_name();
-            let t = m.trim();
-            if t.is_empty() {
-                "-".to_string()
-            } else {
-                t.to_string()
-            }
+        let map_name = self.presentation_or_boot_map_name();
+        let map_name = match map_name.trim() {
+            "" => "-".to_owned(),
+            name if name.len() == map_name.len() => map_name,
+            name => name.to_owned(),
         };
 
         let ui_screen = self
-            .host.ui_screen_override
+            .host
+            .ui_screen_override
             .as_ref()
             .or(self.host.base_ui_screen.as_ref())
             .map(|screen| format!("Some({screen})"))
             .unwrap_or_else(|| format!("{:?}", self.control.ui_manager.current_screen()));
-        if ui_screen.to_ascii_lowercase().contains("skirmish") {
+        if ui_screen
+            .as_bytes()
+            .windows(b"skirmish".len())
+            .any(|s| s.eq_ignore_ascii_case(b"skirmish"))
+        {
             self.host.saw_skirmish_menu = true;
         }
 
-        let startup_progress = if matches!(self.transition.current_state, GameState::Loading | GameState::Menu)
-        {
+        let startup_progress = if matches!(
+            self.transition.current_state,
+            GameState::Loading | GameState::Menu
+        ) {
             self.startup.last_reported_progress.clamp(0.0, 1.0)
         } else {
             1.0
         };
 
-        // Object-roster stats are presentation-owned when freeze installed (no live
-        // get_objects dual-read). selection count prefers engine selection
-        // residual first (command authority), then presentation freeze fail-closed
-        // (no empty-presentation fallthrough that re-reads a second residual mid-frame).
-        // Boot residual without freeze: engine selection only.
-        let (local_mobile_units, under_construction, selected_count, sample_unit_pos) =
-            if let Some(frame) = self.last_presentation_frame.as_ref() {
-                let team = frame.local_team();
-                let selected = if !self.selection.selected_objects.is_empty() {
-                    self.selection.selected_objects.len() as u32
-                } else {
-                    // Presentation freeze owns selection count.
-                    frame.count_selected_friendlies(team)
-                };
-                (
-                    frame.count_mobile_friendlies(team),
-                    frame.count_under_construction_friendlies(team),
-                    selected,
-                    frame
-                        .first_friendly_sample_label(team)
-                        .unwrap_or_else(|| "-".to_string()),
-                )
-            } else {
-                (
-                    0u32,
-                    0u32,
-                    self.selection.selected_objects.len() as u32,
-                    "-".to_string(),
-                )
-            };
-
-        // Use the same frozen frame and friendly/liveness filter as the count.
-        // The diagnostic can distinguish a slowly building scaffold from one
-        // whose builder never reaches its BUILD action.
-        let build_position = self.last_presentation_frame.as_ref().and_then(|frame| {
-            frame.objects.iter().find(|o| o.construction.under_construction && !o.destroyed && !o.construction.sold && frame.is_owned_by_local(o))
-                .map(|o| format!("{:.2},{:.2}", o.position.x, o.position.z))
-        }).unwrap_or_else(|| "-".into());
+        let frame = self.last_presentation_frame.as_ref();
+        let mut roster = frame
+            .map(|frame| frame.friendly_roster(frame.local_team()))
+            .unwrap_or_default();
+        // Engine selection has command authority even before the first freeze.
+        if !self.selection.selected_objects.is_empty() {
+            roster.selected = self.selection.selected_objects.len() as u32;
+        }
         let preview = self.game_hud().construction_panel.placement_preview();
         let build_preview = if preview.is_active() {
             format!("{:.2},{:.2}", preview.world_pos.0, preview.world_pos.1)
-        } else { "-".into() };
-        let construction_sample = self
-            .last_presentation_frame
-            .as_ref()
-            .and_then(|frame| {
-                let team = frame.local_team();
-                frame
-                    .objects
-                    .iter()
-                    .find(|object| {
-                        object.team == team
-                            && !object.destroyed
-                            && !object.construction.sold
-                            && object.construction.under_construction
-                    })
-                    .map(|object| {
-                        format!(
-                            "{}:{:.6}",
-                            object.template_name, object.construction.construction_percent
-                        )
-                    })
-            })
-            .unwrap_or_else(|| "-".to_string());
-
-        let world = self.runtime_world_status();
-        self.outcome.match_damage_applied = world.damage;
-        self.outcome.match_kills = world.kills;
-
-        let (render_size, render_frame_stats) = {
-            let renderer = self.render.ww3d.lock();
-            (renderer.surface_size(), renderer.last_frame_stats().to_string())
+        } else {
+            "-".into()
         };
-        let (window_outer_x, window_outer_y, window_outer_w, window_outer_h) =
-            self.runtime_host_window_outer_rect();
-        let gadget_hits = self.runtime_host_hittable_gadget_hits();
-        // Use the same camera as the displayed world. Avoid evaluating a
-        // live fallback at all when callback access is on the worker.
-        let view = self.game_logic.try_host()
-            .map(|logic| (&logic.view.session_view.camera, logic.view.session_view.target));
-        #[cfg(feature = "game_client")]
-        let view = view.or_else(|| self.game_logic.displayed()
-            .map(|display| (&display.view.camera, display.view.target)));
-        let (eye, target) = view.map(|(camera, target)| (camera.camera_position, target))
-            .unwrap_or_default();
-        let worker_sample = self
-            .simulation.sim_worker
+        let world = self.runtime_world_status();
+        let camera = self.runtime_camera_status();
+        let shell = self.runtime_shell_status();
+        let render = self.runtime_render_status();
+        let worker = self
+            .simulation
+            .sim_worker
             .as_ref()
-            .map(|worker| worker.latest_sample());
+            .map(|worker| runtime::WorkerStatus::capture(worker))
+            .unwrap_or_default();
 
         RuntimeHostSnapshot {
             state: format!("{:?}", self.transition.current_state),
             ui_screen,
             skirmish_menu_ok: self.host.saw_skirmish_menu,
             paused: self.pause.game_paused,
-            fps: self.clock.fps.max(0.0),
+            fps: self.clock.fps,
             startup_progress,
             startup_phase: self.startup.loading_phase.clone(),
             map: map_name,
             frame: self.clock.frame_counter,
             logic_frame: self.presentation_or_boot_logic_frame(),
             logic_steps: self.presentation_or_boot_logic_steps(),
-            under_construction,
-            construction_sample,
+            roster,
             build_preview,
-            build_position,
-            construction: world.construction,
-            match_damage_applied: self.outcome.match_damage_applied,
-            match_kills: self.outcome.match_kills,
-            selected_count,
-            local_mobile_units,
+            world,
             last_gameplay_cmd: self.host.last_gameplay_cmd.clone(),
             match_over,
             victory_label,
-            presentation_frame_ok: self.last_presentation_frame.is_some(),
-            presentation_frame_shared: self
-                .last_presentation_frame
-                .as_ref()
+            presentation_frame_ok: frame.is_some(),
+            presentation_frame_shared: frame
                 .is_some_and(|frame| self.render.render_pipeline.shares_presentation_frame(frame)),
-            presentation_object_count: self
-                .last_presentation_frame
-                .as_ref()
-                .map_or(0, |frame| u32::try_from(frame.objects.len()).unwrap_or(u32::MAX)),
-            shell_screen_count: {
-                #[cfg(feature = "game_client")]
-                {
-                    // Honest residual: report actual Shell stack depth only.
-                    self.control.game_client
-                        .window_manager_owner()
-                        .with_shell_ref(|shell| shell.get_screen_count())
-                        .unwrap_or(0) as u32
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    0u32
-                }
-            },
-            shell_top_wnd: {
-                #[cfg(feature = "game_client")]
-                {
-                    // Honest residual: report actual Shell stack top only.
-                    // Do not invent MainMenu.wnd when the stack is empty.
-                    self.control.game_client
-                        .window_manager_owner()
-                        .with_shell_ref(|shell| shell.top_filename().map(str::to_owned))
-                        .flatten()
-                        .unwrap_or_default()
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    String::new()
-                }
-            },
-            shell_active: {
-                #[cfg(feature = "game_client")]
-                {
-                    self.control.game_client
-                        .window_manager_owner()
-                        .with_shell_ref(|shell| shell.is_shell_active())
-                        .unwrap_or(false)
-                        || self.shell.shell_menu_active
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    false
-                }
-            },
-            presentation_live_fallback_reads: self
-                .render.render_pipeline
-                .last_presentation_live_fallback_reads()
-                as u32,
+            presentation_object_count: frame.map_or(0, |frame| {
+                u32::try_from(frame.objects.len()).unwrap_or(u32::MAX)
+            }),
+            shell,
             waypoint_mode: self.orders.sticky_waypoint_mode,
-            // Snapshot stays false; publish_status ORs a real promoted capture.
-            live_frame_ok: false,
             window_visible: self.runtime_host_window_visible(),
-            // Only physical window mouse events can latch menu navigation and
-            // gameplay evidence; control-file injections share dispatch but
-            // cannot satisfy these observations.
-            wnd_widget_tree_nav: self.host.interactive_playability.wnd_menu_to_match_complete(),
-            interactive_gameplay: self.host.interactive_playability.gameplay_complete(),
-            physical_build_and_produce: self.host.interactive_playability.build_and_produce_complete(),
-            physical_gather_resources: self.host.interactive_playability.gather_resources_complete(),
-            physical_save_load_continue: self.host.interactive_playability.save_load_continue_complete(),
+            evidence: self.host.interactive_playability,
             pending_capture: self.host.pending_capture,
-            render_alive_objects: self.render.render_pipeline.debug_last_alive_objects() as u32,
-            render_fow_filtered: self.render.render_pipeline.debug_last_fow_filtered() as u32,
-            render_item_count: self.render.render_pipeline.debug_render_item_count() as u32,
-            render_terrain_chunks: self.render.render_pipeline.debug_last_terrain_chunks() as u32,
-            render_models: self.render.render_pipeline.debug_model_item_count() as u32,
-            render_ui: {
-                let pass = self.render.render_pipeline.debug_ui_pass_item_count() as u32;
+            render,
+            worker,
+            host_update_timings: self.host.update_timings,
+            camera: Some(camera),
+            window_rect: self.runtime_host_window_outer_rect(),
+            gadget_hits: self.runtime_host_hittable_gadget_hits(),
+            ..Default::default()
+        }
+    }
+
+    fn runtime_shell_status(&self) -> runtime::ShellStatus {
+        #[cfg(feature = "game_client")]
+        {
+            let mut status = self
+                .control
+                .game_client
+                .window_manager_owner()
+                .with_shell_ref(|shell| runtime::ShellStatus {
+                    screen_count: shell.get_screen_count() as u32,
+                    top_wnd: shell.top_filename().unwrap_or_default().to_owned(),
+                    active: shell.is_shell_active(),
+                })
+                .unwrap_or_default();
+            status.active |= self.shell.shell_menu_active;
+            status
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            Default::default()
+        }
+    }
+
+    fn runtime_render_status(&self) -> runtime::RenderStatus {
+        let pipeline = &self.render.render_pipeline;
+        let (render_size, render_frame_stats) = {
+            let renderer = self.render.ww3d.lock();
+            (
+                renderer.surface_size(),
+                renderer.last_frame_stats().to_string(),
+            )
+        };
+        runtime::RenderStatus {
+            live_fallback_reads: pipeline.last_presentation_live_fallback_reads() as u32,
+            alive_objects: pipeline.debug_last_alive_objects() as u32,
+            fow_filtered: pipeline.debug_last_fow_filtered() as u32,
+            item_count: pipeline.debug_render_item_count() as u32,
+            terrain_chunks: pipeline.debug_last_terrain_chunks() as u32,
+            models: pipeline.debug_model_item_count() as u32,
+            ui: {
+                let pass = pipeline.debug_ui_pass_item_count() as u32;
                 let windows = self.runtime_host_ingame_ui_window_count();
                 pass.max(windows)
             },
-            render_selection: self.render.render_pipeline.debug_last_selection_indicators() as u32,
-            render_model_missing: self.render.render_pipeline.debug_last_model_missing() as u32,
-            render_frustum_culled: self.render.render_pipeline.debug_last_frustum_culled() as u32,
-            fow_summary: self.render.render_pipeline.presentation_frame().map_or_else(
+            selection: pipeline.debug_last_selection_indicators() as u32,
+            model_missing: pipeline.debug_last_model_missing() as u32,
+            frustum_culled: pipeline.debug_last_frustum_culled() as u32,
+            fow_summary: pipeline.presentation_frame().map_or_else(
                 || "no_frame".to_owned(),
                 |frame| {
                     let grid = &frame.visibility.fow_grid;
@@ -1389,53 +1302,52 @@ impl CnCGameEngine {
                     }
                     format!(
                         "player:{} active:{} size:{}x{} hidden:{} fogged:{} clear:{}",
-                        frame.local.player_id, grid.active, grid.width, grid.height,
-                        counts[0], counts[1], counts[2]
+                        frame.local.player_id,
+                        grid.active,
+                        grid.width,
+                        grid.height,
+                        counts[0],
+                        counts[1],
+                        counts[2]
                     )
                 },
             ),
-            radar_pixels: world.radar_pixels,
-            radar_capture_reference: world.radar_reference,
-            host_update_ms: 0.0,
-            worker_tick_ms: self.simulation.sim_worker.as_ref().map_or_else(Vec::new, |worker| worker.tick_histogram()),
-            worker_ticks: self.simulation.sim_worker.as_ref().map_or(0, |worker| worker.completed_ticks),
-            worker_period_ns: self.simulation.sim_worker.as_ref().map_or(0, |w| w.wall_period.as_nanos()),
-            surface_step_ns: self.simulation.sim_worker.as_ref().map_or(0, |w| w.surface_elapsed.as_nanos()),
-            skipped_surface_steps: self.simulation.sim_worker.as_ref().map_or(0, |w| w.skipped_surface_steps),
-            worker_stages_ms: worker_sample.map_or((0., 0.), |sample| (sample.logic_ms, sample.pose_ms)),
-            surface_identity: self.simulation.sim_worker.as_ref().and_then(|worker| worker.last_surface_step),
-            worker_sample,
-            surface_world_steps: self.simulation.sim_worker.as_ref().map_or(0, |worker| worker.surface_steps),
-            rendered_world_steps: self.simulation.sim_worker.as_ref().map_or(0, |worker| worker.rendered_steps),
-            retained_motion_steps: self.simulation.sim_worker.as_ref().map_or(0, |worker| worker.retained_motion_steps),
-            retained_mesh_updates: self.simulation.sim_worker.as_ref().map_or(0, |worker| worker.retained_mesh_updates),
-            host_update_timings: self.host.update_timings,
-            host_render_ms: 0.0,
-            status_build_ms: 0.0,
-            present_period_ms: None,
-            present_ms: self.render.render_pipeline.debug_last_present_ms(),
-            present_collect_ms: self.render.render_pipeline.debug_last_collect_ms(),
-            present_terrain_ms: self.render.render_pipeline.debug_last_terrain_ms(),
-            present_forward_ms: self.render.render_pipeline.debug_last_forward_ms(),
-            frame_phases_ms: self.render.render_pipeline.debug_frame_phases_ms(),
-            forward_draw_calls: self.render.render_pipeline.debug_forward_renderer_stats().0,
-            render_size,
-            render_frame_stats,
-            displayed_camera_pos: self.clock.render_limit.last_draw_eye(eye).to_array(),
-            camera_pos: format!("{:.1},{:.1},{:.1}", eye.x, eye.y, eye.z),
-            camera_target: format!("{:.1},{:.1},{:.1}", target.x, target.y, target.z),
-            camera_constraints: view.and_then(|(camera, _)| camera.constraint_bounds())
-                .map(|bounds| format!("{:.1},{:.1},{:.1},{:.1}", bounds.x_min, bounds.x_max, bounds.z_min, bounds.z_max))
-                .unwrap_or_else(|| "none".to_owned()),
-            camera_local_base: world.local_base
-                .map(|pos| format!("{:.1},{:.1},{:.1}", pos.x, pos.y, pos.z))
-                .unwrap_or_else(|| "none".to_owned()),
-            sample_unit_pos,
-            window_outer_x,
-            window_outer_y,
-            window_outer_w,
-            window_outer_h,
-            gadget_hits,
+            present_ms: pipeline.debug_last_present_ms(),
+            present_collect_ms: pipeline.debug_last_collect_ms(),
+            present_terrain_ms: pipeline.debug_last_terrain_ms(),
+            present_forward_ms: pipeline.debug_last_forward_ms(),
+            frame_phases_ms: pipeline.debug_frame_phases_ms(),
+            forward_draw_calls: pipeline.debug_forward_renderer_stats().0,
+            size: render_size,
+            frame_stats: render_frame_stats,
+        }
+    }
+
+    fn runtime_camera_status(&self) -> runtime::CameraStatus {
+        // Use the same camera as the displayed world. Avoid evaluating a
+        // live fallback at all when callback access is on the worker.
+        let view = self.game_logic.try_host().map(|logic| {
+            (
+                &logic.view.session_view.camera,
+                logic.view.session_view.target,
+            )
+        });
+        #[cfg(feature = "game_client")]
+        let view = view.or_else(|| {
+            self.game_logic
+                .displayed()
+                .map(|display| (&display.view.camera, display.view.target))
+        });
+        let (eye, target) = view
+            .map(|(camera, target)| (camera.camera_position, target))
+            .unwrap_or_default();
+        runtime::CameraStatus {
+            displayed: self.clock.render_limit.last_draw_eye(eye).to_array(),
+            position: eye,
+            target,
+            constraints: view
+                .and_then(|(camera, _)| camera.constraint_bounds())
+                .map(|b| [b.x_min, b.x_max, b.z_min, b.z_max]),
         }
     }
 

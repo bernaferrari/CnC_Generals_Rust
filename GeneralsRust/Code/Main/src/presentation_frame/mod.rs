@@ -15,6 +15,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 mod alive;
+pub(crate) use alive::FriendlyRoster;
 mod command_hints;
 pub(crate) mod building_life;
 mod shadow;

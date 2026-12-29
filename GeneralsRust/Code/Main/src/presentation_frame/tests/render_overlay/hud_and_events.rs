@@ -570,5 +570,5 @@ fn mobile_and_producer_freeze_from_host() {
     assert!(!hw.production.can_produce);
     assert_eq!(frame.first_mobile_friendly_id(Team::USA), Some(u));
     assert_eq!(frame.first_constructed_producer_id(Team::USA), Some(b));
-    assert_eq!(frame.count_mobile_friendlies(Team::USA), 1);
+    assert_eq!(frame.friendly_roster(Team::USA).mobile, 1);
 }

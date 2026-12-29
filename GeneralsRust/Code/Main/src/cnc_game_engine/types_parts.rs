@@ -495,10 +495,6 @@ pub(crate) struct InteractiveHost {
 
 #[derive(Default)]
 pub(crate) struct MatchOutcome {
-    /// Cumulative HP damage applied this match (host_damage_log residual).
-    pub(crate) match_damage_applied: f32,
-    /// Cumulative destroy events from damage this match.
-    pub(crate) match_kills: u32,
     pub(crate) ingame_entered_at: Option<Instant>,
     pub(crate) match_over: bool,
     pub(crate) victory_summary: Option<VictorySummary>,

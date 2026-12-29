@@ -1,16 +1,13 @@
-#![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
-//! Runtime-host GPUI control/status/frame bridge extracted from `cnc_game_engine`.
-//!
-//! Mechanical split: types + I/O live here; `CnCGameEngine` still owns command
-//! dispatch and snapshot assembly.
+//! Control, diagnostics and frame capture for the optional runtime host.
 
-use super::*;
+use super::InteractivePlayabilityEvidence;
 use crate::command_line::CommandLineArgs;
+use crate::platform::MonotonicInstant as Instant;
 use log::{info, warn};
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use crate::platform::MonotonicInstant as Instant;
 use std::time::Duration;
 
 /// Wall-clock phases of one windowed runtime-host update.
@@ -33,11 +30,10 @@ pub(super) struct RuntimeHostConstruction {
     pub(super) epoch: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Default)]
 pub(super) struct RuntimeHostSnapshot {
     pub(super) state: String,
     pub(super) ui_screen: String,
-    /// Sticky skirmish menu (survives InGame ui_screen clear).
     pub(super) skirmish_menu_ok: bool,
     pub(super) paused: bool,
     pub(super) fps: f32,
@@ -45,124 +41,133 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) startup_phase: String,
     pub(super) map: String,
     pub(super) frame: u32,
-    /// Host GameLogic fixed-step frame counter (30 Hz residual).
     pub(super) logic_frame: u32,
-    /// Last step_simulation steps_run (catch-up residual).
     pub(super) logic_steps: u32,
-    /// Friendly under-construction structures (local player team).
-    pub(super) under_construction: u32,
-    /// One friendly scaffold's template and frozen construction fraction.
-    pub(super) construction_sample: String,
+    pub(super) roster: crate::presentation_frame::FriendlyRoster,
     pub(super) build_preview: String,
-    pub(super) build_position: String,
-    pub(super) construction: Option<crate::executable_smoke::ConstructionStatus>,
-    /// Match damage applied residual (host combat honesty).
-    pub(super) match_damage_applied: f32,
-    /// Match kill events residual (host combat honesty).
-    pub(super) match_kills: u32,
-    pub(super) selected_count: u32,
-    pub(super) local_mobile_units: u32,
+    pub(super) world: super::dispatch::RuntimeWorldStatus,
     pub(super) last_gameplay_cmd: String,
     pub(super) match_over: bool,
     pub(super) victory_label: String,
-    /// PresentationFrame installed for client/render.
     pub(super) presentation_frame_ok: bool,
-    /// Runtime-only proof that engine and renderer share the frozen allocation.
     pub(super) presentation_frame_shared: bool,
-    /// Number of objects in the latest frozen presentation frame.
     pub(super) presentation_object_count: u32,
-    /// Shell screen stack depth residual (retail WND push honesty).
-    pub(super) shell_screen_count: u32,
-    /// Top shell layout filename (e.g. Menus/MainMenu.wnd).
-    pub(super) shell_top_wnd: String,
-    /// Shell::is_shell_active residual.
-    pub(super) shell_active: bool,
-    /// Live GameLogic dual-reads during last presentation-owned collect (must be 0 in-game).
-    pub(super) presentation_live_fallback_reads: u32,
-    /// Sticky waypoint mode.
+    pub(super) shell: ShellStatus,
     pub(super) waypoint_mode: bool,
-    /// Live GPU/screenshot frame published (not shell fallback only).
-    pub(super) live_frame_ok: bool,
-    /// winit window is visible and host is not headless.
     pub(super) window_visible: bool,
-    /// Physical WND menu click completed an offline menu-to-match transition.
-    pub(super) wnd_widget_tree_nav: bool,
-    /// Physical in-game command after a physical WND menu→match transition.
-    pub(super) interactive_gameplay: bool,
-    /// Physical Control Bar DozerConstruct arm followed by a physical, valid
-    /// production queue request in this visible offline session.
-    pub(super) physical_build_and_produce: bool,
-    /// A tracked carrier from a physical right-click Gather order deposited
-    /// positive carried supplies for the local player in a visible offline
-    /// match. This is not inferred from generic resource totals.
-    pub(super) physical_gather_resources: bool,
-    /// Physical confirmed PopupSaveLoad save followed by a physical confirmed
-    /// load which both succeeded through Main's snapshot authority.
-    pub(super) physical_save_load_continue: bool,
-    /// Host requested capture this frame (bridge should force screenshot).
+    pub(super) evidence: InteractivePlayabilityEvidence,
     pub(super) pending_capture: bool,
-    /// Last unit-pass collect honesty (presentation residual).
-    pub(super) render_alive_objects: u32,
-    pub(super) render_fow_filtered: u32,
-    pub(super) render_item_count: u32,
-    pub(super) render_terrain_chunks: u32,
-    pub(super) render_models: u32,
-    pub(super) render_ui: u32,
-    pub(super) render_selection: u32,
-    pub(super) render_model_missing: u32,
-    pub(super) render_frustum_culled: u32,
-    pub(super) fow_summary: String,
-    /// Non-black RGBA samples in the 128x128 W3DRadar terrain texture.
-    pub(super) radar_pixels: u32,
-    /// Native radar terrain samples and actual LeftHUD draw rectangle.
-    pub(super) radar_capture_reference: String,
-    /// CPU-side wall times from the event-loop driver, including its waits.
+    pub(super) render: RenderStatus,
+    pub(super) worker: WorkerStatus,
     pub(super) host_update_ms: f32,
-    pub(super) worker_ticks: u64,
-    pub(super) worker_tick_ms: Vec<u64>,
-    pub(super) rendered_world_steps: u64,
-    pub(super) surface_world_steps: u64,
-    pub(super) surface_identity: Option<(u64, u32)>,
-    pub(super) worker_sample: Option<super::sim_worker::StepSample>,
-    pub(super) worker_period_ns: u128,
-    pub(super) surface_step_ns: u128,
-    pub(super) skipped_surface_steps: u64,
-    pub(super) worker_stages_ms: (f32, f32),
-    pub(super) retained_motion_steps: u64,
-    pub(super) retained_mesh_updates: u64,
     pub(super) host_update_timings: Option<RuntimeUpdateTimings>,
     pub(super) host_render_ms: f32,
     pub(super) status_build_ms: f32,
     pub(super) present_period_ms: Option<f32>,
-    /// Last present execute total ms (diagnostic).
+    pub(super) camera: Option<CameraStatus>,
+    pub(super) window_rect: (i32, i32, u32, u32),
+    pub(super) gadget_hits: Vec<String>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct ShellStatus {
+    pub(super) screen_count: u32,
+    pub(super) top_wnd: String,
+    pub(super) active: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct CameraStatus {
+    pub(super) displayed: [f32; 3],
+    pub(super) position: glam::Vec3,
+    pub(super) target: glam::Vec3,
+    pub(super) constraints: Option<[f32; 4]>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct RenderStatus {
+    pub(super) live_fallback_reads: u32,
+    pub(super) alive_objects: u32,
+    pub(super) fow_filtered: u32,
+    pub(super) item_count: u32,
+    pub(super) terrain_chunks: u32,
+    pub(super) models: u32,
+    pub(super) ui: u32,
+    pub(super) selection: u32,
+    pub(super) model_missing: u32,
+    pub(super) frustum_culled: u32,
+    pub(super) fow_summary: String,
     pub(super) present_ms: f32,
     pub(super) present_collect_ms: f32,
     pub(super) present_terrain_ms: f32,
     pub(super) present_forward_ms: f32,
     pub(super) frame_phases_ms: (f32, f32),
     pub(super) forward_draw_calls: u32,
-    /// Last submitted WW3D frame counters (passes, GPU objects created).
-    pub(super) render_size: (u32, u32),
-    pub(super) render_frame_stats: String,
-    pub(super) displayed_camera_pos: [f32; 3],
-    pub(super) camera_pos: String,
-    pub(super) camera_target: String,
-    pub(super) camera_constraints: String,
-    pub(super) camera_local_base: String,
-    pub(super) sample_unit_pos: String,
-    /// Physical OS window outer origin X (diagnostic clicker aim). Headless = 0.
-    pub(super) window_outer_x: i32,
-    /// Physical OS window outer origin Y (diagnostic clicker aim). Headless = 0.
-    pub(super) window_outer_y: i32,
-    /// Physical OS window outer width (diagnostic clicker aim). Headless = 0.
-    pub(super) window_outer_w: u32,
-    /// Physical OS window outer height (diagnostic clicker aim). Headless = 0.
-    pub(super) window_outer_h: u32,
-    /// Hittable named gadget centers as `Name@x,y` (screen space). Empty when none.
-    pub(super) gadget_hits: Vec<String>,
+    pub(super) size: (u32, u32),
+    pub(super) frame_stats: String,
 }
 
+#[derive(Debug, Default)]
+pub(super) struct WorkerStatus {
+    ticks: u64,
+    tick_ms: Option<super::sim_worker::TickHistogram>,
+    rendered_world_steps: u64,
+    surface_world_steps: u64,
+    surface_identity: Option<(u64, u32)>,
+    sample: Option<super::sim_worker::StepSample>,
+    period_ns: u128,
+    surface_step_ns: u128,
+    skipped_surface_steps: u64,
+    retained_motion_steps: u64,
+    retained_mesh_updates: u64,
+}
+
+impl WorkerStatus {
+    pub(super) fn capture(worker: &super::sim_worker::SimWorker) -> Self {
+        let (sample, tick_ms) = worker.step_statistics();
+        Self {
+            ticks: worker.completed_ticks,
+            tick_ms,
+            sample: Some(sample),
+            period_ns: worker.wall_period.as_nanos(),
+            surface_step_ns: worker.surface_elapsed.as_nanos(),
+            skipped_surface_steps: worker.skipped_surface_steps,
+            surface_identity: worker.last_surface_step,
+            surface_world_steps: worker.surface_steps,
+            rendered_world_steps: worker.rendered_steps,
+            retained_motion_steps: worker.retained_motion_steps,
+            retained_mesh_updates: worker.retained_mesh_updates,
+        }
+    }
+}
+
+const WARMUP_FRAMES: u64 = 180;
 const SURFACE_GAP_MS: [u64; 6] = [9, 12, 17, 25, 50, 100];
+
+/// Completion retains the request time for the next periodic capture.
+#[derive(Debug)]
+enum CaptureRequest {
+    Idle,
+    Pending(Instant),
+    Finished(Instant),
+}
+
+impl CaptureRequest {
+    fn finish(&mut self) {
+        if let Self::Pending(start) = *self {
+            *self = Self::Finished(start);
+        }
+    }
+
+    fn due(&self, interval: Duration) -> bool {
+        !interval.is_zero()
+            && match self {
+                Self::Idle => true,
+                Self::Pending(_) => false,
+                Self::Finished(start) => start.elapsed() >= interval,
+            }
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct RuntimeHostBridge {
@@ -171,16 +176,12 @@ pub(super) struct RuntimeHostBridge {
     frame_path: PathBuf,
     capture_path: PathBuf,
     frame_meta_path: PathBuf,
-    fallback_frame_png: Option<Vec<u8>>,
-    fallback_frame_luma: f32,
+    fallback: Option<(Vec<u8>, f32)>,
     last_published_frame: u32,
-    last_capture_request_at: Option<Instant>,
+    capture: CaptureRequest,
     /// Diagnostic host override; zero disables periodic PNG readback while
     /// explicit capture requests and windowed rendering continue normally.
     capture_interval_override: Option<Duration>,
-    capture_request_in_flight: bool,
-    capture_request_started_at: Option<Instant>,
-    screenshot_enqueue_failed: bool,
     has_published_live_frame: bool,
     last_surface_present: Option<Instant>,
     surface_gaps: [u64; SURFACE_GAP_MS.len()],
@@ -188,8 +189,8 @@ pub(super) struct RuntimeHostBridge {
     windowed_occlusion_frames: u64,
     created_at: Instant,
     last_capture_health_log_at: Option<Instant>,
-    boot_stages: Vec<(u32, String)>,
-    last_bootstage_key: String,
+    boot_stages: Vec<(u32, String, String)>,
+    status_buffer: String,
     update_cpu_us_total: u64,
     update_cpu_samples: u64,
 }
@@ -242,16 +243,15 @@ pub(super) const STATUS_GADGET_HIT_NAMES: &[&str] = &[
 
 /// Diagnostic clicker-aim fragment for status.txt. Never writes playable_claim
 /// or five-flag evidence keys.
-pub(super) fn format_clicker_aim_status(
-    window_outer_x: i32,
-    window_outer_y: i32,
-    window_outer_w: u32,
-    window_outer_h: u32,
+fn write_clicker_aim_status(
+    out: &mut String,
+    (x, y, width, height): (i32, i32, u32, u32),
     gadget_hits: &[String],
-) -> String {
-    let mut out = format!(
-        "window_outer_x={window_outer_x}\nwindow_outer_y={window_outer_y}\nwindow_outer_w={window_outer_w}\nwindow_outer_h={window_outer_h}\n"
-    );
+) -> std::fmt::Result {
+    writeln!(
+        out,
+        "window_outer_x={x}\nwindow_outer_y={y}\nwindow_outer_w={width}\nwindow_outer_h={height}"
+    )?;
     for hit in gadget_hits {
         let hit = hit.trim();
         if hit.is_empty() {
@@ -261,7 +261,226 @@ pub(super) fn format_clicker_aim_status(
         out.push_str(hit);
         out.push('\n');
     }
-    out
+    Ok(())
+}
+
+impl WorkerStatus {
+    fn write_status(&self, payload: &mut String) -> std::fmt::Result {
+        let (logic_ms, pose_ms) = self
+            .sample
+            .as_ref()
+            .map_or((0., 0.), |s| (s.logic_ms, s.pose_ms));
+        writeln!(payload, "worker_ticks={}", self.ticks)?;
+        if let Some(buckets) = &self.tick_ms {
+            writeln!(payload, "worker_tick_ms={buckets:?}")?;
+        }
+        writeln!(
+            payload,
+            "rendered_world_steps={}",
+            self.rendered_world_steps
+        )?;
+        writeln!(
+            payload,
+            "worker_period_ns={}\nsurface_step_ns={}\nskipped_surface_steps={}\nworker_logic_ms={:.3}\nworker_pose_ms={:.3}",
+            self.period_ns, self.surface_step_ns, self.skipped_surface_steps, logic_ms, pose_ms,
+        )?;
+        if let Some((epoch, tick)) = self.surface_identity {
+            writeln!(payload, "surface_epoch={epoch}\nsurface_tick={tick}")?;
+        }
+        if let Some(sample) = &self.sample
+            && let Ok(json) = serde_json::to_string(sample)
+        {
+            writeln!(payload, "worker_sample={json}")?;
+        }
+        writeln!(payload, "surface_world_steps={}", self.surface_world_steps)?;
+        writeln!(
+            payload,
+            "retained_motion_steps={}",
+            self.retained_motion_steps
+        )?;
+        writeln!(
+            payload,
+            "retained_mesh_updates={}",
+            self.retained_mesh_updates
+        )?;
+        Ok(())
+    }
+}
+
+impl RenderStatus {
+    fn write_counts(&self, payload: &mut String) -> std::fmt::Result {
+        writeln!(payload, "render_alive_objects={}", self.alive_objects)?;
+        writeln!(payload, "render_fow_filtered={}", self.fow_filtered)?;
+        writeln!(payload, "render_item_count={}", self.item_count)?;
+        writeln!(payload, "render_terrain_chunks={}", self.terrain_chunks)?;
+        writeln!(payload, "render_models={}", self.models)?;
+        writeln!(payload, "render_ui={}", self.ui)?;
+        writeln!(payload, "render_selection={}", self.selection)?;
+        writeln!(payload, "render_model_missing={}", self.model_missing)?;
+        writeln!(payload, "render_frustum_culled={}", self.frustum_culled)?;
+        writeln!(payload, "fow_summary={}", self.fow_summary)?;
+        Ok(())
+    }
+}
+
+impl RuntimeHostSnapshot {
+    fn write_match(&self, payload: &mut String) -> std::fmt::Result {
+        writeln!(payload, "logic_frame={}", self.logic_frame)?;
+        writeln!(payload, "logic_steps={}", self.logic_steps)?;
+        writeln!(
+            payload,
+            "under_construction={}",
+            self.roster.under_construction
+        )?;
+        writeln!(
+            payload,
+            "construction_sample={}\nbuild_preview={}\nbuild_position={}",
+            self.roster.construction_sample.as_deref().unwrap_or("-"),
+            self.build_preview,
+            self.roster.build_position.as_deref().unwrap_or("-")
+        )?;
+        if let Some(construction) = self.world.construction {
+            writeln!(payload, "construction={}", construction.encode())?;
+        }
+        writeln!(payload, "match_damage_applied={:.3}", self.world.damage)?;
+        writeln!(payload, "match_kills={}", self.world.kills)?;
+        writeln!(payload, "selected_count={}", self.roster.selected)?;
+        writeln!(payload, "local_mobile_units={}", self.roster.mobile)?;
+        writeln!(payload, "last_gameplay_cmd={}", self.last_gameplay_cmd)?;
+        writeln!(payload, "match_over={}", self.match_over)?;
+        writeln!(payload, "victory_label={}", self.victory_label)?;
+        writeln!(
+            payload,
+            "presentation_frame_ok={}",
+            self.presentation_frame_ok
+        )?;
+        writeln!(
+            payload,
+            "presentation_object_count={}",
+            self.presentation_object_count
+        )?;
+        writeln!(payload, "shell_screen_count={}", self.shell.screen_count)?;
+        writeln!(payload, "shell_top_wnd={}", self.shell.top_wnd)?;
+        writeln!(payload, "shell_active={}", self.shell.active)?;
+        writeln!(
+            payload,
+            "presentation_live_fallback_reads={}",
+            self.render.live_fallback_reads
+        )?;
+        writeln!(payload, "waypoint_mode={}", self.waypoint_mode)?;
+        Ok(())
+    }
+
+    fn write_playability(&self, payload: &mut String, live_frame_ok: bool) -> std::fmt::Result {
+        let navigation = self.evidence.wnd_menu_to_match_complete();
+        writeln!(payload, "live_frame_ok={live_frame_ok}")?;
+        writeln!(payload, "window_visible={}", self.window_visible)?;
+        writeln!(payload, "wnd_widget_tree_nav={navigation}")?;
+        let ingame = matches!(self.state.as_str(), "InGame" | "Paused");
+        let gameplay = self.evidence.gameplay_complete();
+        let sit_through_missing =
+            crate::executable_smoke::ExecutableSmokeResult::retail_sit_through_missing_flags(
+                self.window_visible,
+                navigation,
+                live_frame_ok,
+                ingame,
+                gameplay,
+            );
+        writeln!(payload, "ingame={ingame}")?;
+        writeln!(payload, "gameplay={gameplay}")?;
+        writeln!(payload, "interactive_menu_wnd_match={}", navigation)?;
+        writeln!(
+            payload,
+            "physical_build_and_produce={}",
+            self.evidence.build_and_produce_complete()
+        )?;
+        writeln!(
+            payload,
+            "physical_gather_resources={}",
+            self.evidence.gather_resources_complete()
+        )?;
+        writeln!(
+            payload,
+            "physical_save_load_continue={}",
+            self.evidence.save_load_continue_complete()
+        )?;
+        writeln!(payload, "retail_sit_through_missing={sit_through_missing}")?;
+        Ok(())
+    }
+
+    fn write_timings_and_view(&self, payload: &mut String) -> std::fmt::Result {
+        writeln!(payload, "host_update_ms={:.3}", self.host_update_ms)?;
+        if let Some(timings) = self.host_update_timings {
+            for (key, duration) in [
+                ("host_fixed_logic_ms", timings.fixed_logic),
+                ("host_submit_wait_ms", timings.submit_wait),
+                ("host_publish_frame_ms", timings.publish_frame),
+                ("host_snapshot_build_ms", timings.snapshot_build),
+                ("host_client_shell_ms", timings.client_shell),
+                ("host_hud_and_post_update_ms", timings.hud_and_post_update),
+            ] {
+                let ms = duration.as_secs_f32() * 1000.0;
+                writeln!(payload, "{key}={ms:.3}")?;
+            }
+        }
+        writeln!(payload, "host_render_ms={:.3}", self.host_render_ms)?;
+        writeln!(payload, "status_build_ms={:.3}", self.status_build_ms)?;
+        if let Some(period) = self.present_period_ms {
+            writeln!(payload, "present_period_ms={period:.3}")?;
+        }
+        for (key, ms) in [
+            ("present_ms", self.render.present_ms),
+            ("present_collect_ms", self.render.present_collect_ms),
+            ("present_terrain_ms", self.render.present_terrain_ms),
+            ("present_forward_ms", self.render.present_forward_ms),
+            ("begin_frame_ms", self.render.frame_phases_ms.0),
+            ("finish_frame_ms", self.render.frame_phases_ms.1),
+        ] {
+            writeln!(payload, "{key}={ms:.3}")?;
+        }
+        writeln!(
+            payload,
+            "forward_draw_calls={}",
+            self.render.forward_draw_calls
+        )?;
+        let (width, height) = self.render.size;
+        writeln!(payload, "render_size={width}x{height}")?;
+        writeln!(payload, "render_frame_stats={}", self.render.frame_stats)?;
+        if let Some(camera) = &self.camera {
+            let [x, y, z] = camera.displayed;
+            writeln!(payload, "displayed_camera_pos={x:.4},{y:.4},{z:.4}")?;
+            for (key, p) in [
+                ("camera_pos", camera.position),
+                ("camera_target", camera.target),
+            ] {
+                writeln!(payload, "{key}={:.1},{:.1},{:.1}", p.x, p.y, p.z)?;
+            }
+            match camera.constraints {
+                Some([x0, x1, z0, z1]) => writeln!(
+                    payload,
+                    "camera_constraints={x0:.1},{x1:.1},{z0:.1},{z1:.1}"
+                )?,
+                None => writeln!(payload, "camera_constraints=none")?,
+            }
+            match self.world.local_base {
+                Some(p) => writeln!(
+                    payload,
+                    "camera_local_base={:.1},{:.1},{:.1}",
+                    p.x, p.y, p.z
+                )?,
+                None => writeln!(payload, "camera_local_base=none")?,
+            }
+        } else {
+            payload.push_str("displayed_camera_pos=0.0000,0.0000,0.0000\ncamera_pos=\ncamera_target=\ncamera_constraints=\ncamera_local_base=\n");
+        }
+        writeln!(
+            payload,
+            "sample_unit_pos={}",
+            self.roster.sample.as_deref().unwrap_or("-")
+        )?;
+        write_clicker_aim_status(payload, self.window_rect, &self.gadget_hits)?;
+        Ok(())
+    }
 }
 
 impl RuntimeHostBridge {
@@ -272,15 +491,8 @@ impl RuntimeHostBridge {
     pub(super) const CAPTURE_REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 
     pub(super) fn force_capture_request(&mut self, ww3d: &ww3d_engine::SharedEngine) {
-        // Drop interval gate so next publish_frame requests a screenshot immediately.
-        self.last_capture_request_at = None;
-        self.capture_request_in_flight = false;
-        self.capture_request_started_at = None;
-        // Best-effort immediate request.
         ww3d.lock().make_screenshot(&self.capture_path);
-        self.last_capture_request_at = Some(Instant::now());
-        self.capture_request_in_flight = true;
-        self.capture_request_started_at = Some(Instant::now());
+        self.capture = CaptureRequest::Pending(Instant::now());
     }
 
     /// Latch live_frame_ok when the windowed renderer produces GPU color.
@@ -350,24 +562,19 @@ impl RuntimeHostBridge {
         let _ = fs::remove_file(&capture_path);
         let _ = fs::remove_file(&frame_meta_path);
 
-        let (fallback_frame_png, fallback_frame_luma) = Self::load_fallback_frame_png();
         Some(Self {
             control_path,
             status_path,
             frame_path,
             capture_path,
             frame_meta_path,
-            fallback_frame_png,
-            fallback_frame_luma,
+            fallback: None,
             last_published_frame: 0,
-            last_capture_request_at: None,
+            capture: CaptureRequest::Idle,
             capture_interval_override: args
                 .get_option_value("gpui_capture_interval_ms")
                 .and_then(|value| value.parse::<u64>().ok())
                 .map(Duration::from_millis),
-            capture_request_in_flight: false,
-            capture_request_started_at: None,
-            screenshot_enqueue_failed: false,
             has_published_live_frame: false,
             last_surface_present: None,
             surface_gaps: [0; SURFACE_GAP_MS.len()],
@@ -375,7 +582,7 @@ impl RuntimeHostBridge {
             windowed_occlusion_frames: 0,
             created_at: Instant::now(),
             boot_stages: Vec::new(),
-            last_bootstage_key: String::new(),
+            status_buffer: String::new(),
             update_cpu_us_total: 0,
             update_cpu_samples: 0,
             last_capture_health_log_at: None,
@@ -432,98 +639,23 @@ impl RuntimeHostBridge {
                 headless, is_visible,
             );
         let snapshot = RuntimeHostSnapshot {
-            state: "Booting".to_string(),
-            ui_screen: "None".to_string(),
-            skirmish_menu_ok: false,
-            paused: false,
-            fps: 0.0,
-            startup_progress: 0.0,
-            startup_phase: "Booting runtime".to_string(),
-            map: "-".to_string(),
+            state: "Booting".into(),
+            ui_screen: "None".into(),
+            startup_phase: "Booting runtime".into(),
+            map: "-".into(),
             frame: self.last_published_frame,
-            logic_frame: 0,
-            logic_steps: 0,
-            under_construction: 0,
-            construction_sample: "-".to_string(),
             build_preview: "-".into(),
-            build_position: "-".into(),
-            construction: None,
-            match_damage_applied: 0.0,
-            match_kills: 0,
-            selected_count: 0,
-            local_mobile_units: 0,
-            last_gameplay_cmd: String::new(),
-            match_over: false,
-            victory_label: String::new(),
-            presentation_frame_ok: false,
-            presentation_frame_shared: false,
-            presentation_object_count: 0,
-            shell_screen_count: 0,
-            shell_top_wnd: String::new(),
-            shell_active: false,
-            presentation_live_fallback_reads: 0,
-            waypoint_mode: false,
-            live_frame_ok: false,
             window_visible,
-            wnd_widget_tree_nav: false,
-            interactive_gameplay: false,
-            physical_build_and_produce: false,
-            physical_gather_resources: false,
-            physical_save_load_continue: false,
-            pending_capture: false,
-            render_alive_objects: 0,
-            render_fow_filtered: 0,
-            render_item_count: 0,
-            render_terrain_chunks: 0,
-            render_models: 0,
-            render_ui: 0,
-            render_selection: 0,
-            render_model_missing: 0,
-            render_frustum_culled: 0,
-            fow_summary: String::new(),
-            radar_pixels: 0,
-            radar_capture_reference: String::new(),
-            host_update_ms: 0.0,
-            worker_ticks: 0,
-            worker_tick_ms: Vec::new(),
-            rendered_world_steps: 0,
-            surface_world_steps: 0,
-            surface_identity: None,
-            worker_sample: None,
-            worker_period_ns: 0,
-            surface_step_ns: 0,
-            skipped_surface_steps: 0,
-            worker_stages_ms: (0., 0.),
-            retained_motion_steps: 0,
-            retained_mesh_updates: 0,
-            host_update_timings: None,
-            host_render_ms: 0.0,
-            status_build_ms: 0.0,
-            present_period_ms: None,
-            present_ms: 0.0,
-            present_collect_ms: 0.0,
-            present_terrain_ms: 0.0,
-            present_forward_ms: 0.0,
-            frame_phases_ms: (0., 0.),
-            forward_draw_calls: 0,
-            render_size: (0, 0),
-            render_frame_stats: String::new(),
-            displayed_camera_pos: [0.; 3],
-            camera_pos: String::new(),
-            camera_target: String::new(),
-            camera_constraints: String::new(),
-            camera_local_base: String::new(),
-            sample_unit_pos: String::new(),
-            window_outer_x: 0,
-            window_outer_y: 0,
-            window_outer_w: 0,
-            window_outer_h: 0,
-            gadget_hits: Vec::new(),
+            ..Default::default()
         };
         self.publish_status(&snapshot);
     }
 
-    pub(super) fn publish_runtime(&mut self, ww3d: &ww3d_engine::SharedEngine, snapshot: &RuntimeHostSnapshot) {
+    pub(super) fn publish_runtime(
+        &mut self,
+        ww3d: &ww3d_engine::SharedEngine,
+        snapshot: &RuntimeHostSnapshot,
+    ) {
         // Promote capture before status so live_frame_ok reflects this frame.
         self.publish_frame(ww3d, snapshot.frame, &snapshot.state);
         self.publish_status(snapshot);
@@ -534,7 +666,6 @@ impl RuntimeHostBridge {
         // cost (shader compilation, terrain hydration, first-use lazy init) that
         // is not representative of simulation cost. Match the audit methodology
         // by skipping them; the mean is over frames after the warmup window.
-        const WARMUP_FRAMES: u64 = 180;
         self.update_cpu_samples = self.update_cpu_samples.saturating_add(1);
         if self.update_cpu_samples > WARMUP_FRAMES {
             self.update_cpu_us_total = self
@@ -544,283 +675,89 @@ impl RuntimeHostBridge {
     }
 
     pub(super) fn publish_status(&mut self, snapshot: &RuntimeHostSnapshot) {
-        let stage_key = format!("{}:{}", snapshot.state, snapshot.startup_phase);
-        if stage_key != self.last_bootstage_key {
-            let elapsed_ms = self.created_at.elapsed().as_millis() as u32;
-            self.boot_stages.push((elapsed_ms, stage_key.clone()));
-            self.last_bootstage_key = stage_key;
-        }
-        let mut payload = String::new();
-        payload.push_str(&format!("state={}\n", snapshot.state));
-        payload.push_str(&format!(
-            "presentation_frame_shared={}\n",
-            snapshot.presentation_frame_shared
-        ));
-        payload.push_str(&format!("ui_screen={}\n", snapshot.ui_screen));
-        payload.push_str(&format!("skirmish_menu_ok={}\n", snapshot.skirmish_menu_ok));
-        payload.push_str(&format!("paused={}\n", snapshot.paused));
-        payload.push_str(&format!("fps={:.3}\n", snapshot.fps.max(0.0)));
-        payload.push_str(&format!(
-            "startup_progress={:.4}\n",
-            snapshot.startup_progress.clamp(0.0, 1.0)
-        ));
-        payload.push_str(&format!("startup_phase={}\n", snapshot.startup_phase));
-        for (index, (elapsed_ms, stage)) in self.boot_stages.iter().enumerate() {
-            payload.push_str(&format!("bootstage.{index}={elapsed_ms}|{stage}\n"));
-        }
-        let steady_samples = self.update_cpu_samples.saturating_sub(180);
-        if steady_samples > 0 {
-            let mean_us = self.update_cpu_us_total / steady_samples;
-            payload.push_str(&format!(
-                "update_cpu_ms={:.3}\n",
-                mean_us as f64 / 1000.0
+        if self.boot_stages.last().is_none_or(|(_, state, phase)| {
+            state != &snapshot.state || phase != &snapshot.startup_phase
+        }) {
+            self.boot_stages.push((
+                self.created_at.elapsed().as_millis() as u32,
+                snapshot.state.clone(),
+                snapshot.startup_phase.clone(),
             ));
         }
-        payload.push_str(&format!("map={}\n", snapshot.map));
-        payload.push_str(&format!("frame={}\n", snapshot.frame));
-        payload.push_str(&format!(
-            "windowed_presented_frames={}\n",
-            self.windowed_surface_presents + self.windowed_occlusion_frames
-        ));
-        payload.push_str(&format!(
-            "windowed_surface_presents={}\nwindowed_occlusion_frames={}\n",
-            self.windowed_surface_presents, self.windowed_occlusion_frames,
-        ));
-        for (count, ms) in self.surface_gaps.iter().zip(SURFACE_GAP_MS) {
-            payload.push_str(&format!("surface_gap_over_{ms}ms={count}\n"));
+        let mut payload = std::mem::take(&mut self.status_buffer);
+        payload.clear();
+        if self.write_status(snapshot, &mut payload).is_ok() {
+            let _ = fs::write(&self.status_path, &payload);
         }
-        payload.push_str(&format!("logic_frame={}\n", snapshot.logic_frame));
-        payload.push_str(&format!("logic_steps={}\n", snapshot.logic_steps));
-        payload.push_str(&format!(
-            "under_construction={}\n",
-            snapshot.under_construction
-        ));
-        payload.push_str(&format!(
-            "construction_sample={}\nbuild_preview={}\nbuild_position={}\n",
-            snapshot.construction_sample, snapshot.build_preview, snapshot.build_position
-        ));
-        if let Some(construction) = snapshot.construction {
-            payload.push_str(&format!("construction={}\n", construction.encode()));
-        }
-        payload.push_str(&format!(
-            "match_damage_applied={:.3}\n",
-            snapshot.match_damage_applied
-        ));
-        payload.push_str(&format!("match_kills={}\n", snapshot.match_kills));
-        payload.push_str(&format!("selected_count={}\n", snapshot.selected_count));
-        payload.push_str(&format!(
-            "local_mobile_units={}\n",
-            snapshot.local_mobile_units
-        ));
-        payload.push_str(&format!(
-            "last_gameplay_cmd={}\n",
-            snapshot.last_gameplay_cmd
-        ));
-        payload.push_str(&format!("match_over={}\n", snapshot.match_over));
-        payload.push_str(&format!("victory_label={}\n", snapshot.victory_label));
-        payload.push_str(&format!(
-            "presentation_frame_ok={}\n",
-            snapshot.presentation_frame_ok
-        ));
-        payload.push_str(&format!(
-            "presentation_object_count={}\n",
-            snapshot.presentation_object_count
-        ));
-        payload.push_str(&format!(
-            "shell_screen_count={}\n",
-            snapshot.shell_screen_count
-        ));
-        payload.push_str(&format!("shell_top_wnd={}\n", snapshot.shell_top_wnd));
-        payload.push_str(&format!("shell_active={}\n", snapshot.shell_active));
-        payload.push_str(&format!(
-            "presentation_live_fallback_reads={}\n",
-            snapshot.presentation_live_fallback_reads
-        ));
-        payload.push_str(&format!("waypoint_mode={}\n", snapshot.waypoint_mode));
-        // Honest live_frame sources: promoted capture PNG **or** windowed surface
-        // GPU latch (`note_windowed_gpu_frame`). Never fallback PNG;
-        // never headless present (headless cannot call the present latch).
-        payload.push_str(&format!(
-            "live_frame_ok={}\n",
-            crate::executable_smoke::ExecutableSmokeResult::live_frame_ok_from_windowed_present(
-                snapshot.live_frame_ok,
-                self.has_published_live_frame,
-            )
-        ));
-        payload.push_str(&format!("window_visible={}\n", snapshot.window_visible));
-        payload.push_str(&format!(
-            "wnd_widget_tree_nav={}\n",
-            snapshot.wnd_widget_tree_nav
-        ));
-        // Five-flag sit-through diagnostic. Gameplay is physical / inject RMB
-        // evidence via handle_mouse_button_input, never a forged host string.
-        let live_frame_ok =
-            crate::executable_smoke::ExecutableSmokeResult::live_frame_ok_from_windowed_present(
-                snapshot.live_frame_ok,
-                self.has_published_live_frame,
-            );
-        let ingame = matches!(snapshot.state.as_str(), "InGame" | "Paused");
-        let gameplay = snapshot.interactive_gameplay;
-        let sit_through_missing =
-            crate::executable_smoke::ExecutableSmokeResult::retail_sit_through_missing_flags(
-                snapshot.window_visible,
-                snapshot.wnd_widget_tree_nav,
-                live_frame_ok,
-                ingame,
-                gameplay,
-            );
-        payload.push_str(&format!("ingame={ingame}\n"));
-        payload.push_str(&format!("gameplay={gameplay}\n"));
-        payload.push_str(&format!(
-            "interactive_menu_wnd_match={}\n",
-            snapshot.wnd_widget_tree_nav
-        ));
-        payload.push_str(&format!(
-            "physical_build_and_produce={}\n",
-            snapshot.physical_build_and_produce
-        ));
-        payload.push_str(&format!(
-            "physical_gather_resources={}\n",
-            snapshot.physical_gather_resources
-        ));
-        payload.push_str(&format!(
-            "physical_save_load_continue={}\n",
-            snapshot.physical_save_load_continue
-        ));
-        payload.push_str(&format!(
-            "retail_sit_through_missing={sit_through_missing}\n"
-        ));
-        payload.push_str(&format!(
-            "render_alive_objects={}\n",
-            snapshot.render_alive_objects
-        ));
-        payload.push_str(&format!(
-            "render_fow_filtered={}\n",
-            snapshot.render_fow_filtered
-        ));
-        payload.push_str(&format!(
-            "render_item_count={}\n",
-            snapshot.render_item_count
-        ));
-        payload.push_str(&format!(
-            "render_terrain_chunks={}\n",
-            snapshot.render_terrain_chunks
-        ));
-        payload.push_str(&format!(
-            "render_models={}\n",
-            snapshot.render_models
-        ));
-        payload.push_str(&format!(
-            "render_ui={}\n",
-            snapshot.render_ui
-        ));
-        payload.push_str(&format!(
-            "render_selection={}\n",
-            snapshot.render_selection
-        ));
-        payload.push_str(&format!(
-            "render_model_missing={}\n",
-            snapshot.render_model_missing
-        ));
-        payload.push_str(&format!(
-            "render_frustum_culled={}\n",
-            snapshot.render_frustum_culled
-        ));
-        payload.push_str(&format!("fow_summary={}\n", snapshot.fow_summary));
-        payload.push_str(&format!("radar_pixels={}\n", snapshot.radar_pixels));
-        payload.push_str(&format!("radar_capture_reference={}\n", snapshot.radar_capture_reference));
-        payload.push_str(&format!("worker_ticks={}\n", snapshot.worker_ticks));
-        if !snapshot.worker_tick_ms.is_empty() {
-            payload.push_str(&format!("worker_tick_ms={:?}\n", snapshot.worker_tick_ms));
-        }
-        payload.push_str(&format!(
-            "rendered_world_steps={}\n",
-            snapshot.rendered_world_steps
-        ));
-        payload.push_str(&format!(
-            "worker_period_ns={}\nsurface_step_ns={}\nskipped_surface_steps={}\nworker_logic_ms={:.3}\nworker_pose_ms={:.3}\n",
-            snapshot.worker_period_ns, snapshot.surface_step_ns, snapshot.skipped_surface_steps,
-            snapshot.worker_stages_ms.0, snapshot.worker_stages_ms.1,
-        ));
-        if let Some((epoch, tick)) = snapshot.surface_identity {
-            payload.push_str(&format!("surface_epoch={epoch}\nsurface_tick={tick}\n"));
-        }
-        if let Some(sample) = snapshot.worker_sample
-            && let Ok(json) = serde_json::to_string(&sample)
-        {
-            payload.push_str(&format!("worker_sample={json}\n"));
-        }
-        payload.push_str(&format!("surface_world_steps={}\n", snapshot.surface_world_steps));
-        payload.push_str(&format!(
-            "retained_motion_steps={}\n",
-            snapshot.retained_motion_steps
-        ));
-        payload.push_str(&format!(
-            "retained_mesh_updates={}\n",
-            snapshot.retained_mesh_updates
-        ));
-        payload.push_str(&format!("host_update_ms={:.3}\n", snapshot.host_update_ms));
-        if let Some(timings) = snapshot.host_update_timings {
-            for (key, duration) in [
-                ("host_fixed_logic_ms", timings.fixed_logic),
-                ("host_submit_wait_ms", timings.submit_wait),
-                ("host_publish_frame_ms", timings.publish_frame),
-                ("host_snapshot_build_ms", timings.snapshot_build),
-                ("host_client_shell_ms", timings.client_shell),
-                ("host_hud_and_post_update_ms", timings.hud_and_post_update),
-            ] {
-                let ms = duration.as_secs_f32() * 1000.0;
-                payload.push_str(&format!("{key}={ms:.3}\n"));
-            }
-        }
-        payload.push_str(&format!("host_render_ms={:.3}\n", snapshot.host_render_ms));
-        payload.push_str(&format!("status_build_ms={:.3}\n", snapshot.status_build_ms));
-        if let Some(period) = snapshot.present_period_ms {
-            payload.push_str(&format!("present_period_ms={period:.3}\n"));
-        }
-        payload.push_str(&format!("present_ms={:.3}\n", snapshot.present_ms));
-        payload.push_str(&format!(
-            "present_collect_ms={:.3}\n",
-            snapshot.present_collect_ms
-        ));
-        payload.push_str(&format!(
-            "present_terrain_ms={:.3}\n",
-            snapshot.present_terrain_ms
-        ));
-        payload.push_str(&format!(
-            "present_forward_ms={:.3}\n",
-            snapshot.present_forward_ms
-        ));
-        payload.push_str(&format!(
-            "begin_frame_ms={:.3}\nfinish_frame_ms={:.3}\nforward_draw_calls={}\n",
-            snapshot.frame_phases_ms.0, snapshot.frame_phases_ms.1, snapshot.forward_draw_calls
-        ));
-        let (width, height) = snapshot.render_size;
-        payload.push_str(&format!("render_size={width}x{height}\n"));
-        payload.push_str(&format!("render_frame_stats={}\n", snapshot.render_frame_stats));
-        let [x, y, z] = snapshot.displayed_camera_pos;
-        payload.push_str(&format!("displayed_camera_pos={x:.4},{y:.4},{z:.4}\n"));
-        payload.push_str(&format!("camera_pos={}\n", snapshot.camera_pos));
-        payload.push_str(&format!("camera_target={}\n", snapshot.camera_target));
-        payload.push_str(&format!("camera_constraints={}\n", snapshot.camera_constraints));
-        payload.push_str(&format!("camera_local_base={}\n", snapshot.camera_local_base));
-        payload.push_str(&format!("sample_unit_pos={}\n", snapshot.sample_unit_pos));
-        payload.push_str(&format_clicker_aim_status(
-            snapshot.window_outer_x,
-            snapshot.window_outer_y,
-            snapshot.window_outer_w,
-            snapshot.window_outer_h,
-            &snapshot.gadget_hits,
-        ));
-        payload.push_str(&format!("pending_capture={}\n", snapshot.pending_capture));
-        payload.push_str(&format!(
-            "frame_path={}\n",
-            self.frame_path.to_string_lossy()
-        ));
-        let _ = fs::write(&self.status_path, payload);
+        self.status_buffer = payload;
     }
 
-    pub(super) fn publish_frame(&mut self, ww3d: &ww3d_engine::SharedEngine, frame: u32, state: &str) {
+    fn write_status(
+        &self,
+        snapshot: &RuntimeHostSnapshot,
+        payload: &mut String,
+    ) -> std::fmt::Result {
+        writeln!(payload, "state={}", snapshot.state)?;
+        writeln!(
+            payload,
+            "presentation_frame_shared={}",
+            snapshot.presentation_frame_shared
+        )?;
+        writeln!(payload, "ui_screen={}", snapshot.ui_screen)?;
+        writeln!(payload, "skirmish_menu_ok={}", snapshot.skirmish_menu_ok)?;
+        writeln!(payload, "paused={}", snapshot.paused)?;
+        writeln!(payload, "fps={:.3}", snapshot.fps.max(0.0))?;
+        writeln!(
+            payload,
+            "startup_progress={:.4}",
+            snapshot.startup_progress.clamp(0.0, 1.0)
+        )?;
+        writeln!(payload, "startup_phase={}", snapshot.startup_phase)?;
+        for (index, (elapsed_ms, state, phase)) in self.boot_stages.iter().enumerate() {
+            writeln!(payload, "bootstage.{index}={elapsed_ms}|{state}:{phase}")?;
+        }
+        let steady_samples = self.update_cpu_samples.saturating_sub(WARMUP_FRAMES);
+        if steady_samples > 0 {
+            let mean_us = self.update_cpu_us_total / steady_samples;
+            writeln!(payload, "update_cpu_ms={:.3}", mean_us as f64 / 1000.0)?;
+        }
+        writeln!(payload, "map={}", snapshot.map)?;
+        writeln!(payload, "frame={}", snapshot.frame)?;
+        writeln!(
+            payload,
+            "windowed_presented_frames={}",
+            self.windowed_surface_presents + self.windowed_occlusion_frames
+        )?;
+        writeln!(
+            payload,
+            "windowed_surface_presents={}\nwindowed_occlusion_frames={}",
+            self.windowed_surface_presents, self.windowed_occlusion_frames,
+        )?;
+        for (count, ms) in self.surface_gaps.iter().zip(SURFACE_GAP_MS) {
+            writeln!(payload, "surface_gap_over_{ms}ms={count}")?;
+        }
+        snapshot.write_match(payload)?;
+        snapshot.write_playability(payload, self.has_published_live_frame)?;
+        snapshot.render.write_counts(payload)?;
+        writeln!(payload, "radar_pixels={}", snapshot.world.radar_pixels)?;
+        writeln!(
+            payload,
+            "radar_capture_reference={}",
+            snapshot.world.radar_reference
+        )?;
+        snapshot.worker.write_status(payload)?;
+        snapshot.write_timings_and_view(payload)?;
+        writeln!(payload, "pending_capture={}", snapshot.pending_capture)?;
+        writeln!(payload, "frame_path={}", self.frame_path.to_string_lossy())?;
+        Ok(())
+    }
+
+    pub(super) fn publish_frame(
+        &mut self,
+        ww3d: &ww3d_engine::SharedEngine,
+        frame: u32,
+        state: &str,
+    ) {
         if frame <= self.last_published_frame {
             return;
         }
@@ -828,52 +765,24 @@ impl RuntimeHostBridge {
 
         self.promote_capture_frame_if_ready();
 
-        if self.capture_request_in_flight {
-            let timed_out = self
-                .capture_request_started_at
-                .map(|started| started.elapsed() >= Self::CAPTURE_REQUEST_TIMEOUT)
-                .unwrap_or(false);
-            if timed_out {
-                warn!(
-                    "Runtime host capture request timed out after {:?} (frame={}, in_flight={})",
-                    Self::CAPTURE_REQUEST_TIMEOUT,
-                    frame,
-                    self.capture_request_in_flight
-                );
-                self.capture_request_in_flight = false;
-                self.capture_request_started_at = None;
-            }
+        if let CaptureRequest::Pending(start) = self.capture
+            && start.elapsed() >= Self::CAPTURE_REQUEST_TIMEOUT
+        {
+            warn!(
+                "Runtime host capture request timed out after {:?} (frame={frame})",
+                Self::CAPTURE_REQUEST_TIMEOUT
+            );
+            self.capture.finish();
         }
-
-        let capture_interval = self
+        let interval = self
             .capture_interval_override
             .unwrap_or_else(|| Self::capture_interval_for_state(state));
-        let should_request_capture = !capture_interval.is_zero()
-            && !self.capture_request_in_flight
-            && self
-                .last_capture_request_at
-                .map(|last| last.elapsed() >= capture_interval)
-                .unwrap_or(true);
-        if should_request_capture {
-            let requested_at = Instant::now();
-            // Caller must have passed ww3d into publish_frame; see signature update below.
-            ww3d.lock().make_screenshot(&self.capture_path);
-            self.last_capture_request_at = Some(requested_at);
-            self.capture_request_in_flight = true;
-            self.capture_request_started_at = Some(requested_at);
-            self.screenshot_enqueue_failed = false;
+        if self.capture.due(interval) {
+            self.force_capture_request(ww3d);
+            self.promote_capture_frame_if_ready();
         }
-
-        self.promote_capture_frame_if_ready();
-
-        if Self::png_file_looks_usable(&self.frame_path) {
-            // Keep an already-written PNG (live capture or previous fallback) so
-            // we do not clobber it. Do not treat fallback bytes as live_frame_ok;
-            // only promote_capture_frame_if_ready latches has_published_live_frame.
-            return;
-        }
-        if self.has_published_live_frame {
-            // Keep the most recent live frame while a newer capture is pending.
+        // Never overwrite a live frame or flag a fallback as live.
+        if self.has_published_live_frame || Self::png_file_looks_usable(&self.frame_path) {
             return;
         }
 
@@ -883,10 +792,9 @@ impl RuntimeHostBridge {
             .unwrap_or_else(|| self.created_at.elapsed() >= Duration::from_secs(2));
         if should_log_capture_health {
             warn!(
-                "Runtime host awaiting first live frame: frame={} in_flight={} enqueue_failed={} capture_path={}",
+                "Runtime host awaiting first live frame: frame={} in_flight={} capture_path={}",
                 frame,
-                self.capture_request_in_flight,
-                self.screenshot_enqueue_failed,
+                matches!(self.capture, CaptureRequest::Pending(_)),
                 self.capture_path.display()
             );
             self.last_capture_health_log_at = Some(Instant::now());
@@ -898,33 +806,16 @@ impl RuntimeHostBridge {
             return;
         }
 
-        let fallback_bytes = if let Some(bytes) = self.fallback_frame_png.as_ref() {
-            bytes.clone()
-        } else {
-            let (generated, generated_luma) = Self::build_procedural_fallback_png();
-            self.fallback_frame_luma = generated_luma;
-            let generated = generated.unwrap_or_else(|| {
-                // 1x1 opaque black PNG
-                vec![
-                    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0,
-                    0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156,
-                    99, 96, 96, 96, 248, 15, 0, 1, 4, 1, 0, 95, 161, 122, 86, 0, 0, 0, 0, 73, 69,
-                    78, 68, 174, 66, 96, 130,
-                ]
-            });
-            self.fallback_frame_png = Some(generated.clone());
-            generated
-        };
-        if let Err(err) = fs::write(&self.frame_path, &fallback_bytes) {
+        let (bytes, luma) = self
+            .fallback
+            .get_or_insert_with(Self::load_fallback_frame_png);
+        if let Err(err) = fs::write(&self.frame_path, bytes.as_slice()) {
             warn!(
                 "Failed writing GPUI runtime fallback frame {:?}: {err}",
                 self.frame_path
             );
         } else {
-            let _ = fs::write(
-                &self.frame_meta_path,
-                format!("luma={:.3}\n", self.fallback_frame_luma),
-            );
+            let _ = fs::write(&self.frame_meta_path, format!("luma={luma:.3}\n"));
         }
     }
 
@@ -932,17 +823,14 @@ impl RuntimeHostBridge {
         if !Self::png_file_looks_usable(&self.capture_path) {
             return;
         }
+        self.capture.finish();
         if let Err(err) = fs::rename(&self.capture_path, &self.frame_path) {
             warn!(
                 "Failed to promote GPUI runtime capture {:?} -> {:?}: {err}",
                 self.capture_path, self.frame_path
             );
-            self.capture_request_in_flight = false;
-            self.capture_request_started_at = None;
             return;
         }
-        self.capture_request_in_flight = false;
-        self.capture_request_started_at = None;
         if !self.has_published_live_frame {
             info!(
                 "Runtime host promoted first live frame from capture (frame={})",
@@ -970,7 +858,7 @@ impl RuntimeHostBridge {
         signature == [137, 80, 78, 71, 13, 10, 26, 10]
     }
 
-    pub(super) fn load_fallback_frame_png() -> (Option<Vec<u8>>, f32) {
+    fn load_fallback_frame_png() -> (Vec<u8>, f32) {
         use game_engine::common::system::file::FileAccess;
         let language = crate::assets::manager::AssetManager::runtime_language();
         let candidates = [
@@ -988,13 +876,14 @@ impl RuntimeHostBridge {
                 let bytes = if from_archive {
                     mounted.lock().ok().and_then(|mut fs| {
                         fs.open_file(path, FileAccess::READ.combine(FileAccess::BINARY))?
-                            .read_entire_and_close().ok()
+                            .read_entire_and_close()
+                            .ok()
                     })
                 } else {
                     fs::read(path).ok()
                 };
                 if let Some((png, luma)) = bytes.as_deref().and_then(Self::backdrop_png) {
-                    return (Some(png), luma);
+                    return (png, luma);
                 }
             }
         }
@@ -1008,15 +897,20 @@ impl RuntimeHostBridge {
         if rgba.is_empty() {
             return None;
         }
-        let luma = rgba.pixels().map(|pixel| {
-            0.2126 * pixel[0] as f32 + 0.7152 * pixel[1] as f32 + 0.0722 * pixel[2] as f32
-        }).sum::<f32>() / (rgba.len() / 4) as f32;
+        let luma = rgba
+            .pixels()
+            .map(|pixel| {
+                0.2126 * pixel[0] as f32 + 0.7152 * pixel[1] as f32 + 0.0722 * pixel[2] as f32
+            })
+            .sum::<f32>()
+            / (rgba.len() / 4) as f32;
         let mut png = Vec::new();
-        rgba.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+        rgba.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .ok()?;
         Some((png, luma))
     }
 
-    pub(super) fn build_procedural_fallback_png() -> (Option<Vec<u8>>, f32) {
+    fn build_procedural_fallback_png() -> (Vec<u8>, f32) {
         let width = 1280u32;
         let height = 720u32;
         let mut rgba = image::RgbaImage::new(width, height);
@@ -1037,15 +931,38 @@ impl RuntimeHostBridge {
             .write_to(&mut cursor, image::ImageFormat::Png)
             .is_ok()
         {
-            return (Some(png_bytes), 96.0);
+            return (png_bytes, 96.0);
         }
-        (None, 0.0)
+        // Minimal opaque PNG if the in-memory encoder rejects the fallback.
+        (
+            vec![
+                137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0,
+                1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 96,
+                96, 96, 248, 15, 0, 1, 4, 1, 0, 95, 161, 122, 86, 0, 0, 0, 0, 73, 69, 78, 68, 174,
+                66, 96, 130,
+            ],
+            0.0,
+        )
     }
 }
 
 #[cfg(test)]
 mod clicker_aim_status_tests {
-    use super::format_clicker_aim_status;
+    use super::{CaptureRequest, Duration, Instant, write_clicker_aim_status};
+
+    #[test]
+    fn pending_capture_blocks_periodic_requests_and_completion_keeps_the_interval() {
+        let interval = Duration::from_secs(60);
+        let mut capture = CaptureRequest::Idle;
+        assert!(!capture.due(Duration::ZERO));
+        assert!(capture.due(interval));
+        capture = CaptureRequest::Pending(Instant::now());
+        assert!(!capture.due(interval));
+        capture.finish();
+        assert!(!capture.due(interval));
+        assert!(!capture.due(Duration::ZERO));
+        assert!(matches!(capture, CaptureRequest::Finished(_)));
+    }
 
     #[test]
     fn format_clicker_aim_status_contains_window_and_gadget_keys() {
@@ -1055,7 +972,8 @@ mod clicker_aim_status_tests {
             "ButtonStart@200,400".to_string(),
             "ButtonOk@240,420".to_string(),
         ];
-        let status = format_clicker_aim_status(64, 48, 1280, 720, &hits);
+        let mut status = String::new();
+        write_clicker_aim_status(&mut status, (64, 48, 1280, 720), &hits).unwrap();
         assert!(
             status.contains("window_outer_x=64")
                 && status.contains("window_outer_y=48")
@@ -1081,7 +999,8 @@ mod clicker_aim_status_tests {
 
     #[test]
     fn format_clicker_aim_status_omits_empty_gadget_hits() {
-        let status = format_clicker_aim_status(0, 0, 0, 0, &[]);
+        let mut status = String::new();
+        write_clicker_aim_status(&mut status, (0, 0, 0, 0), &[]).unwrap();
         assert!(status.contains("window_outer_x=0"));
         assert!(status.contains("window_outer_y=0"));
         assert!(status.contains("window_outer_w=0"));

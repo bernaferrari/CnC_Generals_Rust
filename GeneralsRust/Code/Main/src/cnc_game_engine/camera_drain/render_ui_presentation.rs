@@ -287,8 +287,6 @@ impl CnCGameEngine {
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;
         // Match-start presentation seed.
-        self.outcome.match_damage_applied = 0.0;
-        self.outcome.match_kills = 0;
         self.game_logic.feedback.health_events.reset_cumulative();
 
         let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
