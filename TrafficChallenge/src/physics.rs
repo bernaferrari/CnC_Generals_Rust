@@ -1,0 +1,484 @@
+//! Fixed-step planar motion. All proposals read the same previous pose. Contacts
+//! are accumulated in stable index order, then applied together with wall sweeps.
+use crate::{Agent, Command, DT, Grid, Kind};
+use glam::Vec2;
+
+const SLOP: f32 = 0.0001;
+const RESIDUAL: f32 = 0.5;
+const EMPTY: usize = usize::MAX;
+
+#[derive(Clone, Copy)]
+struct Hull {
+    axis: Vec2,
+    half: Vec2,
+    disc: bool,
+}
+
+impl Hull {
+    fn of(a: &Agent) -> Self {
+        Self {
+            axis: Vec2::from_angle(a.heading),
+            half: a.kind.half(),
+            disc: a.kind == Kind::Infantry,
+        }
+    }
+
+    fn bounds(self) -> Vec2 {
+        if self.disc {
+            self.half
+        } else {
+            self.axis.abs() * self.half.x + self.axis.perp().abs() * self.half.y
+        }
+    }
+
+    fn span(self, n: Vec2) -> f32 {
+        self.axis.dot(n).abs() * self.half.x + self.axis.perp().dot(n).abs() * self.half.y
+    }
+
+    // Outward correction for a disc centered at d relative to this chassis.
+    // Inside the box, take the nearest face, even at the exact center.
+    fn push_disc(self, d: Vec2, radius: f32) -> Vec2 {
+        let side = self.axis.perp();
+        let local = Vec2::new(d.dot(self.axis), d.dot(side));
+        let excess = local - local.clamp(-self.half, self.half);
+        if excess != Vec2::ZERO {
+            return radial_push(self.axis * excess.x + side * excess.y, radius);
+        }
+        let gap = self.half - local.abs();
+        if gap.x < gap.y {
+            self.axis * (radius + gap.x).copysign(local.x)
+        } else {
+            side * (radius + gap.y).copysign(local.y)
+        }
+    }
+
+    // Minimum vector that separates the second hull from the first.
+    fn separate(self, b: Self, d: Vec2) -> Vec2 {
+        match (self.disc, b.disc) {
+            (true, true) => radial_push(d, self.half.x + b.half.x),
+            (false, true) => self.push_disc(d, b.half.x),
+            (true, false) => -b.push_disc(-d, self.half.x),
+            (false, false) => {
+                let mut best = f32::INFINITY;
+                let mut push = Vec2::ZERO;
+                for axis in [self.axis, self.axis.perp(), b.axis, b.axis.perp()] {
+                    let projection = d.dot(axis);
+                    let depth = self.span(axis) + b.span(axis) - projection.abs();
+                    if depth <= SLOP {
+                        return Vec2::ZERO;
+                    }
+                    if depth < best {
+                        best = depth;
+                        push = axis * depth.copysign(projection);
+                    }
+                }
+                push
+            }
+        }
+    }
+
+    // A translated box sweeps a convex polygon. Its separating axes are the
+    // hull axes, tile axes and the normal to the displacement. The disc case
+    // has rounded corners.
+    fn sweeps_tile(self, from: Vec2, to: Vec2, half_cell: f32) -> bool {
+        let step = to - from;
+        let tile = Vec2::splat(half_cell);
+        let misses = |axis: Vec2, span: f32| {
+            let extent = span + tile.dot(axis.abs()) - SLOP * axis.length();
+            let a = from.dot(axis);
+            let b = to.dot(axis);
+            a.min(b) >= extent || a.max(b) <= -extent
+        };
+        let bounds = self.bounds();
+        if misses(Vec2::X, bounds.x) || misses(Vec2::Y, bounds.y) {
+            return false;
+        }
+        let across = step.perp();
+        if self.disc {
+            let r = self.half.x;
+            if step != Vec2::ZERO && misses(across, r * step.length()) {
+                return false;
+            }
+            // A corner can also separate along a line from an endpoint.
+            for end in [from, to] {
+                let n = end - end.clamp(-tile, tile);
+                if n != Vec2::ZERO && misses(n, r * n.length()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        !misses(self.axis, self.half.x)
+            && !misses(self.axis.perp(), self.half.y)
+            && (step == Vec2::ZERO || !misses(across, self.span(across)))
+    }
+
+    fn blocked(self, grid: &Grid, at: Vec2, step: Vec2) -> bool {
+        let bounds = self.bounds() - Vec2::splat(SLOP);
+        let end = at + step;
+        let (x0, y0) = grid.tile(at.min(end) - bounds);
+        let (x1, y1) = grid.tile(at.max(end) + bounds);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if grid.solid(x, y) {
+                    let center = grid.center(x, y);
+                    // Project the world-space endpoints actually committed by the
+                    // integrator. At map scale, rounding at + step can change a
+                    // small crowd correction by a substantial fraction.
+                    if self.sweeps_tile(at - center, end - center, 0.5 * grid.cell) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    // Try the full sweep first. At a wall slide along a free component.
+    // Passive separation and active locomotion use the same terrain rule.
+    fn travel(self, grid: &Grid, at: Vec2, step: Vec2) -> Vec2 {
+        if step == Vec2::ZERO || !self.blocked(grid, at, step) {
+            return step;
+        }
+        let x = Vec2::new(step.x, 0.);
+        let y = Vec2::new(0., step.y);
+        let components = if step.x.abs() > step.y.abs() {
+            [x, y]
+        } else {
+            [y, x]
+        };
+        components
+            .into_iter()
+            .find(|v| *v != Vec2::ZERO && !self.blocked(grid, at, *v))
+            .unwrap_or(Vec2::ZERO)
+    }
+
+    // Enclose the rotating corners by the midpoint box expanded by their
+    // maximum arc length. Subdivide only near a wall, never in open terrain.
+    fn can_turn(self, grid: &Grid, at: Vec2, yaw: f32, turn: f32, splits: u8) -> bool {
+        let half_turn = turn * 0.5;
+        let mid = yaw + half_turn;
+        let envelope = Self {
+            axis: Vec2::from_angle(mid),
+            half: self.half + Vec2::splat(self.half.length() * half_turn.abs()),
+            disc: false,
+        };
+        !envelope.blocked(grid, at, Vec2::ZERO)
+            || (splits > 0
+                && self.can_turn(grid, at, yaw, half_turn, splits - 1)
+                && self.can_turn(grid, at, mid, half_turn, splits - 1))
+    }
+}
+
+fn radial_push(d: Vec2, radius: f32) -> Vec2 {
+    let d2 = d.length_squared();
+    if d2 >= radius * radius {
+        return Vec2::ZERO;
+    }
+    if d2 == 0. {
+        return Vec2::X * radius;
+    }
+    d * (radius / d2.sqrt() - 1.)
+}
+
+pub fn overlap(a: &Agent, b: &Agent) -> f32 {
+    Hull::of(a).separate(Hull::of(b), b.pos - a.pos).length()
+}
+
+pub fn hits_wall(grid: &Grid, a: &Agent) -> bool {
+    Hull::of(a).blocked(grid, a.pos, Vec2::ZERO)
+}
+
+fn drive(grid: &Grid, a: &mut Agent, cmd: Command) -> Hull {
+    let mut hull = Hull::of(a);
+    let wish = if cmd.velocity.is_finite() {
+        cmd.velocity.clamp_length_max(a.kind.speed())
+    } else {
+        Vec2::ZERO
+    };
+    if wish != Vec2::ZERO {
+        let limit = a.kind.turn_rate() * DT;
+        let turn = hull
+            .axis
+            .perp_dot(wish)
+            .atan2(hull.axis.dot(wish))
+            .clamp(-limit, limit);
+        if turn.abs() > 1e-6 && (hull.disc || hull.can_turn(grid, a.pos, a.heading, turn, 3)) {
+            let yaw = a.heading + turn;
+            a.heading = (yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+                - std::f32::consts::PI;
+            hull.axis = Vec2::from_angle(a.heading);
+        }
+    }
+    let dv = a.kind.accel() * DT;
+    let velocity = if hull.disc {
+        a.velocity + (wish - a.velocity).clamp_length_max(dv)
+    } else {
+        let speed = a.velocity.dot(hull.axis).max(0.);
+        let target = wish.dot(hull.axis).max(0.);
+        hull.axis * (speed + (target - speed).clamp(-dv, dv))
+    };
+    let step = hull.travel(grid, a.pos, velocity * DT);
+    a.pos += step;
+    a.velocity = step / DT;
+    hull
+}
+
+/// A walker caught on a moving bumper steps toward its closer shoulder.
+/// Just using the face normal would carry the walker in front indefinitely.
+fn sidestep(push: Vec2, offset: Vec2, stride: Vec2) -> Vec2 {
+    if push.dot(stride) <= 0. {
+        return push;
+    }
+    let length = stride.length();
+    let forward = stride / length;
+    let side = forward.perp();
+    let extra = (push.dot(forward) - push.dot(side).abs()).clamp(0., length);
+    push + side * extra.copysign(offset.dot(side))
+}
+
+/// Scratch shared by every step of a run. One center per body, so each pair
+/// is visited once without a pair set or a per-agent spatial allocation.
+#[derive(Default)]
+pub struct Physics {
+    heads: Vec<usize>,
+    next: Vec<usize>,
+    hulls: Vec<Hull>,
+    corrections: Vec<Vec2>,
+}
+
+impl Physics {
+    pub fn step(&mut self, grid: &Grid, agents: &mut [Agent], commands: &[Command]) -> usize {
+        assert_eq!(agents.len(), commands.len());
+        self.hulls.clear();
+        for (a, &cmd) in agents.iter_mut().zip(commands) {
+            self.hulls.push(drive(grid, a, cmd));
+        }
+        self.next.resize(agents.len(), EMPTY);
+        self.corrections.resize(agents.len(), Vec2::ZERO);
+        for _ in 0..2 {
+            self.corrections.fill(Vec2::ZERO);
+            if self.pairs(grid, agents, true) == 0 {
+                return 0;
+            }
+            for ((a, hull), &push) in agents.iter_mut().zip(&self.hulls).zip(&self.corrections) {
+                a.pos += hull.travel(grid, a.pos, push.clamp_length_max(2.));
+            }
+        }
+        self.pairs(grid, agents, false)
+    }
+
+    fn pairs(&mut self, grid: &Grid, agents: &[Agent], resolve: bool) -> usize {
+        let diameter = 2. * Kind::Tank.half().length();
+        let width = ((grid.width as f32 * grid.cell) / diameter).ceil() as usize + 2;
+        let height = ((grid.height as f32 * grid.cell) / diameter).ceil() as usize + 2;
+        self.heads.resize(width * height, EMPTY);
+        self.heads.fill(EMPTY);
+        let mut count = 0;
+        for (i, a) in agents.iter().enumerate() {
+            let x = ((a.pos.x / diameter) as usize).min(width - 3) + 1;
+            let y = ((a.pos.y / diameter) as usize).min(height - 3) + 1;
+            let here = y * width + x;
+            let hull = self.hulls[i];
+            for row in [here - width, here, here + width] {
+                for cell in row - 1..=row + 1 {
+                    let mut link = self.heads[cell];
+                    while link != EMPTY {
+                        let j = link;
+                        link = self.next[j];
+                        let b = &agents[j];
+                        let d = b.pos - a.pos;
+                        if d.length_squared() >= diameter * diameter {
+                            continue;
+                        }
+                        let other = self.hulls[j];
+                        let push = hull.separate(other, d);
+                        if !resolve {
+                            count += usize::from(push.length_squared() > RESIDUAL * RESIDUAL);
+                            continue;
+                        }
+                        if push != Vec2::ZERO {
+                            count += 1;
+                            let (left, right) = response(a, b, push);
+                            self.corrections[i] += left;
+                            self.corrections[j] += right;
+                        }
+                    }
+                }
+            }
+            self.next[i] = self.heads[here];
+            self.heads[here] = i;
+        }
+        count
+    }
+}
+
+fn response(a: &Agent, b: &Agent, push: Vec2) -> (Vec2, Vec2) {
+    match (a.kind == Kind::Infantry, b.kind == Kind::Infantry) {
+        (true, false) => (sidestep(-push, a.pos - b.pos, b.velocity * DT), Vec2::ZERO),
+        (false, true) => (Vec2::ZERO, sidestep(push, b.pos - a.pos, a.velocity * DT)),
+        _ if a.goal.is_none() && b.goal.is_some() => (Vec2::ZERO, push),
+        _ if b.goal.is_none() && a.goal.is_some() => (-push, Vec2::ZERO),
+        _ => (-0.5 * push, 0.5 * push),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(kind: Kind, x: f32, y: f32) -> Agent {
+        Agent {
+            kind,
+            group: 0,
+            pos: Vec2::new(x, y),
+            heading: 0.,
+            velocity: Vec2::ZERO,
+            goal: None,
+        }
+    }
+
+    #[test]
+    fn a_track_cannot_cut_a_corner_or_turn_through_a_wall() {
+        let mut grid = Grid::new(20, 20, 10.);
+        grid.block(8, 8);
+        let mut tank = agent(Kind::Tank, 70., 70.);
+        assert!(!hits_wall(&grid, &tank));
+        let hull = Hull::of(&tank);
+        assert!(hull.blocked(&grid, tank.pos, Vec2::new(45., 30.)));
+        assert!(!hull.can_turn(&grid, tank.pos, 0., std::f32::consts::PI, 3));
+        tank.heading = std::f32::consts::FRAC_PI_4;
+        assert!(hits_wall(&grid, &tank));
+        tank.pos = Vec2::splat(12.);
+        assert!(hits_wall(&grid, &tank));
+    }
+
+    #[test]
+    fn submillimeter_correction_checks_the_actual_representable_endpoint() {
+        let mut grid = Grid::new(144, 156, 10.);
+        grid.block(68, 29);
+        let mut tank = agent(Kind::Tank, 661.1694, 292.3311);
+        tank.heading = -0.495687;
+        let push = Vec2::new(9.230632e-5, 0.027559126);
+        let hull = Hull::of(&tank);
+        assert!(!hits_wall(&grid, &tank));
+        let rounded = tank.pos + push;
+        assert!(rounded.x - tank.pos.x > push.x);
+        assert!(hull.blocked(&grid, rounded, Vec2::ZERO));
+        let accepted = hull.travel(&grid, tank.pos, push);
+        assert_eq!(accepted, Vec2::new(0., push.y));
+        tank.pos += accepted;
+        assert!(!hits_wall(&grid, &tank));
+    }
+
+    #[test]
+    fn a_rounded_walker_clears_the_tile_corner_but_cannot_tunnel() {
+        let mut grid = Grid::new(15, 15, 10.);
+        grid.block(7, 7);
+        let walker = agent(Kind::Infantry, 68., 68.);
+        let hull = Hull::of(&walker);
+        assert!(!hits_wall(&grid, &walker));
+        assert!(hull.blocked(&grid, walker.pos, Vec2::ONE));
+        assert!(hull.blocked(&grid, Vec2::new(50., 75.), 50. * Vec2::X));
+        assert!(!hull.blocked(&grid, Vec2::new(50., 67.5), 50. * Vec2::X));
+        assert!(!hull.blocked(&grid, Vec2::new(65., 71.), Vec2::new(6., -6.)));
+    }
+
+    #[test]
+    fn swept_contacts_include_interior_hits_with_both_endpoints_clear() {
+        let mut grid = Grid::new(200, 200, 1.);
+        grid.block(100, 100);
+        for kind in [Kind::Infantry, Kind::Car, Kind::Tank] {
+            for i in 0..128 {
+                let yaw = i as f32 * 0.17;
+                let a = agent(kind, 50., 76. + (i % 49) as f32);
+                let hull = Hull::of(&Agent { heading: yaw, ..a });
+                let step = Vec2::new(100., (i % 11) as f32 - 5.);
+                assert!(!hull.blocked(&grid, a.pos, Vec2::ZERO));
+                assert!(!hull.blocked(&grid, a.pos + step, Vec2::ZERO));
+                let sampled = (0..=100)
+                    .any(|t| hull.blocked(&grid, a.pos + step * (t as f32 / 100.), Vec2::ZERO));
+                if sampled {
+                    assert!(hull.blocked(&grid, a.pos, step));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn vehicle_commands_respect_acceleration_heading_and_braking() {
+        let grid = Grid::new(100, 100, 10.);
+        let mut physics = Physics::default();
+        let mut agents = [agent(Kind::Tank, 500., 500.)];
+        let turn = Command {
+            velocity: Vec2::Y * 400.,
+        };
+        physics.step(&grid, &mut agents, &[turn]);
+        assert!((agents[0].heading - Kind::Tank.turn_rate() * DT).abs() < 1e-5);
+        assert!(agents[0].velocity.length() <= Kind::Tank.accel() * DT + 1e-5);
+        for _ in 0..44 {
+            physics.step(&grid, &mut agents, &[turn]);
+        }
+        assert!((agents[0].velocity.y - Kind::Tank.speed()).abs() < 1e-4);
+        for _ in 0..30 {
+            physics.step(&grid, &mut agents, &[Command::default()]);
+        }
+        assert_eq!(agents[0].velocity, Vec2::ZERO);
+    }
+
+    #[test]
+    fn a_moving_bumper_guides_a_walker_to_the_nearer_shoulder() {
+        let grid = Grid::new(40, 20, 10.);
+        for side in [-1., 1.] {
+            let mut pair = [
+                agent(Kind::Car, 100., 100.),
+                agent(Kind::Infantry, 120., 100. + side),
+            ];
+            pair[0].goal = Some(Vec2::new(300., 100.));
+            let cmd = [
+                Command {
+                    velocity: Vec2::X * 60.,
+                },
+                Command::default(),
+            ];
+            let mut physics = Physics::default();
+            for _ in 0..45 {
+                physics.step(&grid, &mut pair, &cmd);
+            }
+            assert!(pair[0].pos.x > pair[1].pos.x + 20.);
+            assert!((pair[1].pos.y - 100.) * side > 8.);
+            assert!(pair[1].pos.x < 140.);
+            assert_eq!(overlap(&pair[0], &pair[1]), 0.);
+        }
+    }
+
+    #[test]
+    fn residual_count_matches_all_pairs_including_coincident_centers() {
+        let grid = Grid::new(36, 30, 10.);
+        let mut agents: Vec<_> = (0..80)
+            .map(|i| {
+                let kind = [Kind::Infantry, Kind::Car, Kind::Tank][i % 3];
+                let mut a = agent(
+                    kind,
+                    70. + (i % 10) as f32 * 16.,
+                    80. + (i / 10) as f32 * 14.,
+                );
+                a.heading = i as f32 * 1.7;
+                a
+            })
+            .collect();
+        agents[0] = agents[1];
+        let mut physics = Physics::default();
+        let cmds = vec![Command::default(); agents.len()];
+        let count = physics.step(&grid, &mut agents, &cmds);
+        let mut expected = 0;
+        for (i, a) in agents.iter().enumerate() {
+            assert!(!hits_wall(&grid, a));
+            for b in &agents[..i] {
+                expected += usize::from(overlap(a, b) > RESIDUAL);
+            }
+        }
+        assert!(count > 0);
+        assert_eq!(count, expected);
+    }
+}

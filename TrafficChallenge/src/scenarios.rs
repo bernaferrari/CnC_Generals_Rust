@@ -1,0 +1,284 @@
+//! Fixed synthetic courses. Distances, vehicle dimensions and velocities all
+//! use the simulator's world units. There are no external maps or random spawns.
+use crate::{Agent, Grid, HZ, Kind, Scene};
+use glam::{Vec2, vec2};
+use std::ops::Range;
+
+pub const NAMES: &[&str] = &["open", "gate", "through", "thousand", "legion"];
+
+/// Each layout has eight orientations. Other seed bits also affect actor order.
+pub fn build(name: &str, seed: u64) -> Option<Scene> {
+    let layout = ((seed >> 3) % 3) as usize;
+    let scene = match name {
+        "open" => open(),
+        "gate" => gate(layout),
+        "through" => through(),
+        "thousand" => crossing("thousand", 1, layout),
+        "legion" => crossing("legion", 2, layout),
+        _ => return None,
+    };
+    Some(scene.variant(seed))
+}
+
+fn course(name: &'static str, width: usize, height: usize, seconds: u32) -> Scene {
+    Scene {
+        name,
+        grid: Grid::new(width, height, 10.),
+        agents: Vec::new(),
+        ticks: seconds * HZ,
+    }
+}
+
+// Build both ends from the same offsets. Front ranks have farther goals,
+// so swapping front and back rows is never necessary just to park.
+fn deploy(
+    scene: &mut Scene,
+    kind: Kind,
+    count: usize,
+    columns: usize,
+    spacing: f32,
+    start: Vec2,
+    end: Option<Vec2>,
+) {
+    let group = scene.agents.last().map_or(0, |a| a.group + 1);
+    let heading = end.map_or(0., |goal| (goal - start).to_angle());
+    let rows = count.div_ceil(columns);
+    let center = vec2((columns - 1) as f32, (rows - 1) as f32) * 0.5;
+    scene.agents.extend((0..count).map(|i| {
+        let slot = vec2((i % columns) as f32, (i / columns) as f32);
+        let offset = (slot - center) * spacing;
+        Agent {
+            kind,
+            group,
+            pos: start + offset,
+            heading,
+            velocity: Vec2::ZERO,
+            goal: end.map(|goal| goal + offset),
+        }
+    }));
+}
+
+// A bank-to-bank divider prevents a shortcut around the edge of the map.
+// The x range and openings are in grid cells, with exclusive upper bounds.
+fn divider(grid: &mut Grid, columns: Range<usize>, is_open: impl Fn(usize) -> bool) {
+    for y in 0..grid.height {
+        if !is_open(y) {
+            for x in columns.clone() {
+                grid.block(x, y);
+            }
+        }
+    }
+}
+
+fn open() -> Scene {
+    let mut s = course("open", 82, 44, 20);
+    deploy(
+        &mut s,
+        Kind::Tank,
+        20,
+        5,
+        40.,
+        vec2(170., 220.),
+        Some(vec2(650., 220.)),
+    );
+    s
+}
+
+fn gate(layout: usize) -> Scene {
+    let mut s = course("gate", 76, 43, 40);
+    // Only one 20-unit-wide tank fits. Head-on traffic needs to yield
+    // before the entrance. There is room on both banks to form a queue.
+    let gap = [20..23, 16..19, 24..27][layout].clone();
+    divider(&mut s.grid, 37..39, |y| gap.contains(&y));
+    deploy(
+        &mut s,
+        Kind::Tank,
+        6,
+        2,
+        40.,
+        vec2(215., 175.),
+        Some(vec2(555., 175.)),
+    );
+    deploy(
+        &mut s,
+        Kind::Tank,
+        6,
+        2,
+        40.,
+        vec2(545., 255.),
+        Some(vec2(205., 255.)),
+    );
+    deploy(
+        &mut s,
+        Kind::Infantry,
+        12,
+        4,
+        8.,
+        vec2(135., 290.),
+        Some(vec2(620., 290.)),
+    );
+    s
+}
+
+fn through() -> Scene {
+    let mut s = course("through", 96, 50, 30);
+    // Gaps between the hulls are 30 units along each eastbound lane.
+    // A planner can thread the gaps, go around or ask bystanders to move.
+    deploy(&mut s, Kind::Tank, 25, 5, 50., vec2(480., 250.), None);
+    deploy(
+        &mut s,
+        Kind::Tank,
+        8,
+        2,
+        40.,
+        vec2(160., 250.),
+        Some(vec2(790., 250.)),
+    );
+    deploy(
+        &mut s,
+        Kind::Infantry,
+        24,
+        8,
+        8.,
+        vec2(88., 245.),
+        Some(vec2(858., 245.)),
+    );
+    s
+}
+
+fn crossing(name: &'static str, scale: usize, layout: usize) -> Scene {
+    // Scale the frontage and army together. Keeping the crossing distance
+    // fixed makes the larger case a test of congestion and solver cost.
+    let mut s = course(name, 144, 156 * scale, if scale == 1 { 50 } else { 60 });
+    // Keep the same total frontage while redistributing usable width among
+    // the five crossings. A lane assignment for one layout can jam the next.
+    let gaps = match layout {
+        1 => [7..21, 33..55, 62..78, 86..108, 119..149],
+        2 => [6..33, 41..56, 65..88, 96..110, 121..146],
+        _ => [7..29, 38..46, 55..77, 87..118, 126..147],
+    }
+    .map(|r| r.start * scale..r.end * scale);
+    divider(&mut s.grid, 68..76, |y| {
+        gaps.iter().any(|gap| gap.contains(&y))
+    });
+    let at = |x, y| vec2(x, y * scale as f32);
+    // Opposing tanks take the same short route to the narrow second
+    // opening. A longer approach buys more lanes on either side.
+    deploy(
+        &mut s,
+        Kind::Tank,
+        210 * scale,
+        14,
+        40.,
+        at(315., 355.),
+        Some(at(1115., 415.)),
+    );
+    deploy(
+        &mut s,
+        Kind::Tank,
+        125 * scale,
+        9,
+        40.,
+        at(1115., 510.),
+        Some(at(320., 355.)),
+    );
+    deploy(
+        &mut s,
+        Kind::Car,
+        250 * scale,
+        15,
+        31.,
+        at(305., 1055.),
+        Some(at(1130., 1175.)),
+    );
+    // A northbound formation crosses the fast column's exit before
+    // settling in a separate strip between the two vehicle formations.
+    deploy(
+        &mut s,
+        Kind::Infantry,
+        415 * scale,
+        21,
+        8.,
+        at(990., 1400.),
+        Some(at(990., 802.)),
+    );
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn courses_have_stable_rosters_and_room_to_reach_every_goal() {
+        assert!(build("unknown", 0).is_none());
+        assert_eq!(NAMES.len(), 5);
+        for (&name, count) in NAMES.iter().zip([20, 24, 57, 1000, 2000]) {
+            let s = build(name, 0).unwrap();
+            assert_eq!(s.name, name);
+            assert_eq!(s.agents.len(), count);
+            assert_eq!(
+                s.agents.iter().filter(|a| a.goal.is_none()).count(),
+                if name == "through" { 25 } else { 0 }
+            );
+            for a in &s.agents {
+                let Some(goal) = a.goal else { continue };
+                let trip = goal - a.pos;
+                assert!(trip.length() < a.kind.speed() * s.ticks as f32 / HZ as f32);
+                assert!(Vec2::from_angle(a.heading).dot(trip.normalize()) > 0.999);
+            }
+        }
+    }
+
+    #[test]
+    fn crossing_layouts_redistribute_the_same_total_width() {
+        let gaps = [0, 8, 16].map(|seed| {
+            let g = build("thousand", seed).unwrap().grid;
+            (0..g.height)
+                .filter(|&y| !g.solid(70, y as i32))
+                .collect::<Vec<_>>()
+        });
+        for (i, gap) in gaps.iter().enumerate() {
+            assert_eq!(gap.len(), 104);
+            assert!(!gaps[..i].contains(gap));
+        }
+        let vertical = build("gate", 0).unwrap();
+        let horizontal = build("gate", 4).unwrap();
+        assert_eq!(vertical.grid.height, horizontal.grid.width);
+        assert_eq!(vertical.grid.width, horizontal.grid.height);
+        for y in 0..vertical.grid.height as i32 {
+            for x in 0..vertical.grid.width as i32 {
+                assert_eq!(vertical.grid.solid(x, y), horizontal.grid.solid(y, x));
+            }
+        }
+        for a in horizontal.agents {
+            let trip = a.goal.unwrap() - a.pos;
+            assert!(Vec2::from_angle(a.heading).dot(trip.normalize()) > 0.999);
+        }
+    }
+
+    #[test]
+    fn openings_exercise_one_lane_and_differing_capacities() {
+        let widths = |name| {
+            let grid = build(name, 0).unwrap().grid;
+            let mut lengths = Vec::new();
+            let mut gap = 0.;
+            for y in 0..grid.height {
+                if !grid.solid((grid.width / 2) as i32, y as i32) {
+                    gap += grid.cell;
+                } else if gap > 0. {
+                    lengths.push(gap);
+                    gap = 0.;
+                }
+            }
+            lengths
+        };
+        let width = 2. * Kind::Tank.half().y;
+        let single = widths("gate");
+        assert_eq!(single.len(), 1);
+        assert!((width..2. * width).contains(&single[0]));
+        let roads = widths("thousand");
+        assert!(roads.iter().all(|&w| w > width));
+        assert!(roads.iter().any(|&w| w >= 2. * roads[1]));
+    }
+}
