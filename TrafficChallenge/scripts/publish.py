@@ -137,6 +137,10 @@ def player(data, peers=None):
     # Keep the viewer trusted and discard any unrelated HTML around imported data.
     src = bench.ROOT / "src"
     page = (src / "player.html").read_text(encoding="utf-8")
+    # Shared release assets enhance the standalone viewer. The embedded
+    # player still contains its own controls for single-file distribution.
+    page = page.replace("<style>", '<link rel="stylesheet" href="styles.css">'
+                        '<script defer src="replay-controls.js"></script><style>', 1)
     for key, file in (("STYLE", "player.css"), ("MODEL", "model.js"),
                       ("DRAW", "draw.js"), ("CONTROLS", "controls.js")):
         page = page.replace(f"/*{key}*/", (src / "replay" / file).read_text(encoding="utf-8"))

@@ -335,11 +335,11 @@ export function Leaderboard({ suites: results }: { suites: Release["suites"] }) 
         )}
         <div className="text-muted-foreground mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[13px]">
           <p>
-            Development timings on{" "}
+            Recorded baseline runs on{" "}
             {suite.machine.startsWith("macOS-") && suite.machine.includes("-arm64-")
               ? "Apple silicon (macOS)"
               : suite.machine}
-            . Machine load can affect results.
+            . The live Starter planner has since changed.
           </p>
           <div className="flex gap-6">
             <a

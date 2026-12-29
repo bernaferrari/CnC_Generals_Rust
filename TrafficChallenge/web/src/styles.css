@@ -128,3 +128,16 @@
     animation-duration: 0s !important;
   }
 }
+
+/* Interpolate the five live readouts per second. Direct scrubbing is immediate. */
+@media (prefers-reduced-motion: no-preference) {
+  .timeline-playing [data-slot="slider-thumb"] {
+    transition:
+      inset-inline-start 150ms linear,
+      scale 150ms,
+      box-shadow 150ms;
+  }
+  .timeline-playing [data-slot="slider-range"] {
+    transition: width 150ms linear;
+  }
+}

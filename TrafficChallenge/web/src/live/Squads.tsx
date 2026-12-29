@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button"
 import { ChevronsLeft } from "lucide-react"
-import { useState, type CSSProperties } from "react"
+import type { CSSProperties } from "react"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { colors } from "./units"
 import type { World } from "./engine"
@@ -18,6 +18,7 @@ export function Squads({
   selected,
   choose,
   reverse,
+  reversed,
   waiting,
   arrivals,
   finished,
@@ -25,14 +26,15 @@ export function Squads({
   groups: World["groups"]
   selected: number
   choose: (id: number) => void
+  reversed: number
   reverse: (id: number, enabled: boolean) => void
   arrivals: ReadonlyMap<number, number> | undefined
   waiting: ReadonlySet<number> | undefined
   finished: boolean
 }) {
-  const [backing, setBacking] = useState<number[]>([])
+  const backing = (id: number) => !!(reversed & (1 << id))
   const current = groups.find((g) => g.id === selected)
-  const active = backing.includes(selected)
+  const active = backing(selected)
   if (!groups.length)
     return (
       <div aria-hidden className="grid grid-cols-2 gap-2 pt-6 lg:grid-cols-1">
@@ -57,7 +59,7 @@ export function Squads({
           <RadioGroupItem
             key={g.id}
             value={g.id}
-            aria-label={`Squad ${g.id + 1}, ${g.count} ${kinds[g.kind]}, ${g.length} by ${g.width}, top speed ${g.speed} units per second, ${arrivals?.get(g.id) ?? 0} settled${backing.includes(g.id) ? ", reverse gear" : ""}${waiting?.has(g.id) ? ", waiting for orders" : ""}`}
+            aria-label={`Squad ${g.id + 1}, ${g.count} ${kinds[g.kind]}, ${g.length} by ${g.width}, top speed ${g.speed} units per second, ${arrivals?.get(g.id) ?? 0} settled${backing(g.id) ? ", reverse gear" : ""}${waiting?.has(g.id) ? ", waiting for orders" : ""}`}
             style={{ "--squad": colors[g.id] } as CSSProperties}
             className="relative min-h-[52px] overflow-hidden py-1.5 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs lg:min-h-14 max-lg:[&>span:last-child]:hidden lg:[&>span:last-child]:ml-0"
           >
@@ -79,7 +81,7 @@ export function Squads({
                     </span>
                   </>
                 )}
-                {backing.includes(g.id) && <span className="text-primary"> · R</span>}
+                {backing(g.id) && <span className="text-primary"> · R</span>}
               </span>
             </span>
             <span className="ml-auto hidden font-mono text-xs text-(--squad) lg:inline" aria-hidden>
@@ -101,7 +103,6 @@ export function Squads({
           disabled={finished}
           onClick={() => {
             reverse(selected, !active)
-            setBacking(active ? backing.filter((id) => id !== selected) : [...backing, selected])
           }}
         >
           <ChevronsLeft /> Reverse squad {selected + 1}

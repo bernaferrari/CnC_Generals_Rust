@@ -89,3 +89,39 @@ assert.deepEqual(camera.transform(400, 300), { scale: 1, left: -400, top: 0 })
 assert.deepEqual(camera.transform(800, 600), { scale: 2, left: -800, top: 0 })
 camera.setZoom(1)
 assert.deepEqual([camera.x, camera.y], [400, 200])
+
+// A scrub replays accepted edits at the exact tick, including multiple changes
+// at one tick. A failed order must never erase a future command.
+const history = await open(
+  courses.findIndex((c) => c.id === "gate"),
+  0,
+)
+try {
+  assert.throws(() => history.seek(1.5), RangeError)
+  assert.throws(() => history.seek(history.end + 1), RangeError)
+  history.advance(91)
+  history.reverse(0, true)
+  assert.ok(history.order(0, 140, 120))
+  history.advance(20)
+  history.reverse(0, false)
+  history.advance(100)
+  const after = structuredClone(history.units)
+  assert.equal(history.end, history.duration + 91)
+  history.seek(30)
+  assert.equal(history.reversed, 0)
+  assert.equal(history.order(0, -1, 0), false)
+  history.seek(91)
+  assert.equal(history.reversed, 1)
+  assert.equal(history.units[0].gx, 120)
+  history.seek(211)
+  assert.deepEqual(history.units, after)
+  assert.equal(history.reversed, 0)
+  history.seek(0)
+  history.reverse(0, true)
+  history.seek(211)
+  assert.equal(history.reversed, 1)
+  assert.equal(history.end, history.duration)
+  assert.notDeepEqual(history.units, after)
+} finally {
+  history.close()
+}

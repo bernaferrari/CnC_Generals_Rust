@@ -18,6 +18,10 @@ Select a numbered squad and click or tap to translate its formation. The whole f
 
 Playground includes five standard courses and all five armor courses at seed zero. Try **Back out** with Direct and switch on **Reverse squad 1** to free the heavy tanks. The switch changes the gear for the selected squad. The planner keeps steering. A new map order replaces that squad’s pending orders. Restart restores the original orders and gears.
 
+Drag the timeline to pause and inspect a turn. Arrow keys on the slider move one tick at a time. Rewinding restores orders and reverse gear at that instant. Play continues with the recorded commands. Issuing a new order or changing gear after rewinding replaces the later commands.
+
+The published leaderboard and recordings preserve the original 0.5 measurements. The current Starter in the playground and source archive accounts for rotated corners, extra vehicle clearance and opposing lanes. Rebuild each entry and judge them together for a fresh comparison.
+
 Browser runs are unranked. The browser also runs the physics in Wasm, while the official judge runs physics natively. Small numerical differences can change crowd outcomes. Use the judge for competition and the replay lab for exact recorded results.
 
 ## See a run

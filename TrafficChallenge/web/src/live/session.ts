@@ -5,7 +5,7 @@ import type { World } from "./engine"
 export function session(
   container: HTMLElement,
   worlds: World[],
-  onUpdate: (tick: number, end: number) => void,
+  onUpdate: (tick: number, end: number, target?: number) => void,
 ) {
   const [world] = worlds
   const camera = new Camera(world.width, world.height)
@@ -19,7 +19,9 @@ export function session(
     cursor: Point | null = null,
     preview: Float32Array | null = null,
     pointer = false
-  let hoverFrame = 0
+  let hoverFrame = 0,
+    scrubFrame = 0,
+    target = 0
   let paused = true,
     visible = false,
     frame = 0,
@@ -74,14 +76,28 @@ export function session(
     cursor = preview ? p : null
     paint()
   }
+  // Coalesce drag events and limit re-simulation work on crowded courses.
+  // Both maps always paint the same tick, even if the seek spans several frames.
+  function scrub() {
+    const deadline = performance.now() + 7
+    do {
+      const stop = Math.min(target, (target < tick ? 0 : tick) + 32)
+      for (const runner of worlds) tick = runner.seek(stop)
+    } while (tick < target && performance.now() < deadline)
+    scrubFrame = tick < target ? requestAnimationFrame(scrub) : 0
+    if (!scrubFrame) {
+      paint()
+      onUpdate(tick, end)
+    }
+  }
   function order(p: Point) {
-    if (!solo) return
+    if (!solo || scrubFrame) return
     clearAim()
     const accepted = world.order(group, p.x, p.y)
     if (accepted) {
       if (tick === end) paused = true
       world.advance(0)
-      end = tick + world.duration
+      end = world.end
       onUpdate(tick, end)
       resume()
       paint()
@@ -89,13 +105,28 @@ export function session(
     return accepted
   }
   return {
-    reverse: world.reverse,
+    reverse(id: number, enabled: boolean) {
+      if (scrubFrame) return
+      world.reverse(id, enabled)
+      end = world.end
+      onUpdate(tick, end)
+    },
+    seek(value: number) {
+      paused = true
+      resume()
+      clearAim()
+      accumulated = 0
+      target = Math.round(Math.max(0, Math.min(value, end)))
+      if (!scrubFrame) scrubFrame = requestAnimationFrame(scrub)
+      onUpdate(tick, end, target)
+    },
     select(id: number) {
       group = id
       clearAim()
       paint()
     },
     play(value: boolean) {
+      if (scrubFrame) return
       paused = !value
       resume()
       onUpdate(tick, end)
@@ -146,6 +177,7 @@ export function session(
       return order(cursor ?? camera)
     },
     close() {
+      cancelAnimationFrame(scrubFrame)
       cancelAnimationFrame(hoverFrame)
       cancelAnimationFrame(frame)
       observer.disconnect()

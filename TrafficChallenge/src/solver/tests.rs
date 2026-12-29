@@ -97,3 +97,81 @@ fn inactive_slots_do_not_accumulate_in_the_corner_bucket() {
     neighbors.rebuild(&s.grid, &s.agents);
     assert!(neighbors.heads.iter().all(|&id| id == END));
 }
+
+#[test]
+fn convoy_brakes_for_a_turning_corner_but_passes_a_parallel_hull() {
+    let grid = Grid::new(100, 100, 10.);
+    let a = Agent {
+        kind: Kind::Car,
+        group: 0,
+        pos: Vec2::splat(300.),
+        heading: 0.,
+        velocity: Vec2::X * 20.,
+        goal: Some(Vec2::new(800., 300.)),
+    };
+    let half = grid.half(a.kind);
+    let mut pair = [
+        a,
+        Agent {
+            pos: a.pos + Vec2::new(2. * half.x + 4., 2. * half.y + 3.),
+            velocity: Vec2::X * 4.,
+            ..a
+        },
+    ];
+    let mut neighbors = Neighbors::default();
+    let mut pace = |agents: &[Agent]| {
+        neighbors.rebuild(&grid, agents);
+        neighbors.steer(&grid, agents, 0, Vec2::X, 40., true).x
+    };
+    assert_eq!(pace(&pair), 40.);
+    pair[1].heading = std::f32::consts::FRAC_PI_4;
+    assert!(pace(&pair) < 10.);
+    pair[1].heading = 0.;
+    pair[0].heading = std::f32::consts::FRAC_PI_4;
+    assert!(pace(&pair) < 10.);
+}
+
+#[test]
+fn long_island_routes_follow_trips_instead_of_surveying_the_wrong_axis() {
+    for seed in 0..8 {
+        let s = build("bypass", seed).unwrap();
+        let mut planner = Solver::default();
+        planner.route_batch(&s.grid, &s.agents);
+        assert!(planner.routes.iter().all(|r| !r.path.is_empty()));
+    }
+}
+
+#[test]
+fn opposing_convoys_reserve_separate_lanes_wide_enough_for_heavy_tanks() {
+    let mut grid = Grid::new(60, 40, 10.);
+    for y in 0..40 {
+        if !(16..23).contains(&y) {
+            grid.block(29, y);
+        }
+    }
+    let east = Agent {
+        kind: Kind::HeavyTank,
+        group: 0,
+        heading: 0.,
+        pos: Vec2::new(100., 170.),
+        velocity: Vec2::ZERO,
+        goal: Some(Vec2::new(500., 170.)),
+    };
+    let west = Agent {
+        group: 1,
+        pos: Vec2::new(500., 215.),
+        goal: Some(Vec2::new(100., 215.)),
+        ..east
+    };
+    let mut roads = Roads::survey(&grid, &[east, west]);
+    let eastbound = roads.reserve(&grid, &east, east.goal.unwrap());
+    let westbound = roads.reserve(&grid, &west, west.goal.unwrap());
+    assert_eq!((eastbound.len(), westbound.len()), (1, 1));
+    assert_ne!(eastbound[0].lane, westbound[0].lane);
+    assert!(
+        roads
+            .lanes
+            .iter()
+            .all(|lane| lane.width >= 2. * grid.half(east.kind).y)
+    );
+}

@@ -58,7 +58,7 @@ struct Light {
 impl Solver {
     fn route_batch(&mut self, grid: &Grid, agents: &[Agent]) {
         self.revision = grid.revision;
-        self.roads = Roads::survey(grid);
+        self.roads = Roads::survey(grid, agents);
         self.lights = self.roads.lanes.iter().map(|_| Light::default()).collect();
         self.routes.clear();
         let rally = grid
@@ -134,7 +134,15 @@ impl Solver {
             let k = agents[id].kind;
             self.routes[id].bay[y] += shift;
             self.routes[id].start = (free - eta).max(0.);
-            free = free.max(eta) + (2. * grid.half(k).x + 16.) / grid.speed(k);
+            // A turn at a single-file gate sweeps the diagonal before the
+            // rear corner clears. Walkers already have circular footprints.
+            let half = grid.half(k);
+            let reach = if k == Kind::Infantry {
+                half.x
+            } else {
+                half.length()
+            };
+            free = free.max(eta) + (2. * reach + 16.) / grid.speed(k);
         }
     }
 
@@ -260,6 +268,7 @@ struct Neighbors {
     width: usize,
     heads: Vec<usize>,
     next: Vec<usize>,
+    axes: Vec<Vec2>,
 }
 
 impl Neighbors {
@@ -269,9 +278,16 @@ impl Neighbors {
         self.heads.resize(self.width * height, END);
         self.heads.fill(END);
         self.next.resize(agents.len(), END);
+        // Infantry do not need a heading cache. Allocate only as far as
+        // the last active chassis, even in very large mixed crowds.
+        self.axes.clear();
         for (i, a) in agents.iter().enumerate() {
             if !a.active() {
                 continue;
+            }
+            if a.kind != Kind::Infantry {
+                self.axes.resize(i, Vec2::ZERO);
+                self.axes.push(Vec2::from_angle(a.heading));
             }
             let cell = self.index(a.pos);
             self.next[i] = std::mem::replace(&mut self.heads[cell], i);
@@ -280,6 +296,13 @@ impl Neighbors {
 
     fn index(&self, p: Vec2) -> usize {
         (1 + (p.y / CELL) as usize) * self.width + 1 + (p.x / CELL) as usize
+    }
+
+    // Half-extents in the intended lane frame. A turning chassis sweeps
+    // its long corners across the lane even if its center stays on course.
+    fn vehicle_span(&self, half: Vec2, id: usize, front: Vec2) -> Vec2 {
+        let axis = self.axes[id];
+        half * axis.dot(front).abs() + Vec2::new(half.y, half.x) * axis.perp_dot(front).abs()
     }
 
     fn steer(
@@ -296,7 +319,12 @@ impl Neighbors {
         let center = self.index(a.pos);
         let mut limit = speed;
         let mut lateral = 0.;
-        let half = grid.half(a.kind);
+        let base = grid.half(a.kind);
+        let turning = if a.kind == Kind::Infantry {
+            base
+        } else {
+            self.vehicle_span(base, id, front).max(base)
+        };
         for row in [center - self.width, center, center + self.width] {
             for &head in &self.heads[row - 1..=row + 1] {
                 let mut key = head;
@@ -312,12 +340,25 @@ impl Neighbors {
                     if ahead <= 0. || ahead > CELL {
                         continue;
                     }
-                    let width = half.y + grid.half(b.kind).y + 1.;
+                    // In a convoy the leader can brake and swing across the
+                    // follower's path. Cross traffic instead needs room to
+                    // pass without both drivers yielding to each other.
+                    let convoy =
+                        a.group == b.group && a.kind != Kind::Infantry && b.kind != Kind::Infantry;
+                    let peer = grid.half(b.kind);
+                    let (half, other, buffer) = if convoy {
+                        let rotated = self.vehicle_span(peer, j, front);
+                        let swinging = turning.y > base.y + 0.5 || rotated.y > peer.y + 0.5;
+                        (turning, rotated, if swinging { 2.5 } else { 1. })
+                    } else {
+                        (base, peer, 1.)
+                    };
+                    let width = half.y + other.y + buffer;
                     let offset = delta.dot(side);
                     if offset.abs() >= width {
                         continue;
                     }
-                    let gap = ahead - half.x - grid.half(b.kind).x;
+                    let gap = ahead - half.x - other.x;
                     let peer_speed = b.velocity.dot(front);
                     if !aligned
                         && (peer_speed < -2. || b.velocity.length_squared() < 4.)
@@ -334,8 +375,15 @@ impl Neighbors {
                         let urgency = (1. - gap / (0.7 * speed).max(1.)).clamp(0., 1.);
                         lateral += hand * urgency;
                     }
-                    let follow = peer_speed.max(0.) + (gap - 1.0) * 2.;
-                    limit = limit.min(follow.max(if aligned { speed * 0.24 } else { speed * 0.5 }));
+                    let follow = peer_speed.max(0.) + (gap - buffer) * 2.;
+                    let floor = if convoy && peer_speed > 1. {
+                        0.
+                    } else if aligned {
+                        speed * 0.24
+                    } else {
+                        speed * 0.5
+                    };
+                    limit = limit.min(follow.max(floor));
                 }
             }
         }

@@ -221,6 +221,7 @@ function drawMap(pane) {
       ctx.save();
       ctx.translate(x,y);
       ctx.rotate(poses[k+2]/1000);
+      ctx.scale((l-.9)/l,(r-.9)/r);
       ctx.fillRect(-l,-r,2*l,2*r);
       ctx.fillStyle="#111c26aa";
       if (a.kind==="Car") {
@@ -232,7 +233,7 @@ function drawMap(pane) {
         ctx.fillRect(-l,r-1-tread,2*l,tread);
         ctx.fillRect(-l*.5,-r*.54,l*.85,r*1.08);
         ctx.fillStyle="#ffe6c5";
-        ctx.fillRect(0,-tread/2,l*1.25,tread);
+        ctx.fillRect(0,-tread/2,l,tread);
       }
       ctx.restore();
     }
@@ -356,4 +357,7 @@ function draw() {
   el("zoom-in").disabled=camera.zoom===48;
   el("time").textContent=seconds(frames[frame].tick)+" / "+seconds(ticks);
   el("seek").value=frame;
+  el("seek").setAttribute("aria-valuetext", el("time").textContent);
+  el("seek").style.setProperty("--played", (100*frame/Math.max(1,frames.length-1))+"%");
+  document.dispatchEvent(new Event("replay:sync"));
 }

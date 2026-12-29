@@ -72,6 +72,10 @@ export function board(canvas: HTMLCanvasElement, w: World, camera: Camera) {
     }
   }
   function draw(tick: number, group: number, cursor: Point | null, preview: Float32Array | null) {
+    if (tick < last || tick - last > 12) {
+      length = head = 0
+      last = -1
+    }
     if (last < 0 || tick - last >= 3) {
       for (let i = 0; i < traces.length; i++) {
         traces[i][head] = w.units[i].x

@@ -22,7 +22,9 @@ function makeSprite(unit: Unit) {
     c.roundRect(x, y, w, h, r)
     c.fill()
   }
-  box(-l - 1, -b + 0.4, 2 * l + 2, 2 * b + 1.6, 2.5, "#090e18ad")
+  // Keep a dark rim inside the collision box so adjacent hulls stay legible.
+  box(-l, -b, 2 * l, 2 * b, 2, "#0a111b")
+  c.scale((l - 0.9) / l, (b - 0.9) / b)
   box(-l, -b, 2 * l, 2 * b, 2, color)
   if (kind === "car") {
     box(-l * 0.76, -b * 0.8, l * 1.3, b * 1.6, 1.4, "#162938")
@@ -38,8 +40,8 @@ function makeSprite(unit: Unit) {
     box(-l * 0.52, -b * 0.54, l * 0.98, b * 1.08, 2.8, "#152231")
     box(-l * 0.42, -b * 0.41, l * 0.74, b * 0.82, 2, color)
     box(-l * 0.25, -b * 0.22, l * 0.28, b * 0.44, 1.2, "#13212dda")
-    box(0.11 * l, -b * 0.19, 1.24 * l, b * 0.38, 0.5, "#0a1320")
-    box(0.14 * l, -b * 0.15, 1.19 * l, b * 0.24, 0.4, "#fff0cf")
+    box(0.11 * l, -b * 0.19, 0.94 * l, b * 0.38, 0.5, "#0a1320")
+    box(0.14 * l, -b * 0.15, 0.87 * l, b * 0.24, 0.4, "#fff0cf")
   }
   return { canvas, width, height }
 }

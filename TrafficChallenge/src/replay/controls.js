@@ -275,7 +275,7 @@ if (scene.rules.capture) {
 }
 el("formation").onchange=e=>chooseGroup(e.target.value==="all"?null:Number(e.target.value));
 window.onkeydown=e=>{
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest("[data-slot=select-content]") || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key==="Escape") {
     if (selected!==null) chooseUnit(null);
     else if (window.parent!==window) window.parent.postMessage("traffic:close","*");

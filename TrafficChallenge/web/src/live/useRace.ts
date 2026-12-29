@@ -16,7 +16,17 @@ function snapshot(world: World, tick: number, end: number): Stats {
     if (a.status === 2) stuck++
     if (a.status === 3) waiting.add(a.group)
   }
-  return { tick, end, hz: world.hz, settledAt: world.settledAt, settled, stuck, waiting, arrivals }
+  return {
+    tick,
+    end,
+    reversed: world.reversed,
+    hz: world.hz,
+    settledAt: world.settledAt,
+    settled,
+    stuck,
+    waiting,
+    arrivals,
+  }
 }
 
 export function useRace(
@@ -48,8 +58,12 @@ export function useRace(
           worlds.push(world)
         }
         setGroups(worlds[0].groups)
-        game.current = session(maps.current!, worlds, (tick, end) =>
-          setResults(worlds.map((w) => snapshot(w, tick, end))),
+        game.current = session(maps.current!, worlds, (tick, end, target) =>
+          setResults(
+            target === undefined
+              ? worlds.map((w) => snapshot(w, tick, end))
+              : (previous) => previous.map((stats) => ({ ...stats, target })),
+          ),
         )
         game.current.speed(initial.speed)
         const autoplay = initial.playing ?? !matchMedia("(prefers-reduced-motion: reduce)").matches

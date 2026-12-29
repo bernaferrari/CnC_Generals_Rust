@@ -2,6 +2,8 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectGroup,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
@@ -49,15 +51,18 @@ export function CourseSelect({ value, onChange }: Choice) {
           <SelectValue>{courses[value].name}</SelectValue>
         </SelectTrigger>
         <SelectContent className="w-66">
-          {courses.map(({ name, count }, i) => (
-            <SelectItem label={name} key={name} value={i}>
-              <MapIcon course={i} />
-              <span className="grid gap-0.5">
-                {name}
-                <span className="text-muted-foreground font-mono text-[11px]">{count} units</span>
-              </span>
-            </SelectItem>
-          ))}
+          <SelectGroup>
+            <SelectLabel>Course</SelectLabel>
+            {courses.map(({ name, count }, i) => (
+              <SelectItem label={name} key={name} value={i}>
+                <MapIcon course={i} />
+                <span className="grid gap-0.5">
+                  {name}
+                  <span className="text-muted-foreground font-mono text-[11px]">{count} units</span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectGroup>
         </SelectContent>
       </Select>
     </div>
@@ -82,22 +87,25 @@ export function PlannerSelect({ value, onChange, label = "Planner" }: Choice & {
           <SelectValue>{title}</SelectValue>
         </SelectTrigger>
         <SelectContent className="w-80">
-          {policies.map(({ title, icon: Graphic, color, strategy }, i) => (
-            <SelectItem label={title} key={title} value={i}>
-              <span
-                className="grid size-8 shrink-0 place-items-center rounded-lg"
-                style={{ backgroundColor: color + "18", color }}
-              >
-                <Graphic className="size-4" />
-              </span>
-              <span className="grid gap-1">
-                {title}
-                <span className="text-muted-foreground text-xs leading-relaxed font-normal">
-                  {strategy}
+          <SelectGroup>
+            <SelectLabel>Strategy</SelectLabel>
+            {policies.map(({ title, icon: Graphic, color, strategy }, i) => (
+              <SelectItem label={title} key={title} value={i}>
+                <span
+                  className="grid size-8 shrink-0 place-items-center rounded-lg"
+                  style={{ backgroundColor: color + "18", color }}
+                >
+                  <Graphic className="size-4" />
                 </span>
-              </span>
-            </SelectItem>
-          ))}
+                <span className="grid gap-1">
+                  {title}
+                  <span className="text-muted-foreground text-xs leading-relaxed font-normal">
+                    {strategy}
+                  </span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectGroup>
         </SelectContent>
       </Select>
     </div>
@@ -114,16 +122,19 @@ export function SpeedSelect({ value, onChange, disabled }: Choice & { disabled: 
     >
       <SelectTrigger
         aria-label="Simulation speed"
-        className="h-10 w-19 shrink-0 gap-1 px-2 font-mono text-xs pointer-coarse:h-11"
+        className="w-21 shrink-0 gap-1 px-2.5 font-mono text-sm max-sm:ml-auto"
       >
         <SelectValue>{value}×</SelectValue>
       </SelectTrigger>
       <SelectContent className="w-32">
-        {[0.5, 1, 2, 4].map((speed) => (
-          <SelectItem className="font-mono text-xs" key={speed} value={speed} label={speed + "×"}>
-            {speed}×
-          </SelectItem>
-        ))}
+        <SelectGroup>
+          <SelectLabel>Speed</SelectLabel>
+          {[0.5, 1, 2, 4].map((speed) => (
+            <SelectItem className="font-mono text-xs" key={speed} value={speed} label={speed + "×"}>
+              {speed}×
+            </SelectItem>
+          ))}
+        </SelectGroup>
       </SelectContent>
     </Select>
   )

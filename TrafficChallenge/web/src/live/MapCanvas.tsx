@@ -49,11 +49,11 @@ export function MapCanvas({
         square ? "aspect-square lg:aspect-[16/10]" : "aspect-[16/10]",
         paired
           ? "max-h-[clamp(145px,calc(50svh-254px),240px)] md:max-h-[clamp(220px,calc(100svh-435px),600px)]"
-          : "max-h-[560px] lg:max-h-[clamp(340px,calc(100svh-305px),560px)]",
+          : "max-h-[560px] lg:max-h-[clamp(340px,calc(100svh-350px),560px)]",
         expanded &&
           (paired
-            ? "h-[clamp(150px,calc(50dvh-195px),400px)] max-h-none md:h-[max(220px,calc(100dvh-320px))] md:max-h-none"
-            : "h-[48dvh] max-h-none lg:h-[max(200px,calc(100dvh-205px))] lg:max-h-none"),
+            ? "h-[clamp(150px,calc(50dvh-218px),400px)] max-h-none md:h-[max(220px,calc(100dvh-365px))] md:max-h-none"
+            : "h-[48dvh] max-h-none lg:h-[max(200px,calc(100dvh-252px))] lg:max-h-none"),
         zoom > 1 ? "cursor-grab touch-none active:cursor-grabbing" : !paired && "cursor-crosshair",
       )}
       onPointerDown={(e) => {

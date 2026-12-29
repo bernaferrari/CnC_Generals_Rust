@@ -39,6 +39,12 @@ const common = {
 await Promise.all([
   build({
     ...common,
+    entryPoints: ["src/replay-controls.tsx"],
+    format: "iife",
+    outfile: "dist/site/replay-controls.js",
+  }),
+  build({
+    ...common,
     entryPoints: ["src/client.tsx"],
     format: "iife",
     outfile: "dist/site/app.js",

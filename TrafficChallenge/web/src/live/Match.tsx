@@ -53,7 +53,7 @@ export function Match({
     return () => clearTimeout(hide)
   }, [notice])
   function toggle() {
-    if (!stats) return
+    if (!stats || stats.target !== undefined) return
     if (finished) {
       update({ ...preferences, playing: true })
       restart()
@@ -180,6 +180,7 @@ export function Match({
         </div>
         <div
           ref={maps}
+          aria-busy={stats?.target !== undefined}
           className={cn(
             "relative grid flex-1 bg-[#10151b] bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,#ffffff05_6px,#ffffff05_7px)]",
             paired && "divide-y md:grid-cols-2 md:divide-x md:divide-y-0",
@@ -242,6 +243,26 @@ export function Match({
             </div>
           )}
         </div>
+        <Playback
+          stats={stats ?? null}
+          paired={paired}
+          total={total}
+          seek={(tick) => {
+            if (!game.current) return
+            setNotice("")
+            setPlaying(false)
+            if (preferences.playing !== false) update({ ...preferences, playing: false })
+            game.current.seek(tick)
+          }}
+          playing={playing}
+          toggle={toggle}
+          restart={restart}
+          speed={preferences.speed}
+          changeSpeed={(speed) => {
+            game.current?.speed(speed)
+            update({ ...preferences, speed })
+          }}
+        />
         {finished && (
           <div
             role="status"
@@ -256,19 +277,6 @@ export function Match({
             </Button>
           </div>
         )}
-        <Playback
-          stats={stats ?? null}
-          paired={paired}
-          total={total}
-          playing={playing}
-          toggle={toggle}
-          restart={restart}
-          speed={preferences.speed}
-          changeSpeed={(speed) => {
-            game.current?.speed(speed)
-            update({ ...preferences, speed })
-          }}
-        />
       </div>
       {paired ? (
         <p id="order-help" className="text-muted-foreground border-t px-4 py-3 text-sm">
@@ -281,11 +289,12 @@ export function Match({
             selected={group}
             waiting={stats?.waiting}
             arrivals={stats?.arrivals}
+            reversed={stats?.reversed ?? 0}
             reverse={(id, enabled) => {
               markEdited()
               game.current?.reverse(id, enabled)
             }}
-            finished={finished}
+            finished={finished || stats?.target !== undefined}
             choose={(id) => {
               setGroup(id)
               game.current?.select(id)
