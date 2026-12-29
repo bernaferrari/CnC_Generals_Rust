@@ -1,10 +1,10 @@
-use game_engine::common::system::DataChunkOutput;
-use generals_main::command_executor::CommandExecutor;
-use generals_main::command_system::{CommandResult, CommandType, GameCommand, ModifierKeys};
-use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
+#[path = "common/beacon.rs"]
+mod beacon;
+
+use generals_main::command_system::CommandResult;
+use generals_main::game_logic::{GameLogic, ObjectId};
 use generals_main::save_load::SnapshotBuilder;
 use generals_main::ui::color_for_player;
-use std::time::SystemTime;
 
 /// The Common/Main service owners a hosted match needs; no process fallback exists.
 fn with_services(body: impl FnOnce()) {
@@ -15,73 +15,13 @@ fn with_services(body: impl FnOnce()) {
     });
 }
 
-fn minimal_map(root: &std::path::Path) -> std::path::PathBuf {
-    let mut output = DataChunkOutput::new();
-    output.open_data_chunk("HeightMapData", 3);
-    for value in [41, 41, 1, 1681] {
-        output.write_int(value);
-    }
-    for _ in 0..1681 {
-        output.write_byte(0);
-    }
-    output.close_data_chunk();
-    output.open_data_chunk("ObjectsList", 3);
-    output.close_data_chunk();
-    let path = root.join("BeaconMinimapOwner.map");
-    std::fs::write(&path, output.into_ckmp_bytes()).unwrap();
-    path
-}
-
-fn world(map: &std::path::Path) -> GameLogic {
-    let mut world = GameLogic::new();
-    world
-        .admit_object_ini_sources([(
-            "BeaconMinimapOwner.ini".into(),
-            "Object AmericaBeacon\nKindOf = SELECTABLE\nBody = ActiveBody BodyTag\nMaxHealth = 1\nInitialHealth = 1\nEnd\nEnd\n".into(),
-        )])
-        .unwrap();
-    world.start_new_game(GameMode::SinglePlayer).unwrap();
-    assert!(world.load_map(map.to_str().unwrap()));
-    world.add_player(Player::new(1, Team::USA, "Local", true).with_script_identity("Local"));
-    world
+fn world(root: &std::path::Path) -> GameLogic {
+    beacon::world(root, "BeaconMinimapOwner.map", "AmericaBeacon", 2)
 }
 
 fn place(world: &mut GameLogic, position: glam::Vec3) -> ObjectId {
-    let command = GameCommand {
-        command_type: CommandType::PlaceBeacon {
-            location: position,
-            text: String::new(),
-        },
-        player_id: 1,
-        command_id: 1,
-        timestamp: SystemTime::now(),
-        selected_units: vec![],
-        modifier_keys: ModifierKeys::default(),
-    };
-    assert!(
-        CommandExecutor::new(world, 1)
-            .execute_command(command)
-            .unwrap()
-            == CommandResult::Success
-    );
+    assert!(beacon::place(world, position, "") == CommandResult::Success);
     *world.host_objects().registered_keys().next().unwrap()
-}
-
-fn remove(world: &mut GameLogic, id: ObjectId) {
-    let command = GameCommand {
-        command_type: CommandType::RemoveBeacon,
-        player_id: 1,
-        command_id: 2,
-        timestamp: SystemTime::now(),
-        selected_units: vec![id],
-        modifier_keys: ModifierKeys::default(),
-    };
-    assert!(
-        CommandExecutor::new(world, 1)
-            .execute_command(command)
-            .unwrap()
-            == CommandResult::Success
-    );
 }
 
 #[test]
@@ -89,14 +29,12 @@ fn minimap_beacons_use_receiving_objects_with_same_ids_and_conflicting_global_ma
     with_services(|| {
         let first_root = tempfile::tempdir().unwrap();
         let peer_root = tempfile::tempdir().unwrap();
-        let first_map = minimal_map(first_root.path());
-        let peer_map = minimal_map(peer_root.path());
-        let mut first = world(&first_map);
-        let mut peer = world(&peer_map);
+        let mut first = world(first_root.path());
+        let mut peer = world(peer_root.path());
 
-        let first_position = glam::Vec3::new(-500.0, 0.0, 300.0);
+        let first_position = glam::Vec3::new(20.0, 0.0, 30.0);
         let first_nearby_position = first_position + glam::Vec3::new(1.0, 0.0, 0.0);
-        let peer_position = glam::Vec3::new(700.0, 0.0, -400.0);
+        let peer_position = glam::Vec3::new(70.0, 0.0, 40.0);
         let first_id = place(&mut first, first_position);
         let first_nearby_id = place(&mut first, first_nearby_position);
         let peer_id = place(&mut peer, peer_position);
@@ -127,6 +65,7 @@ fn minimap_beacons_use_receiving_objects_with_same_ids_and_conflicting_global_ma
         let first_expected = expected(first_position);
         let first_nearby_actual = first.host_object(first_nearby_id).unwrap().get_position();
         let first_nearby_expected = expected(first_nearby_actual);
+        assert_ne!(first_expected, first_nearby_expected);
         let peer_expected = expected(peer_position);
         let first_state = first.update_ui_state(1);
         let peer_state = peer.update_ui_state(1);
@@ -161,7 +100,7 @@ fn minimap_beacons_use_receiving_objects_with_same_ids_and_conflicting_global_ma
 
         // C++ removes the selected live Object; it does not collapse nearby
         // placements into one BeaconManager location.
-        remove(&mut first, first_id);
+        assert!(beacon::remove(&mut first, first_id) == CommandResult::Success);
         let first_after_remove = first.update_ui_state(1);
         let peer_after_remove = peer.update_ui_state(1);
         assert_eq!(first_after_remove.minimap_beacons.len(), 1);
@@ -179,16 +118,14 @@ fn minimap_beacon_comes_from_restored_receiving_world_objects() {
     with_services(|| {
         let source_root = tempfile::tempdir().unwrap();
         let restored_root = tempfile::tempdir().unwrap();
-        let source_map = minimal_map(source_root.path());
-        let restored_map = minimal_map(restored_root.path());
-        let mut source = world(&source_map);
+        let mut source = world(source_root.path());
         let beacon_id = place(&mut source, glam::Vec3::new(-300.0, 0.0, 450.0));
         // Placement clamps to the loaded map before the object is created.
         let position = source.host_object(beacon_id).unwrap().get_position();
 
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        let mut restored = world(&restored_map);
+        let mut restored = world(restored_root.path());
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .unwrap();
