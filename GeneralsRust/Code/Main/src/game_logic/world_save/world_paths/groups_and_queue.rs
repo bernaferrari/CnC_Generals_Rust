@@ -1,6 +1,7 @@
 //! Shared group/formation paths, pending move retries, pathfind queue draining, and waited-path callbacks.
-use generals_game_domain::math::PortableMath as _;
 use super::*;
+use crate::game_logic::pathfinding::{PathQuery, Traversal};
+use generals_game_domain::math::PortableMath as _;
 
 /// A vehicle can still own a move order while pinned in the same lane for
 /// over a second. Count it for retry costs until it starts rolling again.
@@ -666,16 +667,13 @@ impl GameLogic {
             self.pathfinding_system.find_closest_path(
                 start,
                 destination,
-                loco,
-                is_crusher,
+                Traversal::new(loco, is_crusher),
                 is_human,
                 0.0,
-                &ground_source,
-                self.objects
+                PathQuery::new(self.objects
                     .read()
                     .with_players(&self.roster.players)
-                    .with_team_factory(&self.team_factory),
-                unit_id,
+                    .with_team_factory(&self.team_factory), unit_id, &ground_source),
             )
         });
         if let Some(unit) = self.objects.get_mut(&unit_id) {

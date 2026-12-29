@@ -24,12 +24,9 @@ impl PathfindingSystem {
         self.find_path_ex_surfaces(
             start,
             goal,
-            objects,
+            PathQuery::new(objects, mover, ground_source),
             aircraft,
-            surfaces,
-            false,
-            mover,
-            ground_source,
+            Traversal::new(surfaces, false),
         )
     }
 
@@ -38,13 +35,19 @@ impl PathfindingSystem {
         &mut self,
         start: Vec3,
         goal: Vec3,
-        objects: HostObjectRead<'_>,
+        query: PathQuery<'_, Option<ObjectId>>,
         aircraft: bool,
-        surfaces: u32,
-        is_crusher: bool,
-        mover: Option<ObjectId>,
-        ground_source: &PathfindingGround<'_>,
+        travel: Traversal,
     ) -> Option<PathRoute> {
+        let PathQuery {
+            objects,
+            mover,
+            ground_source,
+        } = query;
+        let Traversal {
+            surfaces,
+            is_crusher,
+        } = travel;
         // An object-bound request cannot be retargeted to stale search state.
         if mover.is_some_and(|id| objects.lookup(&id).is_none()) {
             return None;
@@ -53,6 +56,7 @@ impl PathfindingSystem {
         self.apply_seeker_human_flag(objects);
         // Live seeker CrusherLevel wins so find_path / find_path_ex still crush.
         let is_crusher = is_crusher || self.seeker_crusher_level > 0;
+        let travel = Traversal::new(surfaces, is_crusher);
         if is_crusher && self.seeker_crusher_level == 0 {
             self.seeker_crusher_level = 1;
         }
@@ -70,11 +74,8 @@ impl PathfindingSystem {
             let dest_layer = self.grid.layer_for_destination(goal, ground_source);
             if let Some(adj) = self.grid.adjust_destination_on_layer(
                 self.grid.world_to_grid(goal),
-                surfaces,
-                is_crusher,
+                DestinationRules { surfaces, is_crusher, seeker_player: self.seeker_player, crusher_level: 0 },
                 400,
-                self.seeker_player,
-                0,
                 dest_layer,
                 ground_source,
             ) {
@@ -118,10 +119,7 @@ impl PathfindingSystem {
                     dest_layer,
                     0,
                     true,
-                    surfaces,
-                    is_crusher,
-                    self.seeker_player,
-                    crusher_level,
+                    DestinationRules { surfaces, is_crusher, seeker_player: self.seeker_player, crusher_level },
                     ground_source,
                 )
             };
@@ -188,13 +186,9 @@ impl PathfindingSystem {
                 )
             } else {
                 match self.find_path_via_crate(
-                    start_grid,
-                    goal_grid,
+                    SearchCells { start: start_grid, goal: goal_grid, start_layer, dest_layer },
                     start,
-                    surfaces,
-                    is_crusher,
-                    start_layer,
-                    dest_layer,
+                    travel,
                     ground_source,
                     objects,
                     None,
@@ -221,13 +215,9 @@ impl PathfindingSystem {
                             .cell_for_unit_position(possible, self.seeker_center_in_cell);
                         let retry_layer = self.grid.layer_for_destination(possible, ground_source);
                         self.find_path_via_crate(
-                            start_grid,
-                            retry_grid,
+                            SearchCells { start: start_grid, goal: retry_grid, start_layer, dest_layer: retry_layer },
                             start,
-                            surfaces,
-                            is_crusher,
-                            start_layer,
-                            retry_layer,
+                            travel,
                             ground_source,
                             objects,
                             None,
@@ -306,26 +296,14 @@ impl PathfindingSystem {
     /// C++ `Pathfinder::checkForPossible`.
     pub fn check_for_possible(
         &self,
-        is_crusher: bool,
-        from_zone: u16,
-        center: bool,
-        surfaces: u32,
+        travel: Traversal,
+        origin: ZoneOrigin,
         cell: GridPos,
         layer: PathfindLayerEnum,
         dest: &mut Vec3,
-        starting_in_obstacle: bool,
         ground_source: &PathfindingGround<'_>,
     ) -> bool {
-        self.grid.check_for_possible(
-            is_crusher,
-            from_zone,
-            center,
-            surfaces,
-            cell,
-            layer,
-            dest,
-            starting_in_obstacle,
-            ground_source,
-        )
+        self.grid
+            .check_for_possible(travel, origin, cell, layer, dest, ground_source)
     }
 }

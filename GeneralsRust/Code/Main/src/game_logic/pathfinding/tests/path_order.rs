@@ -1,4 +1,5 @@
 use super::super::{GridPos, PathfindCellType, PathfindingSystem, SURFACE_GROUND};
+use crate::game_logic::pathfinding::{LineProbe, PathQuery, Traversal};
 
 /// C++ findClosestPath uses the same FIFO total-cost open list as findPath.
 /// Symmetric closest cells have equal screen-distance and equal route cost;
@@ -30,13 +31,10 @@ fn closest_path_equal_cost_candidates_keep_cpp_fifo_order() {
         system.find_closest_path(
             start,
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.2,
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-            objects.read(),
-            crate::game_logic::ObjectId(1),
+            PathQuery::new(objects.read(), crate::game_logic::ObjectId(1), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         )
         .expect("closest reachable path")
         .coords()
@@ -68,7 +66,16 @@ fn route_projection_uses_skipped_raw_bridge_predecessor() {
     nodes[0].next_optimized = Some(2);
     let route = PathRoute::from_nodes(nodes, route.blocked_by_ally).expect("valid route topology");
     let (_, ordinal, layer) = PathfindingSystem::compute_point_on_route_for(
-        Vec3::new(50.0, 0.0, 0.0), &route, 0, None, SURFACE_GROUND, false, None, None,
+        Vec3::new(50.0, 0.0, 0.0),
+        &route,
+        0,
+        None,
+        LineProbe {
+            surfaces: SURFACE_GROUND,
+            is_crusher: false,
+            ignore_obstacle: None,
+            receiver: None,
+        },
         generals_sim::world_rules::MotionRules::Classic,
     );
     assert_eq!(ordinal, 1);
@@ -84,10 +91,22 @@ fn route_projection_respects_cliff_no_optimize_flag() {
         vec![Vec3::ZERO, Vec3::new(20.0, 0.0, 0.0), Vec3::new(40.0, 0.0, 0.0)],
         vec![1, 1, 1],
     );
-    let project = |route: &PathRoute| PathfindingSystem::compute_point_on_route_for(
-        Vec3::new(15.0, 0.0, 0.0), route, 0, None, SURFACE_GROUND, false, None, None,
-        generals_sim::world_rules::MotionRules::Classic,
-    ).0;
+    let project = |route: &PathRoute| {
+        PathfindingSystem::compute_point_on_route_for(
+            Vec3::new(15.0, 0.0, 0.0),
+            route,
+            0,
+            None,
+            LineProbe {
+                surfaces: SURFACE_GROUND,
+                is_crusher: false,
+                ignore_obstacle: None,
+                receiver: None,
+            },
+            generals_sim::world_rules::MotionRules::Classic,
+        )
+        .0
+    };
     assert_eq!(project(&route), Vec3::new(20.0, 0.0, 0.0));
     let mut nodes = route.nodes().to_vec();
     nodes[1].can_optimize = true;
@@ -132,10 +151,20 @@ fn secondary_searches_keep_parent_chain_ally_and_optimization_metadata() {
             system.grid.update_dynamic_obstacles_after_creation_events(objects.read(), &ground);
         }
         let closest = system.find_closest_path(
-            start, goal, SURFACE_GROUND, false, false, 0.0, &ground, objects.read(), ObjectId(1),
+            start,
+            goal,
+            Traversal::new(SURFACE_GROUND, false),
+            false,
+            0.0,
+            PathQuery::new(objects.read(), ObjectId(1), &ground),
         ).expect("closest corridor route");
         let safe = system.find_safe_path_from(
-            start, start, start, 45.0, SURFACE_GROUND, false, false, &ground, objects.read(), ObjectId(1),
+            start,
+            start,
+            45.0,
+            Traversal::new(SURFACE_GROUND, false),
+            false,
+            PathQuery::new(objects.read(), ObjectId(1), &ground),
         ).expect("safe corridor route");
         let away = system.get_move_away_from_path(
             &avoided, None, &ground, objects.read(), ObjectId(1), ObjectId(1),
@@ -223,9 +252,22 @@ fn ground_shortcuts_use_the_march_segment_even_at_cell_edges() {
     let mut nodes = route.nodes().to_vec();
     nodes[1].can_optimize = true;
     let route = PathRoute::from_nodes(nodes, false).unwrap();
-    let project = |grid: &PathfindingGrid, rules| PathfindingSystem::compute_point_on_route_for(
-        pos, &route, 0, Some(grid), SURFACE_GROUND, false, None, None, rules,
-    ).0;
+    let project = |grid: &PathfindingGrid, rules| {
+        PathfindingSystem::compute_point_on_route_for(
+            pos,
+            &route,
+            0,
+            Some(grid),
+            LineProbe {
+                surfaces: SURFACE_GROUND,
+                is_crusher: false,
+                ignore_obstacle: None,
+                receiver: None,
+            },
+            rules,
+        )
+        .0
+    };
     let shortcut = (turn + end) * 0.5;
     let aim = project(&grid, MotionRules::Enhanced);
     assert!(aim.x > turn.x && aim.x < shortcut.x);
@@ -243,9 +285,22 @@ fn enhanced_turn_lead_is_local_continuous_and_respects_mandatory_bends() {
     use glam::Vec3;
 
     let bend = Vec3::X * 100.;
-    let project = |route: &PathRoute, x| PathfindingSystem::compute_point_on_route_for(
-        Vec3::X * x, route, 0, None, SURFACE_GROUND, false, None, None, MotionRules::Enhanced,
-    ).0;
+    let project = |route: &PathRoute, x| {
+        PathfindingSystem::compute_point_on_route_for(
+            Vec3::X * x,
+            route,
+            0,
+            None,
+            LineProbe {
+                surfaces: SURFACE_GROUND,
+                is_crusher: false,
+                ignore_obstacle: None,
+                receiver: None,
+            },
+            MotionRules::Enhanced,
+        )
+        .0
+    };
     for length in [40., 500.] {
         let mut route = PathRoute::from_layered(
             vec![Vec3::ZERO, bend, bend + Vec3::Z * length], vec![1; 3],

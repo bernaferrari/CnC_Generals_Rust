@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::ObstacleStamp;
 
 /// C++ classifyObjectFootprint box raster: `numStepsX =
 /// REAL_TO_INT_CEIL(2*halfsizeX/STEP_SIZE)` (AIPathfind.cpp:4201-4204). The
@@ -83,7 +84,10 @@ fn rotated_fence_starts_at_its_authored_post_and_extends_forward() {
         grid.classify_fence_world(
             Vec3::new(125.0, 0.0, 125.0),
             std::f32::consts::FRAC_PI_4,
-            60.0, 0.0, false, 22, None, None, false, insert,
+            60.0,
+            0.0,
+            ObstacleStamp { is_transparent: false, object_id: 22, owner_player: None, team: None, as_rubble: false },
+            insert,
         )
     };
     let end = GridPos::new(15, 9);

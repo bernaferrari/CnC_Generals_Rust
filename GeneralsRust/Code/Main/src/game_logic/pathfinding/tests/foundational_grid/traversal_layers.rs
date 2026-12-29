@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::DestinationRules;
 
 #[test]
 fn cliff_pinch_converts_clear_neighbors() {
@@ -435,11 +436,8 @@ fn adjust_destination_keeps_bridge_deck() {
     let snapped = g
         .adjust_destination_on_layer(
             dest,
-            SURFACE_GROUND,
-            false,
+            DestinationRules { surfaces: SURFACE_GROUND, is_crusher: false, seeker_player: None, crusher_level: 0 },
             400,
-            None,
-            0,
             layer,
             &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
         )
@@ -447,11 +445,13 @@ fn adjust_destination_keeps_bridge_deck() {
     assert_eq!(snapped, dest, "must not spiral off the Clear deck cell");
     let bank = g.adjust_destination_ex(
         dest,
-        SURFACE_GROUND,
-        false,
+        DestinationRules {
+            surfaces: SURFACE_GROUND,
+            is_crusher: false,
+            seeker_player: None,
+            crusher_level: 0,
+        },
         400,
-        None,
-        0,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     assert_ne!(

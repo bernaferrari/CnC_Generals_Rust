@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::LineProbe;
 use generals_sim::world_rules::MotionRules;
 
 fn around_wall(rules: MotionRules, kind: KindOf, safe: bool) -> PathRoute {
@@ -20,10 +21,14 @@ fn around_wall(rules: MotionRules, kind: KindOf, safe: bool) -> PathRoute {
         .crowd_route_to_world(
             &cells,
             &mover,
-            Vec3::new(25., 0., 25.),
-            SURFACE_GROUND,
-            false,
-            0,
+            RouteRequest {
+                from_pos: Vec3::new(25., 0., 25.),
+                surfaces: SURFACE_GROUND,
+                is_crusher: false,
+                crusher_level: 0,
+                start_layer: PathfindLayerEnum::Ground,
+                dest_layer: PathfindLayerEnum::Ground,
+            },
             &PathfindingGround::Flat(0.),
             None,
             &FootprintSampleCache::new(),
@@ -41,10 +46,7 @@ fn lead(route: &PathRoute, bend: usize, rules: MotionRules) -> Vec3 {
         route,
         bend - 1,
         None,
-        SURFACE_GROUND,
-        false,
-        None,
-        None,
+        LineProbe { surfaces: SURFACE_GROUND, is_crusher: false, ignore_obstacle: None, receiver: None },
         rules,
     )
     .0

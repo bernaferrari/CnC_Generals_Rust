@@ -1,5 +1,6 @@
 //! Destination adjustment, attack paths, terrain/view LOS checks, approach states, and waypoint appending.
 use super::*;
+use crate::game_logic::pathfinding::{PathQuery, Traversal};
 
 impl GameLogic {
     /// Pathfind to goal then set AI state. Falls back to set_destination if A* fails.
@@ -131,16 +132,13 @@ impl GameLogic {
                 self.pathfinding_system.find_closest_path(
                     from,
                     target_pos,
-                    surfaces,
-                    is_crusher,
+                    Traversal::new(surfaces, is_crusher),
                     is_human,
                     0.2,
-                    &ground_source,
-                    self.objects
+                    PathQuery::new(self.objects
                         .read()
                         .with_players(&self.roster.players)
-                        .with_team_factory(&self.team_factory),
-                    unit_id,
+                        .with_team_factory(&self.team_factory), unit_id, &ground_source),
                 )
             })
         } else {
@@ -158,13 +156,11 @@ impl GameLogic {
                     target_pos,
                     target_id,
                     path_range,
-                    self.objects
+                    PathQuery::new(self.objects
                         .read()
                         .with_players(&self.roster.players)
-                        .with_team_factory(&self.team_factory),
+                        .with_team_factory(&self.team_factory), Some(unit_id), &ground_source),
                     is_crusher,
-                    Some(unit_id),
-                    &ground_source,
                 )
             })
         };
@@ -501,27 +497,18 @@ impl GameLogic {
         if !waypoint.is_finite() {
             return false;
         }
-        let (unit_pos, mut current_path, current_target, can_move, waiting_for_path) =
-            match self.objects.lookup(&unit_id) {
-                Some(unit) => (
-                    unit.get_position(),
-                    unit.movement.path.clone(),
-                    unit.movement.target_position,
-                    unit.can_move(),
-                    unit.motion.navigation.waiting_for_path,
-                ),
-                None => return false,
-            };
-        if !can_move {
+        let Some(unit) = self.objects.lookup_mut(&unit_id) else {
+            return false;
+        };
+        if !unit.can_move() {
             return false;
         }
 
-        if waiting_for_path
+        if unit.motion.navigation.waiting_for_path
             && self
                 .pathfinding_system
                 .append_to_pending_follow_path(unit_id, waypoint)
         {
-            let unit = self.objects.get_mut(&unit_id).expect("checked above");
             Self::prepare_appended_waypoint(
                 unit,
                 self.timing.frame,
@@ -543,6 +530,9 @@ impl GameLogic {
             return true;
         }
 
+        let unit_pos = unit.get_position();
+        let current_target = unit.movement.target_position;
+        let mut current_path = unit.movement.path.clone();
         let had_no_path = current_path.is_empty();
         if had_no_path && let Some(target) = current_target {
             // Preserve an in-flight move even if its route has not been installed.

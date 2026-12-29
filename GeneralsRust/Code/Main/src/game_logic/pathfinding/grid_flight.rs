@@ -136,10 +136,9 @@ impl PathfindingGrid {
 
     // Retired spans retain their storage slot but no longer have a surface.
     fn linked_flight_bridges(&self) -> impl Iterator<Item = &HostBridgeLayer> {
-        self.flight_bridge_order.iter().map(|id| {
-            self.bridge_layers.iter().find(|bridge| bridge.id == *id)
-                .expect("flight visitation references an admitted bridge")
-        })
+        self.flight_bridge_order
+            .iter()
+            .filter_map(|id| self.bridge_layers.iter().find(|bridge| bridge.id == *id))
     }
 
     /// Presentation-only identity within a world epoch. Follow the same live

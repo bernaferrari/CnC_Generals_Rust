@@ -1,5 +1,6 @@
 //! CPP AIPathfind.cpp:5007 receiver occupancy exemption on path following.
 use super::super::*;
+use crate::game_logic::pathfinding::LineProbe;
 
 fn grid() -> PathfindingGrid {
     PathfindingGrid::new(100.0, 100.0, 10.0)
@@ -59,7 +60,17 @@ fn passable(grid: &PathfindingGrid, receiver: Option<u32>, from: GridPos, to: Gr
         mover: objects.read().lookup(&crate::game_logic::ObjectId(id)).unwrap(),
         objects: objects.read(),
     });
-    grid.line_passable_for_receiver(from, to, SURFACE_GROUND, false, true, false, None, receiver)
+    grid.line_passable_for_receiver(
+        from,
+        to,
+        LineProbe {
+            surfaces: SURFACE_GROUND,
+            is_crusher: false,
+            ignore_obstacle: None,
+            receiver,
+        },
+        true,
+    )
 }
 
 #[test]
@@ -170,12 +181,8 @@ fn path_follow_own_occupancy_does_not_open_terrain_or_pinched_gate() {
     assert!(!grid.line_passable_for_receiver(
         from,
         next,
-        SURFACE_GROUND,
+        LineProbe { surfaces: SURFACE_GROUND, is_crusher: false, ignore_obstacle: None, receiver: None },
         false,
-        false,
-        false,
-        None,
-        None,
     ));
     // The path-follow route deliberately allows pinched cells, as C++ does.
     assert_eq!(

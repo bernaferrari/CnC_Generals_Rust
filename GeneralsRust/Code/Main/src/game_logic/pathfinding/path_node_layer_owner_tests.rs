@@ -2,6 +2,7 @@
 //! Overlapping bridge/ground heights must not re-pick the layer from geometry.
 
 use super::*;
+use crate::game_logic::pathfinding::{PathQuery, Traversal};
 use glam::Vec3;
 
 fn deck_grid(deck_height: f32) -> PathfindingGrid {
@@ -66,10 +67,7 @@ fn optimize_ground_path_preserves_carried_bridge_layer_over_geometry() {
     let opt = grid.optimize_ground_path_ex_layered(
         &waypoints,
         &layers,
-        SURFACE_GROUND,
-        false,
-        None,
-        0,
+        Traversal::new(SURFACE_GROUND, false),
         &ground,
     );
     assert!(!opt.is_empty());
@@ -100,15 +98,25 @@ fn ground_optimizer_removes_only_one_jig_per_anchor() {
     ];
     let layers = vec![2; points.len()];
     let optimized = grid.optimize_ground_path_ex_layered(
-        &points, &layers, SURFACE_GROUND, false, None, 0, &PathfindingGround::Flat(0.0),
+        &points,
+        &layers,
+        Traversal::new(SURFACE_GROUND, false),
+        &PathfindingGround::Flat(0.0),
     );
-    // AIPathfind.cpp:682-692 advances to the newly linked node after each
+// AIPathfind.cpp:682-692 advances to the newly linked node after each
     // removal; it does not repeatedly remove successors of the same anchor.
     assert_eq!(optimized.coords(), vec![points[0], points[2], points[4]]);
     let object_path = grid.optimize_path_ex_layered(
-        &points, &layers, SURFACE_GROUND, false, None, 0, &PathfindingGround::Flat(0.0),
+        &points,
+        &layers,
+        Traversal::new(SURFACE_GROUND, false),
+        &PathfindingGround::Flat(0.0),
     );
-    assert_eq!(object_path.coords(), points, "Path::optimize does not run the jig/jog pass");
+    assert_eq!(
+        object_path.coords(),
+        points,
+        "Path::optimize does not run the jig/jog pass"
+    );
 }
 
 #[test]
@@ -130,10 +138,16 @@ fn object_path_approaches_bridge_on_starting_layer() {
     let layers = [PathfindLayerEnum::Ground as u8, 2, 2];
     let ground = PathfindingGround::Flat(0.0);
     let object_path = grid.optimize_path_ex_layered(
-        &points, &layers, SURFACE_GROUND, false, None, 0, &ground,
+        &points,
+        &layers,
+        Traversal::new(SURFACE_GROUND, false),
+        &ground,
     );
     let ground_path = grid.optimize_ground_path_ex_layered(
-        &points, &layers, SURFACE_GROUND, false, None, 0, &ground,
+        &points,
+        &layers,
+        Traversal::new(SURFACE_GROUND, false),
+        &ground,
     );
     // The object query cannot use clear bridge cells to shortcut a ground
     // obstacle before entering the bridge. The ground-only optimizer uses
@@ -219,10 +233,21 @@ fn searched_bridge_approach_does_not_shortcut_ground_obstacle_in_either_world() 
     assert_eq!(owners[0].2, owners[1].2);
     let query = |owner: &mut (GameLogic, PathfindingSystem, crate::game_logic::ObjectId)| {
         let (world, finder, mover) = owner;
-        let path = finder.find_path_ex_surfaces(
-            start, goal, world.host_objects(), false, SURFACE_GROUND, false, Some(*mover), &ground,
-        ).expect("ground-to-bridge route");
-        (path.coords(), (0..path.len()).map(|i| path.optimized_layer(i).expect("searched node has a layer")).collect::<Vec<_>>())
+        let path = finder
+            .find_path_ex_surfaces(
+                start,
+                goal,
+                PathQuery::new(world.host_objects(), Some(*mover), &ground),
+                false,
+                Traversal::new(SURFACE_GROUND, false),
+            )
+            .expect("ground-to-bridge route");
+        (
+            path.coords(),
+            (0..path.len())
+                .map(|i| path.optimized_layer(i).expect("searched node has a layer"))
+                .collect::<Vec<_>>(),
+        )
     };
     let blocked = query(&mut owners[0]);
     let clear = query(&mut owners[1]);
@@ -258,9 +283,15 @@ fn ground_search_reaches_bridge_destination_above_impassable_in_two_worlds() {
         let (world, finder, mover) = owner;
         assert_eq!(finder.grid.cell_type(GridPos::new(10, 5)), PathfindCellType::Impassable);
         assert_eq!(finder.grid.layer_for_destination(goal, &ground) as u8, 2);
-        let path = finder.find_path_ex_surfaces(
-            start, goal, world.host_objects(), false, SURFACE_GROUND, false, Some(*mover), &ground,
-        ).expect("a clear bridge destination must not be rejected by ground terrain below");
+        let path = finder
+            .find_path_ex_surfaces(
+                start,
+                goal,
+                PathQuery::new(world.host_objects(), Some(*mover), &ground),
+                false,
+                Traversal::new(SURFACE_GROUND, false),
+            )
+            .expect("a clear bridge destination must not be rejected by ground terrain below");
         assert_eq!(path.optimized_layer(path.len() - 1), Some(2));
         assert_eq!(finder.grid.world_to_grid(*path.last().unwrap()), GridPos::new(10, 5));
         (path.coords(), (0..path.len()).map(|i| path.optimized_layer(i).expect("searched node has a layer")).collect::<Vec<_>>())
@@ -285,15 +316,17 @@ fn closest_bridge_approach_respects_each_worlds_ground_obstacle() {
         let path = finder.find_closest_path(
             start,
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             false,
             0.0,
-            &ground,
-            world.host_objects(),
-            *mover,
+            PathQuery::new(world.host_objects(), *mover, &ground),
         ).expect("closest path across bridge");
-        (path.coords(), (0..path.len()).map(|i| path.optimized_layer(i).expect("searched node has a layer")).collect::<Vec<_>>())
+        (
+            path.coords(),
+            (0..path.len())
+                .map(|i| path.optimized_layer(i).expect("searched node has a layer"))
+                .collect::<Vec<_>>(),
+        )
     };
     let blocked = query(&mut owners[0]);
     let clear = query(&mut owners[1]);

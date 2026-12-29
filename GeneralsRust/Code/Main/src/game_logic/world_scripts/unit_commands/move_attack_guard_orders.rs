@@ -1,6 +1,7 @@
 //! Move, attack, stop, guard and attack-move orders.
 
 use super::*;
+use crate::game_logic::pathfinding::DestinationRules;
 
 use crate::read_or_recover;
 use crate::game_logic::object::HostJetPendingResume;
@@ -1031,11 +1032,13 @@ impl GameLogic {
             );
             grid.adjust_destination_on_layer(
                 cell,
-                surfaces,
-                false,
+                DestinationRules {
+                    surfaces,
+                    is_crusher: false,
+                    seeker_player: None,
+                    crusher_level: 0,
+                },
                 400,
-                None,
-                0,
                 layer,
                 &ground_source,
             )

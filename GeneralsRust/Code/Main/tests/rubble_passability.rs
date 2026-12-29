@@ -1,6 +1,7 @@
+use generals_main::game_logic::pathfinding::{GridPos, PathfindingGrid};
+use generals_main::game_logic::pathfinding::{PathQuery, Traversal};
 use generals_sim::pathfinding::{AStarPathfinder, GridCoord, PathfindCellType};
 use generals_sim::pathfinding::{SURFACE_AIR, SURFACE_GROUND, SURFACE_RUBBLE};
-use generals_main::game_logic::pathfinding::{GridPos, PathfindingGrid};
 
 #[test]
 fn rubble_requires_its_surface_even_for_crushers() {
@@ -62,12 +63,9 @@ fn ordinary_path_does_not_cross_rubble_without_the_surface() {
     let blocked = finder.find_path_ex_surfaces(
         start,
         goal,
-        world.host_objects(),
+        PathQuery::new(world.host_objects(), Some(mover), &ground),
         false,
-        SURFACE_GROUND,
-        true,
-        Some(mover),
-        &ground,
+        Traversal::new(SURFACE_GROUND, true),
     );
     assert!(
         blocked
@@ -79,12 +77,9 @@ fn ordinary_path_does_not_cross_rubble_without_the_surface() {
         .find_path_ex_surfaces(
             start,
             goal,
-            world.host_objects(),
+            PathQuery::new(world.host_objects(), Some(mover), &ground),
             false,
-            SURFACE_GROUND | SURFACE_RUBBLE,
-            true,
-            Some(mover),
-            &ground,
+            Traversal::new(SURFACE_GROUND | SURFACE_RUBBLE, true),
         )
         .expect("rubble-capable crusher should cross");
     assert_eq!(allowed.last().copied(), Some(goal));

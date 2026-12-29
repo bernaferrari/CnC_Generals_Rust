@@ -57,11 +57,8 @@ impl PathfindingSystem {
             self.grid
                 .adjust_destination_on_layer(
                     start_seed,
-                    surfaces,
-                    is_crusher,
+                    DestinationRules { surfaces, is_crusher, seeker_player: self.seeker_player, crusher_level },
                     64,
-                    self.seeker_player,
-                    crusher_level,
                     start_layer,
                     ground_source,
                 )
@@ -98,11 +95,8 @@ impl PathfindingSystem {
             self.grid
                 .adjust_destination_on_layer(
                     goal_seed,
-                    surfaces,
-                    is_crusher,
+                    DestinationRules { surfaces, is_crusher, seeker_player: self.seeker_player, crusher_level },
                     400,
-                    self.seeker_player,
-                    crusher_level,
                     dest_layer,
                     ground_source,
                 )
@@ -157,11 +151,8 @@ impl PathfindingSystem {
             .has_allied_goal_on(goal, self.seeker_player, dest_layer)
             && let Some(adj) = self.grid.adjust_destination_on_layer(
                 goal,
-                surfaces,
-                is_crusher,
+                DestinationRules { surfaces, is_crusher, seeker_player: self.seeker_player, crusher_level },
                 64,
-                self.seeker_player,
-                crusher_level,
                 dest_layer,
                 ground_source,
             )
@@ -235,80 +226,5 @@ impl PathfindingSystem {
             ignore_id,
             ignored_goal,
         }))
-    }
-
-    pub(super) fn route_from_search(
-        &self,
-        request: RouteRequest,
-        cells: &[generals_sim::pathfinding::SearchPathNode],
-        ground_source: &PathfindingGround<'_>,
-    ) -> PathRoute {
-        let RouteRequest {
-            from_pos,
-            surfaces,
-            is_crusher,
-            crusher_level,
-            start_layer,
-            ..
-        } = request;
-        // C++ prependCells walks goal-to-start, collapses same-cell layer
-        // transitions, and pins the non-cliff side of each cliff boundary.
-        let mut world = Vec::with_capacity(cells.len() + 1);
-        let mut layers = Vec::with_capacity(cells.len() + 1);
-        let mut flags: Vec<bool> = Vec::with_capacity(cells.len() + 1);
-        let mut previous: Option<&generals_sim::pathfinding::SearchPathNode> = None;
-        let mut blocked = false;
-        for cell in cells.iter().skip(1).rev() {
-            if let Some(prev) = previous {
-                if cell.coord == prev.coord {
-                    let layer = if cell.layer == PathfindLayerEnum::Ground {
-                        prev.layer
-                    } else {
-                        cell.layer
-                    };
-                    *layers.last_mut().expect("transition has a preceding node") = layer as u8;
-                    continue;
-                }
-                if cell.is_cliff && !prev.is_cliff {
-                    *flags
-                        .last_mut()
-                        .expect("cliff boundary has a preceding node") = false;
-                }
-            }
-            let can_optimize = !(!cell.is_cliff && previous.is_some_and(|prev| prev.is_cliff));
-            world.push(self.grid.adjust_coord_to_cell_on_layer(
-                GridPos::new(cell.coord.x, cell.coord.y),
-                self.seeker_center_in_cell,
-                cell.layer,
-                ground_source,
-            ));
-            layers.push(cell.layer as u8);
-            flags.push(can_optimize);
-            blocked |= cell.blocked_by_ally;
-            previous = Some(cell);
-        }
-        if world
-            .last()
-            .is_none_or(|first| first.x != from_pos.x || first.z != from_pos.z)
-        {
-            world.push(from_pos);
-            layers.push(start_layer as u8);
-            flags.push(false);
-        }
-        world.reverse();
-        layers.reverse();
-        flags.reverse();
-        let mut route = self.grid.optimize_path_with_flags(
-            &world,
-            &layers,
-            &flags,
-            surfaces,
-            is_crusher,
-            self.seeker_player,
-            crusher_level,
-            ground_source,
-        );
-        route.blocked_by_ally = blocked;
-        route
     }
 }

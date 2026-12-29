@@ -1,5 +1,6 @@
 //! Flying/aircraft quick paths, route computation, and computed-path installation.
 use super::*;
+use crate::game_logic::pathfinding::{PathGoals, PathQuery, Traversal};
 
 impl GameLogic {
     /// C++ `canComputeQuickPath` + non-aircraft `computeQuickPath`.
@@ -121,15 +122,12 @@ impl GameLogic {
             self.pathfinding_system.find_path_ex_surfaces(
                 start,
                 destination,
-                self.objects
+                PathQuery::new(self.objects
                     .read()
                     .with_players(&self.roster.players)
-                    .with_team_factory(&self.team_factory),
+                    .with_team_factory(&self.team_factory), Some(unit_id), &ground_source),
                 true,
-                surfaces,
-                crusher,
-                Some(unit_id),
-                &ground_source,
+                Traversal::new(surfaces, crusher),
             )
         })
         .unwrap_or_else(|| {
@@ -145,13 +143,16 @@ impl GameLogic {
         &mut self,
         unit_id: ObjectId,
         start: Vec3,
-        destination: Vec3,
-        waypoints: &[Vec3],
+        goals: PathGoals<'_>,
         is_aircraft: bool,
         surfaces: u32,
         is_crusher: bool,
-        adjust_snapshot: Option<bool>,
     ) -> Option<(crate::game_logic::pathfinding::PathRoute, bool)> {
+        let PathGoals {
+            destination,
+            waypoints,
+            adjust_snapshot,
+        } = goals;
         let horiz = |a: Vec3, b: Vec3| {
             let dx = a.x - b.x;
             let dz = a.z - b.z;
@@ -172,9 +173,10 @@ impl GameLogic {
             unit.motion.navigation.waiting_for_path = false;
         }
 
-        let mut goals: Vec<Vec3> = waypoints.to_vec();
-        goals.push(destination);
-
+        let goals = waypoints
+            .iter()
+            .copied()
+            .chain(std::iter::once(destination));
         let mut full_path = crate::game_logic::pathfinding::PathRoute::default();
         let mut ground_search = false;
         let mut segment_start = start;
@@ -189,8 +191,8 @@ impl GameLogic {
             .is_some_and(|u| u.motion.navigation.is_final_goal);
         let ignore = self.pathfinding_system.ignore_obstacle();
         let saved_adjust = self.pathfinding_system.adjusts_goal();
-        let goal_count = goals.len();
-        for (hop_i, goal) in goals.into_iter().enumerate() {
+        let goal_count = waypoints.len() + 1;
+        for (hop_i, goal) in goals.enumerate() {
             if horiz(segment_start, goal) < 0.1 {
                 // C++ Path always terminates at its goal: an aircraft hop
                 // that only changes altitude (dest XY equals start XY, e.g.
@@ -319,14 +321,11 @@ impl GameLogic {
                     self.pathfinding_system.patch_path(
                         segment_start,
                         &original,
-                        loco,
-                        is_crusher,
-                        self.objects
+                        Traversal::new(loco, is_crusher),
+                        PathQuery::new(self.objects
                             .read()
                             .with_players(&self.roster.players)
-                            .with_team_factory(&self.team_factory),
-                        Some(unit_id),
-                        &ground_source,
+                            .with_team_factory(&self.team_factory), Some(unit_id), &ground_source),
                     )
                 })
             } else {
@@ -341,15 +340,12 @@ impl GameLogic {
                     self.pathfinding_system.find_path_ex_surfaces(
                         segment_start,
                         goal,
-                        self.objects
+                        PathQuery::new(self.objects
                             .read()
                             .with_players(&self.roster.players)
-                            .with_team_factory(&self.team_factory),
+                            .with_team_factory(&self.team_factory), Some(unit_id), &ground_source),
                         flying,
-                        loco,
-                        is_crusher,
-                        Some(unit_id),
-                        &ground_source,
+                        Traversal::new(loco, is_crusher),
                     )
                 })
             };

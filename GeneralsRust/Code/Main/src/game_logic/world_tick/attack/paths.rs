@@ -2,6 +2,7 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::super::*;
 use super::nearer_bridge_attack_point;
+use crate::game_logic::pathfinding::{DestinationRules, PathQuery, Traversal};
 use crate::read_or_recover;
 
 impl GameLogic {
@@ -85,11 +86,8 @@ impl GameLogic {
                 );
                 self.pathfinding_system.grid.adjust_destination_on_layer(
                     cell,
-                    surfaces,
-                    crusher,
+                    DestinationRules { surfaces, is_crusher: crusher, seeker_player: player, crusher_level: level },
                     400,
-                    player,
-                    level,
                     layer,
                     &ground_source,
                 )
@@ -640,7 +638,6 @@ impl GameLogic {
             Object::default_locomotor_surfaces_for_template(&obj.thing().template)
         };
         let is_crusher = obj.motion.collision.crusher_level > 0;
-        let unit_radius = obj.display.selection_radius;
         let is_final = obj.motion.navigation.is_final_goal;
         let adjusts = obj.adjust_destinations();
         let projectile = obj.is_kind_of(KindOf::Projectile);
@@ -665,88 +662,35 @@ impl GameLogic {
             let saved_adjust = self.pathfinding_system.adjusts_goal();
             self.pathfinding_system
                 .set_adjust_goal(is_final && adjusts && !projectile);
-            let found = match ({
+            let found = {
                 let ground_owner = self.services.world_services.terrain();
                 let ground_loan = read_or_recover(ground_owner);
-                let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+                let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
                     self.scenario.map_load.map_loaded,
                     self.battle.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
-                self.pathfinding_system.find_path_ex_surfaces(
-                    start,
-                    dest,
-                    self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory),
-                    is_aircraft,
-                    loco,
-                    is_crusher,
-                    Some(id),
-                    &ground_source,
-                )
-            }) {
-                Some(w) => w,
-                None => {
-                    // C++ AIUpdateInterface::doPathfind: adjustToPossibleDestination
-                    // then computePath (AIUpdate.cpp:434-438).
-                    if !({
-                        let ground_owner = self.services.world_services.terrain();
-                        let ground_loan = read_or_recover(ground_owner);
-                        let ground_source =
-                            crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                ground_loan.geometry(),
-                                self.scenario.map_load.map_loaded,
-                                self.battle.terrain.as_ref(),
-                                &self.pathfinding_system.grid,
-                            );
-                        self.objects.lookup(&id).is_some_and(|obj| {
-                            self.pathfinding_system
-                                .adjust_to_possible_destination_for_inputs(
-                                    obj,
-                                    self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory),
-                                    start,
-                                    &mut dest,
-                                    loco,
-                                    &ground_source,
-                                )
-                        })
-                    }) {
-                        self.pathfinding_system.set_adjust_goal(saved_adjust);
-                        return false;
+                let objects = self.objects.read()
+                    .with_players(&self.roster.players)
+                    .with_team_factory(&self.team_factory);
+                let query = PathQuery::new(objects, Some(id), &ground);
+                let travel = Traversal::new(loco, is_crusher);
+                let finder = &mut self.pathfinding_system;
+                finder.find_path_ex_surfaces(start, dest, query, is_aircraft, travel).or_else(|| {
+                    // AIUpdate.cpp:434-438. A moved goal must still pass a real search.
+                    let obj = objects.lookup(&id)?;
+                    if !finder.adjust_to_possible_destination_for_inputs(
+                        obj, objects, start, &mut dest, loco, &ground,
+                    ) {
+                        return None;
                     }
-                    // C++ doPathfind: computePath after adjustToPossibleDestination
-                    // still goes through validMovementPosition + findPath; when the
-                    // pathfinder refuses (no route), the request fails — it never
-                    // installs a straight-line march.
-                    let Some(w) = ({
-                        let ground_owner = self.services.world_services.terrain();
-                        let ground_loan = read_or_recover(ground_owner);
-                        let ground_source =
-                            crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                                ground_loan.geometry(),
-                                self.scenario.map_load.map_loaded,
-                                self.battle.terrain.as_ref(),
-                                &self.pathfinding_system.grid,
-                            );
-                        self.pathfinding_system.find_path_ex_surfaces(
-                            start,
-                            dest,
-                            self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory),
-                            is_aircraft,
-                            loco,
-                            is_crusher,
-                            Some(id),
-                            &ground_source,
-                        )
-                    }) else {
-                        self.pathfinding_system.set_adjust_goal(saved_adjust);
-                        return false;
-                    };
-                    w
-                }
+                    finder.find_path_ex_surfaces(start, dest, query, is_aircraft, travel)
+                })
             };
             self.pathfinding_system.set_adjust_goal(saved_adjust);
-            found
+            let Some(path) = found else { return false };
+            path
         };
         if waypoints.is_empty() {
             return false;

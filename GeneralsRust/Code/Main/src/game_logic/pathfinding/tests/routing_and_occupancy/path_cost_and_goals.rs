@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{DestinationRules, PathQuery, Traversal};
 
 /// hq-9za5p: findClosestPath walks to a valid neighbor when the goal is blocked.
 #[test]
@@ -15,13 +16,10 @@ fn find_closest_path_walks_to_valid_cell_when_goal_impassable() {
         .find_closest_path(
             from,
             to,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.2,
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-            super::super::super::standalone_path_fixture().read(),
-            crate::game_logic::ObjectId(1),
+            PathQuery::new(super::super::super::standalone_path_fixture().read(), crate::game_logic::ObjectId(1), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         )
         .expect("closest path").coords();
     let end = *path.last().expect("end");
@@ -45,18 +43,19 @@ fn find_safe_path_stays_outside_both_repulsors() {
     let radius = 40.0;
     let path = sys
         .find_safe_path_from(
-            from,
             r1,
             r2,
             radius,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-            super::super::super::standalone_path_fixture().read(),
-            crate::game_logic::ObjectId(1),
+            PathQuery::new(
+                super::super::super::standalone_path_fixture().read(),
+                crate::game_logic::ObjectId(1),
+                &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+            ),
         )
-        .expect("safe path").coords();
+        .expect("safe path")
+        .coords();
     let end = *path.last().expect("end");
     let d1 = (end.x - r1.x).hypot(end.z - r1.z);
     let d2 = (end.x - r2.x).hypot(end.z - r2.z);
@@ -124,10 +123,7 @@ fn adjust_destination_for_group_rejects_long_detour() {
     let snapped = g.adjust_destination_for_group(
         dest,
         group,
-        SURFACE_GROUND,
-        false,
-        None,
-        0,
+        DestinationRules { surfaces: SURFACE_GROUND, is_crusher: false, seeker_player: None, crusher_level: 0 },
         PathfindLayerEnum::Ground,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
@@ -176,10 +172,8 @@ fn find_attack_path_goes_around_partial_wall() {
         from,
         victim,
         80.0,
-        objects.read(),
+        PathQuery::new(objects.read(), None, &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         false,
-        None,
-        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     ) {
         let crosses = p.coords().windows(2).any(|w| {
             let a = sys.grid.world_to_grid(w[0]);

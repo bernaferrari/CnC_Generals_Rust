@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{PathQuery, Traversal};
 
 /// hq-gd0jd: live grid_to_world samples deck / terrain Y, not 0.
 #[test]
@@ -79,13 +80,10 @@ fn find_closest_path_accepts_occupied_goal_when_can_path_through_units() {
         .find_closest_path(
             from,
             to,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.2,
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-            objects.read(),
-            ObjectId(1),
+            PathQuery::new(objects.read(), ObjectId(1), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         )
         .expect("closest without tunnel").coords();
     let without_cell = sys.grid.world_to_grid(*without.last().unwrap());
@@ -107,13 +105,10 @@ fn find_closest_path_accepts_occupied_goal_when_can_path_through_units() {
         .find_closest_path(
             from,
             to,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.2,
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-            objects.read(),
-            ObjectId(1),
+            PathQuery::new(objects.read(), ObjectId(1), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         )
         .expect("closest with tunnel").coords();
     let with_cell = sys.grid.world_to_grid(*with.last().unwrap());
@@ -142,13 +137,10 @@ fn find_closest_path_does_not_cut_through_building() {
         .find_closest_path(
             from,
             to,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.2,
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-            super::super::super::standalone_path_fixture().read(),
-            crate::game_logic::ObjectId(1),
+            PathQuery::new(super::super::super::standalone_path_fixture().read(), crate::game_logic::ObjectId(1), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         )
         .expect("closest path").coords();
     let crosses = path
@@ -181,13 +173,10 @@ fn find_closest_path_penalizes_flat_cliff_and_obstacle_cells_like_cpp() {
         .find_closest_path(
             from,
             to,
-            SURFACE_GROUND | SURFACE_CLIFF,
-            false,
+            Traversal::new(SURFACE_GROUND | SURFACE_CLIFF, false),
             true,
             0.0,
-            &PathfindingGround::Flat(0.0),
-            super::super::super::standalone_path_fixture().read(),
-            crate::game_logic::ObjectId(1),
+            PathQuery::new(super::super::super::standalone_path_fixture().read(), crate::game_logic::ObjectId(1), &PathfindingGround::Flat(0.0)),
         )
         .expect("cliff-capable closest path")
         .coords();
@@ -209,13 +198,10 @@ fn find_closest_path_penalizes_flat_cliff_and_obstacle_cells_like_cpp() {
         .find_closest_path(
             from,
             to,
-            SURFACE_AIR,
-            false,
+            Traversal::new(SURFACE_AIR, false),
             true,
             0.0,
-            &PathfindingGround::Flat(0.0),
-            super::super::super::standalone_path_fixture().read(),
-            crate::game_logic::ObjectId(1),
+            PathQuery::new(super::super::super::standalone_path_fixture().read(), crate::game_logic::ObjectId(1), &PathfindingGround::Flat(0.0)),
         )
         .expect("air mover closest path")
         .coords();
@@ -272,13 +258,10 @@ fn find_closest_path_does_not_stop_at_4000_expansions() {
         .find_closest_path(
             from,
             to,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &PathfindingGround::Flat(0.0),
-            super::super::super::standalone_path_fixture().read(),
-            crate::game_logic::ObjectId(1),
+            PathQuery::new(super::super::super::standalone_path_fixture().read(), crate::game_logic::ObjectId(1), &PathfindingGround::Flat(0.0)),
         )
         .expect("serpentine path > 4000 expansions must still reach goal")
         .coords();
@@ -324,13 +307,10 @@ fn find_closest_path_hops_connect_layer_onto_deck() {
         .find_closest_path(
             from,
             on_deck,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.2,
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-            super::super::super::standalone_path_fixture().read(),
-            crate::game_logic::ObjectId(1),
+            PathQuery::new(super::super::super::standalone_path_fixture().read(), crate::game_logic::ObjectId(1), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         )
         .expect("closest onto deck").coords();
     let end = *path.last().expect("end");
@@ -401,13 +381,10 @@ fn find_closest_path_notes_cells_allocated() {
     let _ = sys.find_closest_path(
         from,
         goal,
-        SURFACE_GROUND,
-        false,
+        Traversal::new(SURFACE_GROUND, false),
         true,
         0.2,
-        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-        super::super::super::standalone_path_fixture().read(),
-        crate::game_logic::ObjectId(1),
+        PathQuery::new(super::super::super::standalone_path_fixture().read(), crate::game_logic::ObjectId(1), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
     );
     assert!(
         sys.cumulative_cells_allocated() > 0,

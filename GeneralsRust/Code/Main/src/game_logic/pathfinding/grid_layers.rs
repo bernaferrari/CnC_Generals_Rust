@@ -43,12 +43,16 @@ impl WallCells {
     pub(super) fn iter(&self) -> impl Iterator<Item = (GridPos, PathfindCellType)> + '_ {
         self.bounds.into_iter().flat_map(move |(lo, hi)| {
             let width = (hi.x - lo.x + 1) as usize;
-            self.cells.iter().copied().enumerate().filter_map(move |(index, ty)| {
-                (ty != PathfindCellType::Impassable).then(|| {
-                    let pos = GridPos::new(lo.x + (index % width) as i32, lo.y + (index / width) as i32);
+            self.cells
+                .iter()
+                .copied()
+                .enumerate()
+                .filter(|&(_, ty)| ty != PathfindCellType::Impassable)
+                .map(move |(index, ty)| {
+                    let pos =
+                        GridPos::new(lo.x + (index % width) as i32, lo.y + (index / width) as i32);
                     (pos, ty)
                 })
-            })
         })
     }
 
@@ -261,7 +265,10 @@ impl PathfindingGrid {
         // Entry/side lines sit up to ~1 cell outside the deck AABB.
         let pad = self.grid_size;
         let (lo, hi) = if layer_id == LAYER_WALL_ID {
-            self.wall_cells.bounds().expect("allocated wall layer has bounds")
+            let Some(bounds) = self.wall_cells.bounds() else {
+                return;
+            };
+            bounds
         } else {
             (
                 self.world_to_grid(Vec3::new(min_x - pad, 0.0, min_z - pad)),

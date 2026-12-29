@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{DestinationRules, PathQuery, Traversal};
 
 /// Cluster proof for hq-985ts + hq-zjbin + hq-wbbbc2: one pass over
 /// clearCellForDiameter, grounded-aircraft UNIT_PRESENT, and human logical extent.
@@ -47,11 +48,13 @@ fn pathfind_cluster_diameter_aircraft_human_extent() {
     sys.grid.set_query_is_human(true);
     let outside = sys.grid.adjust_destination_on_layer(
         GridPos::new(15, 5),
-        SURFACE_GROUND,
-        false,
+        DestinationRules {
+            surfaces: SURFACE_GROUND,
+            is_crusher: false,
+            seeker_player: Some(0),
+            crusher_level: 0,
+        },
         4,
-        Some(0),
-        0,
         PathfindLayerEnum::Ground,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
@@ -104,12 +107,8 @@ fn pathfind_cluster_bridge_layer_identity_and_line_passable() {
     let ok = g.line_passable_on_layer(
         GridPos::new(5, 5),
         GridPos::new(12, 5),
-        SURFACE_GROUND,
-        false,
+        Traversal::new(SURFACE_GROUND, false),
         true,
-        None,
-        0,
-        false,
         deck,
     );
     assert!(
@@ -329,12 +328,9 @@ fn occupied_goal_with_distant_bridge_rejects_before_allocating_cells() {
     let route = finder.find_path_ex_surfaces(
         start,
         goal,
-        world.host_objects(),
+        PathQuery::new(world.host_objects(), Some(mover), &ground),
         false,
-        SURFACE_GROUND,
-        false,
-        Some(mover),
-        &ground,
+        Traversal::new(SURFACE_GROUND, false),
     );
     // C++ doPathfind retries computePath after adjustToPossibleDestination
     // moves off the occupied cell, so the outer call can still produce a

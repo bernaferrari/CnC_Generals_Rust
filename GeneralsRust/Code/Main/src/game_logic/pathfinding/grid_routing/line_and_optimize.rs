@@ -1,6 +1,34 @@
 //! Line-of-sight passability, path tightening, limited A* cost, and layered path optimization.
 use super::*;
 
+impl GridPos {
+    /// Thin Bresenham walk, including both ends. The A* seed walk uses
+    /// visit_cell_line instead because it must also visit diagonal corners.
+    pub(in super::super) fn line_to(self, end: Self) -> impl Iterator<Item = Self> {
+        let dx = (end.x - self.x).abs();
+        let dy = -(end.y - self.y).abs();
+        let sx = (end.x - self.x).signum();
+        let sy = (end.y - self.y).signum();
+        let mut error = dx + dy;
+        std::iter::successors(Some(self), move |&cell| {
+            if cell == end {
+                return None;
+            }
+            let mut next = cell;
+            let doubled = 2 * error;
+            if doubled >= dy {
+                error += dy;
+                next.x += sx;
+            }
+            if doubled <= dx {
+                error += dx;
+                next.y += sy;
+            }
+            Some(next)
+        })
+    }
+}
+
 impl PathfindingGrid {
     pub(in super::super) fn occupancy_blocks_line_on(&self, pos: GridPos, layer: PathfindLayerEnum) -> bool {
         self.patch_occupant_blocks(pos, layer, false, self.query_seeker_infantry)
@@ -9,14 +37,14 @@ impl PathfindingGrid {
     pub(in super::super) fn line_cell_ok_on(
         &self,
         cell: GridPos,
-        surfaces: u32,
-        is_crusher: bool,
+        travel: Traversal,
         allow_pinched: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
-        unpinched_cliff_passable: bool,
         layer: PathfindLayerEnum,
     ) -> bool {
+        let Traversal {
+            surfaces,
+            is_crusher,
+        } = travel;
         if !self.is_valid_pos(cell) {
             return false;
         }
@@ -29,12 +57,7 @@ impl PathfindingGrid {
         if !self.diameter_allows(is_crusher, cell) {
             return false;
         }
-        if unpinched_cliff_passable
-            && self.resolved_cell_type(layer, cell) == PathfindCellType::Cliff
-            && !self.is_pinched(cell)
-        {
-            return true;
-        }
+
         self.cell_passable_for_layer(cell, layer, surfaces, is_crusher)
     }
 
@@ -43,12 +66,8 @@ impl PathfindingGrid {
         &self,
         from: GridPos,
         to: GridPos,
-        surfaces: u32,
-        is_crusher: bool,
+        travel: Traversal,
         allow_pinched: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
-        unpinched_cliff_passable: bool,
         layer: PathfindLayerEnum,
     ) -> bool {
         if from == to {
@@ -58,10 +77,7 @@ impl PathfindingGrid {
         if !self.is_valid_pos(from) {
             return true;
         }
-        let clear = |cell| self.line_cell_ok_on(
-            cell, surfaces, is_crusher, allow_pinched, seeker_player,
-            crusher_level, unpinched_cliff_passable, layer,
-        );
+        let clear = |cell| self.line_cell_ok_on(cell, travel, allow_pinched, layer);
         if !clear(from) {
             return false;
         }
@@ -87,63 +103,18 @@ impl PathfindingGrid {
         &self,
         from: &mut Vec3,
         to: Vec3,
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
+        destination: DestinationRules,
         layer: PathfindLayerEnum,
         ground_source: &PathfindingGround<'_>,
     ) {
-        let start = *from;
-        let start_cell = self.world_to_grid(start);
-        let goal_cell = self.world_to_grid(to);
-        let mut found = false;
-        let mut dest_pos = start;
-        let mut x0 = start_cell.x;
-        let mut y0 = start_cell.y;
-        let x1 = goal_cell.x;
-        let y1 = goal_cell.y;
-        let dx = (x1 - x0).abs();
-        let sx = if x0 < x1 { 1 } else { -1 };
-        let dy = -(y1 - y0).abs();
-        let sy = if y0 < y1 { 1 } else { -1 };
-        let mut err = dx + dy;
-        loop {
-            let cell = GridPos::new(x0, y0);
-            if self.layer_for_destination(self.grid_to_world(cell, ground_source), ground_source)
-                != layer
+        for cell in self.world_to_grid(*from).line_to(self.world_to_grid(to)) {
+            let point = self.grid_to_world(cell, ground_source);
+            if self.layer_for_destination(point, ground_source) != layer
+                || !self.destination_cell_ok(cell, destination, layer, ground_source)
             {
                 break;
             }
-            if self.destination_cell_ok(
-                cell,
-                surfaces,
-                is_crusher,
-                seeker_player,
-                crusher_level,
-                layer,
-                ground_source,
-            ) {
-                found = true;
-                dest_pos = self.grid_to_world(cell, ground_source);
-            } else {
-                break;
-            }
-            if x0 == x1 && y0 == y1 {
-                break;
-            }
-            let e2 = 2 * err;
-            if e2 >= dy {
-                err += dy;
-                x0 += sx;
-            }
-            if e2 <= dx {
-                err += dx;
-                y0 += sy;
-            }
-        }
-        if found {
-            *from = dest_pos;
+            *from = point;
         }
     }
 
@@ -190,7 +161,7 @@ impl PathfindingGrid {
         // keyed by (x, y, incoming direction index); NO_DIR marks the start cell,
         // which has no parent and therefore never pays a turn penalty.
         const NO_DIR: i32 = 8;
-        let mut open: BinaryHeap<std::cmp::Reverse<(i32, i32, i32, i32, i32)>> = BinaryHeap::new();
+        let mut open = BinaryHeap::new();
         let mut g_score: HashMap<(i32, i32, i32), i32> = HashMap::new();
         let mut closed: HashSet<(i32, i32, i32)> = HashSet::new();
         let h0 = heuristic(start);
@@ -198,10 +169,9 @@ impl PathfindingGrid {
         g_score.insert((start.x, start.y, NO_DIR), 0);
         let mut cell_count = 0i32;
         while let Some(std::cmp::Reverse((_f, g, cx, cy, in_dir))) = open.pop() {
-            if closed.contains(&(cx, cy, in_dir)) {
+            if !closed.insert((cx, cy, in_dir)) {
                 continue;
             }
-            closed.insert((cx, cy, in_dir));
             if cx == goal.x && cy == goal.y {
                 return g as f32;
             }
@@ -277,13 +247,15 @@ impl PathfindingGrid {
     pub(in super::super) fn line_cell_ok(
         &self,
         cell: GridPos,
-        surfaces: u32,
-        is_crusher: bool,
+        line: LineProbe<'_>,
         allow_pinched: bool,
-        unpinched_cliff_passable: bool,
-        ignore_obstacle: Option<u32>,
-        receiver: Option<LineReceiver<'_>>,
     ) -> bool {
+        let LineProbe {
+            surfaces,
+            is_crusher,
+            ignore_obstacle,
+            receiver,
+        } = line;
         if !self.is_valid_pos(cell) {
             return false;
         }
@@ -310,103 +282,55 @@ impl PathfindingGrid {
         {
             return false;
         }
-        if unpinched_cliff_passable
-            && self.cell_type(cell) == PathfindCellType::Cliff
-            && !self.is_pinched(cell)
-        {
-            return true;
-        }
-        if self.cell_passable_for(cell, surfaces, is_crusher) {
-            return true;
-        }
-        false
+
+        self.cell_passable_for(cell, surfaces, is_crusher)
     }
 
     pub(in super::super) fn line_passable_for_receiver(
         &self,
         from: GridPos,
         to: GridPos,
-        surfaces: u32,
-        is_crusher: bool,
+        line: LineProbe<'_>,
         allow_pinched: bool,
-        unpinched_cliff_passable: bool,
-        ignore_obstacle: Option<u32>,
-        receiver: Option<LineReceiver<'_>>,
     ) -> bool {
-        if from == to {
-            return true;
-        }
-        let mut x0 = from.x;
-        let mut y0 = from.y;
-        let x1 = to.x;
-        let y1 = to.y;
-        let dx = (x1 - x0).abs();
-        let sx = if x0 < x1 { 1 } else { -1 };
-        let dy = -(y1 - y0).abs();
-        let sy = if y0 < y1 { 1 } else { -1 };
-        let mut err = dx + dy;
-        loop {
-            let cell = GridPos::new(x0, y0);
-            if !self.line_cell_ok(
-                cell,
-                surfaces,
-                is_crusher,
-                allow_pinched,
-                unpinched_cliff_passable,
-                ignore_obstacle,
-                receiver,
-            ) {
-                return false;
-            }
-            if x0 == x1 && y0 == y1 {
-                return true;
-            }
-            let e2 = 2 * err;
-            if e2 >= dy {
-                err += dy;
-                x0 += sx;
-            }
-            if e2 <= dx {
-                err += dx;
-                y0 += sy;
-            }
-        }
+        from == to
+            || from
+                .line_to(to)
+                .all(|cell| self.line_cell_ok(cell, line, allow_pinched))
     }
 
     pub(in crate::game_logic) fn line_passable_for_receiver_on_layer(
         &self,
         from: GridPos,
         to: GridPos,
-        surfaces: u32,
-        is_crusher: bool,
-        ignore_obstacle: Option<u32>,
-        receiver: Option<LineReceiver<'_>>,
+        line: LineProbe<'_>,
         layer: PathfindLayerEnum,
     ) -> bool {
-        if from == to { return true; }
-        let (mut x, mut y) = (from.x, from.y);
-        let dx = (to.x - x).abs();
-        let dy = -(to.y - y).abs();
-        let sx = if x < to.x { 1 } else { -1 };
-        let sy = if y < to.y { 1 } else { -1 };
-        let mut err = dx + dy;
-        loop {
-            let cell = GridPos::new(x, y);
-            let terrain_clear = if layer == PathfindLayerEnum::Ground {
-                self.line_cell_ok(cell, surfaces, is_crusher, true, false, ignore_obstacle, None)
-            } else {
-                self.is_valid_pos(cell) && self.cell_passable_for_layer(cell, layer, surfaces, is_crusher)
-            };
-            if !terrain_clear
-                || receiver.is_some_and(|r| r.blocked_by_occupant(self, cell, ignore_obstacle, layer))
-            {
-                return false;
-            }
-            if x == to.x && y == to.y { return true; }
-            let e2 = 2 * err;
-            if e2 >= dy { err += dy; x += sx; }
-            if e2 <= dx { err += dx; y += sy; }
-        }
+        let LineProbe {
+            surfaces,
+            is_crusher,
+            ignore_obstacle,
+            receiver,
+        } = line;
+        from == to
+            || from.line_to(to).all(|cell| {
+                let terrain_clear = if layer == PathfindLayerEnum::Ground {
+                    self.line_cell_ok(
+                        cell,
+                        LineProbe {
+                            receiver: None,
+                            ..line
+                        },
+                        true,
+                    )
+                } else {
+                    self.is_valid_pos(cell)
+                        && self.cell_passable_for_layer(cell, layer, surfaces, is_crusher)
+                };
+                terrain_clear
+                    && receiver
+                        .is_none_or(|r| !r.blocked_by_occupant(self, cell, ignore_obstacle, layer))
+            })
     }
 
     /// Leftover `Pathfinder::isLinePassable` (allowPinched=true variant)
@@ -421,63 +345,22 @@ impl PathfindingGrid {
         surfaces: u32,
         allow_pinched: bool,
     ) -> bool {
-        if from == to {
-            return true;
-        }
-        let mut x0 = from.x;
-        let mut y0 = from.y;
-        let x1 = to.x;
-        let y1 = to.y;
-        let dx = (x1 - x0).abs();
-        let sx = if x0 < x1 { 1 } else { -1 };
-        let dy = -(y1 - y0).abs();
-        let sy = if y0 < y1 { 1 } else { -1 };
-        let mut err = dx + dy;
-        loop {
-            let cell = GridPos::new(x0, y0);
-            if !self.is_valid_pos(cell) {
-                return false;
-            }
-            if self.is_pinched(cell) && !allow_pinched {
-                return false;
-            }
-            if !self.cell_passable_for(cell, surfaces, false) {
-                return false;
-            }
-            if x0 == x1 && y0 == y1 {
-                return true;
-            }
-            let e2 = 2 * err;
-            if e2 >= dy {
-                err += dy;
-                x0 += sx;
-            }
-            if e2 <= dx {
-                err += dx;
-                y0 += sy;
-            }
-        }
+        from == to
+            || from.line_to(to).all(|cell| {
+                self.is_valid_pos(cell)
+                    && (allow_pinched || !self.is_pinched(cell))
+                    && self.cell_passable_for(cell, surfaces, false)
+            })
     }
 
     pub fn optimize_ground_path_ex(
         &self,
         waypoints: &[Vec3],
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
+        travel: Traversal,
         ground_source: &PathfindingGround<'_>,
     ) -> Vec<Vec3> {
-        self.optimize_ground_path_ex_layered(
-            waypoints,
-            &[],
-            surfaces,
-            is_crusher,
-            seeker_player,
-            crusher_level,
-            ground_source,
-        )
-        .coords()
+        self.optimize_ground_path_ex_layered(waypoints, &[], travel, ground_source)
+            .coords()
     }
 
     #[cfg(test)]
@@ -485,23 +368,10 @@ impl PathfindingGrid {
         &self,
         waypoints: &[Vec3],
         path_layers: &[u8],
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
+        travel: Traversal,
         ground_source: &PathfindingGround<'_>,
     ) -> PathRoute {
-        self.optimize_layered_impl(
-            waypoints,
-            path_layers,
-            surfaces,
-            is_crusher,
-            seeker_player,
-            crusher_level,
-            ground_source,
-            None,
-            false,
-        )
+        self.optimize_layered_impl(waypoints, path_layers, travel, ground_source, None, false)
     }
 
     /// C++ `Path::optimizeGroundPath`, retaining searched PathNode layers.
@@ -509,23 +379,10 @@ impl PathfindingGrid {
         &self,
         waypoints: &[Vec3],
         path_layers: &[u8],
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
+        travel: Traversal,
         ground_source: &PathfindingGround<'_>,
     ) -> PathRoute {
-        self.optimize_layered_impl(
-            waypoints,
-            path_layers,
-            surfaces,
-            is_crusher,
-            seeker_player,
-            crusher_level,
-            ground_source,
-            None,
-            true,
-        )
+        self.optimize_layered_impl(waypoints, path_layers, travel, ground_source, None, true)
     }
 
     pub(in super::super) fn optimize_path_with_flags(
@@ -533,15 +390,16 @@ impl PathfindingGrid {
         waypoints: &[Vec3],
         path_layers: &[u8],
         can_optimize: &[bool],
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
+        travel: Traversal,
         ground_source: &PathfindingGround<'_>,
     ) -> PathRoute {
         self.optimize_layered_impl(
-            waypoints, path_layers, surfaces, is_crusher, seeker_player,
-            crusher_level, ground_source, Some(can_optimize), false,
+            waypoints,
+            path_layers,
+            travel,
+            ground_source,
+            Some(can_optimize),
+            false,
         )
     }
 
@@ -549,14 +407,12 @@ impl PathfindingGrid {
         &self,
         waypoints: &[Vec3],
         path_layers: &[u8],
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
+        travel: Traversal,
         ground_source: &PathfindingGround<'_>,
         can_optimize: Option<&[bool]>,
         ground_path: bool,
     ) -> PathRoute {
+        let Traversal { surfaces, .. } = travel;
         let len = waypoints.len();
         let points = waypoints.iter().enumerate().map(|(i, &position)| {
             let layer = if path_layers.len() == len {
@@ -588,11 +444,7 @@ impl PathfindingGrid {
                 self.line_passable_on_layer(
                     self.world_to_grid(waypoints[anchor]),
                     self.world_to_grid(waypoints[far]),
-                    surfaces,
-                    is_crusher,
-                    false,
-                    seeker_player,
-                    crusher_level,
+                    travel,
                     false,
                     layer,
                 ) && (layer != PathfindLayerEnum::Ground
@@ -657,30 +509,33 @@ impl PathfindingGrid {
     ) -> bool {
         let a = self.world_to_grid(waypoints[from]);
         let b = self.world_to_grid(waypoints[to]);
-        let (mut x0, mut y0) = (a.x, a.y);
-        let (x1, y1) = (b.x, b.y);
-        let dx = (x1 - x0).abs();
-        let sx = if x0 < x1 { 1 } else { -1 };
-        let dy = -(y1 - y0).abs();
-        let sy = if y0 < y1 { 1 } else { -1 };
-        let mut err = dx + dy;
-        loop {
-            let cell = GridPos::new(x0, y0);
-            if self.cell_type(cell) == PathfindCellType::Obstacle && !self.is_obstacle_fence(cell) {
-                return true;
-            }
-            if x0 == x1 && y0 == y1 {
-                return false;
-            }
-            let e2 = 2 * err;
-            if e2 >= dy {
-                err += dy;
-                x0 += sx;
-            }
-            if e2 <= dx {
-                err += dx;
-                y0 += sy;
-            }
+        a.line_to(b).any(|cell| {
+            self.cell_type(cell) == PathfindCellType::Obstacle && !self.is_obstacle_fence(cell)
+        })
+    }
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::GridPos;
+
+    #[test]
+    fn thin_lines_include_both_ends_and_break_half_cell_ties_toward_the_destination() {
+        let start = GridPos::new(2, 2);
+        assert_eq!(start.line_to(start).collect::<Vec<_>>(), [start]);
+        for (dx, dy) in [
+            (2, 1),
+            (1, 2),
+            (-1, 2),
+            (-2, 1),
+            (-2, -1),
+            (-1, -2),
+            (1, -2),
+            (2, -1),
+        ] {
+            let end = GridPos::new(2 + dx, 2 + dy);
+            let middle = GridPos::new(2 + dx.signum(), 2 + dy.signum());
+            assert_eq!(start.line_to(end).collect::<Vec<_>>(), [start, middle, end]);
         }
     }
 }

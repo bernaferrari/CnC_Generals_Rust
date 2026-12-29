@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{LineProbe, PathQuery, Traversal};
 
 use crate::read_or_recover;
 
@@ -28,9 +29,17 @@ impl GameLogic {
         let start = progress.map_or(0, |cursor| motion.path.cursor_ordinal(&cursor).saturating_sub(1));
         let grid = &self.pathfinding_system.grid;
         let (point, _, requested) = PathfindingSystem::compute_point_on_route_for(
-            position, &motion.path, start, Some(grid), mover.ground_surfaces(),
-            mover.motion.collision.crusher_level > 0, self.walls_to_ignore(mover),
-            Some(LineReceiver { mover, objects }), self.rules.motion_rules,
+            position,
+            &motion.path,
+            start,
+            Some(grid),
+            LineProbe {
+                surfaces: mover.ground_surfaces(),
+                is_crusher: mover.motion.collision.crusher_level > 0,
+                ignore_obstacle: self.walls_to_ignore(mover),
+                receiver: Some(LineReceiver { mover, objects }),
+            },
+            self.rules.motion_rules,
         );
         let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
         let layer = requested.map(|next| {
@@ -125,15 +134,12 @@ impl GameLogic {
             self.pathfinding_system.find_path_ex_surfaces(
                 start_pos,
                 target_position,
-                self.objects
+                PathQuery::new(self.objects
                     .read()
                     .with_players(&self.roster.players)
-                    .with_team_factory(&self.team_factory),
+                    .with_team_factory(&self.team_factory), Some(object_id), &ground_source),
                 is_aircraft,
-                loco,
-                is_crusher,
-                Some(object_id),
-                &ground_source,
+                Traversal::new(loco, is_crusher),
             )
         });
         self.pathfinding_system.set_adjust_goal(saved_adjust);
@@ -443,15 +449,12 @@ impl GameLogic {
                 self.pathfinding_system.find_path_ex_surfaces(
                     from,
                     goal,
-                    self.objects
+                    PathQuery::new(self.objects
                         .read()
                         .with_players(&self.roster.players)
-                        .with_team_factory(&self.team_factory),
+                        .with_team_factory(&self.team_factory), Some(id), &ground),
                     false,
-                    surfaces,
-                    o.motion.collision.crusher_level > 0,
-                    Some(id),
-                    &ground,
+                    Traversal::new(surfaces, o.motion.collision.crusher_level > 0),
                 )
             };
             self.pathfinding_system.set_adjust_goal(saved);

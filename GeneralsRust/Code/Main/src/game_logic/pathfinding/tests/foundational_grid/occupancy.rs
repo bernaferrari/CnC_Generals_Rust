@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{AttackEnvelope, DestinationRules, PathQuery, Traversal};
 
 /// hq-a79xb: own reservation accepted; allied other player refused; enemy accepted.
 #[test]
@@ -241,11 +242,8 @@ fn aircraft_goals_and_landing_dest_unstack() {
     let snapped = g
         .adjust_destination_on_layer(
             dest_cell,
-            SURFACE_AIR,
-            false,
+            DestinationRules { surfaces: SURFACE_AIR, is_crusher: false, seeker_player: Some(0), crusher_level: 0 },
             400,
-            Some(0),
-            0,
             PathfindLayerEnum::Ground,
             &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
         )
@@ -314,14 +312,8 @@ fn aircraft_attack_dests_spiral_off_occupied_hover_cell() {
         22,
         objects.read(),
         dest,
-        target,
+        AttackEnvelope { target_pos: target, source_radius: 8.0, target_radius: 5.0, attack_range: 150.0, min_range: 0.0 },
         8.0,
-        SURFACE_AIR,
-        false,
-        8.0,
-        5.0,
-        150.0,
-        0.0,
         &PathfindingGround::Flat(0.0),
     );
     let dest_cell = sys.grid.world_to_grid(dest);
@@ -375,12 +367,9 @@ fn crusher_plans_through_idle_crushable_cars() {
         .find_path_ex_surfaces(
             start,
             goal,
-            objects.read(),
+            PathQuery::new(objects.read(), Some(ObjectId(1)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
             false,
-            SURFACE_GROUND,
-            true,
-            Some(ObjectId(1)),
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+            Traversal::new(SURFACE_GROUND, true),
         )
         .expect("crusher must path through cars").coords();
     assert!(crushed.len() >= 2);
@@ -420,12 +409,9 @@ fn crusher_plans_through_idle_crushable_cars() {
         .find_path_ex_surfaces(
             start,
             goal,
-            objects.read(),
+            PathQuery::new(objects.read(), Some(ObjectId(2)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(ObjectId(2)),
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+            Traversal::new(SURFACE_GROUND, false),
         )
         .expect("non-crusher can detour").coords();
     let walk_len: f32 = walked.windows(2).map(|w| (w[0] - w[1]).length()).sum();
@@ -490,12 +476,9 @@ fn occupancy_allies_are_not_crush_through() {
         .find_path_ex_surfaces(
             start,
             goal,
-            objects.read(),
+            PathQuery::new(objects.read(), Some(ObjectId(1)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
             false,
-            SURFACE_GROUND,
-            true,
-            Some(ObjectId(1)),
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+            Traversal::new(SURFACE_GROUND, true),
         )
         .expect("must detour around allied cars").coords();
     // C++ getRadiusAndCenter (AIPathfind.cpp:9670-9696): radius-4 allied cars

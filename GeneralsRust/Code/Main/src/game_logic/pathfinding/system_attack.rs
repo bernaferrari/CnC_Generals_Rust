@@ -197,10 +197,12 @@ impl AttackQuery<'_> {
         }
         grid.destination_cell_ok(
             cell,
-            self.surfaces,
-            self.is_crusher,
-            system.seeker_player,
-            system.seeker_crusher_level,
+            DestinationRules {
+                surfaces: self.surfaces,
+                is_crusher: self.is_crusher,
+                seeker_player: system.seeker_player,
+                crusher_level: system.seeker_crusher_level,
+            },
             GROUND,
             self.ground,
         )
@@ -237,7 +239,6 @@ impl AttackQuery<'_> {
 
     fn search_goal(&self, system: &mut PathfindingSystem) -> Option<Vec3> {
         system.sync_crate_astar();
-        let jumps = system.hierarchical_bridge_jumps();
         let start = system.host_to_crate_coord(self.start);
         let victim = system.host_to_crate_coord(self.victim_cell);
         if let Some(pf) = system.crate_astar.as_mut() {
@@ -246,7 +247,7 @@ impl AttackQuery<'_> {
                 victim,
                 self.surfaces,
                 self.is_crusher,
-                &jumps,
+                &pf.bridge_jumps,
             );
         }
         if !system.grid.is_valid_pos(self.start) {
@@ -435,20 +436,16 @@ impl PathfindingSystem {
         from: Vec3,
         victim: Vec3,
         weapon_range: f32,
-        objects: HostObjectRead<'_>,
+        query: PathQuery<'_, Option<ObjectId>>,
         is_crusher: bool,
-        mover: Option<ObjectId>,
-        ground_source: &PathfindingGround<'_>,
     ) -> Option<PathRoute> {
         self.find_attack_firing_position_for_target(
             from,
             victim,
             None,
             weapon_range,
-            objects,
+            query,
             is_crusher,
-            mover,
-            ground_source,
         )
     }
 
@@ -458,11 +455,14 @@ impl PathfindingSystem {
         victim: Vec3,
         victim_id: Option<ObjectId>,
         weapon_range: f32,
-        objects: HostObjectRead<'_>,
+        query: PathQuery<'_, Option<ObjectId>>,
         is_crusher: bool,
-        mover: Option<ObjectId>,
-        ground_source: &PathfindingGround<'_>,
     ) -> Option<PathRoute> {
+        let PathQuery {
+            objects,
+            mover,
+            ground_source,
+        } = query;
         self.bind_seeker_from_mover(objects, mover);
         self.apply_seeker_human_flag(objects);
         self.seeker_crusher_level = self.seeker_crusher_level.max(u8::from(is_crusher));
@@ -514,12 +514,9 @@ impl PathfindingSystem {
             self.find_path_ex_surfaces(
                 from,
                 point,
-                objects,
+                PathQuery::new(objects, self.seeker_id, ground_source),
                 false,
-                query.surfaces,
-                is_crusher,
-                self.seeker_id,
-                ground_source,
+                Traversal::new(query.surfaces, is_crusher),
             )
         });
         self.grid.set_query_is_human(false);
@@ -624,11 +621,8 @@ impl PathfindingSystem {
         let mut from_pos = from;
         let mut to_pos = to;
         for _ in 0..2 {
-            let Some((_id, bldg_pos, radius)) =
-                Self::find_tall_building_along_segment(from_pos, to_pos, objects, ignore)
-            else {
-                return None;
-            };
+            let (_id, bldg_pos, radius) =
+                Self::find_tall_building_along_segment(from_pos, to_pos, objects, ignore)?;
 
             // If to inside radius, push out and retry.
             let mut delta_x = to_pos.x - bldg_pos.x;
@@ -769,9 +763,7 @@ impl PathfindingSystem {
                 _ => best = Some((obj.id, p, bldg_r, d)),
             }
         }
-        let Some((tall_id, bldg_pos, bldg_r, _)) = best else {
-            return None;
-        };
+        let (tall_id, bldg_pos, bldg_r, _) = best?;
         let mut adjust =
             Self::compute_normal_radial_offset_xz(from, to, bldg_pos, circle_radius + bldg_r);
         adjust.y = to.y;

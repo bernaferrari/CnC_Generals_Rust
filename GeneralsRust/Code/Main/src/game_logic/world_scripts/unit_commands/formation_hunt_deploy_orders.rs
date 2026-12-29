@@ -1,6 +1,7 @@
 //! Construct, formation, patrol, hunt and deploy orders.
 
 use super::*;
+use crate::game_logic::pathfinding::{DestinationRules, GroupSlot};
 
 use crate::read_or_recover;
 
@@ -871,14 +872,8 @@ impl GameLogic {
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.adjust_group_destination(
-                from,
-                dest,
-                group_dest,
-                surfaces,
-                is_crusher,
-                seeker,
-                crusher_level,
-                id.0,
+                GroupSlot { from, dest, group_dest, seeker_id: id.0 },
+                DestinationRules { surfaces, is_crusher, seeker_player: seeker, crusher_level },
                 self.objects
                     .read()
                     .with_players(&self.roster.players)

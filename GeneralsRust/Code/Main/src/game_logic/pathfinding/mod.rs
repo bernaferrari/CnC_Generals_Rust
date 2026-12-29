@@ -15,6 +15,9 @@ pub use generals_sim::pathfinding::{PathCursor, PathRoute, PathRouteNode};
 /// Host wrapper so `PathfindingSystem` can stay `Debug` while holding crate A*.
 struct HostCrateAStar {
     finder: AStarPathfinder,
+    // Rebuilt together with the admitted layer cells. All queries borrow
+    // the same jump table until the next terrain revision.
+    bridge_jumps: Vec<(GridCoord, GridCoord)>,
     stamp: u64,
 }
 
@@ -285,6 +288,126 @@ impl OccBits {
         }
         self
     }
+}
+
+/// Object and terrain observations borrowed together for one search. Closest
+/// and safe paths require an admitted mover. An ordinary or patched path can
+/// also be queried without a mover, using an optional identity.
+#[derive(Clone, Copy)]
+pub struct PathQuery<'a, Id = ObjectId> {
+    objects: HostObjectRead<'a>,
+    mover: Id,
+    ground_source: &'a PathfindingGround<'a>,
+}
+
+impl<'a, Id> PathQuery<'a, Id> {
+    pub fn new(
+        objects: HostObjectRead<'a>,
+        mover: Id,
+        ground_source: &'a PathfindingGround<'a>,
+    ) -> Self {
+        Self {
+            objects,
+            mover,
+            ground_source,
+        }
+    }
+}
+
+/// Terrain capabilities used by both cell searches and line checks.
+#[derive(Clone, Copy)]
+pub struct Traversal {
+    surfaces: u32,
+    is_crusher: bool,
+}
+
+impl Traversal {
+    pub const fn new(surfaces: u32, is_crusher: bool) -> Self {
+        Self {
+            surfaces,
+            is_crusher,
+        }
+    }
+}
+
+/// A destination also needs the mover's relationship and crush strength
+/// when it checks occupied cells. Air searches can deliberately use level 0.
+#[derive(Clone, Copy)]
+pub struct DestinationRules {
+    pub surfaces: u32,
+    pub is_crusher: bool,
+    pub seeker_player: Option<u32>,
+    pub crusher_level: u8,
+}
+
+/// Source of the zone comparison in C++ checkForPossible.
+#[derive(Clone, Copy)]
+pub struct ZoneOrigin {
+    pub from_zone: u16,
+    pub center: bool,
+    pub starting_in_obstacle: bool,
+}
+
+/// Waypoints are intermediate hops. Only the final goal receives the
+/// captured destination-adjustment policy of an already queued order.
+#[derive(Clone, Copy)]
+pub(crate) struct PathGoals<'a> {
+    pub destination: Vec3,
+    pub waypoints: &'a [Vec3],
+    pub adjust_snapshot: Option<bool>,
+}
+
+/// A query for a formation member's requested slot and shared goal.
+#[derive(Clone, Copy)]
+pub struct GroupSlot {
+    pub from: Vec3,
+    pub dest: Vec3,
+    pub group_dest: Vec3,
+    pub seeker_id: u32,
+}
+
+/// Source geometry and allegiance for one obstacle footprint.
+#[derive(Clone, Copy)]
+pub struct ObstacleStamp {
+    pub is_transparent: bool,
+    pub object_id: u32,
+    pub owner_player: Option<u32>,
+    pub team: Option<Team>,
+    pub as_rubble: bool,
+}
+
+/// Range band and target geometry for selecting a free hover position.
+#[derive(Clone, Copy)]
+pub struct AttackEnvelope {
+    pub target_pos: Vec3,
+    pub source_radius: f32,
+    pub target_radius: f32,
+    pub attack_range: f32,
+    pub min_range: f32,
+}
+
+/// A line's transit capabilities and optional unit occupancy check.
+#[derive(Clone, Copy)]
+pub struct LineProbe<'a> {
+    pub surfaces: u32,
+    pub is_crusher: bool,
+    pub ignore_obstacle: Option<u32>,
+    pub receiver: Option<LineReceiver<'a>>,
+}
+
+#[derive(Clone, Copy)]
+struct RouteOrigin {
+    from: Vec3,
+    layer: u8,
+    center_in_cell: bool,
+}
+
+#[derive(Clone, Copy)]
+struct SearchCells {
+    start: GridPos,
+    goal: GridPos,
+    start_layer: PathfindLayerEnum,
+    dest_layer: PathfindLayerEnum,
 }
 
 /// The object following a path and its receiving world, for C++
@@ -700,10 +823,6 @@ pub struct PathfindingSystem {
     closest_path_scratch: system_routes::ClosestPathScratch,
     /// Reusable flat scratch + budget accounting for attack-path searches.
     attack_path_scratch: system_attack::AttackPathScratch,
-    /// Self-validating cache of `hierarchical_bridge_jumps` keyed by a fast
-    /// O(bridge_layers.len()) structural fingerprint so `find_closest_path` never
-    /// rescans `HostBridgeLayer::cells` HashMaps on every path query.
-    bridge_jumps_cache: std::cell::RefCell<Option<(u64, Vec<(GridCoord, GridCoord)>)>>,
     /// Ordered requests, search work and zone rebuild timing for this world.
     path_schedule: generals_sim::pathfinding::PathSchedule,
     /// Seeker controlling player for occupancy costs this query.

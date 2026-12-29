@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{PathQuery, Traversal};
 
 /// hq-hlj28: processPathfindQueue stops at PATHFIND_CELLS_PER_FRAME.
 #[test]
@@ -87,12 +88,9 @@ fn ignore_obstacle_walks_through_owned_footprint() {
     let blocked = sys.find_path_ex_surfaces(
         start,
         goal,
-        objects.read(),
+        PathQuery::new(objects.read(), Some(ObjectId(1)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         false,
-        SURFACE_GROUND,
-        false,
-        Some(ObjectId(1)),
-        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+        Traversal::new(SURFACE_GROUND, false),
     );
     assert!(
         blocked.is_none()
@@ -128,12 +126,9 @@ fn ignore_obstacle_walks_through_owned_footprint() {
         .find_path_ex_surfaces(
             start,
             goal,
-            objects.read(),
+            PathQuery::new(objects.read(), Some(ObjectId(1)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(ObjectId(1)),
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+            Traversal::new(SURFACE_GROUND, false),
         )
         .expect("ignoreObstacle must walk the ignored footprint").coords();
     assert!(
@@ -246,12 +241,9 @@ fn find_path_ex_surfaces_uses_mover_not_nearest() {
     let _ = sys.find_path_ex_surfaces(
         hop,
         goal,
-        objects.read(),
+        PathQuery::new(objects.read(), Some(ObjectId(1)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         false,
-        SURFACE_GROUND,
-        false,
-        Some(ObjectId(1)),
-        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+        Traversal::new(SURFACE_GROUND, false),
     );
     assert_eq!(sys.seeker_id, Some(ObjectId(1)));
     assert!(sys.seeker_is_dozer, "mover dozer must keep dozerHack");
@@ -263,12 +255,9 @@ fn find_path_ex_surfaces_uses_mover_not_nearest() {
     let _ = sys.find_path_ex_surfaces(
         hop,
         goal,
-        objects.read(),
+        PathQuery::new(objects.read(), None, &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         false,
-        SURFACE_GROUND,
-        false,
-        None,
-        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+        Traversal::new(SURFACE_GROUND, false),
     );
     assert_eq!(sys.seeker_id, None, "no mover → no nearest-object steal");
     assert!(!sys.seeker_is_dozer);
@@ -607,11 +596,8 @@ fn patch_path_skips_occupied_ally_waypoints() {
         sys.patch_path(
             from,
             &PathRoute::from_layered(vec![from, mid, dest], vec![PathfindLayerEnum::Ground as u8; 3]),
-            SURFACE_GROUND,
-            false,
-            objects.read(),
-            Some(ObjectId(1)),
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)
+            Traversal::new(SURFACE_GROUND, false),
+            PathQuery::new(objects.read(), Some(ObjectId(1)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         )
         .is_none(),
         "C++ returns null when the last node itself is occupied"
@@ -623,11 +609,8 @@ fn patch_path_skips_occupied_ally_waypoints() {
         .patch_path(
             from,
             &PathRoute::from_layered(vec![from, mid, dest], vec![PathfindLayerEnum::Ground as u8; 3]),
-            SURFACE_GROUND,
-            false,
-            objects.read(),
-            Some(ObjectId(1)),
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+            Traversal::new(SURFACE_GROUND, false),
+            PathQuery::new(objects.read(), Some(ObjectId(1)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         )
         .expect("must splice onto a still-clear dest suffix").coords();
     let last_cell = sys.grid.world_to_grid(*patched.last().unwrap());

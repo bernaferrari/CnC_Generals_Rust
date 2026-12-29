@@ -13,8 +13,8 @@ impl PathfindingSystem {
         // actual receiving occupancy rather than inherit another request's mask.
         self.grid.update_dynamic_obstacles(objects, ground_source);
         self.sync_crate_astar();
-        let jumps = self.hierarchical_bridge_jumps();
-        let finder = &mut self.crate_astar.as_mut()?.finder;
+        let pf = self.crate_astar.as_mut()?;
+        let finder = &mut pf.finder;
         finder.apply_hierarchical_zone_prune(
             GridCoord::new(
                 self.grid.world_to_grid(from).x,
@@ -23,7 +23,7 @@ impl PathfindingSystem {
             GridCoord::new(self.grid.world_to_grid(to).x, self.grid.world_to_grid(to).y),
             SURFACE_GROUND,
             false,
-            &jumps,
+            &pf.bridge_jumps,
         );
         let mut cleanup_cells = 0;
         let path = self.grid.find_group_ground_path_owned(

@@ -7,18 +7,19 @@ impl PathfindingSystem {
     /// C++ `adjustDestination(..., groupDest)` for ground group members.
     pub fn adjust_group_destination(
         &mut self,
-        from: Vec3,
-        dest: Vec3,
-        group_dest: Vec3,
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
-        seeker_id: u32,
+        group: GroupSlot,
+        destination: DestinationRules,
         objects: HostObjectRead<'_>,
         ground_source: &PathfindingGround<'_>,
         rules: generals_sim::world_rules::MotionRules,
     ) -> (Vec3, PathfindLayerEnum) {
+        let GroupSlot {
+            from,
+            dest,
+            group_dest,
+            seeker_id,
+        } = group;
+        let DestinationRules { surfaces, .. } = destination;
         let layer = self.grid.layer_for_destination(group_dest, ground_source);
         let dest_cell = self.grid.world_to_grid(dest);
         // The enhanced planner already spaced these slots. A passable slot
@@ -38,10 +39,7 @@ impl PathfindingSystem {
             let adj = self.grid.adjust_destination_for_group(
                 dest_cell,
                 group_cell,
-                surfaces,
-                is_crusher,
-                seeker_player,
-                crusher_level,
+                destination,
                 layer,
                 ground_source,
             );
@@ -109,12 +107,8 @@ impl PathfindingSystem {
                     g.line_passable_for_receiver(
                         from,
                         dest,
-                        surfaces,
-                        is_crusher,
+                        LineProbe { surfaces, is_crusher, ignore_obstacle, receiver },
                         true,
-                        false,
-                        ignore_obstacle,
-                        receiver,
                     )
                 }
                 None => true,
@@ -128,13 +122,18 @@ impl PathfindingSystem {
         route: &PathRoute,
         start_ordinal: usize,
         grid: Option<&PathfindingGrid>,
-        surfaces: u32,
-        is_crusher: bool,
-        ignore_obstacle: Option<u32>,
-        receiver: Option<LineReceiver<'_>>,
+        line: LineProbe<'_>,
         rules: generals_sim::world_rules::MotionRules,
     ) -> (Vec3, usize, Option<u8>) {
-        let initial_layer = route.nodes().first().and_then(|node| node.layer)
+        let LineProbe {
+            is_crusher,
+            receiver,
+            ..
+        } = line;
+        let initial_layer = route
+            .nodes()
+            .first()
+            .and_then(|node| node.layer)
             .or_else(|| receiver.map(|r| r.mover.motion.pathfind_layer));
         let lead = generals_sim::object::path_progression::select_route_lead(
             pos,
@@ -150,8 +149,10 @@ impl PathfindingSystem {
                 // AIPathfind.cpp:909,943. A shortcut between cell centers can
                 // miss a corner crossed by the actual off-center march.
                 g.line_passable_for_receiver_on_layer(
-                    g.world_to_grid(pos), g.world_to_grid(to), surfaces, is_crusher,
-                    ignore_obstacle, receiver, layer,
+                    g.world_to_grid(pos),
+                    g.world_to_grid(to),
+                    line,
+                    layer,
                 ) && (!rules.enhanced() || layer != PathfindLayerEnum::Ground
                     || g.solid_contact(pos, to, is_crusher).is_none())
             }),

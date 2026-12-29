@@ -358,13 +358,8 @@ impl PathfindingSystem {
         Some(self.secondary_route(
             search.frontier.route(&self.grid, dest),
             |cell| search.frontier.parents[&cell].1,
-            unit.get_position(),
-            search.frontier.start.2,
-            center_in_cell,
-            search.surfaces,
-            is_crusher,
-            self.seeker_player,
-            self.seeker_crusher_level,
+            RouteOrigin { from: unit.get_position(), layer: search.frontier.start.2, center_in_cell },
+            Traversal::new(search.surfaces, is_crusher),
             ground_source,
         ))
     }
@@ -373,53 +368,32 @@ impl PathfindingSystem {
     /// Single-repulsor wrapper — both radii share `repulsor`.
     pub fn find_safe_path(
         &mut self,
-        _from: Vec3,
         repulsor: Vec3,
         repulsor_radius: f32,
-        surfaces: u32,
-        is_crusher: bool,
-        ground_source: &PathfindingGround<'_>,
-        objects: HostObjectRead<'_>,
-        mover: ObjectId,
+        travel: Traversal,
+        query: PathQuery<'_>,
     ) -> Option<PathRoute> {
-        self.find_safe_path_with_policy(
-            repulsor,
-            repulsor,
-            repulsor_radius,
-            surfaces,
-            is_crusher,
-            None,
-            ground_source,
-            objects,
-            mover,
-        )
+        self.find_safe_path_with_policy(repulsor, repulsor, repulsor_radius, travel, None, query)
     }
 
     /// C++ `Pathfinder::findSafePath` with two repulsors, human extent,
     /// object-owned destination checks, and a route from the search's parents.
     pub fn find_safe_path_from(
         &mut self,
-        _from: Vec3,
         repulsor1: Vec3,
         repulsor2: Vec3,
         repulsor_radius: f32,
-        surfaces: u32,
-        is_crusher: bool,
+        travel: Traversal,
         is_human: bool,
-        ground_source: &PathfindingGround<'_>,
-        objects: HostObjectRead<'_>,
-        mover: ObjectId,
+        query: PathQuery<'_>,
     ) -> Option<PathRoute> {
         self.find_safe_path_with_policy(
             repulsor1,
             repulsor2,
             repulsor_radius,
-            surfaces,
-            is_crusher,
+            travel,
             Some(is_human),
-            ground_source,
-            objects,
-            mover,
+            query,
         )
     }
 
@@ -428,13 +402,19 @@ impl PathfindingSystem {
         repulsor1: Vec3,
         repulsor2: Vec3,
         repulsor_radius: f32,
-        surfaces: u32,
-        is_crusher: bool,
+        travel: Traversal,
         is_human: Option<bool>,
-        ground_source: &PathfindingGround<'_>,
-        objects: HostObjectRead<'_>,
-        mover: ObjectId,
+        query: PathQuery<'_>,
     ) -> Option<PathRoute> {
+        let PathQuery {
+            objects,
+            mover,
+            ground_source,
+        } = query;
+        let Traversal {
+            surfaces,
+            is_crusher,
+        } = travel;
         let unit = objects.lookup(&mover)?;
         let from = unit.get_position();
         self.bind_seeker_from_mover(objects, Some(mover));
@@ -453,12 +433,6 @@ impl PathfindingSystem {
             unit.geometry_info().bounding_circle_radius(),
             self.grid.grid_size(),
         );
-        let crusher_level = if is_crusher {
-            self.seeker_crusher_level.max(1)
-        } else {
-            0
-        };
-        let seeker_player = self.seeker_player;
         let footprint = MovementFootprint {
             mover,
             start,
@@ -536,13 +510,8 @@ impl PathfindingSystem {
         Some(self.secondary_route(
             frontier.route(&self.grid, found?),
             |cell| frontier.parents[&cell].1,
-            from,
-            start_lid,
-            center_in_cell,
-            surfaces,
-            is_crusher,
-            seeker_player,
-            crusher_level,
+            RouteOrigin { from, layer: start_lid, center_in_cell },
+            travel,
             ground_source,
         ))
     }

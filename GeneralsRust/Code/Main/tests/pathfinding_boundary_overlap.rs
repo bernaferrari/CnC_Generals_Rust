@@ -1,4 +1,5 @@
 //! C++ PathfindCell::setTypeAsObstacle rejects replacing an existing obstacle.
+use generals_main::game_logic::pathfinding::ObstacleStamp;
 use generals_main::game_logic::pathfinding::{PathfindingGrid, PathfindingGround};
 use generals_main::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
 use glam::Vec3;
@@ -47,12 +48,8 @@ fn overlapping_fences_do_not_replace_an_existing_obstacle_owner() {
             0.0,
             20.0,
             0.0,
-            false,
-            12,
-            Some(2),
-            Some(Team::GLA),
-            false,
-            true
+            ObstacleStamp { is_transparent: false, object_id: 12, owner_player: Some(2), team: Some(Team::GLA), as_rubble: false },
+            true,
         )
         .is_some()
     );

@@ -1,5 +1,6 @@
 //! Aircraft reservations are owned by the driving match's registered goals.
 use super::super::*;
+use crate::game_logic::pathfinding::AttackEnvelope;
 use crate::game_logic::{GameLogic, KindOf, Object, ObjectId, ObjectType, Team, ThingTemplate};
 
 fn aircraft(id: u32, appearance: LocomotorAppearance, goal: Vec3) -> Object {
@@ -41,14 +42,8 @@ fn adjusted(world: &GameLogic, seeker: ObjectId, dest: Vec3) -> Vec3 {
         seeker.0,
         world.objects.read(),
         dest,
-        dest + Vec3::new(60.0, 0.0, 0.0),
+        AttackEnvelope { target_pos: dest + Vec3::new(60.0, 0.0, 0.0), source_radius: 8.0, target_radius: 0.0, attack_range: 200.0, min_range: 0.0 },
         8.0,
-        SURFACE_AIR,
-        false,
-        8.0,
-        0.0,
-        200.0,
-        0.0,
         &PathfindingGround::Flat(0.0),
     )
 }
@@ -215,14 +210,8 @@ fn aircraft_attack_query_uses_current_goals_instead_of_old_occupancy() {
             1,
             world.objects.read(),
             dest,
-            dest + Vec3::new(60.0, 0.0, 0.0),
+            AttackEnvelope { target_pos: dest + Vec3::new(60.0, 0.0, 0.0), source_radius: 8.0, target_radius: 0.0, attack_range: 200.0, min_range: 0.0 },
             8.0,
-            SURFACE_AIR,
-            false,
-            8.0,
-            0.0,
-            200.0,
-            0.0,
             &PathfindingGround::Flat(0.0),
         )
     );

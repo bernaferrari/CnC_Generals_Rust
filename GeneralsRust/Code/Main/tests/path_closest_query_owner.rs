@@ -1,6 +1,7 @@
-use generals_sim::pathfinding::SURFACE_GROUND;
+use generals_main::game_logic::pathfinding::{PathQuery, Traversal};
 use generals_main::game_logic::pathfinding::{PathfindingGround, PathfindingSystem};
 use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate};
+use generals_sim::pathfinding::SURFACE_GROUND;
 use glam::Vec3;
 
 fn make_world() -> (GameLogic, PathfindingSystem, ObjectId, ObjectId) {
@@ -29,24 +30,18 @@ fn closest_query_recognizes_the_driving_units_own_goal_after_another_search() {
     finder.find_path_ex_surfaces(
         Vec3::new(20.0, 0.0, 20.0),
         Vec3::new(50.0, 0.0, 20.0),
-        world.host_objects(),
+        PathQuery::new(world.host_objects(), Some(first), &ground),
         false,
-        SURFACE_GROUND,
-        false,
-        Some(first),
-        &ground,
+        Traversal::new(SURFACE_GROUND, false),
     );
     let path = finder
         .find_closest_path(
             Vec3::new(20.0, 0.0, 50.0),
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &ground,
-            world.host_objects(),
-            second,
+            PathQuery::new(world.host_objects(), second, &ground),
         )
         .expect("closest path");
     assert_eq!(
@@ -64,13 +59,10 @@ fn closest_query_recognizes_the_driving_units_own_goal_after_another_search() {
         .find_closest_path(
             Vec3::new(20.0, 0.0, 50.0),
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &ground,
-            peer.host_objects(),
-            peer_second,
+            PathQuery::new(peer.host_objects(), peer_second, &ground),
         )
         .expect("peer closest path");
     assert_ne!(
@@ -83,13 +75,10 @@ fn closest_query_recognizes_the_driving_units_own_goal_after_another_search() {
             .find_closest_path(
                 Vec3::new(20.0, 0.0, 50.0),
                 goal,
-                SURFACE_GROUND,
-                false,
+                Traversal::new(SURFACE_GROUND, false),
                 true,
                 0.0,
-                &ground,
-                peer.host_objects(),
-                ObjectId(999),
+                PathQuery::new(peer.host_objects(), ObjectId(999), &ground),
             )
             .is_none(),
         "a missing mover must not inherit the last search's identity"
@@ -110,24 +99,18 @@ fn closest_query_recognizes_the_driving_units_own_goal_after_another_search() {
     restored_finder.find_path_ex_surfaces(
         Vec3::new(20.0, 0.0, 20.0),
         Vec3::new(50.0, 0.0, 20.0),
-        peer.host_objects(),
+        PathQuery::new(peer.host_objects(), Some(first), &ground),
         false,
-        SURFACE_GROUND,
-        false,
-        Some(first),
-        &ground,
+        Traversal::new(SURFACE_GROUND, false),
     );
     let restored = restored_finder
         .find_closest_path(
             Vec3::new(20.0, 0.0, 50.0),
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &ground,
-            peer.host_objects(),
-            second,
+            PathQuery::new(peer.host_objects(), second, &ground),
         )
         .expect("restored closest path");
     assert_eq!(
@@ -141,13 +124,10 @@ fn closest_query_recognizes_the_driving_units_own_goal_after_another_search() {
         .find_closest_path(
             Vec3::new(20.0, 0.0, 50.0),
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &ground,
-            world.host_objects(),
-            second,
+            PathQuery::new(world.host_objects(), second, &ground),
         )
         .expect("original session after peer restore");
     assert_eq!(
@@ -178,12 +158,9 @@ fn closest_search_uses_current_controller_extent_after_another_query() {
         f.find_path_ex_surfaces(
             from,
             Vec3::new(65.0, 0.0, 55.0),
-            w.host_objects(),
+            PathQuery::new(w.host_objects(), Some(id), &ground),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(id),
-            &ground,
+            Traversal::new(SURFACE_GROUND, false),
         )
         .expect("human seed path");
     };
@@ -191,13 +168,10 @@ fn closest_search_uses_current_controller_extent_after_another_query() {
         f.find_closest_path(
             from,
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             is_human,
             0.0,
-            &ground,
-            w.host_objects(),
-            id,
+            PathQuery::new(w.host_objects(), id, &ground),
         )
         .expect("closest path")
         .coords()
@@ -260,13 +234,10 @@ fn closest_goal_checks_the_receiving_units_whole_footprint() {
         .find_closest_path(
             from,
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &PathfindingGround::Flat(0.0),
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
         )
         .expect("a nearby reachable candidate");
     assert_ne!(
@@ -308,12 +279,9 @@ fn human_closest_path_reenters_from_an_adjacent_outside_cell() {
         .find_path_ex_surfaces(
             from,
             goal,
-            world.host_objects(),
+            PathQuery::new(world.host_objects(), Some(mover), &ground),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(mover),
-            &ground,
+            Traversal::new(SURFACE_GROUND, false),
         )
         .expect("ordinary path search can reenter from the outside start");
     assert_eq!(direct.first(), Some(&from));
@@ -326,12 +294,9 @@ fn human_closest_path_reenters_from_an_adjacent_outside_cell() {
             .find_path_ex_surfaces(
                 Vec3::new(115.0, 0.0, 55.0),
                 goal,
-                world.host_objects(),
+                PathQuery::new(world.host_objects(), Some(mover), &ground),
                 false,
-                SURFACE_GROUND,
-                false,
-                Some(mover),
-                &ground,
+                Traversal::new(SURFACE_GROUND, false),
             )
             .is_none(),
         "human neighbors outside the logical extent remain forbidden"
@@ -340,13 +305,10 @@ fn human_closest_path_reenters_from_an_adjacent_outside_cell() {
         f.find_closest_path(
             from,
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &ground,
-            w.host_objects(),
-            id,
+            PathQuery::new(w.host_objects(), id, &ground),
         )
         .expect("human should reenter from an adjacent cell")
         .coords()
@@ -367,13 +329,10 @@ fn human_closest_path_reenters_from_an_adjacent_outside_cell() {
         .find_closest_path(
             from,
             from,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &ground,
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &ground),
         )
         .expect("the starting cell can itself be the goal");
     assert_eq!(
@@ -397,12 +356,9 @@ fn ordinary_path_reads_current_player_type_without_frame_refresh() {
         finder.find_path_ex_surfaces(
             from,
             goal,
-            world.host_objects(),
+            PathQuery::new(world.host_objects(), Some(mover), &ground),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(mover),
-            &ground,
+            Traversal::new(SURFACE_GROUND, false),
         )
     };
     let computer = query(&mut finder, &world);
@@ -435,13 +391,10 @@ fn closest_search_tunnels_from_an_invalid_surface_until_goal_or_valid_exit() {
         finder.find_closest_path(
             from,
             goal,
-            surfaces,
-            false,
+            Traversal::new(surfaces, false),
             true,
             0.0,
-            &ground,
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &ground),
         )
     };
     let invalid_start = query(&mut finder).expect("C++ tunnels out of an invalid starting surface");
@@ -481,13 +434,10 @@ fn closest_same_cell_preserves_original_start_before_cell_center() {
         .find_closest_path(
             from,
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &PathfindingGround::Flat(0.0),
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
         )
         .expect("same-cell closest path");
     assert_eq!(
@@ -502,13 +452,10 @@ fn closest_same_cell_preserves_original_start_before_cell_center() {
         .find_closest_path(
             centered,
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &PathfindingGround::Flat(0.0),
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
         )
         .expect("centered closest path");
     assert_eq!(path.coords(), vec![centered]);
@@ -535,13 +482,10 @@ fn closest_same_cell_uses_even_footprint_inset() {
         .find_closest_path(
             from,
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &PathfindingGround::Flat(0.0),
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
         )
         .expect("same-cell closest path");
     assert_eq!(path.coords(), vec![from, Vec3::new(20.5, 0.0, 50.5)]);
@@ -558,13 +502,10 @@ fn closest_path_backs_off_a_pinched_goal_to_its_open_parent() {
         .find_closest_path(
             from,
             goal,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &PathfindingGround::Flat(0.0),
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
         )
         .expect("closest path to pinched goal");
     let end_cell = finder.grid.world_to_grid(*path.last().unwrap());
@@ -620,13 +561,10 @@ fn closest_search_clips_or_clamps_outside_endpoints_like_cpp() {
             .find_closest_path(
                 from,
                 goal,
-                SURFACE_GROUND,
-                false,
+                Traversal::new(SURFACE_GROUND, false),
                 true,
                 0.0,
-                &ground,
-                world.host_objects(),
-                mover,
+                PathQuery::new(world.host_objects(), mover, &ground),
             )
             .unwrap_or_else(|| panic!("{name}: closest path"));
         assert_eq!(
@@ -662,13 +600,10 @@ fn closest_clipping_uses_the_unshifted_start_for_even_footprints() {
         .find_closest_path(
             from,
             Vec3::new(250.0, 0.0, 55.0),
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.0,
-            &PathfindingGround::Flat(0.0),
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
         )
         .expect("even-footprint clipped path");
     assert_eq!(path.first().copied(), Some(from));
@@ -686,13 +621,10 @@ fn closest_clipping_rejects_empty_grids_and_nonfinite_coordinates() {
             .find_closest_path(
                 from,
                 Vec3::splat(f32::NAN),
-                SURFACE_GROUND,
-                false,
+                Traversal::new(SURFACE_GROUND, false),
                 true,
                 0.0,
-                &ground,
-                world.host_objects(),
-                mover
+                PathQuery::new(world.host_objects(), mover, &ground),
             )
             .is_none()
     );
@@ -702,13 +634,10 @@ fn closest_clipping_rejects_empty_grids_and_nonfinite_coordinates() {
             .find_closest_path(
                 from,
                 goal,
-                SURFACE_GROUND,
-                false,
+                Traversal::new(SURFACE_GROUND, false),
                 true,
                 0.0,
-                &ground,
-                world.host_objects(),
-                mover
+                PathQuery::new(world.host_objects(), mover, &ground),
             )
             .is_none()
     );
@@ -748,13 +677,10 @@ fn closest_path_distinguishes_ground_and_bridge_cells_at_the_same_coordinates() 
             .find_closest_path(
                 from,
                 to,
-                SURFACE_GROUND,
-                false,
+                Traversal::new(SURFACE_GROUND, false),
                 true,
                 0.0,
-                &ground,
-                world.host_objects(),
-                mover,
+                PathQuery::new(world.host_objects(), mover, &ground),
             )
             .expect("path between bridge and ground");
         // The goal cell on the other layer is not the start cell, so the
@@ -777,13 +703,10 @@ fn closest_search_rejects_a_locomotor_without_valid_surfaces() {
             .find_closest_path(
                 from,
                 goal,
-                0,
-                false,
+                Traversal::new(0, false),
                 true,
                 0.0,
-                &PathfindingGround::Flat(0.0),
-                world.host_objects(),
-                mover,
+                PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
             )
             .is_none(),
         "an immobile locomotor must not tunnel to the goal"
@@ -819,13 +742,10 @@ fn closest_search_does_not_readmit_an_already_open_neighbor() {
         .find_closest_path(
             from,
             Vec3::new(105.0, 0.0, 85.0),
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.2,
-            &PathfindingGround::Flat(0.0),
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
         )
         .expect("a nearby reachable destination");
     assert_eq!(
@@ -859,13 +779,10 @@ fn closest_search_seeds_the_original_line_toward_a_blocked_goal() {
         .find_closest_path(
             from,
             Vec3::new(105.0, 0.0, 85.0),
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
             0.2,
-            &PathfindingGround::Flat(0.0),
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
         )
         .expect("a nearby reachable destination");
     assert_eq!(
@@ -935,13 +852,10 @@ fn closest_seed_respects_receiving_world_occupants() {
             .find_closest_path(
                 from,
                 Vec3::new(105.0, 0.0, 85.0),
-                SURFACE_GROUND,
-                false,
+                Traversal::new(SURFACE_GROUND, false),
                 true,
                 0.2,
-                &PathfindingGround::Flat(0.0),
-                world.host_objects(),
-                mover,
+                PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
             )
             .expect("a nearby destination");
         // The same search's occupancy check on the enemy cell: enemyFixed

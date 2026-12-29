@@ -13,11 +13,13 @@ impl PathfindingGrid {
     ) -> Option<GridPos> {
         self.adjust_destination_ex(
             dest,
-            surfaces,
-            is_crusher,
+            DestinationRules {
+                surfaces,
+                is_crusher,
+                seeker_player: None,
+                crusher_level: if is_crusher { 1 } else { 0 },
+            },
             max_cells,
-            None,
-            if is_crusher { 1 } else { 0 },
             ground_source,
         )
     }
@@ -25,20 +27,14 @@ impl PathfindingGrid {
     pub fn adjust_destination_ex(
         &self,
         dest: GridPos,
-        surfaces: u32,
-        is_crusher: bool,
+        destination: DestinationRules,
         max_cells: i32,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
         ground_source: &PathfindingGround<'_>,
     ) -> Option<GridPos> {
         self.adjust_destination_on_layer(
             dest,
-            surfaces,
-            is_crusher,
+            destination,
             max_cells,
-            seeker_player,
-            crusher_level,
             PathfindLayerEnum::Ground,
             ground_source,
         )
@@ -48,25 +44,13 @@ impl PathfindingGrid {
     pub fn adjust_destination_on_layer(
         &self,
         dest: GridPos,
-        surfaces: u32,
-        is_crusher: bool,
+        destination: DestinationRules,
         max_cells: i32,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
         layer: PathfindLayerEnum,
         ground_source: &PathfindingGround<'_>,
     ) -> Option<GridPos> {
-        destination_spiral(self.clamp_pos(dest), max_cells).find(|&cell| {
-            self.destination_cell_ok(
-                cell,
-                surfaces,
-                is_crusher,
-                seeker_player,
-                crusher_level,
-                layer,
-                ground_source,
-            )
-        })
+        destination_spiral(self.clamp_pos(dest), max_cells)
+            .find(|&cell| self.destination_cell_ok(cell, destination, layer, ground_source))
     }
 
     fn possible_zone(
@@ -92,16 +76,22 @@ impl PathfindingGrid {
     /// C++ `Pathfinder::checkForPossible` (AIPathfind.cpp:5489-5504).
     pub fn check_for_possible(
         &self,
-        is_crusher: bool,
-        from_zone: u16,
-        center: bool,
-        surfaces: u32,
+        travel: Traversal,
+        origin: ZoneOrigin,
         cell: GridPos,
         layer: PathfindLayerEnum,
         dest: &mut Vec3,
-        starting_in_obstacle: bool,
         ground_source: &PathfindingGround<'_>,
     ) -> bool {
+        let ZoneOrigin {
+            from_zone,
+            center,
+            starting_in_obstacle,
+        } = origin;
+        let Traversal {
+            surfaces,
+            is_crusher,
+        } = travel;
         let Some(mut zone) = self.possible_zone(cell, layer, surfaces, is_crusher) else {
             return false;
         };
@@ -281,25 +271,17 @@ impl PathfindingGrid {
         &self,
         dest: GridPos,
         group_dest: GridPos,
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
+        destination: DestinationRules,
         layer: PathfindLayerEnum,
         ground_source: &PathfindingGround<'_>,
     ) -> Option<GridPos> {
+        let DestinationRules {
+            surfaces,
+            is_crusher,
+            ..
+        } = destination;
         let seed = self.clamp_pos(dest);
-        let allowed = |cell| {
-            self.destination_cell_ok(
-                cell,
-                surfaces,
-                is_crusher,
-                seeker_player,
-                crusher_level,
-                layer,
-                ground_source,
-            )
-        };
+        let allowed = |cell| self.destination_cell_ok(cell, destination, layer, ground_source);
         let group = self.grid_to_world(group_dest, ground_source);
         let mut first_allowed = None;
         let reachable = destination_spiral(seed, DESTINATION_BUDGET).find(|&cell| {
@@ -310,16 +292,7 @@ impl PathfindingGrid {
             // same order. Retain its first match instead of walking twice.
             first_allowed.get_or_insert(cell);
             let mut adjusted = self.grid_to_world(cell, ground_source);
-            self.tighten_path(
-                &mut adjusted,
-                group,
-                surfaces,
-                is_crusher,
-                seeker_player,
-                crusher_level,
-                layer,
-                ground_source,
-            );
+            self.tighten_path(&mut adjusted, group, destination, layer, ground_source);
             let cost = self.check_path_cost(surfaces, is_crusher, group, adjusted);
             let distance = (group.x - adjusted.x).abs() + (group.z - adjusted.z).abs();
             !(cost > 0.0 && 1.4 * distance < cost)

@@ -1,6 +1,7 @@
-use generals_sim::pathfinding::SURFACE_GROUND;
+use generals_main::game_logic::pathfinding::{PathQuery, Traversal};
 use generals_main::game_logic::pathfinding::{PathfindingGround, PathfindingSystem};
 use generals_main::game_logic::{GameLogic, HostGeometryType, KindOf, Player, Team, ThingTemplate};
+use generals_sim::pathfinding::SURFACE_GROUND;
 use glam::Vec3;
 
 #[test]
@@ -67,12 +68,9 @@ fn ordinary_search_checks_occupants_on_the_current_bridge_layer() {
         paths.push(finder.find_path_ex_surfaces(
             start,
             goal,
-            world.host_objects(),
+            PathQuery::new(world.host_objects(), Some(mover), &ground),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(mover),
-            &ground,
+            Traversal::new(SURFACE_GROUND, false),
         ).map(|route| route.coords()));
         owners.push((world, finder, mover, start, goal));
     }
@@ -93,12 +91,9 @@ fn ordinary_search_checks_occupants_on_the_current_bridge_layer() {
         finder.find_path_ex_surfaces(
             *start,
             *goal,
-            world.host_objects(),
+            PathQuery::new(world.host_objects(), Some(*mover), &ground),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(*mover),
-            &ground,
+            Traversal::new(SURFACE_GROUND, false),
         ).map(|route| route.coords()),
         paths[0],
         "peer searches must not change the first world's result"
@@ -314,14 +309,10 @@ fn safe_search_uses_the_receiving_objects_layer_under_a_bridge() {
             .find_safe_path_from(
                 from,
                 from,
-                from,
                 8.0,
-                SURFACE_GROUND,
-                false,
+                Traversal::new(SURFACE_GROUND, false),
                 true,
-                &ground,
-                world.host_objects(),
-                mover,
+                PathQuery::new(world.host_objects(), mover, &ground),
             )
             .unwrap().coords();
         results.push((

@@ -85,7 +85,6 @@ impl PathfindingSystem {
             crate_astar: None,
             closest_path_scratch: Default::default(),
             attack_path_scratch: Default::default(),
-            bridge_jumps_cache: std::cell::RefCell::new(None),
             path_schedule: Default::default(),
             crowd: Default::default(),
             seeker_player: None,
@@ -240,16 +239,17 @@ impl PathfindingSystem {
         seeker: u32,
         objects: HostObjectRead<'_>,
         dest: Vec3,
-        target_pos: Vec3,
+        envelope: AttackEnvelope,
         unit_radius: f32,
-        _surfaces: u32,
-        _is_crusher: bool,
-        source_radius: f32,
-        target_radius: f32,
-        attack_range: f32,
-        min_range: f32,
         ground_source: &PathfindingGround<'_>,
     ) -> Vec3 {
+        let AttackEnvelope {
+            target_pos,
+            source_radius,
+            target_radius,
+            attack_range,
+            min_range,
+        } = envelope;
         let in_range = |goal: Vec3| {
             crate::game_logic::weapon_bootstrap::is_goal_pos_within_attack_range(
                 goal,
@@ -374,30 +374,32 @@ impl PathfindingSystem {
             return;
         }
         let stamp = self.grid.terrain_gen;
-        let dims_match = self
-            .crate_astar
-            .as_ref()
-            .is_some_and(|c| c.finder.width() == w && c.finder.height() == h);
-        if dims_match && self.crate_astar.as_ref().is_some_and(|c| c.stamp == stamp) {
-            return;
-        }
-        if dims_match {
-            let ground_only =
-                self.grid.bridge_layers.is_empty() && self.grid.wall_cells.bounds().is_none();
-            let mut crate_pf = self.crate_astar.take().expect("dims_match implies Some");
-            let synced_in_place =
-                ground_only && self.sync_ground_crate_astar_in_place(&mut crate_pf.finder, w, h);
-            if !synced_in_place {
-                crate_pf.finder.reset();
-                self.stamp_fresh_crate_astar(&mut crate_pf.finder, w, h);
+        let mut astar = match self.crate_astar.take() {
+            Some(mut cached) if cached.finder.width() == w && cached.finder.height() == h => {
+                if cached.stamp == stamp {
+                    self.crate_astar = Some(cached);
+                    return;
+                }
+                cached.stamp = stamp;
+                cached.bridge_jumps.clear();
+                if self.grid.bridge_layers.is_empty()
+                    && self.grid.wall_cells.bounds().is_none()
+                    && self.sync_ground_crate_astar_in_place(&mut cached.finder, w, h)
+                {
+                    self.crate_astar = Some(cached);
+                    return;
+                }
+                cached.finder.reset();
+                cached
             }
-            crate_pf.stamp = stamp;
-            self.crate_astar = Some(crate_pf);
-            return;
-        }
-        let mut finder = AStarPathfinder::new(w, h);
-        self.stamp_fresh_crate_astar(&mut finder, w, h);
-        self.crate_astar = Some(HostCrateAStar { finder, stamp });
+            _ => HostCrateAStar {
+                finder: AStarPathfinder::new(w, h),
+                bridge_jumps: Vec::new(),
+                stamp,
+            },
+        };
+        self.stamp_fresh_crate_astar(&mut astar, w, h);
+        self.crate_astar = Some(astar);
     }
 
     fn sync_ground_crate_astar_in_place(
@@ -464,7 +466,12 @@ impl PathfindingSystem {
         true
     }
 
-    fn stamp_fresh_crate_astar(&self, finder: &mut AStarPathfinder, w: usize, h: usize) {
+    fn stamp_fresh_crate_astar(&self, astar: &mut HostCrateAStar, w: usize, h: usize) {
+        let HostCrateAStar {
+            finder,
+            bridge_jumps,
+            ..
+        } = astar;
         let ground_connect = &self.grid.ground_connect;
         let occ_obstacle_id = &self.grid.occ_obstacle_id;
         let fence_bits = &self.grid.fence_bits;
@@ -503,24 +510,48 @@ impl PathfindingSystem {
                 }
             }
         }
+        // AIPathfind.cpp:7595-7623. Compute the hierarchical links while
+        // stamping the very same cells used by the fine search.
         for layer in &self.grid.bridge_layers {
-            if layer.id == LAYER_WALL_ID
-                && self.grid.wall_cells.bounds().is_some()
-                && !self.grid.wall_classified_as_bridge
-            {
-                continue;
-            }
+            let midpoint = |a: Vec3, b: Vec3| {
+                let pos = self.grid.world_to_grid((a + b) * 0.5);
+                GridCoord::new(pos.x, pos.y)
+            };
+            bridge_jumps.push((
+                midpoint(layer.from_left, layer.from_right),
+                midpoint(layer.to_left, layer.to_right),
+            ));
+            let stamp = layer.id != LAYER_WALL_ID
+                || self.grid.wall_cells.bounds().is_none()
+                || self.grid.wall_classified_as_bridge;
             let pf_layer = PathfindLayerEnum::from_u32(layer.id as u32);
-            for ((x, y), (ty, connect)) in &layer.cells {
-                let coord = GridCoord::new(*x, *y);
-                finder.set_cell_type_on_layer(coord, pf_layer, *ty);
-                if *connect != 0 {
-                    finder.set_cell_connect_layer_on_layer(
-                        coord,
-                        pf_layer,
-                        PathfindLayerEnum::from_u32(*connect as u32),
-                    );
+            let mut extremes: Option<(GridCoord, GridCoord)> = None;
+            for (&(x, y), &(ty, connect)) in &layer.cells {
+                let coord = GridCoord::new(x, y);
+                if stamp {
+                    finder.set_cell_type_on_layer(coord, pf_layer, ty);
+                    if connect != 0 {
+                        finder.set_cell_connect_layer_on_layer(
+                            coord,
+                            pf_layer,
+                            PathfindLayerEnum::from_u32(connect as u32),
+                        );
+                    }
                 }
+                if connect == PathfindLayerEnum::Ground as u8 {
+                    let (lo, hi) = extremes.get_or_insert((coord, coord));
+                    if x + y < lo.x + lo.y {
+                        *lo = coord;
+                    }
+                    if x + y > hi.x + hi.y {
+                        *hi = coord;
+                    }
+                }
+            }
+            if let Some((lo, hi)) = extremes
+                && lo != hi
+            {
+                bridge_jumps.push((lo, hi));
             }
         }
         if !self.grid.wall_classified_as_bridge {
@@ -573,84 +604,6 @@ impl PathfindingSystem {
         (points, layers)
     }
 
-    /// Ensure `self.bridge_jumps_cache` matches the current bridge layout.
-    /// Returns `false` when there are no bridge layers (skipping `RefCell` access).
-    fn refresh_bridge_jumps_cache(&self) -> bool {
-        if self.grid.bridge_layers.is_empty() {
-            return false;
-        }
-        let mut fp = 0xcbf2_9ce4_8422_2325u64 ^ (self.grid.bridge_layers.len() as u64);
-        for layer in &self.grid.bridge_layers {
-            fp = fp.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(layer.id);
-            fp = fp.wrapping_mul(0x0000_0100_0000_01b3) ^ (layer.cells.len() as u64);
-            fp = fp.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(layer.from_left.x.to_bits());
-            fp = fp.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(layer.to_right.z.to_bits());
-        }
-        if self
-            .bridge_jumps_cache
-            .borrow()
-            .as_ref()
-            .is_some_and(|(cached_fp, _)| *cached_fp == fp)
-        {
-            return true;
-        }
-        let mut out = Vec::with_capacity(self.grid.bridge_layers.len() * 2);
-        for layer in &self.grid.bridge_layers {
-            let start = self.grid.world_to_grid(Vec3::new(
-                (layer.from_left.x + layer.from_right.x) * 0.5,
-                0.0,
-                (layer.from_left.z + layer.from_right.z) * 0.5,
-            ));
-            let end = self.grid.world_to_grid(Vec3::new(
-                (layer.to_left.x + layer.to_right.x) * 0.5,
-                0.0,
-                (layer.to_left.z + layer.to_right.z) * 0.5,
-            ));
-            out.push((
-                GridCoord::new(start.x, start.y),
-                GridCoord::new(end.x, end.y),
-            ));
-            let mut extremes: Option<(GridCoord, GridCoord)> = None;
-            for (&(x, y), &(_, connect)) in &layer.cells {
-                if connect != PathfindLayerEnum::Ground as u8 {
-                    continue;
-                }
-                let c = GridCoord::new(x, y);
-                let dist = c.x + c.y;
-                match &mut extremes {
-                    None => extremes = Some((c, c)),
-                    Some((lo, hi)) => {
-                        if dist < lo.x + lo.y {
-                            *lo = c;
-                        }
-                        if dist > hi.x + hi.y {
-                            *hi = c;
-                        }
-                    }
-                }
-            }
-            if let Some((lo, hi)) = extremes
-                && lo != hi
-            {
-                out.push((lo, hi));
-            }
-        }
-        *self.bridge_jumps_cache.borrow_mut() = Some((fp, out));
-        true
-    }
-
-    /// C++ hierarchical bridge start/end cells (AIPathfind.cpp:7595-7623).
-    pub(super) fn hierarchical_bridge_jumps(&self) -> Vec<(GridCoord, GridCoord)> {
-        if !self.refresh_bridge_jumps_cache() {
-            return Vec::new();
-        }
-        self.bridge_jumps_cache
-            .borrow()
-            .as_ref()
-            .map(|(_, cached)| cached.clone())
-            .unwrap_or_default()
-    }
-
     /// Resolve both sides from the receiving world; stale obstacle metadata
     /// cannot grant a dozer passage after capture or removal.
     pub(super) fn dozer_obstacle_is_non_enemy(
@@ -693,20 +646,26 @@ impl PathfindingSystem {
     ///
     /// On a blocked line, stops at the first obstacle/occupant and leaves all
     /// sampled footprint entries warm in `samples` for the subsequent A* search.
-    #[allow(clippy::too_many_arguments)]
     fn try_clear_ground_line_route(
         &self,
-        start: GridPos,
-        goal: GridPos,
-        from_pos: Vec3,
-        surfaces: u32,
-        is_crusher: bool,
-        crusher_level: u8,
-        ignore_id: Option<u32>,
+        endpoints: &Endpoints,
+        request: RouteRequest,
         ground_source: &PathfindingGround<'_>,
         footprint: Option<&MovementFootprint>,
         samples: &FootprintSampleCache,
     ) -> Option<PathRoute> {
+        let Endpoints {
+            start,
+            goal,
+            ignore_id,
+            ..
+        } = *endpoints;
+        let RouteRequest {
+            from_pos,
+            surfaces,
+            is_crusher,
+            ..
+        } = request;
         let width = self.grid.width;
         let height = self.grid.height;
         if start.x < 0 || start.y < 0 || start.x >= width || start.y >= height {
@@ -811,10 +770,7 @@ impl PathfindingSystem {
             &world,
             &layers,
             &flags,
-            surfaces,
-            is_crusher,
-            self.seeker_player,
-            crusher_level,
+            Traversal::new(surfaces, is_crusher),
             ground_source,
         );
         route.blocked_by_ally = false;
@@ -823,19 +779,21 @@ impl PathfindingSystem {
 
     /// Turn the crowd's cells into this unit's own walk, or `None` when
     /// something hostile stands in the way and it must look for itself.
-    #[allow(clippy::too_many_arguments)]
     fn crowd_route_to_world(
         &self,
         cells: &[GridPos],
         mover: &Object,
-        from_pos: Vec3,
-        surfaces: u32,
-        is_crusher: bool,
-        crusher_level: u8,
+        request: RouteRequest,
         ground_source: &PathfindingGround<'_>,
         footprint: Option<&MovementFootprint>,
         samples: &FootprintSampleCache,
     ) -> Option<PathRoute> {
+        let RouteRequest {
+            from_pos,
+            surfaces,
+            is_crusher,
+            ..
+        } = request;
         let ground = PathfindLayerEnum::Ground;
         let mut blocked = false;
         for cell in cells.iter().skip(1) {
@@ -861,8 +819,11 @@ impl PathfindingSystem {
         }
         let layers = vec![ground as u8; world.len()];
         let mut route = self.grid.optimize_path_with_flags(
-            &world, &layers, &flags, surfaces, is_crusher,
-            self.seeker_player, crusher_level, ground_source,
+            &world,
+            &layers,
+            &flags,
+            Traversal::new(surfaces, is_crusher),
+            ground_source,
         );
         if route.len() > 2 {
             let mut points = route.coords();
@@ -873,9 +834,11 @@ impl PathfindingSystem {
             crowd_routes::take_lane(&mut points, lane, |a, b| {
                 !self.grid.cuts_hazard(a, b, ground)
                     && self.grid.line_passable_on_layer(
-                        self.grid.world_to_grid(a), self.grid.world_to_grid(b),
-                        surfaces, is_crusher, false, self.seeker_player,
-                        crusher_level, false, ground,
+                        self.grid.world_to_grid(a),
+                        self.grid.world_to_grid(b),
+                        Traversal::new(surfaces, is_crusher),
+                        false,
+                        ground,
                     )
             });
             for point in &mut points[1..] {
@@ -908,17 +871,23 @@ impl PathfindingSystem {
     /// Tries a clear line and shared routes first, then the layered search.
     pub(super) fn find_path_via_crate(
         &mut self,
-        start: GridPos,
-        goal: GridPos,
+        ends: SearchCells,
         from_pos: Vec3,
-        surfaces: u32,
-        is_crusher: bool,
-        start_layer: PathfindLayerEnum,
-        dest_layer: PathfindLayerEnum,
+        travel: Traversal,
         ground_source: &PathfindingGround<'_>,
         objects: HostObjectRead<'_>,
         human_override: Option<bool>,
     ) -> Option<PathRoute> {
+        let SearchCells {
+            start,
+            goal,
+            start_layer,
+            dest_layer,
+        } = ends;
+        let Traversal {
+            surfaces,
+            is_crusher,
+        } = travel;
         self.sync_crate_astar();
         if let Some(is_human) = human_override {
             self.seeker_is_human = is_human;
@@ -935,13 +904,25 @@ impl PathfindingSystem {
             0
         };
         let request = RouteRequest {
-            from_pos, surfaces, is_crusher, crusher_level, start_layer, dest_layer,
+            from_pos,
+            surfaces,
+            is_crusher,
+            crusher_level,
+            start_layer,
+            dest_layer,
         };
-        let Endpoints { start, goal, start_obstacle, ignore_id, ignored_goal, both_ground } =
-            match self.admit_route(request, start, goal, ground_source)? {
-                Admission::Arrived(route) => return Some(route),
-                Admission::Search(endpoints) => endpoints,
-            };
+        let endpoints = match self.admit_route(request, start, goal, ground_source)? {
+            Admission::Arrived(route) => return Some(route),
+            Admission::Search(endpoints) => endpoints,
+        };
+        let Endpoints {
+            start,
+            goal,
+            start_obstacle,
+            ignore_id,
+            ignored_goal,
+            both_ground,
+        } = endpoints;
         let start_c = self.host_to_crate_coord(start);
         let goal_c = self.host_to_crate_coord(goal);
         // Seeker policy inputs to the crate A* call (leftover downhill-only etc).
@@ -984,13 +965,8 @@ impl PathfindingSystem {
             && self.crate_astar.is_some()
             && both_ground
             && let Some(route) = self.try_clear_ground_line_route(
-                start,
-                goal,
-                from_pos,
-                surfaces,
-                is_crusher,
-                crusher_level,
-                ignore_id,
+                &endpoints,
+                request,
                 ground_source,
                 footprint,
                 &samples,
@@ -1021,7 +997,7 @@ impl PathfindingSystem {
             self.note_cells_allocated(looked / 4);
             if let Some(cells) = cells
                 && let Some(route) = self.crowd_route_to_world(
-                    &cells, mover, from_pos, surfaces, is_crusher, crusher_level,
+                    &cells, mover, request,
                     ground_source, footprint, &samples,
                 )
             {
@@ -1063,7 +1039,6 @@ impl PathfindingSystem {
         let ignore_cells = self.ignored_obstacle_cells();
         // C++ findPath: clearPassableFlags + findHierarchicalPath corridor
         // (AIPathfind.cpp:6375-6381). Fine A* then consults isPassable.
-        let has_jumps = self.refresh_bridge_jumps_cache();
         let human_extent = self.seeker_is_human.then(|| {
             (
                 self.host_to_crate_coord(self.grid.logical_extent_lo),
@@ -1071,12 +1046,15 @@ impl PathfindingSystem {
             )
         });
         if let Some(crate_pf) = self.crate_astar.as_mut() {
-            let cache = has_jumps.then(|| self.bridge_jumps_cache.borrow());
-            let jumps = cache.as_deref()
-                .and_then(|entry| entry.as_ref())
-                .map_or(&[][..], |(_, cached)| cached.as_slice());
             crate_pf.finder.apply_hierarchical_zone_prune_ex(
-                start_c, goal_c, surfaces, is_crusher, jumps, false, true, human_extent,
+                start_c,
+                goal_c,
+                surfaces,
+                is_crusher,
+                &crate_pf.bridge_jumps,
+                false,
+                true,
+                human_extent,
             );
         }
 
@@ -1139,9 +1117,7 @@ impl PathfindingSystem {
             // C++ internalFindPath always runs on the live pathfind map; no
             // secondary solver exists. Without A* there is no path — returning
             // the legacy grid result would let non-dozers cross obstacle gaps.
-            let Some(crate_pf) = self.crate_astar.as_ref() else {
-                return None;
-            };
+            let crate_pf = self.crate_astar.as_ref()?;
             match crate_pf.finder.search(
                 start_c,
                 goal_c,
@@ -1170,7 +1146,20 @@ impl PathfindingSystem {
         self.note_cells_allocated(examined);
         // A closest-path fallback belongs to the caller. Retrying from here
         // would recurse indefinitely for a target sealed behind structures.
-        exact_path.map(|cells| self.route_from_search(request, &cells, ground_source))
+        let origin = RouteOrigin {
+            from: from_pos,
+            layer: start_layer as u8,
+            center_in_cell: self.seeker_center_in_cell,
+        };
+        exact_path.map(|cells| {
+            self.route_from_search(
+                cells.into_iter().skip(1),
+                origin,
+                travel,
+                false,
+                ground_source,
+            )
+        })
     }
 
     /// Queue an actor ID and its transitional route for later resolution.
@@ -1313,10 +1302,7 @@ impl PathfindingSystem {
             } else {
                 self.grid.destination_cell_ok(
                     c,
-                    surfaces,
-                    is_crusher,
-                    self.seeker_player,
-                    crusher_level,
+                    DestinationRules { surfaces, is_crusher, seeker_player: self.seeker_player, crusher_level },
                     layer,
                     ground_source,
                 )
@@ -1380,7 +1366,6 @@ impl PathfindingSystem {
         let _ = out;
         snap_ground(cell)
     }
-
 }
 
 #[cfg(test)]

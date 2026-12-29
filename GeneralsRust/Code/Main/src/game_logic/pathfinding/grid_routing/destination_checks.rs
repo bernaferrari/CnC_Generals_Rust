@@ -6,13 +6,16 @@ impl PathfindingGrid {
     pub(in super::super) fn destination_cell_ok(
         &self,
         pos: GridPos,
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
+        destination: DestinationRules,
         layer: PathfindLayerEnum,
         ground_source: &PathfindingGround<'_>,
     ) -> bool {
+        let DestinationRules {
+            surfaces,
+            is_crusher,
+            seeker_player,
+            crusher_level,
+        } = destination;
         if !self.is_valid_pos(pos) {
             return false;
         }
@@ -309,10 +312,7 @@ impl PathfindingGrid {
         layer: PathfindLayerEnum,
         radius: i32,
         center_in_cell: bool,
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
+        destination: DestinationRules,
         ground_source: &PathfindingGround<'_>,
     ) -> bool {
         let mut num_above = radius;
@@ -322,15 +322,7 @@ impl PathfindingGrid {
         for i in (cell.x - radius)..(cell.x + num_above) {
             for j in (cell.y - radius)..(cell.y + num_above) {
                 let p = GridPos::new(i, j);
-                if !self.destination_cell_ok(
-                    p,
-                    surfaces,
-                    is_crusher,
-                    seeker_player,
-                    crusher_level,
-                    layer,
-                    ground_source,
-                ) {
+                if !self.destination_cell_ok(p, destination, layer, ground_source) {
                     return false;
                 }
                 match self.resolved_cell_type(layer, p) {

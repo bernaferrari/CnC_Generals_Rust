@@ -1,5 +1,6 @@
 //! Route/layer resolution, bridge indestructibility, and single-unit path request admission.
 use super::*;
+use crate::game_logic::pathfinding::PathGoals;
 
 impl GameLogic {
     pub(in crate::game_logic) fn route_for_points(
@@ -590,12 +591,10 @@ impl GameLogic {
         let Some((full_path, ground_search)) = self.compute_assigned_unit_path(
             unit_id,
             start,
-            destination,
-            waypoints,
+            PathGoals { destination, waypoints, adjust_snapshot: None },
             quick_aircraft,
             surfaces,
             is_crusher,
-            None,
         ) else {
             if Self::route_is_already_there(start, destination, waypoints) {
                 self.clear_compute_path_blocked(unit_id);

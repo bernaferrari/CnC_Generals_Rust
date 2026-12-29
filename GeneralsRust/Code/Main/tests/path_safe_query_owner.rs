@@ -1,8 +1,9 @@
-use generals_sim::pathfinding::SURFACE_GROUND;
+use generals_main::game_logic::pathfinding::{PathQuery, Traversal};
 use generals_main::game_logic::pathfinding::{PathfindingGround, PathfindingSystem};
 use generals_main::game_logic::{
     GameLogic, HostGeometryType, KindOf, ObjectId, Player, Team, ThingTemplate,
 };
+use generals_sim::pathfinding::SURFACE_GROUND;
 use glam::Vec3;
 
 fn make_world() -> (GameLogic, ObjectId, ObjectId) {
@@ -38,12 +39,9 @@ fn seed(
     finder.find_path_ex_surfaces(
         Vec3::new(100.0, 0.0, 100.0),
         Vec3::new(130.0, 0.0, 100.0),
-        world.host_objects(),
+        PathQuery::new(world.host_objects(), Some(mover), ground),
         false,
-        SURFACE_GROUND,
-        false,
-        Some(mover),
-        ground,
+        Traversal::new(SURFACE_GROUND, false),
     );
 }
 
@@ -56,15 +54,11 @@ fn flee(
     finder
         .find_safe_path_from(
             Vec3::new(100.0, 0.0, 100.0),
-            Vec3::new(100.0, 0.0, 100.0),
             Vec3::new(160.0, 0.0, 100.0),
             40.0,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
-            ground,
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, ground),
         )
         .expect("safe route")
         .coords()
@@ -116,15 +110,11 @@ fn safe_query_does_not_inherit_another_movers_footprint() {
         peer_finder
             .find_safe_path_from(
                 Vec3::new(100.0, 0.0, 100.0),
-                Vec3::new(100.0, 0.0, 100.0),
                 Vec3::new(160.0, 0.0, 100.0),
                 40.0,
-                SURFACE_GROUND,
-                false,
+                Traversal::new(SURFACE_GROUND, false),
                 true,
-                &ground,
-                peer.host_objects(),
-                ObjectId(999),
+                PathQuery::new(peer.host_objects(), ObjectId(999), &ground),
             )
             .is_none(),
         "a missing mover cannot inherit an earlier query"
@@ -145,15 +135,11 @@ fn safe_query_uses_its_own_human_extent_policy() {
     finder.grid.set_query_is_human(true);
     let route = finder.find_safe_path_from(
         Vec3::new(100.0, 0.0, 100.0),
-        Vec3::new(100.0, 0.0, 100.0),
         Vec3::new(160.0, 0.0, 100.0),
         40.0,
-        SURFACE_GROUND,
+        Traversal::new(SURFACE_GROUND, false),
         false,
-        false,
-        &ground,
-        world.host_objects(),
-        small,
+        PathQuery::new(world.host_objects(), small, &ground),
     );
     assert!(
         route.is_some(),
@@ -186,14 +172,10 @@ fn safe_search_accepts_the_last_reachable_cell_inside_the_repulsor() {
         f.find_safe_path_from(
             from,
             from,
-            from,
             100.0,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
-            &ground,
-            w.host_objects(),
-            id,
+            PathQuery::new(w.host_objects(), id, &ground),
         )
         .expect("the original accepts the last valid reachable cell")
         .coords()
@@ -216,16 +198,12 @@ fn safe_search_can_return_the_already_safe_start() {
     let repulsor = Vec3::new(10.0, 0.0, 10.0);
     let route = finder
         .find_safe_path_from(
-            Vec3::new(305.0, 0.0, 305.0),
             repulsor,
             repulsor,
             20.0,
-            SURFACE_GROUND,
-            false,
+            Traversal::new(SURFACE_GROUND, false),
             true,
-            &PathfindingGround::Flat(0.0),
-            world.host_objects(),
-            mover,
+            PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
         )
         .expect("the original builds a short path when the start is already safe")
         .coords();
@@ -245,13 +223,9 @@ fn single_repulsor_wrapper_uses_the_receiving_computers_extent_policy() {
     let from = Vec3::new(100.0, 0.0, 100.0);
     let route = finder.find_safe_path(
         from,
-        from,
         40.0,
-        SURFACE_GROUND,
-        false,
-        &PathfindingGround::Flat(0.0),
-        world.host_objects(),
-        mover,
+        Traversal::new(SURFACE_GROUND, false),
+        PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
     );
     assert!(
         route.is_some(),
@@ -291,14 +265,10 @@ fn safe_search_does_not_walk_through_an_uncrushable_enemy() {
     let route = finder.find_safe_path_from(
         from,
         from,
-        from,
         100.0,
-        SURFACE_GROUND,
-        false,
+        Traversal::new(SURFACE_GROUND, false),
         true,
-        &PathfindingGround::Flat(0.0),
-        world.host_objects(),
-        mover,
+        PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
     );
     assert!(
         route.is_none(),
@@ -319,13 +289,9 @@ fn missing_controller_uses_human_extent_in_safe_wrapper() {
     let from = Vec3::new(100.0, 0.0, 100.0);
     let route = finder.find_safe_path(
         from,
-        from,
         40.0,
-        SURFACE_GROUND,
-        false,
-        &PathfindingGround::Flat(0.0),
-        world.host_objects(),
-        mover,
+        Traversal::new(SURFACE_GROUND, false),
+        PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
     );
     assert!(
         route.is_none(),
@@ -343,13 +309,9 @@ fn missing_controller_uses_human_extent_in_safe_wrapper() {
         peer_finder
             .find_safe_path(
                 from,
-                from,
                 40.0,
-                SURFACE_GROUND,
-                false,
-                &PathfindingGround::Flat(0.0),
-                peer.host_objects(),
-                peer_mover
+                Traversal::new(SURFACE_GROUND, false),
+                PathQuery::new(peer.host_objects(), peer_mover, &PathfindingGround::Flat(0.0)),
             )
             .is_some()
     );
@@ -357,13 +319,9 @@ fn missing_controller_uses_human_extent_in_safe_wrapper() {
         finder
             .find_safe_path(
                 from,
-                from,
                 40.0,
-                SURFACE_GROUND,
-                false,
-                &PathfindingGround::Flat(0.0),
-                world.host_objects(),
-                mover
+                Traversal::new(SURFACE_GROUND, false),
+                PathQuery::new(world.host_objects(), mover, &PathfindingGround::Flat(0.0)),
             )
             .is_none(),
         "another session's computer must not change the missing-controller policy"
@@ -385,13 +343,9 @@ fn safe_wrapper_observes_controller_changes_between_same_frame_queries() {
     let query = |f: &mut PathfindingSystem, w: &GameLogic| {
         f.find_safe_path(
             from,
-            from,
             40.0,
-            SURFACE_GROUND,
-            false,
-            &ground,
-            w.host_objects(),
-            mover,
+            Traversal::new(SURFACE_GROUND, false),
+            PathQuery::new(w.host_objects(), mover, &ground),
         )
     };
     assert!(

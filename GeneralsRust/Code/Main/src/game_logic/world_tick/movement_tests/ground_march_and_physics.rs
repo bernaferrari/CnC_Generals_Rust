@@ -1,5 +1,6 @@
 //! Host movement regression fixtures — ground march and physics.
 use super::*;
+use crate::game_logic::pathfinding::PathGoals;
 
 #[test]
 fn short_ground_orders_stop_at_the_click_in_both_path_queues() {
@@ -14,7 +15,18 @@ fn short_ground_orders_stop_at_the_click_in_both_path_queues() {
     let surfaces = unit.motion.locomotor.locomotor_surfaces;
     world.objects.insert(id, unit);
     let (queued, _) = world
-        .compute_assigned_unit_path(id, start, goal, &[], false, surfaces, false, None)
+        .compute_assigned_unit_path(
+            id,
+            start,
+            PathGoals {
+                destination: goal,
+                waypoints: &[],
+                adjust_snapshot: None,
+            },
+            false,
+            surfaces,
+            false,
+        )
         .expect("open diagonal");
     assert_eq!(queued.last(), Some(&goal));
 
@@ -40,7 +52,18 @@ fn moving_within_a_cell_from_its_center_still_has_an_active_leg() {
     let surfaces = unit.motion.locomotor.locomotor_surfaces;
     world.objects.insert(id, unit);
     let (route, ground) = world
-        .compute_assigned_unit_path(id, start, goal, &[], false, surfaces, false, None)
+        .compute_assigned_unit_path(
+            id,
+            start,
+            PathGoals {
+                destination: goal,
+                waypoints: &[],
+                adjust_snapshot: None,
+            },
+            false,
+            surfaces,
+            false,
+        )
         .expect("open ground");
     assert_eq!(route.coords(), [start, goal]);
     assert!(world.apply_computed_unit_path(id, start, goal, route, ground));

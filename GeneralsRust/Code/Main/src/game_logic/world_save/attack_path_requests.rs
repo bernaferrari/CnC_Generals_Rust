@@ -1,6 +1,7 @@
 //! Object-owned path request admission and execution.
 //! C++ AIUpdateInterface::requestAttackPath, doPathfind and deferred requeue.
 use super::*;
+use crate::game_logic::pathfinding::{PathGoals, PathQuery, Traversal};
 
 impl GameLogic {
     /// C++ AIUpdateInterface::doPathfind (378–452): consume an existing
@@ -96,16 +97,12 @@ impl GameLogic {
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.find_safe_path_from(
-                    start,
                     p1,
                     p2,
                     radius,
-                    surfaces,
-                    is_crusher,
+                    Traversal::new(surfaces, is_crusher),
                     is_human,
-                    &ground_source,
-                    self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory),
-                    req.unit_id,
+                    PathQuery::new(self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory), req.unit_id, &ground_source),
                 )
             }) {
                 let _ =
@@ -145,13 +142,10 @@ impl GameLogic {
                 self.pathfinding_system.find_closest_path(
                     start,
                     req.destination,
-                    surfaces,
-                    is_crusher,
+                    Traversal::new(surfaces, is_crusher),
                     is_human,
                     0.2,
-                    &ground_source,
-                    self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory),
-                    req.unit_id,
+                    PathQuery::new(self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory), req.unit_id, &ground_source),
                 )
             }) {
                 let last = path.last().copied();
@@ -167,7 +161,7 @@ impl GameLogic {
                 let dock = req.destination.with_y(self.terrain_ground_height_at(req.destination).unwrap_or(req.destination.y));
                 let beside = falls_short.then(|| self.ground_beside(start, dock, surfaces)).flatten();
                 let path = beside.and_then(|goal| self.compute_assigned_unit_path(
-                    req.unit_id, start, goal, &[], false, surfaces, is_crusher, Some(true),
+                    req.unit_id, start, PathGoals { destination: goal, waypoints: &[], adjust_snapshot: Some(true) }, false, surfaces, is_crusher,
                 )).map_or(path, |(road, _)| road);
                 let last = path.last().copied().or(last);
                 let _ =
@@ -239,12 +233,10 @@ impl GameLogic {
         match self.compute_assigned_unit_path(
             req.unit_id,
             start,
-            goal,
-            &req.waypoints,
+            PathGoals { destination: goal, waypoints: &req.waypoints, adjust_snapshot: Some(req.adjust_destinations) },
             is_aircraft,
             surfaces,
             is_crusher,
-            Some(req.adjust_destinations),
         ) {
             Some((path, ground_search)) => {
                 if let Some(unit) = self.objects.get_mut(&req.unit_id) {
@@ -327,9 +319,7 @@ impl GameLogic {
         &self,
         id: ObjectId,
     ) -> Option<crate::game_logic::pathfinding::PendingHostPath> {
-        let Some(unit) = self.objects.get(&id) else {
-            return None;
-        };
+        let unit = self.objects.get(&id)?;
         // C++ initializes this coordinate to zero and queues IDs even if a
         // later order has cleared the waiting flag.
         let dest = unit.motion.navigation.requested_destination.unwrap_or(glam::Vec3::ZERO);

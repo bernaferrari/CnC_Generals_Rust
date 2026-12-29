@@ -349,14 +349,20 @@ impl PathfindingSystem {
         &mut self,
         from: Vec3,
         goal: Vec3,
-        surfaces: u32,
-        is_crusher: bool,
+        travel: Traversal,
         is_human: bool,
         path_cost_multiplier: f32,
-        ground_source: &PathfindingGround<'_>,
-        objects: HostObjectRead<'_>,
-        mover: ObjectId,
+        query: PathQuery<'_>,
     ) -> Option<PathRoute> {
+        let PathQuery {
+            objects,
+            mover,
+            ground_source,
+        } = query;
+        let Traversal {
+            surfaces,
+            is_crusher,
+        } = travel;
         if surfaces == 0
             || self.grid.width <= 0
             || self.grid.height <= 0
@@ -432,13 +438,8 @@ impl PathfindingSystem {
                         .get(&cell)
                         .is_some_and(|node| node.is_blocked_by_ally())
                 },
-                from,
-                start_key.2,
-                center_in_cell,
-                surfaces,
-                is_crusher,
-                unit.owner_player_id,
-                self.seeker_crusher_level,
+                RouteOrigin { from, layer: start_key.2, center_in_cell },
+                travel,
                 ground_source,
             )
         });
@@ -514,7 +515,6 @@ impl PathfindingSystem {
             }
             return false;
         }
-        let jumps = self.hierarchical_bridge_jumps();
         let start = self.host_to_crate_coord(start);
         let goal = self.host_to_crate_coord(goal);
         let extent = self.seeker_is_human.then(|| {
@@ -529,7 +529,7 @@ impl PathfindingSystem {
                 goal,
                 surfaces,
                 is_crusher,
-                &jumps,
+                &pf.bridge_jumps,
                 true,
                 layer == PathfindLayerEnum::Ground,
                 extent,
@@ -614,11 +614,14 @@ impl ClosestSearch<'_> {
         let mut tunnel = started_stuck;
         while let Some(entry) = open.pop() {
             let key = unpack_closest_cell(entry.cell);
-            let node = nodes.get_mut(&key).expect("queued closest-path cell");
-            // A cheaper line seed leaves the old heap entry behind.
-            if node.cost != entry.g || node.is_closed() {
+            // A cheaper line seed leaves a stale heap entry behind. Only
+            // expand an open node in this generation at its current cost.
+            let Some(node) = nodes
+                .get_mut(&key)
+                .filter(|n| n.cost == entry.g && !n.is_closed())
+            else {
                 continue;
-            }
+            };
             node.set_closed();
             let previous = node.parent().map(|(x, y, _)| (x, y));
             let cell = GridPos::new(key.0, key.1);

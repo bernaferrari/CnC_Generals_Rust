@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::DestinationRules;
 
 /// hq-dypfr: adjustToPossibleDestination walks near a blocked seed dest.
 #[test]
@@ -542,11 +543,13 @@ fn adjust_destination_rejects_disconnected_pocket() {
     g.query_orig_dest = Some(from_world);
     let snapped = g.adjust_destination_ex(
         dest,
-        SURFACE_GROUND,
-        false,
+        DestinationRules {
+            surfaces: SURFACE_GROUND,
+            is_crusher: false,
+            seeker_player: None,
+            crusher_level: 0,
+        },
         64,
-        None,
-        0,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     if let Some(cell) = snapped {

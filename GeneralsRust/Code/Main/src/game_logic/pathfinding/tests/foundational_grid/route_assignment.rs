@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{DestinationRules, PathQuery, Traversal};
 
 /// hq-bw35t: attack / requestPath must not fail-open through sealed walls.
 #[test]
@@ -24,12 +25,9 @@ fn attack_and_request_path_fail_closed_through_walls() {
     if let Some(p) = sys.find_path_ex_surfaces(
         from,
         to,
-        objects.read(),
+        PathQuery::new(objects.read(), None, &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         false,
-        SURFACE_GROUND,
-        false,
-        None,
-        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+        Traversal::new(SURFACE_GROUND, false),
     ) {
         assert!(
             !crosses_wall(&sys, &p.coords()),
@@ -40,10 +38,8 @@ fn attack_and_request_path_fail_closed_through_walls() {
         from,
         to,
         50.0,
-        objects.read(),
+        PathQuery::new(objects.read(), None, &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         false,
-        None,
-        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     ) {
         assert!(
             !crosses_wall(&sys, &p.coords()),
@@ -349,11 +345,8 @@ fn adjust_destination_refuses_enemy_fixed_occupant() {
     let snapped = g
         .adjust_destination_ex(
             dest,
-            SURFACE_GROUND,
-            false,
+            DestinationRules { surfaces: SURFACE_GROUND, is_crusher: false, seeker_player: Some(0), crusher_level: 0 },
             64,
-            Some(0),
-            0,
             &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
         )
         .expect("neighbor");
@@ -366,11 +359,8 @@ fn adjust_destination_refuses_enemy_fixed_occupant() {
     let crushed = g
         .adjust_destination_ex(
             dest,
-            SURFACE_GROUND,
-            true,
+            DestinationRules { surfaces: SURFACE_GROUND, is_crusher: true, seeker_player: Some(0), crusher_level: 2 },
             64,
-            Some(0),
-            2,
             &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
         )
         .expect("crusher");
@@ -529,10 +519,7 @@ fn optimize_collapses_pinched_collinear_jog() {
         .collect();
     let opt = g.optimize_ground_path_ex(
         &raw,
-        SURFACE_GROUND,
-        false,
-        None,
-        0,
+        Traversal::new(SURFACE_GROUND, false),
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     assert!(

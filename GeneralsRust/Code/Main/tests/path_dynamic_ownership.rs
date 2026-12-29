@@ -1,4 +1,5 @@
 //! C++ PathfindCell::setGoalUnit retains a position occupant after goal removal.
+use generals_main::game_logic::pathfinding::{DestinationRules, Traversal, ZoneOrigin};
 use generals_main::game_logic::pathfinding::{
     GridPos, PathPositionFootprint, PathfindingGrid, PathfindingGround, PathfindingSystem,
 };
@@ -368,11 +369,13 @@ fn bridge_goal_changes_the_layer_occupant_without_a_refresh() {
     let destination = |grid: &PathfindingGrid| {
         grid.adjust_destination_on_layer(
             cell,
-            SURFACE_GROUND,
-            false,
+            DestinationRules {
+                surfaces: SURFACE_GROUND,
+                is_crusher: false,
+                seeker_player: Some(0),
+                crusher_level: 0,
+            },
             400,
-            Some(0),
-            0,
             layer,
             &ground,
         )
@@ -944,9 +947,12 @@ fn bridge_line_uses_the_deck_and_falls_back_to_ground_outside_it() {
     ];
     let route = |grid: &PathfindingGrid, layer| {
         grid.optimize_ground_path_ex_layered(
-            &points, &[layer; 3], SURFACE_GROUND, false, None, 0,
+            &points,
+            &[layer; 3],
+            Traversal::new(SURFACE_GROUND, false),
             &PathfindingGround::Flat(0.0),
-        ).coords()
+        )
+        .coords()
     };
     assert_eq!(route(&grid, layer), [points[0], points[2]]);
     assert_eq!(route(&grid, PathfindLayerEnum::Ground as u8), points);
@@ -1010,7 +1016,15 @@ fn possible_candidate_uses_bridge_cell_and_zone() {
     let candidate = |grid: &PathfindingGrid, zone, surfaces, layer| {
         let mut dest = Vec3::ZERO;
         let accepted = grid.check_for_possible(
-            false, zone, true, surfaces, cell, layer, &mut dest, false,
+            Traversal::new(surfaces, false),
+            ZoneOrigin {
+                from_zone: zone,
+                center: true,
+                starting_in_obstacle: false,
+            },
+            cell,
+            layer,
+            &mut dest,
             &PathfindingGround::Flat(0.0),
         );
         if !accepted {
@@ -1049,27 +1063,21 @@ fn possible_candidate_maps_uninitialized_zone_for_unrestricted_locomotors() {
     for surfaces in [SURFACE_AIR, SURFACE_GROUND | SURFACE_WATER | SURFACE_CLIFF] {
         let mut dest = Vec3::ZERO;
         assert!(grid.check_for_possible(
-            false,
-            1,
-            true,
-            surfaces,
+            Traversal::new(surfaces, false),
+            ZoneOrigin { from_zone: 1, center: true, starting_in_obstacle: false },
             candidate,
             PathfindLayerEnum::Ground,
             &mut dest,
-            false,
-            &ground
+            &ground,
         ));
         assert_eq!(grid.world_to_grid(dest), candidate);
         let mut system_dest = Vec3::ZERO;
         assert!(finder.check_for_possible(
-            false,
-            1,
-            true,
-            surfaces,
+            Traversal::new(surfaces, false),
+            ZoneOrigin { from_zone: 1, center: true, starting_in_obstacle: false },
             candidate,
             PathfindLayerEnum::Ground,
             &mut system_dest,
-            false,
             &ground,
         ));
         assert_eq!(system_dest, dest);
@@ -1084,27 +1092,29 @@ fn possible_candidate_maps_uninitialized_zone_for_unrestricted_locomotors() {
     }
     let mut dest = Vec3::ZERO;
     assert!(!grid.check_for_possible(
-        false,
-        1,
-        true,
-        SURFACE_GROUND,
+        Traversal::new(SURFACE_GROUND, false),
+        ZoneOrigin {
+            from_zone: 1,
+            center: true,
+            starting_in_obstacle: false
+        },
         candidate,
         PathfindLayerEnum::Ground,
         &mut dest,
-        false,
-        &ground
+        &ground,
     ));
     assert_eq!(dest, Vec3::ZERO);
     let mut system_dest = Vec3::ZERO;
     assert!(!finder.check_for_possible(
-        false,
-        1,
-        true,
-        SURFACE_GROUND,
+        Traversal::new(SURFACE_GROUND, false),
+        ZoneOrigin {
+            from_zone: 1,
+            center: true,
+            starting_in_obstacle: false
+        },
         candidate,
         PathfindLayerEnum::Ground,
         &mut system_dest,
-        false,
         &ground,
     ));
 }
@@ -1117,8 +1127,16 @@ fn possible_candidate_uses_receiving_terrain_and_preserves_rejected_destination(
     let mut dest = Vec3::ZERO;
     let check = |finder: &PathfindingSystem, surfaces, height, dest: &mut Vec3| {
         finder.check_for_possible(
-            false, 1, true, surfaces, GridPos::new(6, 2), PathfindLayerEnum::Ground,
-            dest, false, &PathfindingGround::Flat(height),
+            Traversal::new(surfaces, false),
+            ZoneOrigin {
+                from_zone: 1,
+                center: true,
+                starting_in_obstacle: false,
+            },
+            GridPos::new(6, 2),
+            PathfindLayerEnum::Ground,
+            dest,
+            &PathfindingGround::Flat(height),
         )
     };
     assert!(check(&owner, SURFACE_AIR, 17.0, &mut dest));
@@ -1146,27 +1164,29 @@ fn possible_candidate_maps_structure_separated_terrain_zones() {
     assert_ne!(source_zone, grid.path_zone(candidate));
     let mut dest = Vec3::ZERO;
     assert!(!grid.check_for_possible(
-        false,
-        source_zone,
-        true,
-        SURFACE_GROUND,
+        Traversal::new(SURFACE_GROUND, false),
+        ZoneOrigin {
+            from_zone: source_zone,
+            center: true,
+            starting_in_obstacle: false
+        },
         candidate,
         PathfindLayerEnum::Ground,
         &mut dest,
-        false,
-        &ground
+        &ground,
     ));
     assert_eq!(dest, Vec3::ZERO);
     assert!(grid.check_for_possible(
-        false,
-        source_zone,
-        true,
-        SURFACE_GROUND,
+        Traversal::new(SURFACE_GROUND, false),
+        ZoneOrigin {
+            from_zone: source_zone,
+            center: true,
+            starting_in_obstacle: true
+        },
         candidate,
         PathfindLayerEnum::Ground,
         &mut dest,
-        true,
-        &ground
+        &ground,
     ));
     assert_eq!(grid.world_to_grid(dest), candidate);
 }

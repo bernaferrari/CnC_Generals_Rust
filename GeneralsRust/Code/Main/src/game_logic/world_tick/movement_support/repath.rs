@@ -1,6 +1,7 @@
 //! Plan repairs against the pre-movement world. Only after the last search
 //! may a new route move another unit aside (AIUpdate.cpp:1731-1754).
 use super::*;
+use crate::game_logic::pathfinding::{PathQuery, Traversal};
 use crate::game_logic::pathfinding::{PathRoute, PathfindingGround, PathfindingSystem};
 use crate::game_logic::{HostObjectRead, PathfindingGrid};
 use crate::read_or_recover;
@@ -47,16 +48,15 @@ impl RouteSearch<'_> {
     fn escape(&mut self, first: Vec3, second: Vec3) -> Option<PathRoute> {
         let unit = self.unit;
         self.finder.find_safe_path_from(
-            unit.get_position(),
             first,
             second,
             unit.sensors.vision.vision_range.max(50.),
-            unit.ground_surfaces(),
-            unit.motion.collision.crusher_level > 0,
+            Traversal::new(
+                unit.ground_surfaces(),
+                unit.motion.collision.crusher_level > 0,
+            ),
             self.human,
-            &self.ground,
-            self.objects,
-            unit.id,
+            PathQuery::new(self.objects, unit.id, &self.ground),
         )
     }
 
@@ -65,12 +65,9 @@ impl RouteSearch<'_> {
         self.finder.find_path_ex_surfaces(
             unit.get_position(),
             goal,
-            self.objects,
+            PathQuery::new(self.objects, Some(unit.id), &self.ground),
             aircraft,
-            unit.ground_surfaces(),
-            unit.motion.collision.crusher_level > 0,
-            Some(unit.id),
-            &self.ground,
+            Traversal::new(unit.ground_surfaces(), unit.motion.collision.crusher_level > 0),
         )
     }
 
@@ -79,13 +76,10 @@ impl RouteSearch<'_> {
         Repair::Closest(self.finder.find_closest_path(
             unit.get_position(),
             goal,
-            unit.ground_surfaces(),
-            unit.motion.collision.crusher_level > 0,
+            Traversal::new(unit.ground_surfaces(), unit.motion.collision.crusher_level > 0),
             self.human,
             0.,
-            &self.ground,
-            self.objects,
-            unit.id,
+            PathQuery::new(self.objects, unit.id, &self.ground),
         ))
     }
 
@@ -144,11 +138,8 @@ impl RouteSearch<'_> {
                 && let Some(path) = self.finder.patch_path(
                     from,
                     &unit.movement.path,
-                    surfaces,
-                    unit.motion.collision.crusher_level > 0,
-                    self.objects,
-                    Some(unit.id),
-                    &self.ground,
+                    Traversal::new(surfaces, unit.motion.collision.crusher_level > 0),
+                    PathQuery::new(self.objects, Some(unit.id), &self.ground),
                 )
             {
                 return Repair::Patched(path);

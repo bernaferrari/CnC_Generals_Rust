@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{PathQuery, Traversal};
 
 /// hq-ykcav: crusher combiners merge fence↔clear so crushers cross fence-divided pockets.
 #[test]
@@ -86,12 +87,9 @@ fn find_path_crusher_crosses_fence_line() {
     let path = sys.find_path_ex_surfaces(
         Vec3::new(20.0, 0.0, 80.0),
         Vec3::new(140.0, 0.0, 80.0),
-        objects.read(),
+        PathQuery::new(objects.read(), Some(ObjectId(1)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         false,
-        SURFACE_GROUND,
-        true,
-        Some(ObjectId(1)),
-        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+        Traversal::new(SURFACE_GROUND, true),
     );
     assert!(
         path.is_some(),

@@ -1,5 +1,6 @@
 //! Weapon range, approach and follow-up decisions for the firing unit.
 use super::*;
+use crate::game_logic::pathfinding::AttackEnvelope;
 
 impl GameLogic {
     /// Host-owned terrain clipping for the C++ backup branch. Main's ground
@@ -137,14 +138,6 @@ impl GameLogic {
                     .map(|w| w.min_range)
             })
             .unwrap_or(min_range);
-        let airborne = obj.status.airborne_target
-            || obj.is_kind_of(KindOf::Aircraft)
-            || obj.identity.object_type == crate::game_logic::ObjectType::Aircraft;
-        let surfaces = if airborne {
-            generals_sim::pathfinding::SURFACE_AIR
-        } else {
-            generals_sim::pathfinding::SURFACE_GROUND
-        };
         let ground_owner = self.services.world_services.terrain();
         let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
@@ -157,14 +150,8 @@ impl GameLogic {
             attacker_id.0,
             self.objects.read(),
             dest,
-            target_pos,
+            AttackEnvelope { target_pos, source_radius: src_r, target_radius: tgt_r, attack_range: weapon_range, min_range },
             unit_radius,
-            surfaces,
-            obj.motion.collision.crusher_level > 0,
-            src_r,
-            tgt_r,
-            weapon_range,
-            min_range,
             &ground_source,
         )
     }
@@ -369,5 +356,4 @@ impl GameLogic {
             None => crate::game_logic::weapon_bootstrap::seed_continue_attack_range_for(name),
         }
     }
-
 }

@@ -618,11 +618,9 @@ impl PathfindingGrid {
         if previous == id {
             return;
         }
-        if previous != 0 {
-            let cells = self
-                .obstacle_cells_by_id
-                .get_mut(&previous)
-                .expect("indexed obstacle owner");
+        if previous != 0
+            && let Some(cells) = self.obstacle_cells_by_id.get_mut(&previous)
+        {
             cells.remove(&index);
             if cells.is_empty() {
                 self.obstacle_cells_by_id.remove(&previous);
@@ -653,12 +651,15 @@ impl PathfindingGrid {
         &mut self,
         pos: GridPos,
         is_fence: bool,
-        is_transparent: bool,
-        object_id: u32,
-        owner_player: Option<u32>,
-        team: Option<Team>,
-        as_rubble: bool,
+        obstacle: ObstacleStamp,
     ) -> bool {
+        let ObstacleStamp {
+            is_transparent,
+            object_id,
+            owner_player,
+            team,
+            as_rubble,
+        } = obstacle;
         if !self.is_valid_pos(pos)
             || !matches!(
                 self.cell_type(pos),
@@ -783,35 +784,7 @@ impl PathfindingGrid {
             return false;
         }
         let victim_obs = self.obstacle_owner(goal).map(|(id, _, _)| id).unwrap_or(0);
-        let mut x0 = start.x;
-        let mut y0 = start.y;
-        let x1 = goal.x;
-        let y1 = goal.y;
-        let dx = (x1 - x0).abs();
-        let sx = if x0 < x1 { 1 } else { -1 };
-        let dy = -(y1 - y0).abs();
-        let sy = if y0 < y1 { 1 } else { -1 };
-        let mut err = dx + dy;
-        loop {
-            let e2 = 2 * err;
-            if e2 >= dy {
-                if x0 == x1 {
-                    break;
-                }
-                err += dy;
-                x0 += sx;
-            }
-            if e2 <= dx {
-                if y0 == y1 {
-                    break;
-                }
-                err += dx;
-                y0 += sy;
-            }
-            let cell = GridPos::new(x0, y0);
-            if cell == goal {
-                break;
-            }
+        for cell in start.line_to(goal).skip(1).take_while(|cell| *cell != goal) {
             if !self.is_valid_pos(cell) {
                 continue;
             }
@@ -886,13 +859,10 @@ impl PathfindingGrid {
         orientation: f32,
         fence_width: f32,
         fence_x_offset: f32,
-        is_transparent: bool,
-        object_id: u32,
-        owner_player: Option<u32>,
-        team: Option<Team>,
-        as_rubble: bool,
+        obstacle: ObstacleStamp,
         insert: bool,
     ) -> Option<(GridPos, GridPos)> {
+        let ObstacleStamp { object_id, .. } = obstacle;
         if fence_width <= 0.0 {
             return None;
         }
@@ -903,9 +873,7 @@ impl PathfindingGrid {
             fence_x_offset,
             |grid, cell| {
                 if insert {
-                    grid.classify_obstacle_if_available(
-                        cell, true, is_transparent, object_id, owner_player, team, as_rubble,
-                    );
+                    grid.classify_obstacle_if_available(cell, true, obstacle);
                 } else {
                     grid.clear_cell_obstacle_owned(cell, object_id);
                 }
@@ -999,11 +967,7 @@ impl PathfindingGrid {
                 obj.get_orientation(),
                 fence_width,
                 obj.thing().template.geometry.fence_x_offset,
-                obj.is_kind_of(KindOf::CanSeeThrough),
-                obj.id.0,
-                obj.owner_player_id,
-                Some(obj.team),
-                as_rubble,
+                ObstacleStamp { is_transparent: obj.is_kind_of(KindOf::CanSeeThrough), object_id: obj.id.0, owner_player: obj.owner_player_id, team: Some(obj.team), as_rubble },
                 insert,
             );
         }
@@ -1031,7 +995,9 @@ impl PathfindingGrid {
         self.stamp_object_cells(obj, |grid, cell| {
             if insert {
                 let inserted = grid.classify_obstacle_if_available(
-                    cell, false, is_transparent, obj.id.0, obj.owner_player_id, Some(obj.team), as_rubble,
+                    cell,
+                    false,
+                    ObstacleStamp { is_transparent, object_id: obj.id.0, owner_player: obj.owner_player_id, team: Some(obj.team), as_rubble },
                 );
                 if inserted && is_blast_crater {
                     grid.permanent_blast_crater_cells.insert((cell.x, cell.y));

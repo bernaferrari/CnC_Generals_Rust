@@ -8,6 +8,7 @@
 //! - `path_follow`: group destination adjustment, path-following lead/distance queries, and ally nudging.
 
 use super::*;
+use generals_sim::pathfinding::SearchPathNode;
 
 mod closest_path;
 mod evasion;
@@ -52,64 +53,92 @@ impl PathfindingSystem {
         &self,
         cells: Vec<(i32, i32, u8)>,
         is_blocked: impl Fn((i32, i32, u8)) -> bool,
-        from: Vec3,
-        start_layer: u8,
-        center_in_cell: bool,
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
+        origin: RouteOrigin,
+        travel: Traversal,
         ground_source: &PathfindingGround<'_>,
     ) -> PathRoute {
+        // A single-cell fallback retains its center but cannot be optimized.
         let short = cells.len() == 1;
-        let mut points = Vec::with_capacity(cells.len() + 1);
-        let mut layers = Vec::with_capacity(cells.len() + 1);
-        let mut flags: Vec<bool> = Vec::with_capacity(cells.len() + 1);
-        let mut previous: Option<((i32, i32, u8), bool)> = None;
+        let steps = cells
+            .into_iter()
+            .skip(usize::from(!short))
+            .map(|(x, y, lid)| {
+                let layer = PathfindLayerEnum::from_u32(lid as u32);
+                SearchPathNode {
+                    coord: GridCoord::new(x, y),
+                    layer,
+                    blocked_by_ally: !short && is_blocked((x, y, lid)),
+                    is_cliff: self.grid.path_cell_on_layer(GridPos::new(x, y), layer).1
+                        == PathfindCellType::Cliff,
+                }
+            });
+        self.route_from_search(steps, origin, travel, short, ground_source)
+    }
+
+    /// C++ prependCells walks every accepted parent chain goal-to-start.
+    /// Collapse layer transitions and pin the non-cliff side of each boundary.
+    pub(super) fn route_from_search(
+        &self,
+        steps: impl DoubleEndedIterator<Item = SearchPathNode> + ExactSizeIterator,
+        origin: RouteOrigin,
+        travel: Traversal,
+        short: bool,
+        ground_source: &PathfindingGround<'_>,
+    ) -> PathRoute {
+        let RouteOrigin {
+            from,
+            layer,
+            center_in_cell,
+        } = origin;
+        let mut points = Vec::with_capacity(steps.len() + 1);
+        let mut layers = Vec::with_capacity(steps.len() + 1);
+        let mut flags = Vec::with_capacity(steps.len() + 1);
+        let mut previous: Option<SearchPathNode> = None;
         let mut blocked = false;
-        for &(x, y, lid) in cells[usize::from(!short)..].iter().rev() {
-            let layer = PathfindLayerEnum::from_u32(lid as u32);
-            let cliff = self.grid.path_cell_on_layer(GridPos::new(x, y), layer).1
-                == PathfindCellType::Cliff;
-            if let Some((prev, prev_cliff)) = previous {
-                if (x, y) == (prev.0, prev.1) {
+        for step in steps.rev() {
+            if let Some(prev) = previous {
+                if step.coord == prev.coord {
                     if let Some(last) = layers.last_mut() {
-                        *last = if layer == PathfindLayerEnum::Ground {
-                            prev.2
+                        *last = if step.layer == PathfindLayerEnum::Ground {
+                            prev.layer as u8
                         } else {
-                            lid
+                            step.layer as u8
                         };
                     }
                     continue;
                 }
-                if cliff && !prev_cliff
+                if step.is_cliff
+                    && !prev.is_cliff
                     && let Some(last) = flags.last_mut()
                 {
                     *last = false;
                 }
             }
             points.push(self.grid.adjust_coord_to_cell_on_layer(
-                GridPos::new(x, y), center_in_cell, layer, ground_source,
+                GridPos::new(step.coord.x, step.coord.y),
+                center_in_cell,
+                step.layer,
+                ground_source,
             ));
-            layers.push(lid);
-            flags.push(!short && !(!cliff && previous.is_some_and(|(_, c)| c)));
-            if !short {
-                blocked |= is_blocked((x, y, lid));
-            }
-            previous = Some(((x, y, lid), cliff));
+            layers.push(step.layer as u8);
+            flags.push(!short && (step.is_cliff || previous.is_none_or(|prev| !prev.is_cliff)));
+            blocked |= step.blocked_by_ally;
+            previous = Some(step);
+        }
+        if points
+            .last()
+            .is_none_or(|point| point.x != from.x || point.z != from.z)
+        {
+            points.push(from);
+            layers.push(layer);
+            flags.push(false);
         }
         points.reverse();
         layers.reverse();
         flags.reverse();
-        if points.first().is_none_or(|point| point.x != from.x || point.z != from.z) {
-            points.insert(0, from);
-            layers.insert(0, start_layer);
-            flags.insert(0, false);
-        }
-        let mut route = self.grid.optimize_path_with_flags(
-            &points, &layers, &flags, surfaces, is_crusher, seeker_player,
-            crusher_level, ground_source,
-        );
+        let mut route =
+            self.grid
+                .optimize_path_with_flags(&points, &layers, &flags, travel, ground_source);
         route.blocked_by_ally = blocked;
         route
     }
@@ -166,13 +195,10 @@ mod closest_path_ignored_footprint_tests {
             .find_closest_path(
                 start,
                 goal,
-                SURFACE_GROUND,
-                false,
+                Traversal::new(SURFACE_GROUND, false),
                 true,
                 0.2,
-                &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-                objects.read(),
-                ObjectId(1),
+                PathQuery::new(objects.read(), ObjectId(1), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
             )
             .expect("ordinary closest path can stop beside the target");
         assert_ne!(
@@ -186,13 +212,10 @@ mod closest_path_ignored_footprint_tests {
             .find_closest_path(
                 start,
                 goal,
-                SURFACE_GROUND,
-                false,
+                Traversal::new(SURFACE_GROUND, false),
                 true,
                 0.2,
-                &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-                objects.read(),
-                ObjectId(1),
+                PathQuery::new(objects.read(), ObjectId(1), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
             )
             .expect("ignoreObstacle must admit the victim's target cell");
         // C++ buildActualPath -> prependCells ends on the goal cell adjusted

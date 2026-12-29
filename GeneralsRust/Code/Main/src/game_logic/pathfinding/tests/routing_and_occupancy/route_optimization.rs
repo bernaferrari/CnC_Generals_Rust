@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{PathQuery, Traversal};
 
 #[test]
 fn raw_cursor_validation_and_append_resume_follow_optimized_links() {
@@ -96,12 +97,9 @@ fn ground_route_rechecks_live_occupant_relationship_in_the_same_frame() {
         finder.find_path_ex_surfaces(
             start,
             goal,
-            world.host_objects(),
+            PathQuery::new(world.host_objects(), Some(mover), &ground),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(mover),
-            &ground,
+            Traversal::new(SURFACE_GROUND, false),
         )
     };
     let reaches_goal = |route: Option<PathRoute>| {
@@ -159,12 +157,9 @@ fn fixed_ally_without_ai_update_rejects_the_footprint() {
         finder.find_path_ex_surfaces(
             start,
             goal,
-            objects.read(),
+            PathQuery::new(objects.read(), Some(ObjectId(1)), &ground),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(ObjectId(1)),
-            &ground,
+            Traversal::new(SURFACE_GROUND, false),
         )
     };
 
@@ -179,10 +174,15 @@ fn fixed_ally_without_ai_update_rejects_the_footprint() {
 #[test]
 fn optimizer_line_stops_successfully_at_map_edge_but_checks_intermediate_cells() {
     let mut grid = open_grid(2, 2);
-    let line_clear = |grid: &PathfindingGrid| grid.line_passable_on_layer(
-        GridPos::new(0, 0), GridPos::new(1, 1), SURFACE_GROUND, false,
-        false, None, 0, false, PathfindLayerEnum::Ground,
-    );
+    let line_clear = |grid: &PathfindingGrid| {
+        grid.line_passable_on_layer(
+            GridPos::new(0, 0),
+            GridPos::new(1, 1),
+            Traversal::new(SURFACE_GROUND, false),
+            false,
+            PathfindLayerEnum::Ground,
+        )
+    };
     // iterateCellsAlongLine visits (1, 2) after the end cell; C++ treats the
     // resulting null getCell as successful termination (AIPathfind.cpp:9169).
     assert!(line_clear(&grid));
@@ -229,10 +229,7 @@ fn optimize_caps_bridge_layer_steps() {
     ) == PathfindLayerEnum::Ground));
     let opt = g.optimize_ground_path_ex(
         &raw,
-        SURFACE_GROUND,
-        false,
-        None,
-        0,
+        Traversal::new(SURFACE_GROUND, false),
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     assert!(
@@ -291,10 +288,7 @@ fn optimize_respects_occupancy_and_unpinched_cliff() {
     let raw = vec![start, mid, end];
     let opt = g.optimize_ground_path_ex(
         &raw,
-        SURFACE_GROUND,
-        false,
-        Some(0),
-        0,
+        Traversal::new(SURFACE_GROUND, false),
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     assert!(
@@ -318,10 +312,7 @@ fn optimize_respects_occupancy_and_unpinched_cliff() {
     );
     let collapsed = cliff.optimize_ground_path_ex(
         &[a, b, c],
-        SURFACE_GROUND,
-        false,
-        None,
-        0,
+        Traversal::new(SURFACE_GROUND, false),
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     assert!(
@@ -517,12 +508,9 @@ fn internal_astar_routes_infantry_and_vehicle_through_single_cell_opening() {
         let path = sys.find_path_ex_surfaces(
             start,
             goal,
-            objects.read(),
+            PathQuery::new(objects.read(), Some(ObjectId(id)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(ObjectId(id)),
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+            Traversal::new(SURFACE_GROUND, false),
         );
         let end_cell = path
             .as_ref()

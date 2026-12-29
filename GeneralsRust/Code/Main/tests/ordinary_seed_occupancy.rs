@@ -1,8 +1,9 @@
-use generals_sim::pathfinding::SURFACE_GROUND;
+use generals_main::game_logic::pathfinding::{PathQuery, Traversal};
 use generals_main::game_logic::pathfinding::{PathfindingGround, PathfindingSystem};
 use generals_main::game_logic::{
     GameLogic, HostGeometryType, KindOf, ObjectId, Player, Team, ThingTemplate,
 };
+use generals_sim::pathfinding::SURFACE_GROUND;
 use glam::Vec3;
 
 fn fixture(
@@ -75,12 +76,9 @@ fn ordinary_seed_uses_receiving_world_moving_and_crushable_occupants() {
             .find_path_ex_surfaces(
                 Vec3::new(25.0, 0.0, 55.0),
                 Vec3::new(145.0, 0.0, 55.0),
-                state.0.host_objects(),
+                PathQuery::new(state.0.host_objects(), Some(state.2), &PathfindingGround::Flat(0.0)),
                 false,
-                SURFACE_GROUND,
-                false,
-                Some(state.2),
-                &PathfindingGround::Flat(0.0),
+                Traversal::new(SURFACE_GROUND, false),
             )
             .expect("ordinary path")
             .coords()

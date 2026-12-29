@@ -1,6 +1,7 @@
-use generals_sim::pathfinding::SURFACE_GROUND;
 use generals_main::game_logic::pathfinding::{GridPos, PathfindingGround, PathfindingSystem};
+use generals_main::game_logic::pathfinding::{PathQuery, Traversal};
 use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate};
+use generals_sim::pathfinding::SURFACE_GROUND;
 use glam::Vec3;
 
 fn world_and_finder() -> (GameLogic, PathfindingSystem, ObjectId, ObjectId) {
@@ -41,12 +42,9 @@ fn crosses_wall(world: &GameLogic, finder: &mut PathfindingSystem, mover: Object
         .find_path_ex_surfaces(
             Vec3::new(10.0, 0.0, 10.0),
             Vec3::new(100.0, 0.0, 10.0),
-            world.host_objects(),
+            PathQuery::new(world.host_objects(), Some(mover), &PathfindingGround::Flat(0.0)),
             false,
-            SURFACE_GROUND,
-            false,
-            Some(mover),
-            &PathfindingGround::Flat(0.0),
+            Traversal::new(SURFACE_GROUND, false),
         )
         .is_some_and(|path| path.last().is_some_and(|p| p.x > 70.0))
 }

@@ -12,9 +12,12 @@ fn remaining(a: Cell, b: Cell) -> u32 {
     let dy = (a.pos.y - b.pos.y).unsigned_abs();
     10 * dx.max(dy) + 5 * dx.min(dy)
 }
+// The admission serial resolves equal estimates in insertion order.
+type Frontier = BinaryHeap<std::cmp::Reverse<(u32, u64, i32, i32, u8)>>;
+
 fn admit(
     records: &mut HashMap<Cell, Record>,
-    open: &mut BinaryHeap<std::cmp::Reverse<(u32, u64, i32, i32, u8)>>,
+    open: &mut Frontier,
     serial: &mut u64,
     cell: Cell,
     parent: Option<Cell>,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::PathQuery;
 
 #[test]
 fn ignored_obstacle_follows_ownership_and_ground_classification() {
@@ -187,10 +188,16 @@ fn attack_path_checks_the_live_attackers_full_destination_footprint() {
     // obstacle (AIPathfind.cpp:10567-10595).
     system.grid.set_cell_obstacle_owned(GridPos::new(3, 6), false, false, 99, None, None);
     let ground = PathfindingGround::Flat(0.0);
-    let path = system.find_attack_firing_position(
-        start, Vec3::new(150.0, 0.0, 50.0), 130.0, objects.read(),
-        false, Some(ObjectId(1)), &ground,
-    ).expect("a firing position exists around the obstacle").coords();
+    let path = system
+        .find_attack_firing_position(
+            start,
+            Vec3::new(150.0, 0.0, 50.0),
+            130.0,
+            PathQuery::new(objects.read(), Some(ObjectId(1)), &ground),
+            false,
+        )
+        .expect("a firing position exists around the obstacle")
+        .coords();
     let end = *path.last().unwrap();
     let (radius, center) = PathfindingGrid::radius_and_center(15.0, system.grid.grid_size());
     assert!(system.grid.check_destination_for_object(
@@ -248,10 +255,8 @@ fn find_attack_path_circles_ridge_to_clear_shot() {
             Vec3::new(20.0, 0.0, 50.0),
             Vec3::new(150.0, 0.0, 50.0),
             90.0,
-            objects.read(),
+            PathQuery::new(objects.read(), Some(ObjectId(1)), &ground_source),
             false,
-            Some(ObjectId(1)),
-            &ground_source,
         )
         .expect("must find a terrain-clear firing cell").coords();
     let goal = *path.last().unwrap();
@@ -397,10 +402,8 @@ fn attack_vehicle_strip_back_retreats_off_busy_ally() {
         Vec3::new(20.0, 0.0, 50.0),
         Vec3::new(150.0, 0.0, 50.0),
         80.0,
-        objects.read(),
+        PathQuery::new(objects.read(), Some(ObjectId(1)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         false,
-        Some(ObjectId(1)),
-        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     if let Some(p) = path {
         let ally_cell = sys.grid.world_to_grid(Vec3::new(70.0, 0.0, 50.0));
@@ -461,10 +464,8 @@ fn find_attack_path_binds_leftover_seeker() {
         Vec3::new(20.0, 0.0, 50.0),
         Vec3::new(150.0, 0.0, 50.0),
         80.0,
-        objects.read().with_players(&players),
+        PathQuery::new(objects.read().with_players(&players), Some(ObjectId(2)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
         false,
-        Some(ObjectId(2)),
-        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     assert_eq!(
         sys.seeker_id,
@@ -521,10 +522,8 @@ fn find_attack_path_range_tests_adjust_coord_to_cell() {
             Vec3::new(20.0, 0.0, 50.0),
             Vec3::new(150.0, 0.0, 50.0),
             80.0,
-            objects.read(),
+            PathQuery::new(objects.read(), Some(ObjectId(1)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
             false,
-            Some(ObjectId(1)),
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
         )
         .expect("infantry attack path").coords();
     let goal = *path.last().unwrap();
@@ -600,10 +599,8 @@ fn attack_path_backs_out_of_minimum_range_instead_of_turning_back() {
         target,
         Some(ObjectId(2)),
         175.0,
-        objects.read(),
+        PathQuery::new(objects.read(), Some(ObjectId(1)), &PathfindingGround::Flat(0.0)),
         false,
-        Some(ObjectId(1)),
-        &PathfindingGround::Flat(0.0),
     ).expect("valid space to back up");
     let end = *path.last().unwrap();
     assert!(end.distance(target) >= 70.0 + radius, "bad approach {end:?}");
@@ -637,7 +634,12 @@ fn attack_firing_position_charges_budget_and_repeats_identically() {
     let ground = PathfindingGround::Flat(0.0);
 
     let first = system.find_attack_firing_position_for_target(
-        start, target, Some(ObjectId(2)), 175.0, objects.read(), false, Some(ObjectId(1)), &ground,
+        start,
+        target,
+        Some(ObjectId(2)),
+        175.0,
+        PathQuery::new(objects.read(), Some(ObjectId(1)), &ground),
+        false,
     );
     let allocated_after_first = system.cumulative_cells_allocated();
     assert!(
@@ -645,7 +647,12 @@ fn attack_firing_position_charges_budget_and_repeats_identically() {
         "C++ cleanOpenAndClosedLists must charge the attack search cells"
     );
     let second = system.find_attack_firing_position_for_target(
-        start, target, Some(ObjectId(2)), 175.0, objects.read(), false, Some(ObjectId(1)), &ground,
+        start,
+        target,
+        Some(ObjectId(2)),
+        175.0,
+        PathQuery::new(objects.read(), Some(ObjectId(1)), &ground),
+        false,
     );
     assert!(
         system.cumulative_cells_allocated() > allocated_after_first,

@@ -504,10 +504,8 @@ impl PathfindingGrid {
         self.occ_goal_aircraft
             .iter()
             .enumerate()
-            .filter_map(|(index, &owner)| {
-                (owner != 0 && owner != seeker)
-                    .then(|| GridPos::new(index as i32 % self.width, index as i32 / self.width))
-            })
+            .filter(|&(_, &owner)| owner != 0 && owner != seeker)
+            .map(|(index, _)| GridPos::new(index as i32 % self.width, index as i32 / self.width))
             .collect()
     }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{PathQuery, Traversal};
 
 #[test]
 fn sync_crate_astar_updates_ground_in_place_and_resets_after_direct_bridge_clear() {
@@ -81,10 +82,21 @@ fn sync_crate_astar_updates_ground_in_place_and_resets_after_direct_bridge_clear
         Some(PathfindLayerEnum::Top)
     );
 
+    // Moving only the far-left corner preserves the former cache fingerprint,
+    // but the midpoint of the far entrance still has to move on this revision.
+    let old_jump = sys.crate_astar.as_ref().unwrap().bridge_jumps[0];
+    sys.grid.bridge_layers[0].to_left.x += 40.;
+    sys.grid.terrain_gen = sys.grid.terrain_gen.wrapping_add(1);
+    sys.sync_crate_astar();
+    let new_jump = sys.crate_astar.as_ref().unwrap().bridge_jumps[0];
+    assert_eq!(new_jump.0, old_jump.0);
+    assert_eq!(new_jump.1.x, old_jump.1.x + 2);
+
     sys.grid.bridge_layers.clear();
     sys.grid.ground_connect[connect_idx] = 0;
     sys.grid.terrain_gen = sys.grid.terrain_gen.wrapping_add(1);
     sys.sync_crate_astar();
+    assert!(sys.crate_astar.as_ref().unwrap().bridge_jumps.is_empty());
     let finder = &sys.crate_astar.as_ref().expect("synced").finder;
     assert_eq!(
         finder.get_cell_connect_layer(GridCoord::new(3, 3)),
@@ -128,12 +140,9 @@ fn hazard_field_bends_a_route_without_blocking_the_goal_or_bridge() {
         sys.find_path_ex_surfaces(
             start,
             end,
-            objects.read(),
+            PathQuery::new(objects.read(), None, &PathfindingGround::Flat(0.)),
             false,
-            SURFACE_GROUND,
-            false,
-            None,
-            &PathfindingGround::Flat(0.),
+            Traversal::new(SURFACE_GROUND, false),
         )
         .unwrap()
     };
@@ -152,12 +161,9 @@ fn clear_ground_line_bypass_returns_route_and_charges_two_cells() {
         .find_path_ex_surfaces(
             Vec3::new(15.0, 0.0, 15.0),
             Vec3::new(125.0, 0.0, 65.0),
-            objects.read(),
+            PathQuery::new(objects.read(), None, &PathfindingGround::Flat(0.0)),
             false,
-            SURFACE_GROUND,
-            false,
-            None,
-            &PathfindingGround::Flat(0.0),
+            Traversal::new(SURFACE_GROUND, false),
         )
         .expect("open ground route");
     assert!(route.len() >= 2);
@@ -206,12 +212,9 @@ fn unlayered_occupied_goal_rejects_early_without_charging_astar() {
     let route = sys.find_path_ex_surfaces(
         Vec3::new(15.0, 0.0, 15.0),
         goal_pos,
-        objects.read(),
+        PathQuery::new(objects.read(), Some(ObjectId(1)), &PathfindingGround::Flat(0.0)),
         false,
-        SURFACE_GROUND,
-        false,
-        Some(ObjectId(1)),
-        &PathfindingGround::Flat(0.0),
+        Traversal::new(SURFACE_GROUND, false),
     );
     assert!(route.is_none());
     assert_eq!(sys.cumulative_cells_allocated(), 0);

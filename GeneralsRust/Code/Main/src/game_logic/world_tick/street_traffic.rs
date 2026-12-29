@@ -1,9 +1,10 @@
 //! Road manners that do not depend on others: braking before bad ground,
 //! rejoining the route after a swerve, and leaving a parking place cleanly.
-use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 use super::contact_geometry::Hull;
 use super::contact_policy::GroundRole;
+use crate::game_logic::pathfinding::LineProbe;
+use generals_game_domain::math::PortableMath as _;
 
 pub(super) fn steering_role(o: &Object) -> Option<GroundRole> {
     if o.motion.locomotor.moving_backwards {
@@ -172,7 +173,10 @@ impl GameLogic {
     /// A grid detour around a pinched start can point behind the vehicle.
     /// Only remove it if both the live occupancy and the swept chassis fit.
     pub(in crate::game_logic) fn plan_departure(
-        &self, id: ObjectId, route: &mut crate::game_logic::pathfinding::PathRoute, surfaces: u32,
+        &self,
+        id: ObjectId,
+        route: &mut crate::game_logic::pathfinding::PathRoute,
+        surfaces: u32,
     ) {
         use crate::game_logic::pathfinding::LineReceiver;
         use generals_sim::pathfinding::PathfindLayerEnum;
@@ -188,10 +192,18 @@ impl GameLogic {
                 return false;
             };
             grid.line_passable_for_receiver_on_layer(
-                grid.world_to_grid(from), grid.world_to_grid(to), surfaces, crush,
-                mover.motion.blocking.ignored_obstacle_id.map(|i| i.0), Some(LineReceiver { mover, objects }),
+                grid.world_to_grid(from),
+                grid.world_to_grid(to),
+                LineProbe {
+                    surfaces,
+                    is_crusher: crush,
+                    ignore_obstacle: mover.motion.blocking.ignored_obstacle_id.map(|i| i.0),
+                    receiver: Some(LineReceiver { mover, objects }),
+                },
                 PathfindLayerEnum::Ground,
-            ) && grid.steering_contact(from, to, forward, radii, crush).is_none()
+            ) && grid
+                .steering_contact(from, to, forward, radii, crush)
+                .is_none()
         };
         route.straighten_departure(grid.grid_size(), clear);
         let rate = mover.effective_turn_rate();

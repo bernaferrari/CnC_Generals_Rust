@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::DestinationRules;
 
 /// hq-zjbin: parked/taxiing aircraft do not stamp UNIT_PRESENT.
 #[test]
@@ -112,11 +113,13 @@ fn human_units_stay_in_logical_extent() {
 
     let inside = sys.grid.adjust_destination_on_layer(
         GridPos::new(5, 5),
-        SURFACE_GROUND,
-        false,
+        DestinationRules {
+            surfaces: SURFACE_GROUND,
+            is_crusher: false,
+            seeker_player: Some(0),
+            crusher_level: 0,
+        },
         8,
-        Some(0),
-        0,
         PathfindLayerEnum::Ground,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
@@ -124,11 +127,13 @@ fn human_units_stay_in_logical_extent() {
 
     let outside = sys.grid.adjust_destination_on_layer(
         GridPos::new(15, 5),
-        SURFACE_GROUND,
-        false,
+        DestinationRules {
+            surfaces: SURFACE_GROUND,
+            is_crusher: false,
+            seeker_player: Some(0),
+            crusher_level: 0,
+        },
         4,
-        Some(0),
-        0,
         PathfindLayerEnum::Ground,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
@@ -142,11 +147,13 @@ fn human_units_stay_in_logical_extent() {
     sys.grid.set_query_is_human(false);
     let ai = sys.grid.adjust_destination_on_layer(
         GridPos::new(15, 5),
-        SURFACE_GROUND,
-        false,
+        DestinationRules {
+            surfaces: SURFACE_GROUND,
+            is_crusher: false,
+            seeker_player: Some(1),
+            crusher_level: 0,
+        },
         4,
-        Some(1),
-        0,
         PathfindLayerEnum::Ground,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );

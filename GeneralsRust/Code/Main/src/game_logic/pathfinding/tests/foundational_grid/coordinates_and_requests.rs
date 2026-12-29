@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::pathfinding::{PathQuery, Traversal};
 
 #[test]
 fn world_to_grid_truncates_toward_zero_like_real_to_int() {
@@ -87,12 +88,9 @@ fn hover_aircraft_detour_around_tall_building() {
         .find_path_ex_surfaces(
             from,
             to,
-            objects.read(),
+            PathQuery::new(objects.read(), Some(ObjectId(2)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
             true,
-            SURFACE_AIR,
-            false,
-            Some(ObjectId(2)),
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+            Traversal::new(SURFACE_AIR, false),
         )
         .expect("hover aircraft path").coords();
     assert!(
@@ -115,12 +113,9 @@ fn hover_aircraft_detour_around_tall_building() {
         .find_path_ex_surfaces(
             from,
             to,
-            objects.read(),
+            PathQuery::new(objects.read(), Some(ObjectId(3)), &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)),
             true,
-            SURFACE_AIR,
-            false,
-            Some(ObjectId(3)),
-            &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+            Traversal::new(SURFACE_AIR, false),
         )
         .expect("combat-drop path").coords();
     assert_eq!(
