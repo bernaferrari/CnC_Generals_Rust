@@ -86,11 +86,12 @@ pub(crate) struct NativeTickContinuation {
     lifecycle: CommandLifecycle,
 }
 impl NativeTickContinuation {
-    pub(crate) fn take_action(&mut self) -> NativeCommandAction {
-        self.phase
-            .action
-            .take()
-            .expect("command action is consumed exactly once")
+    pub(crate) fn take_action(&mut self) -> generals_sim::GameLogicResult<NativeCommandAction> {
+        self.phase.action.take().ok_or_else(|| {
+            generals_sim::GameLogicError::Configuration(
+                "source command action already consumed".into(),
+            )
+        })
     }
 }
 
@@ -418,29 +419,27 @@ impl GameLogic {
         if let Some(error) = self.object_retirement_error() {
             return SimulationStepOutcome::Failed(error);
         }
-        assert!(
-            !self.work.host_logic_step_active,
-            "nested update on the same GameLogic"
-        );
-        // Explicit owned services for this step. with_world_services remains only
-        // so nested GameLogic-crate free functions that still call
-        // active_services() see this world (transitional; delete when those
-        // take &WorldServices).
-        self.with_own_services_mut(|this| {
-            // Presentation spawn/destruction events are logic-frame scoped.
-            // Keep active particle systems themselves, but never replay old
-            // spawn events forever on later presentation frames.
-            this.weapons.combat_particles.clear_frame_events();
-            // A resumed command continues the current step without re-entering here.
+        self.run_owned_logic_phase(|logic| {
+            // Clear frame-local events only on fresh entry, never on a resume
+            // or a rejected nested update.
+            logic.weapons.combat_particles.clear_frame_events();
             #[cfg(feature = "game_client")]
-            this.work.frame_scratch.surface_impacts.clear();
-            // The driving world already owns its live Object values.
-            // A comparison session never supplies begin-step state.
-            this.with_host_logic_step(|logic| {
-                logic.update_simulation_in_step(dt, ui, command_phase)
-            })
-            .expect("a fixed step enters its owner phase once")
+            logic.work.frame_scratch.surface_impacts.clear();
+            logic.update_simulation_in_step(dt, ui, command_phase)
         })
+    }
+
+    /// Initial entry and command resumption must acquire the same world guard.
+    fn run_owned_logic_phase(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> SimulationStepOutcome,
+    ) -> SimulationStepOutcome {
+        self.with_own_services_mut(|world| world.with_host_logic_step(run))
+            .unwrap_or_else(|| {
+                SimulationStepOutcome::Failed(generals_sim::GameLogicError::Configuration(
+                    "nested update on the same GameLogic".into(),
+                ))
+            })
     }
 
     /// Enter this instance's synchronous logic step. A second world has its

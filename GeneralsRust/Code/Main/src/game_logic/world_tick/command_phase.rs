@@ -78,59 +78,49 @@ impl GameLogic {
                     self.execute_command_with_effects(command, ui.reborrow());
                 }
                 AdmittedCommand::Message(message) => {
-                    let (action, kind) = match message.get_type() {
+                    let player = message.get_player_index();
+                    let player_id = player as u32;
+                    let boundary = match message.get_type() {
                         GameMessageType::ClearGameData => {
-                            (NativeCommandAction::ClearGameData, CommandActionKind::Clear)
+                            Some((NativeCommandAction::ClearGameData, CommandActionKind::Clear))
                         }
-                        GameMessageType::NewGame => (
+                        GameMessageType::NewGame => Some((
                             NativeCommandAction::PrepareNewGame(message),
                             CommandActionKind::NewGame,
-                        ),
+                        )),
+                        GameMessageType::CreateTeamSlot(slot) => {
+                            self.process_player_create_team(
+                                player_id,
+                                *slot,
+                                &crate::command_system::object_ids_from_message(&message),
+                            );
+                            None
+                        }
+                        GameMessageType::SelectTeamSlot(slot) => {
+                            self.process_player_select_team(player_id, *slot);
+                            None
+                        }
+                        GameMessageType::AddTeamSlot(slot) => {
+                            self.process_player_add_team(player_id, *slot);
+                            None
+                        }
                         _ => {
-                            match message.get_type() {
-                                GameMessageType::CreateTeamSlot(slot) => {
-                                    self.process_player_create_team(
-                                        message.get_player_index() as u32,
-                                        *slot,
-                                        &crate::command_system::object_ids_from_message(&message),
-                                    );
-                                    self.timing.replay_pending
-                                        .queue_selection_remirror(message.get_player_index());
-                                    continue;
-                                }
-                                GameMessageType::SelectTeamSlot(slot) => {
-                                    self.process_player_select_team(
-                                        message.get_player_index() as u32,
-                                        *slot,
-                                    );
-                                    self.timing.replay_pending
-                                        .queue_selection_remirror(message.get_player_index());
-                                    continue;
-                                }
-                                GameMessageType::AddTeamSlot(slot) => {
-                                    self.process_player_add_team(
-                                        message.get_player_index() as u32,
-                                        *slot,
-                                    );
-                                    self.timing.replay_pending
-                                        .queue_selection_remirror(message.get_player_index());
-                                    continue;
-                                }
-                                _ => {}
-                            }
                             for command in self.dispatch_admitted_message_owned(&message) {
                                 self.execute_command_with_effects(command, ui.reborrow());
                             }
                             continue;
                         }
                     };
-                    return Err(CommandPhaseYield {
-                        action: Some(action),
-                        kind,
-                        remaining: batch,
-                        roster,
-                        frame,
-                    });
+                    if let Some((action, kind)) = boundary {
+                        return Err(CommandPhaseYield {
+                            action: Some(action),
+                            kind,
+                            remaining: batch,
+                            roster,
+                            frame,
+                        });
+                    }
+                    self.timing.replay_pending.queue_selection_remirror(player);
                 }
             }
         }
@@ -189,17 +179,18 @@ impl GameLogic {
         if let Some(error) = self.team_creation_error() {
             return NativeTickProgress::Failed(error);
         }
-        assert!(
-            std::sync::Weak::ptr_eq(
-                &pending.receiving_services,
-                &std::sync::Arc::downgrade(&self.services.world_services)
-            ),
-            "source cursor resumed on a different receiving world"
-        );
-        assert!(
-            pending.phase.action.is_none(),
-            "consume source action before resuming"
-        );
+        let reject = |reason: &str| {
+            NativeTickProgress::Failed(generals_sim::GameLogicError::Configuration(reason.into()))
+        };
+        if !std::sync::Weak::ptr_eq(
+            &pending.receiving_services,
+            &std::sync::Arc::downgrade(&self.services.world_services),
+        ) {
+            return reject("source cursor resumed on a different receiving world");
+        }
+        if pending.phase.action.is_some() {
+            return reject("consume source action before resuming");
+        }
         match (pending.phase.kind, completion) {
             (CommandActionKind::Clear, NativeCommandCompletion::Cleared { reset_performed }) => {
                 if reset_performed {
@@ -212,7 +203,7 @@ impl GameLogic {
                     pending.lifecycle.record_prepared_start();
                 }
             }
-            _ => panic!("source command completion does not match its continuation"),
+            _ => return reject("source command completion does not match its continuation"),
         }
         let CommandPhaseYield {
             remaining,
@@ -222,8 +213,7 @@ impl GameLogic {
         } = pending.phase;
         let random = self.timing.logic_random.clone();
         let outcome = game_engine::common::random_value::with_session_random(&random, || {
-            self.with_own_services_mut(|this| {
-                this.with_host_logic_step(|world| {
+            self.run_owned_logic_phase(|world| {
                     match world.dispatch_native_command_batch(remaining, &mut ui, frame, roster) {
                         Err(phase) => SimulationStepOutcome::CommandBoundary(phase),
                         Ok(roster) => frame.run_after_commands(
@@ -235,25 +225,22 @@ impl GameLogic {
                             roster,
                         ),
                     }
-                })
-                .expect("source continuation enters its receiving phase once")
             })
         });
         if let Some(error) = self.team_creation_error() {
             return NativeTickProgress::Failed(error);
         }
-        let outcome = match outcome {
+        match outcome {
             SimulationStepOutcome::Failed(error) => return NativeTickProgress::Failed(error),
-            outcome => outcome,
-        };
-        if let SimulationStepOutcome::CommandBoundary(phase) = outcome {
-            pending.phase = phase;
-            return NativeTickProgress::CommandBoundary(pending);
+            SimulationStepOutcome::CommandBoundary(phase) => {
+                pending.phase = phase;
+                return NativeTickProgress::CommandBoundary(pending);
+            }
+            SimulationStepOutcome::Frozen => {
+                return reject("post-command tail cannot freeze again");
+            }
+            SimulationStepOutcome::Advanced => {}
         }
-        assert!(
-            matches!(outcome, SimulationStepOutcome::Advanced),
-            "post-command tail cannot freeze again"
-        );
         let diagnostics =
             match pending
                 .step

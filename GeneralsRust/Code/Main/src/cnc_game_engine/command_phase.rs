@@ -602,7 +602,10 @@ impl CnCGameEngine {
                     return Ok((snapshot, interrupted));
                 }
                 NativeTickProgress::CommandBoundary(mut cursor) => {
-                    let completion = match cursor.take_action() {
+                    let completion = match cursor
+                        .take_action()
+                        .map_err(|error| error.to_string())?
+                    {
                         NativeCommandAction::ClearGameData => {
                             last_clear_score = !matches!(
                                 self.game_logic.game_mode(),

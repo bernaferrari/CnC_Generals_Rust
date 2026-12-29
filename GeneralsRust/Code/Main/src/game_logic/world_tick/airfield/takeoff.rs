@@ -30,12 +30,15 @@ impl GameLogic {
         if !self.needs_runway_departure(id) {
             return false;
         }
-        let jet = self.objects.get_mut(&id).expect("checked jet");
-        jet.aircraft.jet_ai.pending_resume = order;
-        jet.aircraft.jet_ai.pending_enter_airfield = None;
-        jet.aircraft.jet_ai.has_pending_command = true;
-        jet.aircraft.jet_ai.allow_interrupt_for_reload = false;
-        jet.aircraft.jet_ai.return_to_base_frame = 0;
+        let Some(jet) = self.objects.get_mut(&id) else {
+            return false;
+        };
+        let flight = &mut jet.aircraft.jet_ai;
+        flight.pending_resume = order;
+        flight.pending_enter_airfield = None;
+        flight.has_pending_command = true;
+        flight.allow_interrupt_for_reload = false;
+        flight.return_to_base_frame = 0;
         true
     }
 

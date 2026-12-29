@@ -708,3 +708,41 @@ fn empty_scheduler_clock_boundary_admits_maximum_then_wraps_logic_once() {
     assert_eq!(snapshot.frame, 0);
     assert_eq!(logic.timing.frame, 0);
 }
+
+#[test]
+fn nested_update_is_rejected_before_frame_work_and_releases_the_outer_guard() {
+    let mut logic = GameLogic::new();
+    let result = logic.with_host_logic_step(|world| {
+        let result = world.update_simulation(LOGIC_FRAME_TIMESTEP);
+        assert!(world.work.host_logic_step_active);
+        assert_eq!(world.timing.frame, 0);
+        result
+    });
+    assert!(matches!(
+        result,
+        Some(SimulationStepOutcome::Failed(generals_sim::GameLogicError::Configuration(reason)))
+            if reason.contains("nested update")
+    ));
+    assert!(!logic.work.host_logic_step_active);
+}
+
+#[test]
+fn a_lent_interpreter_rejects_freeze_queries_without_touching_the_other_world() {
+    use generals_sim::frame::FrameWorld;
+    let mut logic = GameLogic::new();
+    let mut other = GameLogic::new();
+    other.set_script_time_frozen_for_test(true);
+    logic
+        .with_script_execution(|_, world| {
+            let mut frame = LiveFrame {
+                logic: world,
+                travel: Default::default(),
+                effects: Default::default(),
+            };
+            assert!(frame.time_is_frozen().is_err());
+            assert!(frame.continue_from_debug_freeze().is_err());
+            assert!(other.simulation_frozen_with_interpreter(None).unwrap());
+        })
+        .unwrap();
+    assert!(!logic.simulation_frozen_with_interpreter(None).unwrap());
+}

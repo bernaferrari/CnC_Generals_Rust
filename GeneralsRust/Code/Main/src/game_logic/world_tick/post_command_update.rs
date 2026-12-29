@@ -31,20 +31,16 @@ impl FrameWorld for LiveFrame<'_, '_> {
         world.team_creation_error().map_or(Ok(()), Err)
     }
 
-    fn time_is_frozen(&self) -> bool {
-        self.logic
-            .simulation_frozen_with_interpreter(None)
-            .expect("the receiving ScriptEngine is restored after early scripting")
+    fn time_is_frozen(&self) -> GameLogicResult<bool> {
+        self.logic.simulation_frozen_with_interpreter(None)
     }
 
     fn has_admitted_clear(&mut self) -> bool {
         self.logic.timing.replay_pending.receiving_clear_command_pending()
     }
 
-    fn continue_from_debug_freeze(&mut self) {
-        self.logic
-            .force_script_debug_continue(None)
-            .expect("the receiving ScriptEngine owns debug continue");
+    fn continue_from_debug_freeze(&mut self) -> GameLogicResult<()> {
+        self.logic.force_script_debug_continue(None)
     }
 
     fn update_terrain(&mut self) -> GameLogicResult<()> {

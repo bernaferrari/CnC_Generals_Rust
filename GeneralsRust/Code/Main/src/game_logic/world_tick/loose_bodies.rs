@@ -22,18 +22,21 @@ impl Object {
 
     /// Give this body to the shared physics, moving as it moves now.
     pub(in crate::game_logic) fn set_loose(&mut self, half: Vec3) -> &mut Loose {
+        // Initialize and publish the motor once. Later blasts add to live
+        // momentum, including earlier hits in this tick.
         if self.motion.loose.is_none() {
-            let mut body = Loose::new(half);
-            // A wreck inherits the old motor only once. Later blasts add
-            // to its live momentum, including earlier hits in this tick.
             let velocity = self.movement.velocity;
-            if velocity.length_squared().is_finite() {
-                body.velocity = velocity.clamp_length_max(60.);
-            }
-            self.motion.loose = Some(Box::new(body));
-            self.publish_loose_velocity();
+            self.set_physical_velocity(if velocity.length_squared().is_finite() {
+                velocity.clamp_length_max(60.)
+            } else {
+                Vec3::ZERO
+            });
         }
-        self.motion.loose.as_deref_mut().expect("newly installed or existing rigid body")
+        self.motion.loose.get_or_insert_with(|| {
+            let mut body = Loose::new(half);
+            body.velocity = self.movement.velocity;
+            Box::new(body)
+        })
     }
 
     /// Collect every force the older systems queued, so anything that can

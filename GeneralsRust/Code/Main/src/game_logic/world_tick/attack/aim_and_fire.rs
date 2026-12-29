@@ -262,8 +262,20 @@ impl GameLogic {
         current_time: f32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> AttackFireResult {
-        self.attack_fire_weapon_update_checked_with_effects(unit_id, victim_id, current_time, presentation_effects)
-            .expect("receiving projectile admission failed")
+        self.attack_fire_weapon_update_checked_with_effects(
+            unit_id,
+            victim_id,
+            current_time,
+            presentation_effects,
+        )
+        .unwrap_or_else(|error| {
+            // The standalone attack API returns state-machine outcomes.
+            // The live frame and turret drivers propagate the checked error.
+            log::warn!(
+                "Projectile admission for {unit_id:?} against {victim_id:?} failed: {error}"
+            );
+            AttackFireResult::Failure
+        })
     }
 
     pub(super) fn attack_fire_weapon_update_checked_with_effects(

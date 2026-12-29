@@ -112,7 +112,7 @@ fn verify_command_tail_survives_reset(private_root: &std::path::Path) -> anyhow:
         anyhow::bail!("clear command did not release the world");
     };
     assert!(matches!(
-        pending.take_action(),
+        pending.take_action()?,
         NativeCommandAction::ClearGameData
     ));
     world.reset();
@@ -127,7 +127,7 @@ fn verify_command_tail_survives_reset(private_root: &std::path::Path) -> anyhow:
     ) else {
         anyhow::bail!("new-game command did not survive reset");
     };
-    let NativeCommandAction::PrepareNewGame(message) = pending.take_action() else {
+    let NativeCommandAction::PrepareNewGame(message) = pending.take_action()? else {
         anyhow::bail!("unexpected command after reset");
     };
     for (index, expected) in [3, 2, 71, 60].into_iter().enumerate() {

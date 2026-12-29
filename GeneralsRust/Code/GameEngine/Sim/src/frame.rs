@@ -34,9 +34,9 @@ pub trait FrameWorld {
     type CommandBoundary;
 
     fn run_early_scripts(&mut self, frame: LogicFrame) -> GameLogicResult<()>;
-    fn time_is_frozen(&self) -> bool;
+    fn time_is_frozen(&self) -> GameLogicResult<bool>;
     fn has_admitted_clear(&mut self) -> bool;
-    fn continue_from_debug_freeze(&mut self);
+    fn continue_from_debug_freeze(&mut self) -> GameLogicResult<()>;
     fn update_terrain(&mut self) -> GameLogicResult<()>;
     fn collect_object_ids(&mut self) -> Vec<ObjectId>;
     fn recycle_object_ids(&mut self, ids: Vec<ObjectId>);
@@ -95,29 +95,37 @@ impl LogicFrame {
         world: &mut W,
         mode: CommandPhase,
     ) -> FixedStepOutcome<W::CommandBoundary, crate::GameLogicError> {
-        let scripts = world.run_early_scripts(self);
-        if let Err(error) = world.carry_on("run_early_scripts", scripts) {
-            return FixedStepOutcome::Failed(error);
-        }
-        // GameLogic.cpp:3603–3616 checks the admitted CommandList, not the
-        // MessageStream. A clear runs the frame without rechecking freeze.
-        if world.time_is_frozen() {
-            if !world.has_admitted_clear() {
-                return FixedStepOutcome::Frozen;
-            }
-            world.continue_from_debug_freeze();
-        }
-
-        // Terrain observes early script changes before commands and objects.
-        let terrain = world.update_terrain();
-        if let Err(error) = world.carry_on("update_terrain", terrain) {
-            return FixedStepOutcome::Failed(error);
-        }
-        let roster = FrameObjectRoster::BeforeCommands(world.collect_object_ids());
+        let roster = match self.prepare_commands(world) {
+            Ok(Some(roster)) => roster,
+            Ok(None) => return FixedStepOutcome::Frozen,
+            Err(error) => return FixedStepOutcome::Failed(error),
+        };
         match world.dispatch_commands(mode, self, roster) {
             Ok(roster) => self.run_after_commands(world, roster),
             Err(boundary) => FixedStepOutcome::CommandBoundary(boundary),
         }
+    }
+
+    fn prepare_commands(
+        self,
+        world: &mut impl FrameWorld,
+    ) -> GameLogicResult<Option<FrameObjectRoster>> {
+        let scripts = world.run_early_scripts(self);
+        world.carry_on("run_early_scripts", scripts)?;
+        // GameLogic.cpp:3603–3616 checks the admitted CommandList. A clear
+        // resumes the same frame without checking the freeze state twice.
+        if world.time_is_frozen()? {
+            if !world.has_admitted_clear() {
+                return Ok(None);
+            }
+            world.continue_from_debug_freeze()?;
+        }
+        // Terrain observes early script changes before commands and objects.
+        let terrain = world.update_terrain();
+        world.carry_on("update_terrain", terrain)?;
+        Ok(Some(FrameObjectRoster::BeforeCommands(
+            world.collect_object_ids(),
+        )))
     }
 
     /// Finish the same update after its command list drains. A reset abandons

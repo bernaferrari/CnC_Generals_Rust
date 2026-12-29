@@ -60,7 +60,7 @@ fn actual_source_clear_suspends_before_callbacks_and_advances_reset_frame_once()
                 "Engine reset has no active world loan"
             );
             assert!(matches!(
-                pending.take_action(),
+                pending.take_action().unwrap(),
                 NativeCommandAction::ClearGameData
             ));
             world.reset();
@@ -103,7 +103,7 @@ fn actual_source_tail_retains_newgame_payload_and_prevents_reset_frame_increment
                 vec![GameMessage::new(GameMessageType::ClearGameData), newgame],
             );
             assert!(matches!(
-                pending.take_action(),
+                pending.take_action().unwrap(),
                 NativeCommandAction::ClearGameData
             ));
             world.reset();
@@ -117,7 +117,8 @@ fn actual_source_tail_retains_newgame_payload_and_prevents_reset_frame_increment
                 |_| panic!("NEW_GAME must still be dispatched before object callbacks"),
             ));
             assert_eq!(world.timing.frame, 0);
-            let NativeCommandAction::PrepareNewGame(message) = pending.take_action() else {
+            let NativeCommandAction::PrepareNewGame(message) = pending.take_action().unwrap()
+            else {
                 panic!("ordered NewGame tail lost during reset")
             };
             for (index, expected) in [3, 2, 71, 60].into_iter().enumerate() {
@@ -164,7 +165,7 @@ fn later_source_clear_cancels_prepared_start_guard_without_dropping_tail() {
                 ],
             );
             assert!(matches!(
-                pending.take_action(),
+                pending.take_action().unwrap(),
                 NativeCommandAction::PrepareNewGame(_)
             ));
             let mut pending = boundary(world.resume_native_logic_tick(
@@ -176,7 +177,7 @@ fn later_source_clear_cancels_prepared_start_guard_without_dropping_tail() {
             ));
             assert_eq!(world.timing.frame, 37);
             assert!(matches!(
-                pending.take_action(),
+                pending.take_action().unwrap(),
                 NativeCommandAction::ClearGameData
             ));
             world.reset();
@@ -263,26 +264,67 @@ fn source_cursor_rejects_a_foreign_receiving_world_before_mutating_it() {
                 vec![GameMessage::new(GameMessageType::ClearGameData)],
             );
             assert!(matches!(
-                pending.take_action(),
+                pending.take_action().unwrap(),
                 NativeCommandAction::ClearGameData
             ));
-            let rejected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                foreign.resume_native_logic_tick(
-                    pending,
-                    NativeCommandCompletion::Cleared {
-                        reset_performed: true,
-                    },
-                    Default::default(),
-                    |_| None,
-                    |_| panic!("foreign observer must never execute"),
-                );
-            }));
-            assert!(rejected.is_err());
+            assert!(pending.take_action().is_err());
+            let rejected = foreign.resume_native_logic_tick(
+                pending,
+                NativeCommandCompletion::Cleared {
+                    reset_performed: true,
+                },
+                Default::default(),
+                |_| None,
+                |_| panic!("foreign observer must never execute"),
+            );
+            assert!(matches!(rejected, NativeTickProgress::Failed(
+                generals_sim::GameLogicError::Configuration(reason)
+            ) if reason.contains("different receiving world")));
             assert_eq!(foreign.timing.frame, 19);
             assert_eq!(source.timing.frame, 37);
         },
     );
 }
+
+#[test]
+fn invalid_command_resume_never_runs_the_frame_tail() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "invalid_command_resume_never_runs_the_frame_tail",
+        || {
+            for consume in [false, true] {
+                let (_directory, mut world) = fixture();
+                let mut cursor = begin(
+                    &mut world,
+                    vec![GameMessage::new(GameMessageType::ClearGameData)],
+                );
+                if consume {
+                    cursor.take_action().unwrap();
+                }
+                let result = world.resume_native_logic_tick(
+                    cursor,
+                    NativeCommandCompletion::NewGamePrepared { prepared: true },
+                    Default::default(),
+                    |_| panic!("rejected command must not restart input"),
+                    |_| panic!("rejected command must not advance observers"),
+                );
+                let NativeTickProgress::Failed(generals_sim::GameLogicError::Configuration(reason)) =
+                    result
+                else {
+                    panic!("invalid continuation was not rejected");
+                };
+                assert!(reason.contains(if consume {
+                    "does not match"
+                } else {
+                    "consume source action"
+                }));
+                assert_eq!(world.timing.frame, 37);
+                assert!(!world.work.host_logic_step_active);
+            }
+        },
+    );
+}
+
 #[derive(Debug, PartialEq)]
 struct BudgetReceipt {
     frame: u32,
@@ -351,7 +393,7 @@ fn budget_receipt(
             let NativeTickProgress::CommandBoundary(mut cursor) = progress else {
                 break;
             };
-            let completion = match cursor.take_action() {
+            let completion = match cursor.take_action().unwrap() {
                 NativeCommandAction::ClearGameData => NativeCommandCompletion::Cleared {
                     reset_performed: false,
                 },
@@ -461,7 +503,7 @@ fn repeated_source_newgame_replaces_preparation_and_retains_first_stage_frame_gu
                     repeated_new_game_message(2, 29, 60),
                 ],
             );
-            let NativeCommandAction::PrepareNewGame(message) = first.take_action() else {
+            let NativeCommandAction::PrepareNewGame(message) = first.take_action().unwrap() else {
                 panic!("first start")
             };
             assert_eq!(
@@ -474,7 +516,7 @@ fn repeated_source_newgame_replaces_preparation_and_retains_first_stage_frame_gu
                 NativeCommandCompletion::NewGamePrepared { prepared: true },
                 |_| panic!("second NewGame must dispatch before completed-step observer"),
             ));
-            let NativeCommandAction::PrepareNewGame(message) = second.take_action() else {
+            let NativeCommandAction::PrepareNewGame(message) = second.take_action().unwrap() else {
                 panic!("second start")
             };
             assert_eq!(
@@ -523,7 +565,8 @@ fn repeated_source_newgame_then_clear_cancels_guard_only_after_actual_reset() {
                 ],
             );
             for expected in [[0, 0, 11, 30], [0, 2, 29, 60]] {
-                let NativeCommandAction::PrepareNewGame(message) = cursor.take_action() else {
+                let NativeCommandAction::PrepareNewGame(message) = cursor.take_action().unwrap()
+                else {
                     panic!("ordered start")
                 };
                 assert_eq!(prepare_retained_new_game(&mut world, message), expected);
@@ -535,7 +578,7 @@ fn repeated_source_newgame_then_clear_cancels_guard_only_after_actual_reset() {
                 ));
             }
             assert!(matches!(
-                cursor.take_action(),
+                cursor.take_action().unwrap(),
                 NativeCommandAction::ClearGameData
             ));
             assert_eq!(

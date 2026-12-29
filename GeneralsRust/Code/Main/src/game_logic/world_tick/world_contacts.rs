@@ -564,7 +564,9 @@ impl GameLogic {
         &mut self, id: ObjectId, effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         use generals_sim::time::LOGIC_FRAME_TIMESTEP as DT;
-        let o = &self.objects[&id];
+        let Some(o) = self.objects.get(&id) else {
+            return;
+        };
         let start = o.get_position();
         let actor = o.display.visual_draw_identity_token.clone();
         let on_deck = o.motion.pathfind_layer != PathfindLayerEnum::Ground as u8;
@@ -673,10 +675,7 @@ impl GameLogic {
     ) {
         let p = change.start;
         let mut correction = change.push.clamp_length_max(change.limit);
-        let Some(o) = self.objects.get(&id) else {
-            return;
-        };
-        let Some(body) = Body::of(o, self.timing.frame, self.battle.environment.ground_surface.as_ref()) else {
+        let Some(o) = self.objects.get_mut(&id) else {
             return;
         };
         if !std::sync::Arc::ptr_eq(&change.actor, &o.display.visual_draw_identity_token)
@@ -684,18 +683,26 @@ impl GameLogic {
         {
             return;
         }
+        let Some(body) = Body::of(
+            o,
+            self.timing.frame,
+            self.battle.environment.ground_surface.as_ref(),
+        ) else {
+            return;
+        };
         // A small recoil or a wall behind the driver can prevent translation,
         // but the velocity exchange still happened. Normalize multiple hits by
         // their total yield so a pile of stationary stones cannot reverse a car.
         if change.impulse_step != Vec3::ZERO && matches!(body, Body::Walker(_) | Body::Chassis) {
             let step = (change.impulse_step / change.yielded.max(1.)).clamp_length_max(change.limit);
-            let mover = self.objects.get_mut(&id).expect("validated mover");
-            mover.add_velocity(step / generals_sim::time::LOGIC_FRAME_TIMESTEP);
+            o.add_velocity(step / generals_sim::time::LOGIC_FRAME_TIMESTEP);
         }
         if correction.length_squared() < 0.0001 {
             return;
         }
-        let o = &self.objects[&id];
+        let Some(o) = self.objects.get(&id) else {
+            return;
+        };
         // A pilot who already flew this tick may redirect the step or
         // yield distance. A second forward push would add free speed.
         // Stationary overlaps still need passive separation.
@@ -846,6 +853,30 @@ mod tests {
             assert_eq!(change.limit, 0.65);
             assert_eq!(change.push, 2. * Vec3::X);
         }
+    }
+
+    #[test]
+    fn retired_contact_cannot_push_a_replacement_at_the_same_position() {
+        let mut world = GameLogic::new();
+        let id = ObjectId(71);
+        let mut effects = Default::default();
+        // An earlier actor callback may have retired this ID before the sweep.
+        world.roll_supported_body(id, &mut effects);
+
+        let mut vehicle = ThingTemplate::new("ContactVehicle");
+        vehicle.add_kind_of(KindOf::Vehicle).set_health(100.);
+        let original = Object::new(vehicle.clone(), id, Team::USA);
+        let mut contacts = WorldContacts::default();
+        contacts.add(&original, Vec3::X, 1.);
+        let mut pending = contacts.changes.remove(&id.0).unwrap();
+        pending.impulse_step = Vec3::X;
+        let replacement = Object::new(vehicle, id, Team::USA);
+        let position = replacement.get_position();
+        let velocity = replacement.physical_velocity();
+        world.objects.insert(id, replacement);
+        world.apply_contact_correction(id, pending, &mut effects, &mut WalkerCells::default());
+        assert_eq!(world.objects[&id].get_position(), position);
+        assert_eq!(world.objects[&id].physical_velocity(), velocity);
     }
 
     #[test]
