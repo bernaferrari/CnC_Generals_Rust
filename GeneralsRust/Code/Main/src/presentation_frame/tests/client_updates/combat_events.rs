@@ -351,3 +351,89 @@ fn capture_building_button_uses_ready_and_in_use() {
         .expect("capture button while using ability");
     assert!(!busy_btn.enabled, "in-use capture must be gray");
 }
+
+#[test]
+fn audio_keeps_delivery_phases_and_plays_each_authored_explosion_sound() {
+    use crate::game_logic::combat_particles::CombatParticleKind;
+    use crate::game_logic::host_economy_log::{HostMoneyAudio, HostMoneyAudioEvent};
+
+    let mut frame = PresentationFrame::try_build_from_logic(&mut GameLogic::new(), 0).unwrap();
+    let unit = ObjectId(91);
+    let explosion = |template: &str| PresentationEvent::ParticleSystemSpawned {
+        id: 1,
+        kind: CombatParticleKind::DeathExplosion,
+        template_name: template.into(),
+        position: Vec3::X,
+    };
+    frame
+        .audio
+        .fx_sound_names
+        .insert("FX_Hit".into(), vec!["Blast".into(), "Rattle".into()]);
+    frame.audio.money_audio_event_names[0] = "Spend".into();
+    frame.audio.money_audio_receipts.push(HostMoneyAudioEvent {
+        player_id: 3,
+        kind: HostMoneyAudio::Withdraw,
+    });
+    frame.events = vec![
+        explosion("FX_Hit"),
+        PresentationEvent::OwnerChanged {
+            id: unit,
+            team: Team::USA,
+        },
+        PresentationEvent::WeaponFireLoopStopped {
+            unit,
+            sound: String::new(),
+        },
+        explosion("WeaponFX_Missing"),
+        PresentationEvent::Victory {
+            winner_player: Some(3),
+        },
+    ];
+
+    let audio = frame.collect_audio_events();
+    let names: Vec<_> = audio
+        .iter()
+        .map(|request| request.event_type.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "WeaponFireLoopStop",
+            "Victory",
+            "Spend",
+            "UnitHijacked",
+            "Blast",
+            "Rattle",
+            "Explosion"
+        ]
+    );
+    assert!(audio[0].stop && audio[0].object_loop_stop_only);
+    assert_eq!(audio[0].object_id, Some(unit));
+    assert_eq!(audio[2].player_index, Some(3));
+    assert!(
+        audio[4..]
+            .iter()
+            .all(|request| request.position == Some(Vec3::X))
+    );
+}
+
+#[test]
+fn hud_caps_script_rows_in_name_order_after_freezing_the_world() {
+    let mut logic = GameLogic::new();
+    for n in (0..20).rev() {
+        let key = format!("slot{n:02}");
+        logic.upsert_script_named_timer(&key, format!("timer {n}"), n % 2 == 0);
+        logic.set_script_cameo_flash(key, n + 1);
+    }
+    let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    assert_eq!(frame.indicators.named_timers.len(), 16);
+    assert_eq!(frame.indicators.cameo_flash.len(), 16);
+    for n in 0..16 {
+        let key = format!("slot{n:02}");
+        assert_eq!(
+            frame.indicators.named_timers[n],
+            (key.clone(), format!("timer {n}"), n % 2 == 0)
+        );
+        assert_eq!(frame.indicators.cameo_flash[n], (key, n as i32 + 1));
+    }
+}

@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::AudioEventRequest;
 include!("command_set_strip.rs");
 
 #[cfg(all(test, feature = "game_client"))]
@@ -618,216 +619,118 @@ impl PresentationFrame {
         }
     }
 
-    /// Collect presentation→audio requests (no GameLogic borrow).
-    /// FireSound loop residual uses host sound name + looping flag + snapshot pose.
-    /// WeaponFireLoopStop is stop-only (no FireSound replay).
-    /// W3DRadar::drawEvents plays RadarEvent on the first visible draw only.
-    /// OwnerChanged → BuildingCaptured/UnitHijacked audio residual.
-    /// EvaAlert is HUD/chat only — Eva.ini SideSounds play via Eva::update.
-    /// ParticleSystemSpawned → Explosion/FireBurn/… audio at snapshot pose.
-    /// Fail-closed: not Miles/device spatial parity — names resolve via SoundEffectsTable.
-    pub fn collect_audio_events(&self) -> Vec<crate::game_logic::AudioEventRequest> {
-        use crate::game_logic::AudioEventRequest;
+    fn object_sound(&self, id: ObjectId, name: &str) -> AudioEventRequest {
+        let mut request = AudioEventRequest::new(name).with_object(id);
+        request.position = self.objects.last_by_id(id).map(|object| object.position);
+        request
+    }
+
+    /// Preserve the delivery phases even when the source events interleave.
+    /// Voices, EVA, radar and per-shot sounds have their own playback owners.
+    pub fn collect_audio_events(&self) -> Vec<AudioEventRequest> {
+        use crate::game_logic::host_economy_log::HostMoneyAudio;
+        use PresentationEvent::*;
+
         let mut out = Vec::new();
-        // Snapshot pose lookup for 3D placement (no live GameLogic dual-read).
-        let pose = |id: &ObjectId| self.objects.last_by_id(*id).map(|o| o.position);
-        for ev in &self.events {
-            // FiringTracker loop uses concrete FireSound name when non-empty.
-            if let PresentationEvent::WeaponFireLoopStarted { unit, sound } = ev {
-                let name = if sound.is_empty() {
-                    "WeaponFireLoop"
-                } else {
-                    sound.as_str()
-                };
-                let mut req = AudioEventRequest::new(name).with_object(*unit).looping();
-                if let Some(pos) = pose(unit) {
-                    req = req.with_position(pos);
+        for event in &self.events {
+            out.push(match event {
+                WeaponFireLoopStarted { unit, sound } => {
+                    let name = if sound.is_empty() {
+                        "WeaponFireLoop"
+                    } else {
+                        sound.as_str()
+                    };
+                    self.object_sound(*unit, name).looping()
                 }
-                out.push(req);
-                continue;
-            }
-            if let PresentationEvent::WeaponFireLoopStopped { unit, sound } = ev {
-                // Explicit stop (must not re-trigger FireSound play).
-                // C++ FiringTracker removeAudioEvent uses the FireSound name.
-                let name = if sound.is_empty() {
-                    "WeaponFireLoopStop"
-                } else {
-                    sound.as_str()
-                };
-                // This unit may have been inaudible at loop start. A missing
-                // receipt must never cancel a same-name loop on another unit.
-                let mut req = AudioEventRequest::new(name)
-                    .with_object(*unit)
-                    .stopping_object_loop();
-                if let Some(pos) = pose(unit) {
-                    req = req.with_position(pos);
+                WeaponFireLoopStopped { unit, sound } => {
+                    // An inaudible start must never stop another unit's loop.
+                    let name = if sound.is_empty() {
+                        "WeaponFireLoopStop"
+                    } else {
+                        sound.as_str()
+                    };
+                    self.object_sound(*unit, name)
+                        .stopping_object_loop()
+                        .with_priority(200)
                 }
-                req = req.with_priority(200);
-                out.push(req);
-                continue;
-            }
-            let mapped: Option<(&str, Option<crate::game_logic::ObjectId>)> = match ev {
-                // C++ ActiveBody::doDamageFX + death FXList Sound nuggets — never UnitDie/WeaponHit.
-                PresentationEvent::ObjectDestroyed { .. } => None,
-                // C++ DozerAIUpdate getVoiceTaskComplete / ProductionUpdate
-                // getVoiceCreated / getResearchCompleteSound + Eva UpgradeComplete.
-                // Never invented BuildingComplete / UnitReady / UpgradeComplete SFX.
-                PresentationEvent::ConstructionComplete { .. }
-                | PresentationEvent::UpgradeComplete { .. }
-                | PresentationEvent::ProductionComplete { .. } => None,
-                // C++ plays no SFX on an attack order (voice response only via
-                // pickAndPlayUnitVoiceResponse) and none per heal/damage HP
-                // write. Per-shot audio is the weapon's authored FireSound via
-                // FiringTracker::shotFired (FiringTracker.cpp:144-155); the
-                // only retail heal sound is CrateHeal via HealCrateCollide
-                // (HealCrateCollide.cpp:36-38, MiscAudio::m_crateHeal,
-                // SoundEffects.ini Limit=3). No "WeaponFire"/"UnitHeal"
-                // AudioEvent exists in retail data — mapping them here only
-                // dead-ended per frame as THE_AUDIO ERR(no-info) spam.
-                PresentationEvent::AttackTargeted { .. } => None,
-                PresentationEvent::DamageApplied { .. } => None,
-                PresentationEvent::HealApplied { .. } => None,
-                // C++ Money::withdraw/deposit play MiscAudio; EconomyChanged is HUD only.
-                PresentationEvent::EconomyChanged { .. } => None,
-                PresentationEvent::Victory { .. } => Some(("Victory", None)),
-
-                // C++ pickAndPlayUnitVoiceResponse plays ThingTemplate VoiceMove only.
-                PresentationEvent::MoveOrdered { unit: _, .. } => None,
-                PresentationEvent::WeaponFireLoopStarted { .. }
-                | PresentationEvent::WeaponFireLoopStopped { .. }
-                | PresentationEvent::WeaponDischarged { .. } => None,
-                PresentationEvent::ParticleSystemSpawned { .. } => None, // handled below
-                PresentationEvent::OwnerChanged { .. } => None,          // handled below
-                PresentationEvent::RadarMessage { .. } => None, // HUD text and position only
-                // EvaAlert { name } stays for HUD/chat. Eva::update
-                // SideSounds is the sole EVA playback path — not generic EVA_*.
-                PresentationEvent::EvaAlert { name } => {
-                    let _ = name;
-                    None
-                }
-            };
-            let Some((kind, obj)) = mapped else {
-                continue;
-            };
-            let mut req = AudioEventRequest::new(kind);
-            if let Some(id) = obj {
-                req = req.with_object(id);
-                if let Some(pos) = pose(&id) {
-                    req = req.with_position(pos);
-                }
-            }
-            out.push(req);
+                Victory { .. } => AudioEventRequest::new("Victory"),
+                _ => continue,
+            });
         }
 
-        // C++ Money.cpp withdraw/deposit — MiscAudio tokens, not invented MoneyTick.
-        for ev in &self.audio.money_audio_receipts {
-            let name = &self.audio.money_audio_event_names[match ev.kind {
-                crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw => 0,
-                crate::game_logic::host_economy_log::HostMoneyAudio::Deposit => 1,
-            }];
-            // Money.cpp32/56 sets the owning player on the event before
-            // AudioManager applies its authored locality policy.
-            out.push(AudioEventRequest::new(name.as_str()).with_player_index(ev.player_id as i32));
-        }
-
-        // C++ Object::setDisabledUntil / clearDisabled MiscAudio.
-        for ev in &self.audio.disable_audio_receipts {
-            let name = &ev.event_name;
-            let pos = glam::Vec3::new(ev.position[0], ev.position[1], ev.position[2]);
+        // Money.cpp sets the owner before applying the authored locality policy.
+        for receipt in &self.audio.money_audio_receipts {
+            let index = match receipt.kind {
+                HostMoneyAudio::Withdraw => 0,
+                HostMoneyAudio::Deposit => 1,
+            };
             out.push(
-                AudioEventRequest::new(name.as_str())
-                    .with_object(ev.object)
-                    .with_position(pos)
+                AudioEventRequest::new(&self.audio.money_audio_event_names[index])
+                    .with_player_index(receipt.player_id as i32),
+            );
+        }
+        for receipt in &self.audio.disable_audio_receipts {
+            out.push(
+                AudioEventRequest::new(&receipt.event_name)
+                    .with_object(receipt.object)
+                    .with_position(Vec3::from_array(receipt.position))
                     .with_priority(160),
             );
         }
-
-        // capture/hijack ownership transfer audio residual.
-        for ev in &self.events {
-            let PresentationEvent::OwnerChanged { id, .. } = ev else {
-                continue;
-            };
-            let is_structure = self
-                .objects.by_id(*id)
-                .map(|o| o.is_structure)
-                .unwrap_or(false);
-            let name = if is_structure {
-                "BuildingCaptured"
-            } else {
-                "UnitHijacked"
-            };
-            let mut req = AudioEventRequest::new(name)
-                .with_object(*id)
-                .with_priority(170);
-            if let Some(pos) = pose(id) {
-                req = req.with_position(pos);
+        for event in &self.events {
+            if let OwnerChanged { id, .. } = event {
+                let name = if self.objects.by_id(*id).is_some_and(|o| o.is_structure) {
+                    "BuildingCaptured"
+                } else {
+                    "UnitHijacked"
+                };
+                out.push(self.object_sound(*id, name).with_priority(170));
             }
-            out.push(req);
         }
+        self.append_particle_sounds(&mut out);
+        out
+    }
 
-        // EvaAlert { name } is HUD/chat only. C++ Eva::update plays
-        // Eva.ini SideSounds (EvaUSA_BuildingLost / EvaChina_LowPower / …).
-        // Do not push generic EVA_* onto the SFX drain.
-
-        // Combat particle spawn → presentation audio residual (snapshot pose).
-        // Fail-closed: not full FXList/FXParticleSystemNames Miles matrix — kind→name map only.
-        // Skip muzzle (WeaponFire already) and impact (DamageFX via ActiveBody::doDamageFX).
-
-        for ev in &self.events {
+    fn append_particle_sounds(&self, out: &mut Vec<AudioEventRequest>) {
+        use crate::game_logic::combat_particles::CombatParticleKind::*;
+        for event in &self.events {
             let PresentationEvent::ParticleSystemSpawned {
                 kind,
                 position,
                 template_name,
                 ..
-            } = ev
+            } = event
             else {
                 continue;
             };
-            use crate::game_logic::combat_particles::CombatParticleKind;
-            let event_names: Vec<String> = match kind {
-                CombatParticleKind::DeathExplosion => {
-                    // Prefer Sound nugget names inside an authored FXList
-                    // (C++ SoundFXNugget m_soundName). Never play the FXList
-                    // template name as an audio event.
-                    let t = template_name.as_str();
-                    if t.is_empty() {
-                        vec!["Explosion".to_string()]
-                    } else if t.starts_with("FX_") || t.starts_with("WeaponFX_") {
-                        let sounds = self.audio.fx_sound_names.get(t).cloned().unwrap_or_default();
-                        if sounds.is_empty() {
-                            vec!["Explosion".to_string()]
-                        } else {
-                            sounds
+            let mut play = |name: &str| {
+                let mut request = AudioEventRequest::new(name).with_priority(160);
+                if position.length_squared() > 0.01 {
+                    request = request.with_position(*position);
+                }
+                out.push(request);
+            };
+            match kind {
+                DeathExplosion => {
+                    // FXList Sound nuggets play in author order, never by the list's own name.
+                    if FrameAudio::is_fx_list(template_name)
+                        && let Some(names) = self.audio.fx_sound_names.get(template_name)
+                        && !names.is_empty()
+                    {
+                        for name in names {
+                            play(name);
                         }
                     } else {
-                        vec!["Explosion".to_string()]
+                        play("Explosion");
                     }
                 }
-                CombatParticleKind::DeathBurn => vec!["FireBurn".to_string()],
-                CombatParticleKind::DeathPoison => vec!["PoisonDeath".to_string()],
-                CombatParticleKind::DeathLaser => vec!["LaserDeath".to_string()],
-                // FXList.cpp separates particle emitters from SoundFXNugget.
-                // Starting a smoke emitter is silent even if the effect has audio.
-                CombatParticleKind::DeathSmoke
-                | CombatParticleKind::WeaponMuzzleFlash
-                | CombatParticleKind::WeaponImpact
-                | CombatParticleKind::ProjectileExhaust
-                | CombatParticleKind::ParticleSysBone
-                | CombatParticleKind::BodyFire
-                | CombatParticleKind::BodySmoke
-                | CombatParticleKind::DisableFx => continue,
-            };
-            for event_name in event_names {
-                let event_name = event_name.as_str();
-                let mut req = AudioEventRequest::new(event_name).with_priority(160);
-                if position.length_squared() > 0.01 {
-                    req = req.with_position(*position);
-                }
-                out.push(req);
+                DeathBurn => play("FireBurn"),
+                DeathPoison => play("PoisonDeath"),
+                DeathLaser => play("LaserDeath"),
+                DeathSmoke | WeaponMuzzleFlash | WeaponImpact | ProjectileExhaust
+                | ParticleSysBone | BodyFire | BodySmoke | DisableFx => {}
             }
         }
-
-        out
     }
 
     /// Pre-resolve every `GameLogic`-owned fact needed to admit this frame's

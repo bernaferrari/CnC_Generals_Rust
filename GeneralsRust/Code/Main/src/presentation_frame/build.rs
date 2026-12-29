@@ -4,7 +4,7 @@ mod effects;
 mod scene;
 
 use super::*;
-use effects::{freeze_events, freeze_projectile_streams, freeze_weapon_lasers};
+use effects::freeze_events;
 use crate::fow_rendering::{ObjectShroudFrame, ProjectedShroudMetadata};
 use crate::game_logic::{Object, RiderChangeRiderMetadata, VictoryObservation};
 use generals_sim::object::ObjectShroudStatus;
@@ -467,19 +467,6 @@ fn sorted_names<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
     names
 }
 
-/// Freeze exactly the requested session Player's canonical Energy. Zero is a
-/// valid grid; absence grants no authority to another player or object roster.
-fn freeze_host_player_power(logic: &GameLogic, local_player_id: u32) -> (i32, i32, i32) {
-    let Some(player) = logic.get_player(local_player_id) else {
-        return (0, 0, 0);
-    };
-    (
-        player.energy_available_at(logic.timing.frame),
-        player.energy_production_at(logic.timing.frame),
-        player.power_consumed,
-    )
-}
-
 /// C++ InGameUI SuperweaponInfo name + `m_color` (player color).
 /// Local rows stay unadorned; enemy/ally rows carry relationship + `#RRGGBB`.
 fn public_timer_row_name(
@@ -751,6 +738,286 @@ fn freeze_production_preview(
     (Some(id.0), cameos)
 }
 
+fn freeze_players(logic: &GameLogic) -> Vec<PresentationPlayerInfo> {
+    let viewer_id = logic.local_player_id();
+    let mut players: Vec<PresentationPlayerInfo> = logic
+        .get_players()
+        .iter()
+        .map(|(&id, p)| PresentationPlayerInfo {
+            id,
+            name: p.name.clone(),
+            team: p.team,
+            alliance_team: p.alliance_team,
+            is_alive: p.is_alive,
+            is_local: viewer_id == Some(id),
+            is_ai: logic.ai_manager_contains_player(id),
+            color_rgb: p.color_rgb,
+        })
+        .collect();
+    players.sort_by_key(|p| p.id);
+    players
+}
+
+impl EvaAnnouncements {
+    fn freeze(
+        logic: &GameLogic,
+        local_player_id: u32,
+        delivery: crate::game_logic::host_eva_log::EvaDelivery,
+    ) -> Self {
+        #[cfg(feature = "game_client")]
+        let context = game_client::eva::EvaFrameContext {
+            frame: logic.timing.frame,
+            local_player: logic.get_player(local_player_id).map(|player| {
+                let side = logic
+                    .resolved_player_template(player.id)
+                    .map(|template| template.get_side().to_string())
+                    .filter(|side| !side.is_empty())
+                    .unwrap_or_else(|| match player.team {
+                        Team::USA => "America".into(),
+                        Team::China => "China".into(),
+                        Team::GLA => "GLA".into(),
+                        Team::Neutral => String::new(),
+                    });
+                game_client::eva::EvaLocalPlayerContext {
+                    side,
+                    index: player.id,
+                    sufficient_power: player.has_sufficient_energy_at(logic.timing.frame),
+                }
+            }),
+        };
+
+        Self {
+            delivery,
+            #[cfg(feature = "game_client")]
+            context,
+            low_power_count: logic.eva_low_power_count(),
+            insufficient_funds_count: logic.eva_insufficient_funds_count(),
+            base_under_attack_count: logic.eva_base_under_attack_count(),
+            ally_under_attack_count: logic.eva_ally_under_attack_count(),
+        }
+    }
+}
+
+impl HudIndicators {
+    fn freeze(
+        logic: &GameLogic,
+        local_has_radar: bool,
+        superweapon_timers: Vec<PresentationSuperweaponTimer>,
+    ) -> Self {
+        // Script maps can outgrow the HUD. Order borrowed entries before
+        // cloning names and text so only displayed rows allocate strings.
+        fn visible_rows<T>(
+            map: &std::collections::HashMap<String, T>,
+        ) -> impl Iterator<Item = (&String, &T)> {
+            let mut rows: Vec<_> = map.iter().collect();
+            rows.sort_unstable_by(|a, b| a.0.cmp(b.0));
+            rows.into_iter().take(16)
+        }
+
+        let radar_forced = logic.radar_forced();
+        let mut superweapon_hidden_objects: Vec<_> = logic
+            .peek_script_superweapon_hidden_objects()
+            .iter()
+            .map(|id| id.0)
+            .collect();
+        superweapon_hidden_objects.sort_unstable();
+        superweapon_hidden_objects.truncate(32);
+        Self {
+            superweapon_timers,
+            radar_ui_enabled: radar_forced || (logic.radar_script_enabled() && local_has_radar),
+            radar_forced,
+            named_timers: visible_rows(logic.peek_script_named_timers())
+                .map(|(name, (text, countdown))| (name.clone(), text.clone(), *countdown))
+                .collect(),
+            cameo_flash: visible_rows(logic.peek_script_cameo_flash_count())
+                .map(|(button, count)| (button.clone(), *count))
+                .collect(),
+            superweapon_display_enabled: logic.peek_script_superweapon_display_enabled(),
+            named_timer_display_shown: logic.peek_script_named_timer_display_shown(),
+            superweapon_hidden_objects,
+        }
+    }
+}
+
+impl MissionMessages {
+    fn freeze(logic: &GameLogic, local_player_id: u32) -> Self {
+        let (beacons, new_beacons) = crate::command_executor::freeze_host_beacon_positions(logic);
+        let recent = logic.peek_new_script_messages();
+        let mut script_messages = logic.script_broadcast_texts();
+        script_messages.truncate(32);
+        script_messages.extend(recent.iter().take(32 - script_messages.len()).cloned());
+        Self {
+            notices: super::notices::MatchNotices::read(logic, local_player_id),
+            beacons,
+            new_beacons,
+            script_messages,
+            new_script_messages: recent.iter().take(16).cloned().collect(),
+            objectives: logic.mission_objectives().to_vec(),
+            pending_movie: logic.peek_pending_movie().map(|s| s.to_string()),
+            pending_radar_movie: logic.peek_pending_radar_movie().map(|s| s.to_string()),
+            pending_music_stop: logic.peek_pending_music_stop(),
+            pending_popup_messages: logic
+                .peek_pending_popup_messages()
+                .iter()
+                .map(|p| PresentationPopupMessage {
+                    message: p.message.clone(),
+                    x_percent: p.x_percent,
+                    y_percent: p.y_percent,
+                    width: p.width,
+                    pause: p.pause,
+                    pause_music: p.pause_music,
+                })
+                .take(16)
+                .collect(),
+        }
+    }
+}
+
+impl HudAssets {
+    fn freeze(logic: &GameLogic) -> Self {
+        let templates = logic.presentation_templates();
+        Self {
+            control_bar_overrides: logic.control_bar_overrides().clone(),
+            command_definitions: Some(logic.command_definitions()),
+            control_bar_bridge: super::frame::FrameControlBarBridge(logic.control_bar_bridge()),
+            // Freeze template name keys for presentation-owned contains.
+            known_template_names: templates.names,
+            #[cfg(gpui_menu_native)]
+            hud_templates: templates.hud,
+            #[cfg(gpui_menu_native)]
+            hud_definitions: super::HudDefinitions {
+                upgrades: logic
+                    .definitions
+                    .map_definitions
+                    .upgrade_definitions
+                    .clone(),
+                sciences: logic
+                    .definitions
+                    .object_content
+                    .receiving_module_content
+                    .as_ref()
+                    .map(|content| content.science_facts()),
+            },
+        }
+    }
+}
+
+impl LocalPlayerView {
+    fn freeze(
+        logic: &GameLogic,
+        player: Option<&crate::game_logic::Player>,
+        player_id: u32,
+        team: Team,
+    ) -> Self {
+        use crate::game_logic::host_rank_ui::{RankSkillState, rank_progress_percent_residual};
+
+        // A neutral or missing slot may use a fallback team for fog. Energy,
+        // cash and upgrades must still come from the requested player alone.
+        debug_assert!(player.is_none_or(|p| p.team == team || p.team == Team::Neutral));
+        let frame = logic.timing.frame;
+        let rank_level = player.map_or(1, |p| p.rank_level.max(1));
+        let skill_points = player.map_or(0, |p| p.skill_points);
+        let science_purchase_points = player.map_or(0, |p| p.science_purchase_points);
+        let rank_progress_percent = {
+            let gameplay = logic
+                .services
+                .world_services
+                .common()
+                .ini
+                .gameplay_defs
+                .read();
+            let points = |level: u32| {
+                let rank = gameplay.rank.get_rank_info(i32::try_from(level).ok()?)?;
+                Some(rank.skill_points_needed)
+            };
+            rank_progress_percent_residual(&RankSkillState {
+                rank_level,
+                skill_points,
+                science_purchase_points,
+                level_up: rank_level
+                    .checked_add(1)
+                    .and_then(points)
+                    .unwrap_or(i32::MAX),
+                level_down: points(rank_level).unwrap_or(0),
+            })
+        };
+        Self {
+            player_id,
+            team,
+            team_base_position: logic.team_base_position(team),
+            #[cfg(feature = "game_client")]
+            beacon_button_enabled: super::beacon_limit::freeze(logic, player_id),
+            receiving_science_player: logic.freeze_receiving_science_player(player_id),
+            supplies: player.map_or(0, |p| p.effective_supplies()),
+            #[cfg(gpui_menu_native)]
+            earned: player.map_or(0, |p| p.statistics.money_earned()),
+            #[cfg(gpui_menu_native)]
+            groups: player.map(|p| p.hotkey_squads.clone()).unwrap_or_default(),
+            power: player.map_or(0, |p| p.energy_available_at(frame)),
+            power_produced: player.map_or(0, |p| p.energy_production_at(frame)),
+            power_consumed: player.map_or(0, |p| p.power_consumed),
+            color_rgb: player.map_or((200, 200, 200), |p| p.color_rgb),
+            is_alive: player.is_some_and(|p| p.is_alive),
+            radar_count: player.map_or(0, |p| p.radar_count),
+            radar_disabled: player.is_some_and(|p| p.radar_disabled),
+            cash_bounty_percent: player.map_or(0.0, |p| p.cash_bounty_percent.clamp(0.0, 1.0)),
+            rank_level,
+            skill_points,
+            science_purchase_points,
+            rank_progress_percent,
+            unlocked_sciences: sorted_names(player.into_iter().flat_map(|p| &p.unlocked_sciences)),
+            completed_upgrades: sorted_names(
+                player.into_iter().flat_map(|p| &p.completed_upgrades),
+            ),
+            queued_upgrades: sorted_names(player.into_iter().flat_map(|p| &p.queued_upgrades)),
+        }
+    }
+}
+
+impl FrameAudio {
+    pub(super) fn is_fx_list(name: &str) -> bool {
+        name.starts_with("FX_") || name.starts_with("WeaponFX_")
+    }
+
+    fn freeze(logic: &mut GameLogic, events: &[PresentationEvent]) -> Self {
+        use crate::game_logic::host_economy_log::{
+            HostMoneyAudio, money_audio_token, resolve_misc_audio_event,
+        };
+        let mut fx_sound_names = std::collections::BTreeMap::new();
+        for event in events {
+            let PresentationEvent::ParticleSystemSpawned { template_name, .. } = event else {
+                continue;
+            };
+            if !Self::is_fx_list(template_name)
+                || fx_sound_names.contains_key(template_name.as_str())
+            {
+                continue;
+            }
+            #[cfg(feature = "game_client")]
+            let sounds = logic.fx_list_sound_names(template_name);
+            #[cfg(not(feature = "game_client"))]
+            let sounds = crate::game_logic::sound_names_for_fx_list(template_name);
+            fx_sound_names.insert(template_name.clone(), sounds);
+        }
+        let money_audio_receipts = logic.events.economy_events.take_money_audio();
+        let assets = logic.services.world_services.common().ini.asset_defs.read();
+        let misc = &assets.misc_audio;
+        Self {
+            money_audio_receipts,
+            money_audio_event_names: [HostMoneyAudio::Withdraw, HostMoneyAudio::Deposit]
+                .map(|kind| resolve_misc_audio_event(misc, money_audio_token(kind))),
+            disable_audio_receipts: logic
+                .feedback
+                .health_events
+                .take_disable_audio()
+                .into_iter()
+                .map(|cue| cue.resolve(misc))
+                .collect(),
+            fx_sound_names,
+        }
+    }
+}
+
 impl PresentationFrame {
     /// Freeze a query frame from this world, leaving accepted weapon discharges pending.
     /// Completed health and construction receipts are captured in the frame.
@@ -876,10 +1143,6 @@ impl PresentationFrame {
         let local_team = super::live_draw_source::receiving_local_team(logic, local_player_id);
         let world_env =
             PresentationWorldEnv::from_receiving_logic(logic, runtime_heightmap);
-        // Freeze team base proximity once (camera snap / host residual).
-        let local_team_base_position = logic.team_base_position(local_team);
-        let enhanced = logic.rules.motion_rules.enhanced();
-        let logic_frame = logic.timing.frame;
         let scene::Scene {
             objects,
             direct_host_drawables,
@@ -916,168 +1179,26 @@ impl PresentationFrame {
             let capture = super::physics_visual_host::HostPhysicsVisualState::capture(logic);
             logic.view.draw_effects.host_physics_visuals.freeze(capture)
         };
-        let local = logic.get_player(local_player_id);
-        #[cfg(gpui_menu_native)]
-        let local_groups = local.map(|p| p.hotkey_squads.clone()).unwrap_or_default();
-        #[cfg(gpui_menu_native)]
-        let local_earned = local.map_or(0, |p| p.statistics.money_earned());
-        let receiving_science_player = logic.freeze_receiving_science_player(local_player_id);
-        // local_team already resolved above for FOW residual (may fall back to
-        // the first is_local non-Neutral team when the slot is Neutral/missing).
-        let _local_team_check = local.map(|p| p.team).unwrap_or(Team::Neutral);
-        debug_assert!(
-            _local_team_check == local_team || _local_team_check == Team::Neutral,
-            "local_team FOW residual drifted from player slot"
-        );
-        let mut players: Vec<PresentationPlayerInfo> = logic
-            .get_players()
-            .iter()
-            .map(|(&id, p)| PresentationPlayerInfo {
-                id,
-                name: p.name.clone(),
-                team: p.team,
-                alliance_team: p.alliance_team,
-                is_alive: p.is_alive,
-                is_local: logic.local_player_id() == Some(id),
-                is_ai: logic.ai_manager_contains_player(id),
-                color_rgb: p.color_rgb,
-            })
-            .collect();
-        players.sort_by_key(|p| p.id);
-        // Observe the canonical cash balance owned by this player.
-        let local_supplies = local.map(|p| p.effective_supplies()).unwrap_or(0);
-        let (local_power, local_power_produced, local_power_consumed) =
-            freeze_host_player_power(logic, local_player_id);
-        let local_color_rgb = local.map(|p| p.color_rgb).unwrap_or((200, 200, 200));
-        let local_is_alive = local.map(|p| p.is_alive).unwrap_or(false);
-        let local_has_radar = local.map(|p| p.has_radar()).unwrap_or(false);
-        let local_radar_count = local.map(|p| p.radar_count).unwrap_or(0);
-        let local_radar_disabled = local.map(|p| p.radar_disabled).unwrap_or(false);
-        let local_cash_bounty_percent = local
-            .map(|p| p.cash_bounty_percent.clamp(0.0, 1.0))
-            .unwrap_or(0.0);
-        let local_rank_level = local.map(|p| p.rank_level.max(1)).unwrap_or(1);
-        let local_skill_points = local.map(|p| p.skill_points).unwrap_or(0);
-        let local_science_purchase_points = local.map(|p| p.science_purchase_points).unwrap_or(0);
-        let local_rank_progress_percent = {
-            use crate::game_logic::host_rank_ui::{RankSkillState, rank_progress_percent_residual};
-            let gameplay = logic.services.world_services.common().ini.gameplay_defs.read();
-            let ranks = &gameplay.rank;
-            let state = RankSkillState {
-                rank_level: local_rank_level,
-                skill_points: local_skill_points,
-                science_purchase_points: local_science_purchase_points,
-                level_up: local_rank_level.checked_add(1).and_then(|level| i32::try_from(level).ok()).and_then(|level| ranks.get_rank_info(level)).map(|r| r.skill_points_needed).unwrap_or(i32::MAX),
-                level_down: i32::try_from(local_rank_level).ok().and_then(|level| ranks.get_rank_info(level)).map(|r| r.skill_points_needed).unwrap_or(0),
-            };
-            rank_progress_percent_residual(&state)
-        };
-        let local_unlocked_sciences =
-            sorted_names(local.into_iter().flat_map(|p| &p.unlocked_sciences));
-        let local_queued_upgrades =
-            sorted_names(local.into_iter().flat_map(|p| &p.queued_upgrades));
-        let local_completed_upgrades =
-            sorted_names(local.into_iter().flat_map(|p| &p.completed_upgrades));
-
+        let player = logic.get_player(local_player_id);
+        let local = LocalPlayerView::freeze(logic, player, local_player_id, local_team);
+        let players = freeze_players(logic);
+        let local_has_radar = player.is_some_and(|p| p.has_radar());
         let superweapon_timers = freeze_superweapon_timers(
             logic, local_player_id, &players, superweapon_candidates,
         );
-        let selected: Vec<ObjectId> = local
-            .map(|p| {
-                let mut out = Vec::with_capacity(p.selected_objects.len());
-                for &id in &p.selected_objects {
-                    if logic
-                        .host_object(id)
-                        .is_some_and(|o| !o.drawable_is_effectively_hidden())
-                    {
-                        out.push(id);
-                    }
-                }
-                out
-            })
-            .unwrap_or_default();
+        let selection = player.map_or(&[][..], |p| p.selected_objects.as_slice());
+        let mut selected = Vec::with_capacity(selection.len());
+        selected.extend(selection.iter().copied().filter(|&id| {
+            logic.host_object(id).is_some_and(|o| !o.drawable_is_effectively_hidden())
+        }));
 
         let (can_make_producer_id, can_make_cameos) = freeze_production_preview(
             logic, local_player_id, local_team, all_ownerless, &selected,
         );
 
-        // Combat particle: freeze host registry for client/presentation observe.
-        let particle_systems: Vec<PresentationParticleSystem> = logic
-            .combat_particles()
-            .systems_in_id_order()
-            .map(PresentationParticleSystem::from_combat_entry)
-            .collect();
-
-        let laser_beams = freeze_weapon_lasers(logic);
-
-        // Logic-only builders have no presentation owner. Native publication
-        // appends its receiving client's completed renderer lines explicitly.
-        let scene_lines: Vec<PresentationSceneLine> = Vec::new();
-
-
-        // Waypoint drawing belongs to the receiving terrain/render operation.
-        // A logic-only freeze must not publish an empty global device frame.
-
-        let projectile_streams = freeze_projectile_streams(logic);
-
-        // DumbProjectileBehavior writes the pose without changing the Draw
-        // condition bank. Freeze the receiving source and environment here.
-        use crate::game_logic::host_enum_table_residual::{night_model_bit, snow_model_bit};
-        let projectile_conditions = (u128::from(world_env.night_model_condition) << night_model_bit())
-            | (u128::from(world_env.is_snow) << snow_model_bit());
-        let projectiles: Vec<PresentationProjectile> = logic
-            .combat_system()
-            .get_projectiles()
-            .values()
-            .map(|projectile| {
-                PresentationProjectile::from_receiving_combat(projectile, logic, projectile_conditions)
-            })
-            .collect();
-
-        // InGameUI floating text + MoneyPickUp Anim2D: freeze host registries.
-        let mut floating_texts = collect_presentation_floating_texts(logic);
-        // Active host emoticons → floating-text residual (presentation-only).
-        for (_, obj_id) in emoticon_candidates {
-            let Some(obj) = logic.host_object(obj_id) else {
-                continue;
-            };
-            let pos = obj.get_position();
-            floating_texts.push(PresentationFloatingText::from_parts(
-                PresentationFloatingTextKind::Emoticon,
-                obj.display.appearance.emoticon.name.clone(),
-                obj.display.appearance.emoticon.name.clone(),
-                glam::Vec3::new(pos.x, pos.y + 12.0, pos.z),
-                (255, 255, 200, 255),
-                0,
-                logic_frame,
-                obj.id,
-            ));
-        }
-        let world_anims = collect_presentation_world_anims(logic);
-
+        let effects = FrameEffects::freeze(logic, &world_env, &fow_grid, emoticon_candidates);
         let (events, eva_delivery) = freeze_events(logic, discharges);
-        #[cfg(feature = "game_client")]
-        let eva_context = game_client::eva::EvaFrameContext {
-            frame: logic.timing.frame,
-            local_player: logic.get_player(local_player_id).map(|player| {
-                let side = logic
-                    .resolved_player_template(player.id)
-                    .map(|template| template.get_side().to_string())
-                    .filter(|side| !side.is_empty())
-                    .unwrap_or_else(|| match player.team {
-                        crate::game_logic::Team::USA => "America".into(),
-                        crate::game_logic::Team::China => "China".into(),
-                        crate::game_logic::Team::GLA => "GLA".into(),
-                        crate::game_logic::Team::Neutral => String::new(),
-                    });
-                game_client::eva::EvaLocalPlayerContext {
-                    side,
-                    index: player.id,
-                    sufficient_power: player.has_sufficient_energy_at(logic.timing.frame),
-                }
-            }),
-        };
-
+        let eva = EvaAnnouncements::freeze(logic, local_player_id, eva_delivery);
         #[cfg(feature = "game_client")]
         let purchase_science = super::science_purchase::freeze(logic, local_player_id);
         #[cfg(feature = "game_client")]
@@ -1085,23 +1206,7 @@ impl PresentationFrame {
         #[cfg(feature = "game_client")]
         let receiving_shortcuts = super::shortcuts::freeze(logic, local_player_id);
         let inventory_occupants = Self::inventory_occupants_for(logic, &objects);
-        let mut fx_sound_names = std::collections::BTreeMap::new();
-        for event in &events {
-            let PresentationEvent::ParticleSystemSpawned { template_name, .. } = event else {
-                continue;
-            };
-            if !(template_name.starts_with("FX_") || template_name.starts_with("WeaponFX_"))
-                || fx_sound_names.contains_key(template_name.as_str())
-            {
-                continue;
-            }
-            #[cfg(feature = "game_client")]
-            let sounds = logic.fx_list_sound_names(template_name);
-            #[cfg(not(feature = "game_client"))]
-            let sounds = crate::game_logic::sound_names_for_fx_list(template_name);
-            fx_sound_names.insert(template_name.clone(), sounds);
-        }
-        let (beacons, new_beacons) = crate::command_executor::freeze_host_beacon_positions(logic);
+        let messages = MissionMessages::freeze(logic, local_player_id);
         let (use_shadow_decals, occluded_luminance) = {
             let settings = logic.services.world_services.common().system.runtime_global_data.read();
             (
@@ -1114,7 +1219,7 @@ impl PresentationFrame {
         let camera_attachment = logic.view.session_view.camera.camera_slave_mode.as_ref()
             .and_then(|mode| logic.owned_named_script_object(&mode.thing_template_name, None))
             .map(|id| logic.current_native_slave_source(id, local_player_id));
-        let templates = logic.presentation_templates();
+        let hud = HudAssets::freeze(logic);
         let mut frame = Self {
             scene: super::SceneSettings {
                 use_shadow_decals,
@@ -1130,31 +1235,7 @@ impl PresentationFrame {
                 w3d_ghost_scene,
             },
             frame: LogicFrame(logic.get_frame()),
-            audio: super::FrameAudio {
-                money_audio_receipts: logic.events.economy_events.take_money_audio(),
-                // C++ TheAudio->getMiscAudio() of the engine that owns this match.
-                money_audio_event_names: {
-                    let assets = logic.services.world_services.common().ini.asset_defs.read();
-                    let misc = &assets.misc_audio;
-                    [crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw, crate::game_logic::host_economy_log::HostMoneyAudio::Deposit].map(|kind| {
-                        crate::game_logic::host_economy_log::resolve_misc_audio_event(
-                            &misc,
-                            crate::game_logic::host_economy_log::money_audio_token(kind),
-                        )
-                    })
-                },
-                disable_audio_receipts: {
-                    let assets = logic.services.world_services.common().ini.asset_defs.read();
-                    let misc = &assets.misc_audio;
-                    logic
-                        .feedback.health_events
-                        .take_disable_audio()
-                        .into_iter()
-                        .map(|cue| cue.resolve(&misc))
-                        .collect()
-                },
-                fx_sound_names,
-            },
+            audio: FrameAudio::freeze(logic, &events),
             #[cfg(feature = "game_client")]
             dynamic_lights: Vec::new(),
             match_info: super::PublishedSession {
@@ -1178,34 +1259,7 @@ impl PresentationFrame {
                 #[cfg(feature = "game_client")]
                 host_physics_visuals,
             },
-            local: super::LocalPlayerView {
-                player_id: local_player_id,
-                #[cfg(feature = "game_client")]
-                beacon_button_enabled: super::beacon_limit::freeze(logic, local_player_id),
-                team: local_team,
-                team_base_position: local_team_base_position,
-                supplies: local_supplies,
-                #[cfg(gpui_menu_native)]
-                earned: local_earned,
-                #[cfg(gpui_menu_native)]
-                groups: local_groups,
-                power: local_power,
-                power_produced: local_power_produced,
-                power_consumed: local_power_consumed,
-                color_rgb: local_color_rgb,
-                completed_upgrades: local_completed_upgrades,
-                is_alive: local_is_alive,
-                radar_count: local_radar_count,
-                radar_disabled: local_radar_disabled,
-                cash_bounty_percent: local_cash_bounty_percent,
-                rank_level: local_rank_level,
-                skill_points: local_skill_points,
-                science_purchase_points: local_science_purchase_points,
-                rank_progress_percent: local_rank_progress_percent,
-                unlocked_sciences: local_unlocked_sciences,
-                receiving_science_player,
-                queued_upgrades: local_queued_upgrades,
-            },
+            local,
             players,
             commands: super::SelectionCommands {
                 #[cfg(feature = "game_client")]
@@ -1222,99 +1276,13 @@ impl PresentationFrame {
                 disabled_only_underpowered,
                 can_make_cameos,
                 can_make_producer_id,
-                builders_queue: enhanced,
+                builders_queue: logic.rules.motion_rules.enhanced(),
                 restrict_a: PresentationRestrictA::default(),
                 selected_restrict_a: Default::default(),
             },
-            indicators: super::HudIndicators {
-                superweapon_timers,
-                radar_ui_enabled: logic.radar_forced() || (logic.radar_script_enabled() && local_has_radar),
-                radar_forced: logic.radar_forced(),
-                named_timers: {
-                    let mut timers: Vec<(String, String, bool)> = logic
-                        .peek_script_named_timers()
-                        .iter()
-                        .map(|(n, (t, c))| (n.clone(), t.clone(), *c))
-                        .collect();
-                    timers.sort_by(|a, b| a.0.cmp(&b.0));
-                    timers.truncate(16);
-                    timers
-                },
-                cameo_flash: {
-                    let mut flashes: Vec<(String, i32)> = logic
-                        .peek_script_cameo_flash_count()
-                        .iter()
-                        .map(|(b, c)| (b.clone(), *c))
-                        .collect();
-                    flashes.sort_by(|a, b| a.0.cmp(&b.0));
-                    flashes.truncate(16);
-                    flashes
-                },
-                superweapon_display_enabled: logic.peek_script_superweapon_display_enabled(),
-                named_timer_display_shown: logic.peek_script_named_timer_display_shown(),
-                superweapon_hidden_objects: {
-                    let mut ids: Vec<u32> = logic
-                        .peek_script_superweapon_hidden_objects()
-                        .iter()
-                        .map(|id| id.0)
-                        .collect();
-                    ids.sort_unstable();
-                    ids.truncate(32);
-                    ids
-                },
-            },
-            messages: super::MissionMessages {
-                notices: super::notices::MatchNotices::read(logic, local_player_id),
-                beacons,
-                new_beacons,
-                script_messages: {
-                    let mut v = logic.script_broadcast_texts();
-                    v.extend(logic.peek_new_script_messages().iter().cloned());
-                    v.truncate(32);
-                    v
-                },
-                new_script_messages: logic
-                    .peek_new_script_messages()
-                    .iter()
-                    .cloned()
-                    .take(16)
-                    .collect(),
-                objectives: logic.mission_objectives().to_vec(),
-                pending_movie: logic.peek_pending_movie().map(|s| s.to_string()),
-                pending_radar_movie: logic.peek_pending_radar_movie().map(|s| s.to_string()),
-                pending_music_stop: logic.peek_pending_music_stop(),
-                pending_popup_messages: logic
-                    .peek_pending_popup_messages()
-                    .iter()
-                    .map(|p| PresentationPopupMessage {
-                        message: p.message.clone(),
-                        x_percent: p.x_percent,
-                        y_percent: p.y_percent,
-                        width: p.width,
-                        pause: p.pause,
-                        pause_music: p.pause_music,
-                    })
-                    .take(16)
-                    .collect(),
-            },
-            hud: super::HudAssets {
-                control_bar_overrides: logic.control_bar_overrides().clone(),
-                command_definitions: Some(logic.command_definitions()),
-                control_bar_bridge: super::frame::FrameControlBarBridge(logic.control_bar_bridge()),
-                // Freeze template name keys for presentation-owned contains.
-                known_template_names: templates.names,
-                #[cfg(gpui_menu_native)]
-                hud_templates: templates.hud,
-                #[cfg(gpui_menu_native)]
-                hud_definitions: super::HudDefinitions {
-                    upgrades: logic.definitions.map_definitions.upgrade_definitions.clone(),
-                    sciences: logic
-                        .definitions.object_content
-                        .receiving_module_content
-                        .as_ref()
-                        .map(|content| content.science_facts()),
-                },
-            },
+            indicators: HudIndicators::freeze(logic, local_has_radar, superweapon_timers),
+            messages,
+            hud,
             selected,
             events,
             captions: super::FrameCaptions::freeze(logic),
@@ -1322,29 +1290,8 @@ impl PresentationFrame {
             camera: super::CameraDirectives::freeze(logic, camera_fade),
             camera_follow_object_id: logic.camera_follow_object_id(),
             look_toward: super::CameraLookToward::from(logic.peek_pending_camera_look_toward()),
-            effects: super::FrameEffects {
-                script_skybox_enabled: logic.peek_script_skybox_enabled(),
-                #[cfg(feature = "game_client")]
-                airborne: super::environment::visible_air(logic, &fow_grid),
-                #[cfg(feature = "game_client")]
-                nuclear_bursts: super::environment::visible_bursts(logic, &fow_grid),
-                particle_systems,
-                laser_beams,
-                scene_lines,
-                projectile_streams,
-                projectiles,
-                floating_texts,
-                world_anims,
-            },
-            eva: super::EvaAnnouncements {
-                delivery: eva_delivery,
-                #[cfg(feature = "game_client")]
-                context: eva_context,
-                low_power_count: logic.eva_low_power_count(),
-                insufficient_funds_count: logic.eva_insufficient_funds_count(),
-                base_under_attack_count: logic.eva_base_under_attack_count(),
-                ally_under_attack_count: logic.eva_ally_under_attack_count(),
-            },
+            effects,
+            eva,
             fow_shell_bypass,
             visibility: super::FrameVisibility {
                 fow_grid,

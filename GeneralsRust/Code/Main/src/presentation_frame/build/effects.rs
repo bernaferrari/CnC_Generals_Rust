@@ -1,7 +1,80 @@
 //! Projectile visuals and one-shot event delivery for a single publication.
 use super::*;
 
-pub(super) fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationProjectileStream> {
+impl FrameEffects {
+    pub(super) fn freeze(
+        logic: &GameLogic,
+        world_env: &PresentationWorldEnv,
+        fow_grid: &PresentationFowGrid,
+        emoticon_candidates: Vec<(u64, ObjectId)>,
+    ) -> Self {
+        let particle_systems: Vec<PresentationParticleSystem> = logic
+            .combat_particles()
+            .systems_in_id_order()
+            .map(PresentationParticleSystem::from_combat_entry)
+            .collect();
+
+        let laser_beams = freeze_weapon_lasers(logic);
+        let projectile_streams = freeze_projectile_streams(logic);
+
+        // DumbProjectileBehavior writes the pose without changing the Draw
+        // condition bank. Freeze the receiving source and environment here.
+        use crate::game_logic::host_enum_table_residual::{night_model_bit, snow_model_bit};
+        let projectile_conditions = (u128::from(world_env.night_model_condition)
+            << night_model_bit())
+            | (u128::from(world_env.is_snow) << snow_model_bit());
+        let projectiles: Vec<PresentationProjectile> = logic
+            .combat_system()
+            .get_projectiles()
+            .values()
+            .map(|projectile| {
+                PresentationProjectile::from_receiving_combat(
+                    projectile,
+                    logic,
+                    projectile_conditions,
+                )
+            })
+            .collect();
+
+        // InGameUI floating text + MoneyPickUp Anim2D: freeze host registries.
+        let mut floating_texts = collect_presentation_floating_texts(logic);
+        for (_, obj_id) in emoticon_candidates {
+            let Some(obj) = logic.host_object(obj_id) else {
+                continue;
+            };
+            let pos = obj.get_position();
+            floating_texts.push(PresentationFloatingText::from_parts(
+                PresentationFloatingTextKind::Emoticon,
+                obj.display.appearance.emoticon.name.clone(),
+                obj.display.appearance.emoticon.name.clone(),
+                glam::Vec3::new(pos.x, pos.y + 12.0, pos.z),
+                (255, 255, 200, 255),
+                0,
+                logic.timing.frame,
+                obj.id,
+            ));
+        }
+        let world_anims = collect_presentation_world_anims(logic);
+
+        Self {
+            script_skybox_enabled: logic.peek_script_skybox_enabled(),
+            #[cfg(feature = "game_client")]
+            airborne: super::super::environment::visible_air(logic, fow_grid),
+            #[cfg(feature = "game_client")]
+            nuclear_bursts: super::super::environment::visible_bursts(logic, fow_grid),
+            particle_systems,
+            laser_beams,
+            // Native publication appends lines from the receiving client.
+            scene_lines: Vec::new(),
+            projectile_streams,
+            projectiles,
+            floating_texts,
+            world_anims,
+        }
+    }
+}
+
+fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationProjectileStream> {
     // GunfireTracker::hoses renders enhanced streams. Skip the simulation
     // snapshot entirely, including the copy of every stream's points.
     if logic.rules.motion_rules.enhanced() {
@@ -49,7 +122,7 @@ pub(super) fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationPr
         .collect()
 }
 
-pub(super) fn freeze_weapon_lasers(logic: &GameLogic) -> Vec<PresentationLaserBeam> {
+fn freeze_weapon_lasers(logic: &GameLogic) -> Vec<PresentationLaserBeam> {
     let active_lasers = logic.active_weapon_lasers();
     let mut laser_beams = Vec::with_capacity(active_lasers.len());
     // Weapon.ini LaserName residual beams (combat fire path).
