@@ -517,6 +517,36 @@ fn hierarchical_zone_prune_marks_corridor() {
 }
 
 #[test]
+fn hierarchical_closest_marks_only_the_start_box_when_no_edge_is_allowed() {
+    let mut pf = AStarPathfinder::new(65, 65);
+    let interior = GridCoord::new(2, 2);
+    let block = AStarPathfinder::ZONE_BLOCK_SIZE;
+    for start in [
+        GridCoord::new(20, 29),
+        GridCoord::new(39, 30),
+        GridCoord::new(0, 0),
+    ] {
+        assert!(pf.apply_hierarchical_zone_prune_ex(
+            start,
+            GridCoord::new(60, 60),
+            SURFACE_GROUND,
+            false,
+            &[],
+            true,
+            false,
+            Some((interior, interior)),
+        ));
+        for x in 0..65 {
+            for y in 0..65 {
+                let in_box = (x / block - start.x / block).abs() <= 1
+                    && (y / block - start.y / block).abs() <= 1;
+                assert_eq!(pf.is_zone_passable(GridCoord::new(x, y)), in_box);
+            }
+        }
+    }
+}
+
+#[test]
 fn hierarchical_zone_prune_jumps_bridge_over_water() {
     let mut pf = AStarPathfinder::new(40, 20);
     for y in 0..20 {

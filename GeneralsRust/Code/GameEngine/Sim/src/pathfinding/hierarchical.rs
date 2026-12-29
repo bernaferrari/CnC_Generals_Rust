@@ -142,13 +142,21 @@ struct HierNode {
     cost_so_far: i32,
 }
 
+/// Search nodes live in the scratch arena. A successful jump also marks its
+/// exit cell, while a closest match must not mark the unreachable goal.
+enum HierEndpoint {
+    Goal(u32),
+    Bridge(u32, GridCoord),
+    Closest(u32),
+}
+
 /// Instance-owned scratch storage for `find_hierarchical_cell_path`.
 /// Uses a generation-stamped flat grid (`visited_gen[y * width + x] == current_gen`)
 /// so every lookup and clear is O(1) with zero hashing and zero per-query heap
 /// allocations.
 pub(super) struct HierSearchScratch {
     nodes: Vec<HierNode>,
-    open: BinaryHeap<Reverse<(i32, u32, u32)>>,
+    open: BinaryHeap<Reverse<(i32, u32)>>,
     visited_gen: Vec<u32>,
     current_gen: u32,
 }
@@ -204,7 +212,6 @@ impl HierSearchScratch {
         parent: Option<u32>,
         cost_so_far: i32,
         goal: GridCoord,
-        seq: &mut u32,
     ) -> u32 {
         let id = self.nodes.len() as u32;
         self.nodes.push(HierNode {
@@ -215,8 +222,8 @@ impl HierSearchScratch {
         });
         self.visited_gen[idx] = stamp;
         let rem = AStarPathfinder::cost_to_hier_goal(x, y, goal.x, goal.y);
-        *seq += 1;
-        self.open.push(Reverse((cost_so_far + rem, *seq, id)));
+        // Nodes are appended exactly once, so their IDs already break ties FIFO.
+        self.open.push(Reverse((cost_so_far + rem, id)));
         id
     }
 }
@@ -500,7 +507,7 @@ impl AStarPathfinder {
             return false;
         }
         self.mark_all_zone_blocks_impassable();
-        if let Some(chain) = self.find_hierarchical_cell_path(
+        if let Some(end) = self.find_hierarchical_cell_path(
             start,
             goal,
             surfaces,
@@ -510,22 +517,41 @@ impl AStarPathfinder {
             goal_is_ground,
             human_extent,
         ) {
-            // C++ prependCells (:6779-6808): every chain cell marks its block.
-            for c in &chain {
-                self.set_zone_passable(*c, true);
-            }
-            // C++ buildHierachicalPath (:6821-6839): expand ZONE_BLOCK_SIZE
-            // cells around the path start in every direction.
-            let first = chain.last().copied().unwrap_or(start);
-            for bx in (first.x - Self::ZONE_BLOCK_SIZE)..=(first.x + Self::ZONE_BLOCK_SIZE) {
-                for by in (first.y - Self::ZONE_BLOCK_SIZE)..=(first.y + Self::ZONE_BLOCK_SIZE) {
-                    self.set_zone_passable(GridCoord::new(bx, by), true);
-                }
-            }
+            self.mark_hierarchical_corridor(start, goal, end);
             true
         } else {
             self.clear_zone_passable_flags();
             false
+        }
+    }
+
+    fn mark_hierarchical_corridor(&mut self, start: GridCoord, goal: GridCoord, end: HierEndpoint) {
+        // C++ prependCells (:6779-6808): walk the parent links directly.
+        let tail = match end {
+            HierEndpoint::Goal(id) => {
+                self.set_zone_passable(goal, true);
+                id
+            }
+            HierEndpoint::Bridge(id, exit) => {
+                self.set_zone_passable(goal, true);
+                self.set_zone_passable(exit, true);
+                id
+            }
+            HierEndpoint::Closest(id) => id,
+        };
+        let mut current = Some(tail);
+        while let Some(id) = current {
+            let node = &self.hier_scratch.nodes[id as usize];
+            current = node.parent;
+            self.set_zone_passable(GridCoord::new(node.x, node.y), true);
+        }
+        // buildHierachicalPath (:6821-6839) expands a block in every
+        // direction. One sample per block covers the entire start box.
+        let offsets = [-Self::ZONE_BLOCK_SIZE, 0, Self::ZONE_BLOCK_SIZE];
+        for dx in offsets {
+            for dy in offsets {
+                self.set_zone_passable(GridCoord::new(start.x + dx, start.y + dy), true);
+            }
         }
     }
 
@@ -562,8 +588,8 @@ impl AStarPathfinder {
     /// processHierarchicalCell scans ZONE_BLOCK_SIZE positions along each edge
     /// of the parent's block, admits the adjacent cell in the neighbor block
     /// when zone connectivity allows, and costs moves euclidean with the
-    /// 2*COST_ORTHOGONAL pinched penalty. Returns the chain of cells from
-    /// goal back to start on success.
+    /// 2*COST_ORTHOGONAL pinched penalty. Returns the endpoint of the
+    /// parent chain stored in the search arena.
     #[allow(clippy::too_many_arguments)]
     fn find_hierarchical_cell_path(
         &mut self,
@@ -575,7 +601,7 @@ impl AStarPathfinder {
         closest_ok: bool,
         goal_is_ground: bool,
         human_extent: Option<(GridCoord, GridCoord)>,
-    ) -> Option<Vec<GridCoord>> {
+    ) -> Option<HierEndpoint> {
         // C++ rebuilds zone tables only when the grid is marked dirty
         // (calculateZones on demand, AIPathfind.cpp:2274), not per query.
         let generation = self.zone_generation;
@@ -648,7 +674,6 @@ impl AStarPathfinder {
 
         let scratch = &mut self.hier_scratch;
         let search_gen = scratch.begin(self.width * self.height);
-        let mut seq = 0u32;
 
         // Start cell (C++ ground start; bridge starts are handled through the
         // caller-provided bridge jumps during expansion).
@@ -661,14 +686,13 @@ impl AStarPathfinder {
             None,
             0,
             goal,
-            &mut seq,
         );
 
         let mut closest_node: Option<u32> = None;
         let mut closest_dist_sqr: i64 = i64::MAX;
         let has_jumps = !zones.connect_layer_jumps.is_empty() || !bridge_jumps.is_empty();
 
-        while let Some(Reverse((_total, _seq, parent_id))) = scratch.open.pop() {
+        while let Some(Reverse((_total, parent_id))) = scratch.open.pop() {
             let (px, py, parent_cost) = {
                 let node = &scratch.nodes[parent_id as usize];
                 (node.x, node.y, node.cost_so_far)
@@ -695,15 +719,7 @@ impl AStarPathfinder {
                 && goal_block_zone != 0
                 && (block_x, block_y) == goal_block
             {
-                // Chain: goal cell appended with parent link (C++ :7660-7664).
-                let mut chain = vec![goal];
-                let mut cur = Some(parent_id);
-                while let Some(id) = cur {
-                    let node = &scratch.nodes[id as usize];
-                    chain.push(GridCoord::new(node.x, node.y));
-                    cur = node.parent;
-                }
-                return Some(chain);
+                return Some(HierEndpoint::Goal(parent_id));
             }
 
             // C++ interactsWithBridge jump handling (:7584-7650) approximated
@@ -729,14 +745,7 @@ impl AStarPathfinder {
                             && block_zone(zones, surfaces, b.x, b.y) == goal_block_zone
                             && (!goal_is_ground || block_of(b.x, b.y) == goal_block)
                         {
-                            let mut chain = vec![goal, b];
-                            let mut cur = Some(parent_id);
-                            while let Some(id) = cur {
-                                let node = &scratch.nodes[id as usize];
-                                chain.push(GridCoord::new(node.x, node.y));
-                                cur = node.parent;
-                            }
-                            return Some(chain);
+                            return Some(HierEndpoint::Bridge(parent_id, b));
                         }
                         if b.x < 0 || b.y < 0 || b.x >= width_i32 || b.y >= height_i32 {
                             continue;
@@ -754,7 +763,6 @@ impl AStarPathfinder {
                             Some(parent_id),
                             parent_cost + cur,
                             goal,
-                            &mut seq,
                         );
                     }
                 }
@@ -894,25 +902,12 @@ impl AStarPathfinder {
                         Some(parent_id),
                         parent_cost + cur,
                         goal,
-                        &mut seq,
                     );
                 }
             }
         }
         // C++ AIPathfind.cpp:7863-7873: when closestOK and the exact goal block was
         // unreachable, still prune to the corridor leading to the closest reachable cell.
-        if closest_ok
-            && let Some(best_id) = closest_node
-        {
-            let mut chain = Vec::new();
-            let mut cur = Some(best_id);
-            while let Some(id) = cur {
-                let node = &scratch.nodes[id as usize];
-                chain.push(GridCoord::new(node.x, node.y));
-                cur = node.parent;
-            }
-            return Some(chain);
-        }
-        None
+        closest_node.map(HierEndpoint::Closest)
     }
 }
