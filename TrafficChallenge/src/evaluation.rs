@@ -7,6 +7,8 @@ use crate::{
 use glam::Vec2;
 use serde::Serialize;
 use std::{collections::BTreeMap, time::Instant};
+#[cfg(all(feature = "demo", any(test, target_arch = "wasm32")))]
+mod demo;
 mod diagnostics;
 mod mission;
 pub use mission::FieldResult;

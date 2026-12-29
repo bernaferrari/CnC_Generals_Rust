@@ -4,6 +4,26 @@ import { copyFileSync, rmSync, mkdirSync, readFileSync, writeFileSync } from "no
 
 rmSync("dist/site", { recursive: true, force: true })
 mkdirSync("dist/site", { recursive: true })
+// Isolate this browser build from any concurrent Wasm contestant builds.
+execFileSync(
+  "cargo",
+  [
+    "build",
+    "--locked",
+    "--release",
+    "--lib",
+    "--manifest-path",
+    "../Cargo.toml",
+    "--target",
+    "wasm32-unknown-unknown",
+    "--features",
+    "demo",
+    "--target-dir",
+    "dist/rust",
+  ],
+  { stdio: "inherit" },
+)
+copyFileSync("dist/rust/wasm32-unknown-unknown/release/traffic_challenge.wasm", "dist/demo.wasm")
 for (const asset of ["mark.svg", "intersection.webp"])
   copyFileSync("public/" + asset, "dist/site/" + asset)
 execFileSync("tailwindcss", ["-i", "src/styles.css", "-o", "dist/generated.css", "--minify"], {
@@ -11,6 +31,7 @@ execFileSync("tailwindcss", ["-i", "src/styles.css", "-o", "dist/generated.css",
 })
 const common = {
   bundle: true,
+  loader: { ".wasm": "binary" },
   minify: true,
   target: "es2022",
   define: { "process.env.NODE_ENV": '"production"' },
@@ -31,11 +52,19 @@ await Promise.all([
   }),
   build({
     ...common,
+    platform: "node",
+    format: "esm",
+    entryPoints: ["src/live/engine.test.ts"],
+    outfile: "dist/test-demo.mjs",
+  }),
+  build({
+    ...common,
     entryPoints: ["dist/generated.css"],
     loader: { ".woff2": "dataurl" },
     outfile: "dist/site/styles.css",
   }),
 ])
+execFileSync(process.execPath, ["dist/test-demo.mjs"], { stdio: "inherit" })
 const fonts = [
   "@fontsource-variable/inter",
   "@fontsource/barlow-condensed",

@@ -1,0 +1,246 @@
+//! Interactive, unranked runs on static courses. The same planners, collision
+//! solver and per-unit referee tracks run inside one browser Wasm instance.
+use super::*;
+use crate::{baselines, hybrid, scenarios, solver};
+
+const COURSES: [&str; 5] = ["gate", "intersection", "bypass", "evacuation", "open"];
+
+enum Planner {
+    Starter(Box<solver::Solver>),
+    Hybrid(Box<hybrid::Solver>),
+    Field(baselines::Solver, bool),
+}
+
+impl Planner {
+    fn plan(&mut self, tick: u32, grid: &Grid, actors: &[Agent], commands: &mut [Command]) {
+        match self {
+            Self::Starter(s) => s.plan(tick, grid, actors, commands),
+            Self::Hybrid(s) => s.plan(tick, grid, actors, commands),
+            Self::Field(s, flow) => s.route(grid, actors, commands, *flow),
+        }
+    }
+}
+
+struct Demo {
+    scene: Scene,
+    actors: Vec<Agent>,
+    tracks: Vec<Track>,
+    commands: Vec<Command>,
+    planner: Planner,
+    physics: Physics,
+    tick: u32,
+    frame: Vec<f32>,
+}
+
+impl Demo {
+    fn new(course: usize, policy: u32) -> Option<Self> {
+        let scene = scenarios::build(COURSES.get(course)?, 0)?;
+        let planner = match policy {
+            0 => Planner::Starter(Box::default()),
+            1 => Planner::Hybrid(Box::default()),
+            2 | 3 => Planner::Field(Default::default(), policy == 2),
+            _ => return None,
+        };
+        Some(Self {
+            actors: scene.agents.clone(),
+            tracks: scene.agents.iter().map(Track::new).collect(),
+            commands: vec![Command::default(); scene.agents.len()],
+            scene,
+            planner,
+            physics: Physics::default(),
+            tick: 0,
+            frame: Vec::new(),
+        })
+    }
+
+    fn step(&mut self) {
+        let g = &self.scene.grid;
+        let out = &mut self.commands;
+        out.fill(Command::default());
+        self.planner.plan(self.tick, g, &self.actors, out);
+        for (cmd, a) in out.iter_mut().zip(&self.actors) {
+            cmd.velocity = cmd.velocity.clamp_length_max(g.speed(a.kind));
+        }
+        self.physics.step(g, &mut self.actors, out);
+        self.tick += 1;
+        for ((track, start), a) in self
+            .tracks
+            .iter_mut()
+            .zip(&self.scene.agents)
+            .zip(&self.actors)
+        {
+            track.sample(self.tick, start, a, g, false);
+        }
+    }
+
+    // Translate the entire original formation or reject the click. Never
+    // squeeze individual posts through a wall or mutate another squad.
+    fn order(&mut self, group: u16, target: Vec2) -> bool {
+        let mut sum = Vec2::ZERO;
+        let mut count = 0;
+        for a in self.scene.agents.iter().filter(|a| a.group == group) {
+            sum += a.goal.unwrap();
+            count += 1;
+        }
+        let g = &self.scene.grid;
+        if count == 0
+            || !target.is_finite()
+            || target.min_element() < 0.
+            || target.x >= g.width as f32 * g.cell
+            || target.y >= g.height as f32 * g.cell
+        {
+            return false;
+        }
+        let offset = target - sum / count as f32;
+        for a in self.scene.agents.iter().filter(|a| a.group == group) {
+            let post = Agent {
+                pos: a.goal.unwrap() + offset,
+                ..*a
+            };
+            if hits_wall(g, &post) {
+                return false;
+            }
+        }
+        for ((a, start), track) in self
+            .actors
+            .iter_mut()
+            .zip(&self.scene.agents)
+            .zip(&mut self.tracks)
+        {
+            if a.group == group {
+                a.goal = start.goal.map(|p| p + offset);
+                *track = Track::new(a);
+            }
+        }
+        true
+    }
+
+    // One contiguous read per animation frame. The wall mask never changes.
+    fn snapshot(&mut self) -> *const f32 {
+        let g = &self.scene.grid;
+        if self.frame.is_empty() {
+            self.frame.extend([
+                g.width as f32,
+                g.height as f32,
+                g.cell,
+                self.actors.len() as f32,
+                HZ as f32,
+                self.scene.ticks as f32,
+                0.,
+            ]);
+            self.frame
+                .extend(g.blocked.iter().map(|&b| u8::from(b) as f32));
+        }
+        self.frame[6] = self.tick as f32;
+        self.frame.truncate(7 + g.blocked.len());
+        for (a, track) in self.actors.iter().zip(&self.tracks) {
+            let goal = a.goal.unwrap();
+            let half = g.half(a.kind);
+            let status = if track.still >= HOLD {
+                1.
+            } else if quality::stuck(track) {
+                2.
+            } else {
+                0.
+            };
+            self.frame.extend([
+                a.pos.x,
+                a.pos.y,
+                a.heading,
+                goal.x,
+                goal.y,
+                half.x,
+                half.y,
+                a.kind as u8 as f32,
+                a.group as f32,
+                status,
+            ]);
+        }
+        self.frame.as_ptr()
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod bridge {
+    use super::*;
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn demo_open(course: usize, policy: u32) -> *mut Demo {
+        Demo::new(course, policy).map_or(std::ptr::null_mut(), |d| Box::into_raw(Box::new(d)))
+    }
+
+    // SAFETY: the JS adapter owns one live handle, calls synchronously and
+    // discards all borrowed frame views before advancing or closing it.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn demo_frame(handle: *mut Demo, steps: u32) -> *const f32 {
+        let demo = unsafe { &mut *handle };
+        for _ in 0..steps.min(8) {
+            demo.step();
+        }
+        demo.snapshot()
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn demo_order(handle: *mut Demo, group: u16, x: f32, y: f32) -> bool {
+        unsafe { &mut *handle }.order(group, Vec2::new(x, y))
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn demo_close(handle: *mut Demo) {
+        drop(unsafe { Box::from_raw(handle) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn static_courses_match_referee_arrivals_and_stalls() {
+        for i in 0..COURSES.len() {
+            for policy in 0..4 {
+                let mut d = Demo::new(i, policy).unwrap();
+                let mut s = Demo::new(i, policy).unwrap().planner;
+                let official = run(&d.scene, 0, |t, g, a, c| s.plan(t, g, a, c), None)
+                    .unwrap()
+                    .outcome;
+                for _ in 0..d.scene.ticks {
+                    d.step();
+                }
+                d.snapshot();
+                assert_eq!(
+                    d.frame.len(),
+                    7 + d.scene.grid.blocked.len() + 10 * d.actors.len()
+                );
+                assert_eq!(
+                    d.tracks.iter().filter(|t| t.still >= HOLD).count(),
+                    official.settled
+                );
+                assert_eq!(
+                    d.tracks.iter().filter(|t| quality::stuck(t)).count(),
+                    official.control.stuck_units
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn order_is_atomic_and_preserves_inertia() {
+        for planner in 0..4 {
+            let mut d = Demo::new(0, planner).unwrap();
+            for _ in 0..45 {
+                d.step();
+            }
+            let old = d.actors.clone();
+            assert!(!d.order(0, Vec2::new(380., 215.)));
+            assert!(!d.order(0, Vec2::splat(f32::NAN)));
+            assert!(old.iter().zip(&d.actors).all(|(a, b)| a.goal == b.goal));
+            assert!(d.order(0, Vec2::new(140., 120.)));
+            for (a, b) in old.iter().zip(&d.actors) {
+                assert_eq!(a.velocity, b.velocity);
+                assert_eq!(a.goal != b.goal, a.group == 0);
+            }
+            d.step();
+        }
+    }
+}

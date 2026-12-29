@@ -8,6 +8,14 @@ Version **0.5** runs offline after setup. It needs no game, assets, GPU, account
 
 **Start with the player experience.** Compare [control quality](CONTROL.md), [battlefield orders](BATTLEFIELD.md), [group orders and logistics](LOGISTICS.md), [scaling and endurance](PERFORMANCE.md) or a [recorded game case](TRACES.md). The standard 30-course layout remains the common comparison. Harder tasks have separate standings so that a good highway result cannot hide a broken factory.
 
+## Play in the browser
+
+Open the release site's `index.html` and choose **Try live demo**. Playground runs the benchmark's Rust movement code, four built-in planners and per-unit arrival and stall checks in WebAssembly at 30 Hz. Canvas 2D shows the latest positions, trails and orders. The site includes the module and runs offline.
+
+Try Single gate with Starter, then Direct. Select a numbered squad and click or tap to translate its formation. The whole formation must fit on clear ground. On a focused map, use arrows to aim, Enter to issue the order and Space to pause. A new order gives you another full course interval. Switching planners or courses resets the simulation. The clock pauses offscreen.
+
+Playground uses the public seed-zero layouts of five static courses. These runs are unranked. The browser also runs the physics in Wasm, while the official judge runs physics natively. Small numerical differences can change crowd outcomes. Use the judge for competition and the replay lab for exact recorded results.
+
 ## See a run
 
 Use stable Rust with Cargo, Python 3.10+ and Git. This release was tested with rustc 1.99.1. The first build downloads locked dependencies. The native preview skips the WebAssembly runtime.
@@ -189,7 +197,7 @@ Use the same judge and solver binaries for all public reports. After running the
 
 The reference Hybrid module exceeds the 64 MiB Wasm limit on the load suite. The judge returns a nonzero status and saves the disqualification alongside Starter. Check the failure before continuing with the replay commands. The publisher accepts a memory disqualification in a performance suite only when at least one planner completed it. It removes the local backtrace and gives the failed planner no score.
 
-Building the site requires Node.js 24 and npm. The publisher type-checks the React and TypeScript code, compiles Tailwind CSS, and renders the page with public results. The shadcn/ui components live in `web/src/components/ui`. Running the benchmark and opening a published site or replay require no Node.js installation.
+Building the site requires Node.js 24, npm and the Rust target installed by `rustup target add wasm32-unknown-unknown`. The publisher type-checks the React and TypeScript code, compiles Tailwind CSS, and renders the page with public results. The shadcn/ui components live in `web/src/components/ui`. Running the benchmark and opening a published site or replay require no Node.js installation.
 
 ```sh
 npm ci --prefix web

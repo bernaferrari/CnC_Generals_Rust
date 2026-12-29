@@ -3,7 +3,7 @@ import { useState, useEffect } from "react"
 import { Button } from "./ui/button"
 import { cn } from "@/lib/utils"
 
-const sections = ["Overview", "Leaderboard", "Replays", "Quickstart"]
+const sections = ["Overview", "Playground", "Leaderboard", "Replays", "Quickstart"]
 const repository = "https://github.com/bernaferrari/CnC_Generals_Rust/tree/main/TrafficChallenge"
 
 export function Brand() {

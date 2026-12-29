@@ -3,11 +3,11 @@
 use glam::Vec2;
 use serde::Serialize;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(feature = "demo")))]
 mod guest;
 #[cfg(feature = "judge")]
 pub mod judge;
-#[cfg(any(target_arch = "wasm32", feature = "judge"))]
+#[cfg(any(all(target_arch = "wasm32", not(feature = "demo")), feature = "judge"))]
 mod wire;
 
 pub const RELEASE: &str = "traffic-0.5";

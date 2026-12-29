@@ -17,6 +17,7 @@ opt-level = 1
 direct = []
 flow = []
 hybrid = []
+demo = ["hybrid"]
 judge = ["dep:wasmtime"]
 
 [lib]

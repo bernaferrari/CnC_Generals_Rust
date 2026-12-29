@@ -40,6 +40,10 @@ pub(super) struct Summary {
     formation_samples: u64,
 }
 
+pub(super) fn stuck(track: &Track) -> bool {
+    track.since_progress >= 6 * HZ || track.motion.fidgeting()
+}
+
 impl Summary {
     pub fn spawn(&mut self, appeared: Option<u32>, scheduled: u32, end: u32) {
         let wait = appeared.unwrap_or(end).saturating_sub(scheduled) as f32 * DT;
@@ -56,7 +60,7 @@ impl Summary {
         // A queue that cleared still affects time, but never incurs the
         // stranding penalty. A looping actor need not have stopped moving.
         q.unsettled_at_post += usize::from(m.fidgeting());
-        q.stuck_units += usize::from(track.since_progress >= 6 * HZ || m.fidgeting());
+        q.stuck_units += usize::from(stuck(track));
         q.worst_stall_s = q.worst_stall_s.max(track.longest_stall as f32 * DT);
         q.worst_no_progress_s = q.worst_no_progress_s.max(m.worst_lull as f32 * DT);
         q.stop_starts += u64::from(m.restarts);

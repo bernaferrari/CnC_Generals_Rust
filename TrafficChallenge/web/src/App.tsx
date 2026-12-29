@@ -2,6 +2,7 @@ import { Download, Play, Timer, Route, Box, Activity } from "lucide-react"
 import { useState, useRef } from "react"
 import type { Release, Replay } from "./model"
 import { Brand, Header } from "./components/Header"
+import { Playground } from "./live/Playground"
 import { Leaderboard } from "./components/Leaderboard"
 import { Quickstart } from "./components/Quickstart"
 import { Gallery, ReplayDialog } from "./components/Replays"
@@ -107,16 +108,19 @@ export function App({ release }: { release: Release }) {
                 size="lg"
                 variant="outline"
                 className="h-12 border-white/20 bg-[#171a1e]/90 font-semibold sm:px-5 sm:text-[15px]"
-                onClick={() => select("intersection")}
+                asChild
               >
-                <Play className="size-[16px]" fill="currentColor" />
-                Watch replay
+                <a href="#playground">
+                  <Play className="size-[16px]" fill="currentColor" />
+                  Try live demo
+                </a>
               </Button>
             </div>
           </div>
         </section>
         <Metrics release={release} />
         <div className="wrap-site divide-y">
+          <Playground />
           <Leaderboard suites={release.suites} />
           <Gallery replays={release.replays} select={select} />
           <Quickstart release={release} />
