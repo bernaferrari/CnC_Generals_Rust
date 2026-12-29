@@ -3,37 +3,25 @@
 use super::*;
 use crate::game_logic::host_base_defense::{HostHiveDamageClass, hive_damage_class_for_type};
 
+pub(super) enum HiveDamageRoute {
+    Parent,
+    Absorb,
+    Forward { child: ObjectId, hp_before: f32 },
+}
+
 impl GameLogic {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn try_owned_hive_structure_damage(
-        &mut self,
-        victim_id: ObjectId,
-        damage: f32,
+    /// Decide the sole owner of the hit before moving its one-shot continuation.
+    pub(super) fn hive_damage_route(
+        &self,
+        parent: &Object,
         source_id: Option<ObjectId>,
         damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
-        killer_team_override: Option<Team>,
-        after_damage_fx: &mut Option<impl FnOnce(&mut Self, ObjectId)>,
-        context: &DamageHitContext,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<Option<OwnedDamageResult>> {
-        let (template_name, hive) = {
-            let Some(parent) = self.objects.get(&victim_id) else {
-                return Ok(None);
-            };
-            (
-                parent.identity.template_name.clone(),
-                parent.is_kind_of(crate::game_logic::KindOf::SpawnsAreTheWeapons),
-            )
-        };
+    ) -> HiveDamageRoute {
+        use HiveDamageRoute::*;
         // HiveStructureBody delegates to SpawnBehavior only when the receiving
         // object actually has that interface. Name similarity alone is not
         // enough: otherwise this path would swallow damage C++ sends to the
         // ordinary structure body.
-        let Some(parent) = self.objects.get(&victim_id) else {
-            return Ok(None);
-        };
         let authored_hive_body = parent
             .thing()
             .template
@@ -55,9 +43,9 @@ impl GameLogic {
             // carry the authored KINDOF_SPAWNS_ARE_THE_WEAPONS hive identity.
             // Once a receiving definition exists, its effective Body class is
             // authoritative and an ActiveBody spawner is not a HiveBody.
-            .unwrap_or(hive);
+            .unwrap_or_else(|| parent.is_kind_of(crate::game_logic::KindOf::SpawnsAreTheWeapons));
         if !authored_hive_body {
-            return Ok(None);
+            return Parent;
         }
         // C++ HiveStructureBody.cpp:55-100: SpawnBehavior interface first,
         // else the Contain module's riders; neither means ordinary Body.
@@ -66,70 +54,64 @@ impl GameLogic {
             && parent.thing().template.transport.contain_module.kind
                 == crate::game_logic::ContainModuleKind::None
         {
-            return Ok(None);
+            return Parent;
         }
-        let Some((propagate, swallow)) = hive_damage_policy(parent, &template_name, damage_type)
+        let Some((propagate, swallow)) = hive_damage_policy(parent, damage_type)
         else {
             // Keep invalid admission from becoming an ordinary hull hit.
-            return Ok(Some(OwnedDamageResult {
-                destroyed: false,
-                hp_lost: 0.0,
-                actual_damage_dealt: 0.0,
-            }));
+            return Absorb;
         };
         if !propagate {
-            return Ok(None);
+            return Parent;
         }
         let Some(source) = source_id.and_then(|id| self.objects.get(&id)) else {
             // HiveStructureBody only searches/forwards/swallow when its source
             // Object resolves. Missing source falls through to the structure.
-            return Ok(None);
+            return Parent;
         };
         let source_position = source.get_position();
-        let closest = self.find_closest_hive_target(victim_id, spawn_roster, source_position);
-
-        if let Some(child_id) = closest {
-            let Some(child_before) = self
-                .objects
-                .get(&child_id)
-                .map(|child| child.active_body_ledger.health.current)
-            else {
-                return Ok(None);
-            };
-            let Some(child_after_fx) = after_damage_fx.take() else {
-                return Ok(None);
-            };
-            let child_context = context.clone();
-            let child_result = self.resolve_body_damage(
-                child_id,
-                damage,
-                source_id,
-                damage_type,
-                death_type,
-                fx_override,
-                &child_context,
-                killer_team_override,
-                child_after_fx,
-                effects,
-            )?;
-            let Some(child_result) = child_result else {
-                // The synchronous Body callback re-entered and retired the
-                // selected birth. C++ still returns from HiveStructureBody;
-                // do not fall through and damage the parent hull.
-                return Ok(Some(OwnedDamageResult {
-                    destroyed: false,
-                    hp_lost: 0.0,
-                    actual_damage_dealt: 0.0,
+        let mut closest = None;
+        let mut consider = |child: &Object| {
+            let offset = child.get_position() - source_position;
+            let distance = offset.x * offset.x + offset.z * offset.z;
+            // Strict comparison keeps the first member at equal 2D distance.
+            if closest.as_ref().is_none_or(|(best, _)| distance < *best) {
+                closest = Some((distance, Forward {
+                    child: child.id,
+                    hp_before: child.active_body_ledger.health.current,
                 }));
-            };
-            let child_alive = self
-                .objects
-                .get(&child_id)
-                .is_some_and(|child| child.active_body_ledger.health.is_alive());
-            let child_on_die_started = self
-                .objects
-                .get(&child_id)
-                .is_some_and(|child| child.status.death.started);
+            }
+        };
+        if spawn_roster {
+            for (id, birth) in &parent.life.spawn_behavior.child_births() {
+                if let Some(child) = self.objects.get(id)
+                    && parent.spawn_behavior_child_birth_matches(*id, birth, child)
+                {
+                    consider(child);
+                }
+            }
+        } else {
+            for id in parent.contained_unit_ids() {
+                if let Some(rider) = self.objects.get(id) {
+                    consider(rider);
+                }
+            }
+        }
+        closest.map_or(if swallow { Absorb } else { Parent }, |(_, route)| route)
+    }
+
+    pub(super) fn finish_hive_damage(
+        &mut self,
+        child_id: ObjectId,
+        child_before: f32,
+        child_result: OwnedDamageResult,
+        damage_type: crate::game_logic::combat::DamageType,
+        context: &DamageHitContext,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> OwnedDamageResult {
+        let child = self.objects.get(&child_id);
+        let child_alive = child.is_some_and(|child| child.active_body_ledger.health.is_alive());
+        let child_on_die_started = child.is_some_and(|child| child.status.death.started);
             self.weapons.combat_system.note_kill_for_on_die(
                 child_id,
                 child_before,
@@ -155,77 +137,7 @@ impl GameLogic {
                 damage_type,
                 child_result.actual_damage_dealt,
             );
-            return Ok(Some(OwnedDamageResult {
-                destroyed: false,
-                hp_lost: child_result.hp_lost,
-                actual_damage_dealt: child_result.actual_damage_dealt,
-            }));
-        }
-        if swallow {
-            let _ = (damage, context);
-            return Ok(Some(OwnedDamageResult {
-                destroyed: false,
-                hp_lost: 0.0,
-                actual_damage_dealt: 0.0,
-            }));
-        }
-        Ok(None)
-    }
-
-    fn find_closest_hive_target(
-        &self,
-        victim_id: ObjectId,
-        spawn_roster: bool,
-        source_position: Vec3,
-    ) -> Option<ObjectId> {
-        let mut closest: Option<(ObjectId, f32)> = None;
-        if spawn_roster {
-            let children = self
-                .objects
-                .get(&victim_id)
-                .map(|parent| parent.life.spawn_behavior.child_births())
-                .unwrap_or_default();
-            for (child_id, birth) in &children {
-                let Some(child) = self.objects.get(child_id) else {
-                    continue;
-                };
-                let Some(parent) = self.objects.get(&victim_id) else {
-                    break;
-                };
-                if !parent.spawn_behavior_child_birth_matches(*child_id, birth, child) {
-                    continue;
-                }
-                let p = child.get_position();
-                let dx = p.x - source_position.x;
-                let dz = p.z - source_position.z;
-                let distance = dx * dx + dz * dz;
-                if closest.is_none_or(|(_, best)| distance < best) {
-                    // Strictly less preserves C++'s first roster entry on ties.
-                    closest = Some((*child_id, distance));
-                }
-            }
-        } else {
-            // OpenContain::getClosestRider: FROM_CENTER_2D over m_containList,
-            // replacing only on a strictly closer rider.
-            let riders = self
-                .objects
-                .get(&victim_id)
-                .map(|parent| parent.contained_unit_ids())
-                .unwrap_or_default();
-            for &rider_id in riders {
-                let Some(rider) = self.objects.get(&rider_id) else {
-                    continue;
-                };
-                let p = rider.get_position();
-                let dx = p.x - source_position.x;
-                let dz = p.z - source_position.z;
-                let distance = dx * dx + dz * dz;
-                if closest.is_none_or(|(_, best)| distance < best) {
-                    closest = Some((rider_id, distance));
-                }
-            }
-        }
-        closest.map(|(child_id, _)| child_id)
+        OwnedDamageResult { destroyed: false, ..child_result }
     }
 }
 
@@ -233,7 +145,6 @@ impl GameLogic {
 /// Admitted content never falls back to the synthetic legacy host matrix.
 fn hive_damage_policy(
     parent: &Object,
-    template_name: &str,
     damage_type: crate::game_logic::combat::DamageType,
 ) -> Option<(bool, bool)> {
     if parent
@@ -270,7 +181,7 @@ fn hive_damage_policy(
         if data.is_none() {
             log::error!(
                 "Admitted HiveStructureBody for '{}' has no typed receiving module data",
-                template_name
+                parent.identity.template_name
             );
         }
         data

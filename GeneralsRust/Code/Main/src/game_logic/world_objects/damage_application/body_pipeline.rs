@@ -2,6 +2,7 @@
 //! hive forwarding, body begin, slaver/kill-pilot/reaction/bridge/state
 //! callbacks, kill XP, `onDie`, `DamageFX`, and finish.
 use super::*;
+use super::hive_damage::HiveDamageRoute;
 
 use crate::game_logic::{
     ScriptPresentationEffects,
@@ -28,11 +29,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn resolve_body_damage(
         &mut self,
         victim_id: ObjectId,
-        damage: f32,
-        source_id: Option<ObjectId>,
-        damage_type: DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<DamageType>,
+        hit: BodyHit,
         context: &DamageHitContext,
         killer_team_override: Option<Team>,
         after_damage_fx: impl FnOnce(&mut Self, ObjectId),
@@ -50,7 +47,7 @@ impl GameLogic {
             return Ok(None);
         };
         let previous_source = victim.condition.damage.last_damage_source;
-        let sources = [source_id, previous_source].map(|source| {
+        let sources = [hit.source, previous_source].map(|source| {
             let id = source?;
             Some((id, self.objects.get(&id)?))
         });
@@ -70,32 +67,23 @@ impl GameLogic {
                     .min(),
             );
 
-        // HiveStructureBody forwards to its live child before the parent
-        // enters ActiveBody. Only one receiver may consume after_damage_fx.
-        let mut after_damage_fx = Some(after_damage_fx);
-        if let Some(result) = self.try_owned_hive_structure_damage(
-            victim_id,
-            damage,
-            source_id,
-            damage_type,
-            death_type,
-            fx_override,
-            killer_team_override,
-            &mut after_damage_fx,
-            &context,
-            effects,
-        )? {
-            return Ok(Some(result));
+        match self.hive_damage_route(victim, hit.source, hit.damage_type) {
+            HiveDamageRoute::Parent => {}
+            HiveDamageRoute::Absorb => return Ok(Some(OwnedDamageResult::default())),
+            HiveDamageRoute::Forward { child, hp_before } => {
+                let result = self.resolve_body_damage(
+                    child, hit, &context, killer_team_override, after_damage_fx, effects,
+                )?;
+                // A callback can retire the child. Never fall through to the parent hull.
+                return Ok(Some(match result {
+                    Some(result) => self.finish_hive_damage(
+                        child, hp_before, result, hit.damage_type, &context, effects,
+                    ),
+                    None => OwnedDamageResult::default(),
+                }));
+            }
         }
 
-        let hit = BodyHit::new(
-            damage,
-            source_id,
-            damage_type,
-            death_type,
-            fx_override,
-            self.timing.frame,
-        );
         let Some(mut change) = self.apply_body_hit(
             victim_id,
             hit,
@@ -122,13 +110,15 @@ impl GameLogic {
         let actual_damage_dealt = application.actual_damage_dealt().unwrap_or(0.0);
         let source = self.damage_fx_source(application.source_id());
         // onDie queued removal, so DamageFX still sees the original victim.
-        let destroyed = self.dispatch_damage_fx_and_finish_phase(
+        let Some(destroyed) = self.dispatch_damage_fx_and_finish_phase(
             victim_id,
             application,
             source.as_ref(),
             after_damage_fx,
             effects,
-        );
+        ) else {
+            return Ok(None);
+        };
 
         if destroyed
             && change.hp_lost > 0.0

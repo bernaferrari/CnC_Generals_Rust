@@ -350,9 +350,10 @@ impl GameLogic {
         victim_id: ObjectId,
         application: DamageApplication,
         source: Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
-        mut after_damage_fx: Option<impl FnOnce(&mut Self, ObjectId)>,
+        after_damage_fx: impl FnOnce(&mut Self, ObjectId),
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> bool {
+    ) -> Option<bool> {
+        let actor = self.objects.handle(victim_id)?;
         // A tracer depicts travel. The victim owns the impact sound,
         // damage effects and throttle clock, including hits from shells
         // whose damage class happens to be SMALL_ARMS.
@@ -377,11 +378,8 @@ impl GameLogic {
                 &self.pathfinding_system.grid,
                 &self.timing.logic_random,
                 |view| {
-                    let victim = self
-                        .objects
-                        .get_mut(&victim_id)
-                        .expect("damage victim remains installed until destroy-list cleanup");
-                    application.dispatch_damage_fx_with_body_fx(
+                    let victim = self.objects.resolve_mut(&actor)?;
+                    Some(application.dispatch_damage_fx_with_body_fx(
                         victim,
                         source,
                         &mut |object, effect, source| {
@@ -398,9 +396,9 @@ impl GameLogic {
                                 view,
                             )
                         },
-                    )
+                    ))
                 },
-            )
+            )?
         };
         #[cfg(not(feature = "game_client"))]
         let after_fx = {
@@ -421,20 +419,15 @@ impl GameLogic {
                 &self.timing.logic_random,
                 &self.rules.combat_rules.damage_fx_definitions,
             );
-            let victim = self
-                .objects
-                .get_mut(&victim_id)
-                .expect("damage victim remains installed until destroy-list cleanup");
+            let victim = self.objects.resolve_mut(&actor)?;
             application.dispatch_damage_fx_with_body_fx(victim, source, &mut body_fx)
         };
         self.admit_object_drawable_deselection(victim_id);
         self.admit_host_radar_disabled_edges(victim_id);
         if after_fx.had_active_body() {
-            after_damage_fx
-                .take()
-                .expect("non-forwarded damage retains its FX continuation")(
-                self, victim_id
-            );
+            after_damage_fx(self, victim_id);
+            // A nested hit can retire this actor and admit another under the same ID.
+            self.objects.resolve(&actor)?;
         }
         let enable_repulsors = self.rules.enable_repulsors;
         #[cfg(feature = "game_client")]
@@ -453,11 +446,8 @@ impl GameLogic {
                 &self.pathfinding_system.grid,
                 &self.timing.logic_random,
                 |view| {
-                    let victim = self
-                        .objects
-                        .get_mut(&victim_id)
-                        .expect("post-FX victim remains installed until destroy-list cleanup");
-                    after_fx.finish_operation(
+                    let victim = self.objects.resolve_mut(&actor)?;
+                    Some(after_fx.finish_operation(
                         victim,
                         source,
                         enable_repulsors,
@@ -483,9 +473,9 @@ impl GameLogic {
                             },
                             random: Some(&self.timing.logic_random),
                         },
-                    )
+                    ))
                 },
-            )
+            )?
         };
         #[cfg(not(feature = "game_client"))]
         let destroyed = {
@@ -506,10 +496,7 @@ impl GameLogic {
                 &self.timing.logic_random,
                 &self.rules.combat_rules.damage_fx_definitions,
             );
-            let victim = self
-                .objects
-                .get_mut(&victim_id)
-                .expect("post-FX victim remains installed until destroy-list cleanup");
+            let victim = self.objects.resolve_mut(&actor)?;
             after_fx.finish_operation(
                 victim,
                 source,
@@ -527,6 +514,6 @@ impl GameLogic {
         };
         self.admit_object_drawable_deselection(victim_id);
         self.admit_host_radar_disabled_edges(victim_id);
-        destroyed
+        Some(destroyed)
     }
 }

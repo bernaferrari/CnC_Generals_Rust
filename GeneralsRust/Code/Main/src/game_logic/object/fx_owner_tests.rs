@@ -260,11 +260,14 @@ fn native_second_life_start_uses_receiving_view_for_normal_and_indestructible_bo
                 with_audio(world, id, &sent, |world, effects| world
                     .resolve_body_damage(
                         id,
-                        damage,
-                        None,
-                        crate::game_logic::combat::DamageType::Explosive,
-                        crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                        None,
+                        crate::game_logic::object::BodyHit::new(
+                            damage,
+                            None,
+                            crate::game_logic::combat::DamageType::Explosive,
+                            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                            None,
+                            world.timing.frame,
+                        ),
                         &DamageHitContext::default(),
                         None,
                         |world, victim_id| {
@@ -351,13 +354,16 @@ fn body_visual_change_replaces_auto_particles_immediately_in_receiving_world() {
         world
             .resolve_body_damage(
                 id,
-                // 70 of 100 HP leaves 30%: below the retail UnitReallyDamagedThreshold
-                // (0.35); 60 would stop at Damaged (0.7 > 40% > 0.35).
-                70.,
-                None,
-                crate::game_logic::combat::DamageType::Explosive,
-                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                None,
+                crate::game_logic::object::BodyHit::new(
+                    // 70 of 100 HP leaves 30%: below the retail UnitReallyDamagedThreshold
+                    // (0.35); 60 would stop at Damaged (0.7 > 40% > 0.35).
+                    70.,
+                    None,
+                    crate::game_logic::combat::DamageType::Explosive,
+                    crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                    None,
+                    world.timing.frame,
+                ),
                 &DamageHitContext::default(),
                 None,
                 |_, _| {},
@@ -660,4 +666,36 @@ fn fire_spread_timer_extinguishes_particles_synchronously_for_owner_only() {
     ));
     assert!(!owner.weapons.combat_particles.get(stale[0]).unwrap().active);
     assert!(peer.weapons.combat_particles.get(stale[1]).unwrap().active);
+}
+
+#[test]
+fn retired_damage_victim_cannot_finish_on_a_reused_id() {
+    let id = ObjectId(9499);
+    let mut owner = world(id, Vec3::ZERO, &game_client::fx_list::FXListStore::new());
+    let mut called = false;
+    let result = owner
+        .resolve_body_damage(
+            id,
+            crate::game_logic::object::BodyHit::new(
+                12.0,
+                None,
+                crate::game_logic::combat::DamageType::Explosive,
+                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                None,
+                owner.timing.frame,
+            ),
+            &DamageHitContext::default(),
+            None,
+            |world, id| {
+                called = true;
+                let mut replacement = world.objects.remove(&id).unwrap();
+                replacement.active_body_ledger.health.current = 91.0;
+                world.objects.insert(id, replacement);
+            },
+            &mut Default::default(),
+        )
+        .unwrap();
+    assert!(called);
+    assert!(result.is_none(), "the hit belongs to a retired actor");
+    assert_eq!(owner.objects[&id].active_body_ledger.health.current, 91.0);
 }

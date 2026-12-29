@@ -17,7 +17,7 @@ mod projectile_contacts;
 mod projectile_materialization;
 
 /// Retarget observations taken after body callbacks, before world onDie.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct OwnedDamageResult {
     pub(in crate::game_logic) destroyed: bool,
     /// HP delta for this impact, before world callbacks can damage/heal again.
@@ -487,11 +487,14 @@ impl GameLogic {
             });
         let result = self.resolve_body_damage(
             victim_id,
-            damage,
-            source_id,
-            damage_type,
-            death_type,
-            fx_override,
+            crate::game_logic::object::BodyHit::new(
+                damage,
+                source_id,
+                damage_type,
+                death_type,
+                fx_override,
+                self.timing.frame,
+            ),
             context,
             killer_team_override,
             |_, _| {},
@@ -542,11 +545,14 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<Option<OwnedDamageResult>> {
         self.resolve_body_damage(
             victim_id,
-            damage,
-            source_id,
-            damage_type,
-            death_type,
-            fx_override,
+            crate::game_logic::object::BodyHit::new(
+                damage,
+                source_id,
+                damage_type,
+                death_type,
+                fx_override,
+                self.timing.frame,
+            ),
             context,
             killer_team_override,
             after_damage_fx,
