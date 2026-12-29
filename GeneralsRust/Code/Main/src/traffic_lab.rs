@@ -12,6 +12,7 @@
 //! --stress to report all three mass crossings
 //! --battle [n] for two armies of n units fighting each other,
 //! --arsenal [unit] to have every armed unit hurt something on a firing range,
+//! --falls [name] to shoot buildings down and see whether they fall as foretold,
 //! or --pileup for 1,000 to 2,000 infantry spawned on the exact same point.
 
 use crate::command_executor::CommandExecutor;
@@ -24,6 +25,7 @@ use std::time::Instant;
 mod arsenal;
 mod battle;
 mod diagnostics;
+mod falls;
 mod metrics;
 mod scenes;
 mod timing;
@@ -91,6 +93,9 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
     }
     if name == "--arsenal" {
         return arsenal::run(&definitions, picture);
+    }
+    if name == "--falls" {
+        return falls::run(&definitions, picture);
     }
     if name == "--stress" {
         for scene in CROSSINGS {

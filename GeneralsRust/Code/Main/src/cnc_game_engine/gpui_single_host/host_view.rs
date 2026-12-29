@@ -151,7 +151,7 @@ impl GeneralsGpuiHostView {
     #[cfg(feature = "network")]
     pub(super) fn lan_loading_status(&self) -> Option<crate::live_multiplayer::LoadingStatus> {
         let engine = self.engine.as_ref()?;
-        if engine.current_state != super::super::GameState::Loading { return None; }
+        if engine.transition.current_state != super::super::GameState::Loading { return None; }
         engine.live_multiplayer.as_ref()?.loading_status()
     }
 
@@ -206,7 +206,7 @@ impl GeneralsGpuiHostView {
             let fraction = (left / status.timeout.as_secs_f32().max(0.001)).clamp(0., 1.);
             let seconds = left.ceil() as u32;
             let accent = if seconds <= 10 { 0xff966bff } else { 0xf3c77bff };
-            let deployment = self.engine.as_ref().and_then(|e| e.gpui_menu.as_ref())
+            let deployment = self.engine.as_ref().and_then(|e| e.application.gpui_menu.as_ref())
                 .and_then(|host| host.deployment.as_ref());
             let compact = f32::from(window.viewport_size().width) < 600.;
             let image = deployment.and_then(|(map, _)| map.image.as_deref());
@@ -498,7 +498,8 @@ impl GeneralsGpuiHostView {
             .size_full()
             .child(viewport)
             .when(self.engine.as_ref().is_some_and(|e| e.native_bar_visible()), |view| {
-                view.children(self.factory_tools.overlay(self.engine.as_deref(), window, self.last_modifiers.alt))
+                view.children(self.squad_plights(window))
+                    .children(self.factory_tools.overlay(self.engine.as_deref(), window, self.last_modifiers.alt))
                     .children(self.drag_box())
                     .children(self.native_damage(window, cx))
                     .children(self.native_notices(window, cx))
@@ -512,6 +513,7 @@ impl GeneralsGpuiHostView {
                     .children(self.native_pointer(window))
             })
             .children(self.transport(window, cx))
+            .children(self.last_moments(window, cx))
             .children(self.native_briefing(window, cx))
             .children(self.promotions(window, cx))
             .when(self.inspector.enabled && !self.inspector.lines.is_empty(), |root| {

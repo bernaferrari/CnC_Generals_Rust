@@ -114,7 +114,14 @@ mod menu_audio;
 mod minimap_bridge;
 mod modern_builders;
 mod construction_grid;
+#[cfg(feature = "game_client")]
+mod foresight;
 mod modern_orders;
+mod squad_care;
+#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+mod clip_file;
+#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+pub(crate) mod rewind;
 #[cfg(feature = "game_client")]
 mod modern_production;
 mod mouse;

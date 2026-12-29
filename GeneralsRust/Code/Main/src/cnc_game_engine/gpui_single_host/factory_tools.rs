@@ -273,15 +273,8 @@ impl FactoryTools {
             .as_ref()
             .filter(|f| f.local.is_alive)?;
         let session = (engine.render.host_direct_visual_world_epoch, frame.local.player_id);
-        let camera = engine.displayed_camera();
-        let transform = camera.projection_matrix * engine.displayed_view_matrix();
-        let (dw, dh) = camera.viewport.display_size();
-        let (x, y, w, h) = camera.viewport.pixel_rect();
-        if dw == 0 || dh == 0 {
-            return None;
-        }
-        let sx = f32::from(window.viewport_size().width) / dw as f32;
-        let sy = f32::from(window.viewport_size().height) / dh as f32;
+        let field = super::plights::Field::of(engine, window)?;
+        let [x, y, right, bottom] = field.area;
         let mut badges = Vec::new();
         let mut occupied: Vec<(f32, f32, f32)> = Vec::new();
         let mut badge = |cx: f32, cy: f32, label: String, color: u32, suffix: String,
@@ -295,10 +288,10 @@ impl FactoryTools {
                 }
                 + if repeat { 8. } else { 0. };
 
-            if cx - half < x * sx
-                || cx + half > (x + w) * sx
-                || cy - 10. < y * sy
-                || cy + 10. > (y + h) * sy
+            if cx - half < x
+                || cx + half > right
+                || cy - 10. < y
+                || cy + 10. > bottom
                 || occupied
                     .iter()
                     .any(|&(a, b, r)| (cy - b).abs() < 22. && (cx - a).abs() < half + r + 2.)
@@ -344,15 +337,7 @@ impl FactoryTools {
                     }),
             );
         };
-        let project = |point: Vec3| {
-            let q = transform * point.extend(1.);
-            if !q.is_finite() || q.w <= 0. || q.z < 0. || q.z > q.w
-                || q.x.abs() > q.w || q.y.abs() > q.w {
-                return None;
-            }
-            Some(((x + w * 0.5 * (1. + q.x / q.w)) * sx,
-                  (y + h * 0.5 * (1. - q.y / q.w)) * sy))
-        };
+        let project = |point: Vec3| field.project(point);
         let mut visible = Vec::new();
         for o in &frame.objects {
             if !local_building(frame, o) {
@@ -392,6 +377,10 @@ impl FactoryTools {
                 format!("+{waiting}")
             } else {
                 waiting.to_string()
+            };
+            let suffix = match engine.factory_feeds(o.id) {
+                Some(group) => format!("{suffix} →{group}"),
+                None => suffix,
             };
             let repeat = o.production.queue.iter().any(|item| {
                 !item.is_upgrade

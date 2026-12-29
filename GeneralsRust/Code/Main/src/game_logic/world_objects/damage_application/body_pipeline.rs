@@ -328,7 +328,12 @@ impl GameLogic {
                     .as_ref()
                     .is_some_and(|d| d.state != HostStructureCollapseState::Standing)
             }) {
-                self.release_surface(victim_id, None);
+                let falls = self.objects.get(&victim_id)
+                    .is_some_and(|o| o.is_kind_of(KindOf::Structure) && Self::falling_height(o) >= crate::game_logic::landscape::FALLS_OVER);
+                match self.collapse_fall_direction(victim_id).filter(|_| falls) {
+                    Some(dir) => self.drop_structure(victim_id, dir.into(), effects)?,
+                    None => { self.release_surface(victim_id, None); }
+                }
             }
         }
         // Only the lethal transition owns a fling. Living shock recipients

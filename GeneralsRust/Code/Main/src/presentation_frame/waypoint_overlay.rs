@@ -14,6 +14,8 @@ pub(crate) enum WaypointPathStyle {
     MoveMarker(u16),
     Rally,
     RevealedEnemy,
+    /// Ground something is about to sweep, in this colour. A closed convex rim.
+    Foresight([u8; 3]),
 }
 
 impl WaypointPathStyle {
@@ -23,7 +25,7 @@ impl WaypointPathStyle {
             Self::ModernRoute => 1.1,
             Self::GroupRoute => 0.82,
             Self::MoveMarker(_) => 0.,
-            Self::Rally => 1.0,
+            Self::Rally | Self::Foresight(_) => 1.0,
             Self::RevealedEnemy => 3.0,
         }
     }
@@ -36,6 +38,7 @@ impl WaypointPathStyle {
             Self::MoveMarker(_) => [0.08, 0.9, 0.21],
             Self::Rally => [0.15, 0.85, 0.75],
             Self::RevealedEnemy => [0.95, 0.5, 0.0],
+            Self::Foresight(rgb) => rgb.map(|c| f32::from(c) / 255.),
         }
     }
 }

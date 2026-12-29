@@ -717,6 +717,7 @@ impl GeneralsGpuiHostView {
             let render_start = self.runtime_bridge.as_ref().map(|_| Instant::now());
             let mut presented = false;
             if present {
+                engine.roll_film();
                 #[cfg(target_os = "macos")]
                 engine.render.ww3d.lock().overlap_window_submit(
                     // Submit the first restored drawable before uncovering the window.

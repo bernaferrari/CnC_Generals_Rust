@@ -188,6 +188,11 @@ impl Fieldcraft {
         self.men.get(&id).filter(|m| m.post.is_none() && m.front.dot(from) > 0.35).map_or(0., |m| m.cover)
     }
 
+    /// How well he is shielded where he stands, from the side he faces.
+    pub(super) fn shelter(&self, id: ObjectId) -> f32 {
+        self.men.get(&id).filter(|m| m.post.is_none()).map_or(0., |m| m.cover)
+    }
+
     /// Running for a spot of his own choosing.
     pub(super) fn dashing(&self, id: ObjectId) -> bool {
         self.men.get(&id).is_some_and(|m| m.post.is_some())
@@ -391,7 +396,9 @@ impl GameLogic {
                 let slot = self.objects.get(&id).and_then(|object| object.armament.selected_slot());
                 if let Some(o) = self.objects.get_mut(&id) {
                     o.display.appearance.prone_timer = o.display.appearance.prone_timer.max(0.5 + 1.2 * fear);
-                    if let Some(slot) = slot.filter(|_| fear > 0.85) {
+                    // Even a man who dares not look up lets fly now and then.
+                    let quiet = |slot: u8| o.armament.slot(slot).map_or(0, |w| now.saturating_sub(w.last_fire_frame)) > 120;
+                    if let Some(slot) = slot.filter(|slot| fear > 0.85 && !quiet(*slot)) {
                         o.hold_fire(slot, now + 14 + (20. * noise(id.0 ^ now, 63)) as u32);
                     }
                 }

@@ -188,6 +188,8 @@ mod run_over;
 mod evasion;
 pub(crate) mod faults;
 pub(crate) mod fieldcraft;
+pub(crate) mod foresight;
+pub(crate) mod plight;
 mod shelter;
 pub(crate) mod rally_route;
 pub(crate) mod hazard_hum;

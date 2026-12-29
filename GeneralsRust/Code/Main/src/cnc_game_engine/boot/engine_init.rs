@@ -354,6 +354,8 @@ impl CnCGameEngine {
                 pending_popup_save_slot: None,
                 pending_popup_save_display_name: None,
             },
+            #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+            rewind: Default::default(),
             match_view: Default::default(),
             local: Default::default(),
             resource_manager,

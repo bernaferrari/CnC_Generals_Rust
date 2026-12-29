@@ -128,6 +128,11 @@ impl CnCGameEngine {
             }
             self.finish_pending_checkpoint();
         }
+        // Watching the last moments again is not where the match stands.
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        if self.rewind.showing() {
+            return;
+        }
         if self.transition.current_state != GameState::InGame
             || self.transition.pending_state.is_some()
             || self.pause.game_paused

@@ -102,11 +102,12 @@ impl Cell {
                 - self.sediment.min(0.15)
                 - self.fuel.min(0.25))
             .max(0.24),
-            1. + loose + self.water.min(2.) * 0.34,
+            1. + loose + self.water.min(2.) * 0.34 + (self.rubble * 0.15).min(0.9),
         )
     }
-    /// Craters and what fills them slow people down. Rubble does not: it
-    /// crumbles soon, and nobody has to find a way around it.
+    /// Craters and what fills them slow people down. A heap of rubble slows
+    /// what rolls, so a fallen building closes a street to vehicles until one
+    /// of them grinds a lane through it. A man climbs over.
     pub fn crossing_cost(self, foot: bool) -> u16 {
         let harm = (self.heat - 0.38).max(0.) * 2.
             + self.gas
@@ -114,8 +115,9 @@ impl Cell {
             + self.fallout
             + self.pressure
             + self.charge * if foot { 0.12 } else { 0.55 };
+        let heap = if foot { 0. } else { (self.rubble - 0.6).max(0.) * 0.4 };
         let drag =
-            self.water * 0.38 + self.ice * 0.25 + self.relief.abs() * 0.06;
+            self.water * 0.38 + self.ice * 0.25 + self.relief.abs() * 0.06 + heap;
         let exposure = harm * if foot { 1.5 } else { 1. };
         ((exposure + drag - 0.1).max(0.) * 45.).min(300.) as u16
     }

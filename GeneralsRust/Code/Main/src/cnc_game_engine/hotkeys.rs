@@ -226,6 +226,7 @@ impl CnCGameEngine {
         let action = control_group_action(self.modern_camera_enabled(), ctrl_down, shift_down, alt_down);
         match action {
             ControlGroupAction::Assign => self.create_control_group(group_num, false),
+            ControlGroupAction::Reinforce if self.feed_group_from_factory(group_num) => {}
             ControlGroupAction::Reinforce => self.create_control_group(group_num, true),
             ControlGroupAction::AddToSelection => self.add_control_group_to_selection(group_num),
             ControlGroupAction::View => self.view_control_group(group_num),
@@ -552,6 +553,10 @@ impl CnCGameEngine {
         let physical = physical.as_ref();
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             return self.route_shell_press(key, physical);
+        }
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        if !self.control.chat_panel.is_open() && self.rewind_key(key) {
+            return Ok(KeyRelease::None);
         }
         // A visible Diplomacy.wnd can decline focus. Give its Escape handler
         // the same precedence over OPTIONS that WindowXlat normally provides.
@@ -965,6 +970,9 @@ impl CnCGameEngine {
             return Ok(true);
         }
         if ctrl && alt && self.select_by_category_shortcut(key) {
+            return Ok(true);
+        }
+        if key == 'r' && !ctrl && !alt && self.tend_squad(shift) {
             return Ok(true);
         }
         if let Some(button) = unit_button(key, mods) {

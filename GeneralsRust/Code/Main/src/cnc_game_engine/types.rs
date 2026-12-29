@@ -911,6 +911,8 @@ pub struct CnCGameEngine {
     pub(crate) simulation: SimulationDriver,
     pub(crate) effects: ScreenEffects,
     pub(crate) saves: SaveSession,
+    #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+    pub(super) rewind: super::rewind::Rewind,
     pub(crate) match_view: PublishedMatch,
     pub(crate) local: LocalCommandFacts,
     pub(crate) resource_manager: ResourceManager,

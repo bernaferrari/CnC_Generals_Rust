@@ -78,6 +78,7 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn native_bar_visible(&self) -> bool {
         self.control.control_bar.native_hud()
+            && !self.rewind.showing()
             && self.transition.current_state == super::super::GameState::InGame
             && !self.last_presentation_frame.as_ref().map_or_else(
                 || self.game_logic.cinematic_letterbox(), |frame| frame.captions.cinematic_letterbox,

@@ -216,7 +216,7 @@ fn builder_site(command: &GameCommand) -> Option<(ObjectId, &str, Vec3, f32)> {
     }
 }
 
-fn awaiting_order_completion(world: &GameLogic, id: ObjectId, append: bool) -> bool {
+pub(super) fn awaiting_order_completion(world: &GameLogic, id: ObjectId, append: bool) -> bool {
     world.host_object(id).is_some_and(|actor| actor.busy(append))
         || world.hacker_income().peek_pack_until(id).is_some()
 }
@@ -523,6 +523,9 @@ impl CnCGameEngine {
         {
             self.mark_move_destination(destination);
         }
+        if replaces_plan(&command.command_type) {
+            self.orders.squad_care.release(&command.selected_units);
+        }
         self.orders.planned_orders.admit(
             &self.game_logic,
             command,
@@ -532,6 +535,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn issue_ready_orders(&mut self) {
+        self.tick_squad_care();
         if self.orders.planned_orders.entries.is_empty() {
             return;
         }
@@ -790,6 +794,7 @@ impl CnCGameEngine {
         {
             paths.push(marker);
         }
+        paths.extend(self.foresight_paths());
         if let Some(preview) = self.orders.pending_structure_placement.as_ref()
             && let Some(exit) = self
                 .game_logic

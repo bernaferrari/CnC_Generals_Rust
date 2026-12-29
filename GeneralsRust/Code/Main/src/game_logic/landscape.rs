@@ -9,7 +9,7 @@ use generals_sim::environment::{
 use generals_sim::material::Material;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
-fn bed(terrain: &gamelogic::terrain::TerrainLogic, p: Vec2) -> Bed {
+pub(super) fn bed(terrain: &gamelogic::terrain::TerrainLogic, p: Vec2) -> Bed {
     let floor = terrain.get_ground_height(p.x, p.y, None);
     let water = terrain
         .regions()
@@ -34,6 +34,10 @@ pub(super) fn claim(owner: ObjectId, team: Team) -> Claim {
 fn claimant(by: Claim) -> (Option<ObjectId>, Option<Team>) {
     by.get().map_or((None, None), |(id, side)| (Some(ObjectId(id)), SIDES.get(side as usize).copied()))
 }
+
+/// A building at least this tall comes down on something. A lower wall
+/// crumbles where it stands.
+pub(super) const FALLS_OVER: f32 = 12.;
 
 impl GameLogic {
     /// Read the settled and transported doses between logic steps. Observers
@@ -348,13 +352,7 @@ impl GameLogic {
             || body.is_kind_of(KindOf::LandmarkBridge);
         if structure {
             let dam = body.identity.template_name.to_ascii_lowercase().ends_with("dam");
-            let height = super::partition_geometry::max_height_above(body.geometry_info())
-                .max(
-                    body.display.collapse.structure_collapse_data
-                        .as_ref()
-                        .map_or(0., |c| c.building_height),
-                )
-                .clamp(3., 96.);
+            let height = Self::falling_height(body);
             event.direction = fall
                 .or_else(|| self.collapse_fall_direction(id).map(Vec2::from))
                 .unwrap_or(event.direction)
@@ -389,32 +387,32 @@ impl GameLogic {
     ) -> (Vec3, f32) {
         let radius = event.radius.clamp(4., 60.);
         let speed = (height * 19.62).sqrt();
-        let terrain = crate::read_or_recover(self.services.world_services.terrain());
         let p = event.at.xz();
-        let base = bed(&terrain, p);
-        // Stop the leading edge on the near side of a surviving wall.
         // The vertical case deposits the whole mass in the footprint.
-        let mut hit = p;
-        if event.direction != Vec2::ZERO {
-            let reach = radius + height * 0.32;
-            let steps = (reach / 5.).ceil() as i32;
-            let from = event.at.with_y(base.height + 2.);
-            for i in 1..=steps {
-                let q = p + event.direction * (reach * i as f32 / steps as f32);
-                let to = Vec3::new(q.x, bed(&terrain, q).height + 2., q.y);
-                if !self.airflow_clear(from, to, |k| k != id)
-                    || self.transmission_over_ground(terrain.geometry(), from, to, 0.) < 0.45
-                {
-                    break;
-                }
-                hit = q;
-            }
-        }
+        let hit = if event.direction == Vec2::ZERO { p } else {
+            self.heap_reaches(id, event.at, event.direction, radius, height)
+        };
+        let terrain = crate::read_or_recover(self.services.world_services.terrain());
+        let base = bed(&terrain, p);
         let floor = bed(&terrain, hit);
         let ground = &mut self.battle.environment.landscape.ground;
         let impact = Vec3::new(hit.x, ground.level(hit, floor).height, hit.y);
         ground.land_debris(p, base, event.material, 0.4);
         ground.land_debris(hit, floor, event.material, 0.8);
+        // The rest of it lies in a strip between. Taller walls leave more.
+        if event.direction != Vec2::ZERO && height >= FALLS_OVER {
+            let step = generals_sim::environment::landscape::SPAN;
+            let deep = 2.6 + ((height - FALLS_OVER) / 30.).clamp(0., 1.) * 1.4;
+            let (long, wide) = (hit - p, event.direction.perp());
+            let rows = (long.length() / step).ceil().max(1.) as i32;
+            let half = (radius * 0.6 / step).round() as i32;
+            for i in 1..=rows {
+                for j in -half..=half {
+                    let q = p + long * (i as f32 / rows as f32) + wide * (j as f32 * step);
+                    ground.land_debris(q, bed(&terrain, q), event.material, deep);
+                }
+            }
+        }
         event.at = impact;
         let level = ground.level(hit, floor);
         self.battle.environment.landscape.transport.collapse(event, level, speed);
@@ -938,6 +936,10 @@ impl GameLogic {
                 self.battle.environment.landscape
                     .ground
                     .splash(hit.at, wake, wake.length() * 0.13);
+            }
+            // Debris rolling down its own heap must not wear it away.
+            if !hit.fixed && hit.speed > 1. && self.objects.get(&id).is_some_and(|o| o.is_alive() && o.road_chassis()) {
+                self.battle.environment.landscape.ground.grind(hit.at, 0.012 * hit.speed.min(26.) * hit.load.clamp(0.3, 2.));
             }
             if ice >= 0.16 && self.battle.environment.landscape.ground.sample(hit.at).ice < 0.16 {
                 cue = Some(("AvalancheCrack", Vec3::new(hit.at.x, height, hit.at.y)));

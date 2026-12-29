@@ -57,6 +57,18 @@ impl ScreenshotRequest {
     }
 }
 
+/// Gets a frame as tight RGBA rows, on a thread of its own.
+pub type PictureSink = Box<dyn FnOnce(u32, u32, Vec<u8>) + Send>;
+
+#[derive(Default)]
+pub(super) struct PendingPicture(pub(super) Option<PictureSink>);
+
+impl std::fmt::Debug for PendingPicture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PendingPicture({})", self.0.is_some())
+    }
+}
+
 pub(super) struct ScreenshotReadback {
     pub(super) path: PathBuf,
     pub(super) buffer: wgpu::Buffer,
@@ -66,6 +78,8 @@ pub(super) struct ScreenshotReadback {
     pub(super) row_size: usize,
     pub(super) padded_row_size: usize,
     pub(super) completion: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+    /// Takes the pixels in place of the file at `path`.
+    pub(super) sink: Option<PictureSink>,
 }
 
 impl std::fmt::Debug for ScreenshotReadback {
@@ -83,6 +97,18 @@ impl Engine {
     /// Schedule a screenshot captured on the next completed frame.
     pub fn make_screenshot<P: AsRef<Path>>(&mut self, path: P) {
         self.queue_screenshot(path.as_ref().to_path_buf());
+    }
+
+    /// Hands the next frame to `sink`. One at a time: a later call replaces
+    /// a picture that was never drawn.
+    pub fn hand_picture(&mut self, sink: PictureSink) { self.pending_picture.0 = Some(sink); }
+
+    pub(super) fn queue_pending_picture(&mut self, texture: &wgpu::Texture, width: u32, height: u32, format: wgpu::TextureFormat) {
+        let Some(sink) = self.pending_picture.0.take() else { return };
+        match self.queue_texture_capture_readback(texture, width, height, format, Path::new("")) {
+            Ok(()) => if let Some(last) = self.pending_screenshot_readbacks.last_mut() { last.sink = Some(sink); },
+            Err(err) => eprintln!("WW3D picture queue failed: {err}"),
+        }
     }
 
     fn queue_screenshot(&mut self, path: PathBuf) {
@@ -105,6 +131,21 @@ impl Engine {
         let mut requests = Vec::new();
         while let Some(request) = self.settings.pending_screenshots.pop_front() {
             requests.push(request);
+        }
+
+        if self.pending_picture.0.is_some() {
+            let target = match (&self.surface, surface_texture) {
+                (SurfaceMode::Windowed(state), Some(frame)) =>
+                    Some((frame.texture.clone(), state.config.width, state.config.height, state.config.format)),
+                (SurfaceMode::Headless(target), _) => {
+                    let (width, height) = target.size();
+                    Some((target.texture().clone(), width, height, self.color_format))
+                }
+                _ => None,
+            };
+            if let Some((texture, width, height, format)) = target {
+                self.queue_pending_picture(&texture, width, height, format);
+            }
         }
 
         if self.settings.movie_capture.enabled || self.settings.movie_capture.single_frame_pending {
@@ -283,6 +324,7 @@ impl Engine {
             row_size,
             padded_row_size,
             completion: receiver,
+            sink: None,
         });
 
         Ok(())
@@ -350,6 +392,7 @@ impl Engine {
         let format = pending.format;
         let row_size = pending.row_size;
         let padded_row_size = pending.padded_row_size;
+        let sink = pending.sink;
         std::thread::Builder::new()
             .name("ww3d-screenshot".into())
             .spawn(move || {
@@ -367,7 +410,9 @@ impl Engine {
                         return;
                     }
                 }
-                if let Err(err) = write_screenshot_png(path.as_path(), width, height, &image_data) {
+                if let Some(sink) = sink {
+                    sink(width, height, image_data);
+                } else if let Err(err) = write_screenshot_png(path.as_path(), width, height, &image_data) {
                     eprintln!(
                         "WW3D screenshot encode/write failed for {}: {err}",
                         path.display()

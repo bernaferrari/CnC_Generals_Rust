@@ -506,6 +506,20 @@ pub(super) fn render_bar_chrome(
                 CnCGameEngine::host_select_next_idle_worker_from_control_bar,
             ));
         }
+        if side.is_none() && engine.can_rewind() {
+            column.push(key(
+                "hud-moments",
+                "icons/rotate-ccw.svg",
+                "Watch again",
+                None,
+                "Watch the last half minute again from any angle (Backspace)",
+                |e| {
+                    if let Err(why) = e.start_rewind() {
+                        e.host_push_info_message(&why);
+                    }
+                },
+            ));
+        }
         if side.is_none() && (modern || low) {
             column.push(key(
                 "hud-density",

@@ -1468,7 +1468,7 @@ impl GameLogic {
     /// rubble cells as it comes down. Removal later repeats the same
     /// idempotent clear and stamp.
     /// Only fall back to the attacker when there is no support history.
-    pub(in crate::game_logic) fn collapse_fall_direction(&self, id: ObjectId) -> Option<[f32; 2]> {
+    pub(crate) fn collapse_fall_direction(&self, id: ObjectId) -> Option<[f32; 2]> {
         let obj = self.objects.get(&id)?;
         if obj.condition.damage.section_damage.iter().any(|&d| d > 0.) {
             return obj.broken_side();

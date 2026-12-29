@@ -44,6 +44,10 @@ fn fragment_main(input: RibbonOutput) -> @location(0) vec4<f32> {
         let light = (input.color + glint) * arrow + input.color * (0.15 * halo + pin);
         return vec4f(light * fade, fade * max(halo * 0.80, arrow));
     }
+    if input.dashed > 1.5 {
+        let wash = 0.26 * input.uv.y;
+        return vec4f(input.color * wash, wash);
+    }
     if input.dashed > 0.5 {
         // Rounded ends, one 6-unit stroke per 10 world units.
         let along = abs(fract(input.uv.y / 10.0 + 0.5) - 0.5) * 10.0;

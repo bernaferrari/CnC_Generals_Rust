@@ -78,6 +78,7 @@ impl Engine {
             sync_time: 0,
             previous_sync_time: 0,
             pending_screenshot_readbacks: Vec::new(),
+            pending_picture: Default::default(),
             last_frame_stats: RenderFrameStats::default(),
             pending_frame_waits: frame_stats::FrameWaits::default(),
             fixed_clock: None,
@@ -194,6 +195,7 @@ impl Engine {
             sync_time: 0,
             previous_sync_time: 0,
             pending_screenshot_readbacks: Vec::new(),
+            pending_picture: Default::default(),
             last_frame_stats: RenderFrameStats::default(),
             pending_frame_waits: frame_stats::FrameWaits::default(),
             fixed_clock: None,
@@ -552,6 +554,7 @@ impl Engine {
         #[cfg(target_os = "macos")]
         if std::mem::take(&mut self.overlap_next)
             && self.settings.pending_screenshots.is_empty()
+            && self.pending_picture.0.is_none()
             && self.pending_screenshot_readbacks.is_empty()
             && !self.settings.movie_capture.enabled
             && !self.settings.movie_capture.single_frame_pending
@@ -602,6 +605,7 @@ impl Engine {
                 None
             };
             if let Some((texture, width, height, format)) = occlusion {
+                self.queue_pending_picture(&texture, width, height, format);
                 let requests: Vec<_> = self.settings.pending_screenshots.drain(..).collect();
                 for request in requests {
                     if let Err(err) = self.queue_texture_capture_readback(

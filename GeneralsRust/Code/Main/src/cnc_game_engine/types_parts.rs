@@ -341,6 +341,13 @@ pub(crate) struct OrderInput {
     #[cfg(gpui_menu_native)]
     pub(super) build_plans: super::gpui_single_host::build_plans::BuildPlans,
     pub(super) planned_orders: super::modern_orders::PlannedOrders,
+    pub(super) squad_care: super::squad_care::SquadCare,
+    /// What the click under the pointer would set off, in words.
+    #[cfg(feature = "game_client")]
+    pub(super) told: std::cell::RefCell<Option<super::foresight::Told>>,
+    /// What each unit is going through, and until when to go on saying so.
+    #[cfg(feature = "game_client")]
+    pub(super) plights: std::cell::RefCell<super::foresight::Plights>,
     pub(super) production_loops: super::modern_production::ProductionLoops,
     /// Sticky auto-attack (Ctrl+Shift+A): convert plain moves to attack-move.
     pub(crate) sticky_auto_attack: bool,

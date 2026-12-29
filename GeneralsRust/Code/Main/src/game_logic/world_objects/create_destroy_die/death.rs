@@ -1615,6 +1615,9 @@ impl GameLogic {
         let fx_player = self.local_player_id();
         #[cfg(feature = "game_client")]
         let fx_operation_environment = self.observe_object_fx_environment();
+        // Enhanced: it goes down on the side that was shot away, like every
+        // other building, so the player can choose where it lands.
+        let undercut = self.rules.motion_rules.enhanced().then(|| self.collapse_fall_direction(id)).flatten();
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
@@ -1771,7 +1774,7 @@ impl GameLogic {
             }
             None => random_unit * std::f32::consts::TAU,
         };
-        let original_direction = (angle.p_cos(), angle.p_sin());
+        let original_direction = undercut.map_or((angle.p_cos(), angle.p_sin()), |[x, z]| (x, z));
         // The named script override changes the fall direction, but C++ keeps
         // the pre-override angle for the delay-burst position.
         let direction = override_direction.or(Some(original_direction));

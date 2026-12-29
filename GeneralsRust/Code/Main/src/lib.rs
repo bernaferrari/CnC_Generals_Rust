@@ -1,4 +1,6 @@
 #![allow(unused_attributes)]
+// The renderer's types nest deeply; proving them `Send` needs more than the default.
+#![recursion_limit = "256"]
 #![warn(dead_code)]
 #![allow(unused_imports)]
 #![allow(unused_variables)]

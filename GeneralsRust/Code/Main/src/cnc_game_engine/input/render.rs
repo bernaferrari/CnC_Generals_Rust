@@ -383,6 +383,7 @@ impl CnCGameEngine {
         decoupled_meta: Option<&super::tick_meta::PublishedTickMeta>,
     ) {
         if !self.game_logic.is_simulating() {
+            self.note_plights();
             let waypoints = self.control.game_client.in_game_ui_subsystem()
                 .filter(|_| !skip_world_scene)
                 .map(|ui| {

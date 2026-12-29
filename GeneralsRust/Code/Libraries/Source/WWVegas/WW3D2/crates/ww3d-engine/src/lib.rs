@@ -40,7 +40,8 @@ mod render_frame_scene;
 mod subsystems;
 mod surface;
 
-use capture::{MovieCaptureState, ScreenshotReadback, ScreenshotRequest};
+use capture::{MovieCaptureState, PendingPicture, ScreenshotReadback, ScreenshotRequest};
+pub use capture::PictureSink;
 #[cfg(test)]
 use capture::{convert_row_to_rgba, screenshot_meta_path, unique_temp_path, write_screenshot_png};
 use config::EngineSettings;
@@ -234,6 +235,7 @@ pub struct Engine {
     /// Reference: ww3d.cpp:88, ww3d.h:297
     previous_sync_time: u32,
     pending_screenshot_readbacks: Vec<ScreenshotReadback>,
+    pending_picture: PendingPicture,
     /// Counters of the last submitted frame (renderer plan R0).
     last_frame_stats: RenderFrameStats,
     /// The host can wait for a previous submission and reserve its drawable
@@ -449,6 +451,7 @@ mod tests {
             row_size: 4,
             padded_row_size: 256,
             completion,
+            sink: None,
         };
         assert!(matches!(
             engine.finish_screenshot_readback(pending),

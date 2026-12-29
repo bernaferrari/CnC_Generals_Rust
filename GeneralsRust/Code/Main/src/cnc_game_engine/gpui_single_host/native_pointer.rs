@@ -9,7 +9,7 @@ const GO: u32 = 0x9fd6f2ff;
 const CLOSED: u32 = 0x93adbaff;
 
 /// Strokes in a square of side one.
-type Glyph = &'static [&'static [(f32, f32)]];
+pub(super) type Glyph = &'static [&'static [(f32, f32)]];
 const WRENCH: Glyph = &[&[(0.12, 0.88), (0.58, 0.42)], &[(0.62, 0.08), (0.52, 0.22), (0.58, 0.42), (0.78, 0.48), (0.92, 0.38)]];
 const HAMMER: Glyph = &[&[(0.14, 0.9), (0.6, 0.38)], &[(0.36, 0.14), (0.86, 0.62)], &[(0.46, 0.08), (0.92, 0.52), (0.8, 0.66), (0.34, 0.22), (0.46, 0.08)]];
 const CROSS: Glyph = &[&[(0.5, 0.12), (0.5, 0.88)], &[(0.12, 0.5), (0.88, 0.5)]];
@@ -47,6 +47,32 @@ fn place(at: f32, size: f32, end: f32) -> f32 {
     if after + size > end { (at - 10. - size).max(0.) } else { after }
 }
 
+/// A glyph as a picture of this size.
+pub(super) fn draw(glyph: Glyph, tone: u32, size: f32) -> impl IntoElement {
+    canvas(|_, _, _| (), move |bounds, _, window, _| {
+        for stroke in glyph {
+            let mut path = PathBuilder::stroke(px(2.));
+            let spot = |&(x, y): &(f32, f32)| point(bounds.origin.x + bounds.size.width * x, bounds.origin.y + bounds.size.height * y);
+            path.move_to(spot(&stroke[0]));
+            for p in &stroke[1..] { path.line_to(spot(p)); }
+            if let Ok(path) = path.build() { window.paint_path(path, rgba(tone)); }
+        }
+    }).size(px(size)).flex_none()
+}
+
+/// The plate all words beside the pointer stand on.
+fn tag(at: (f32, f32), window: &Window, words: &str) -> gpui::Div {
+    let area = window.viewport_size();
+    // Wide enough for the longest names; only decides which side it is on.
+    let width = 60. + 7.5 * words.len() as f32;
+    div().absolute()
+        .left(px(place(at.0, width, area.width.into())))
+        .top(px(place(at.1, 28., area.height.into())))
+        .overflow_hidden().flex().items_center().gap(px(7.)).h(px(28.)).px(px(8.))
+        .rounded(px(4.)).bg(rgba(0x061017e6)).border_1().border_color(rgba(0x3a5566ff)).shadow_md()
+        .text_size(px(13.)).whitespace_nowrap()
+}
+
 impl GeneralsGpuiHostView {
     /// A soft fill inside the thin line of the drag box, so it reads at a
     /// glance over any ground.
@@ -76,6 +102,11 @@ impl GeneralsGpuiHostView {
         if !engine.game_logic.is_simulating() {
             self.pointer_target.set(engine.find_object_at_cursor(true));
         }
+        if let Some(told) = engine.orders.told.borrow().as_ref() {
+            let tone = if told.warns { 0xff8d72ff } else { WORK };
+            return Some(tag(engine.pointer.mouse_position, window, &told.words).text_color(rgba(tone))
+                .font_weight(FontWeight::SEMIBOLD).child(told.words.clone()).into_any_element());
+        }
         let id = self.pointer_target.get()?;
         let target = frame.objects.iter().find(|o| o.id == id)?;
         let builders = target.construction.under_construction
@@ -83,25 +114,8 @@ impl GeneralsGpuiHostView {
         let health = (target.health_current / target.health_max.max(1.)).clamp(0., 1.);
         let Deed { words, glyph, tone, share } = deed(cursor, target.construction.construction_percent, health, builders)?;
         let name = engine.hud_template_label(&target.template_name);
-        let at = engine.pointer.mouse_position;
-        let area = window.viewport_size();
-        // Wide enough for the longest names; only decides which side it is on.
-        let width = 60. + 7.5 * (words.len() + name.len()) as f32;
-        Some(div().absolute()
-            .left(px(place(at.0, width, area.width.into())))
-            .top(px(place(at.1, 28., area.height.into())))
-            .relative().overflow_hidden().flex().items_center().gap(px(7.)).h(px(28.)).px(px(8.))
-            .rounded(px(4.)).bg(rgba(0x061017e6)).border_1().border_color(rgba(0x3a5566ff)).shadow_md()
-            .text_size(px(13.)).whitespace_nowrap()
-            .child(canvas(|_, _, _| (), move |bounds, _, window, _| {
-                for stroke in glyph {
-                    let mut path = PathBuilder::stroke(px(2.));
-                    let spot = |&(x, y): &(f32, f32)| point(bounds.origin.x + bounds.size.width * x, bounds.origin.y + bounds.size.height * y);
-                    path.move_to(spot(&stroke[0]));
-                    for p in &stroke[1..] { path.line_to(spot(p)); }
-                    if let Ok(path) = path.build() { window.paint_path(path, rgba(tone)); }
-                }
-            }).size(px(15.)).flex_none())
+        Some(tag(engine.pointer.mouse_position, window, &format!("{words}{name}"))
+            .child(draw(glyph, tone, 15.))
             .child(div().font_weight(FontWeight::SEMIBOLD).text_color(rgba(tone)).child(words))
             .child(div().text_color(rgba(0xe8f4faff)).child(name))
             .children(share.map(|s| div().text_color(rgba(CLOSED)).child(format!("{:.0}%", 100. * s))))

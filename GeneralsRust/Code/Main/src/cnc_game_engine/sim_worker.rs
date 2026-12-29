@@ -1470,8 +1470,11 @@ impl super::CnCGameEngine {
             self.simulation.next_sim_tick_at = None;
             return self.complete_native_display_step();
         }
-        self.issue_ready_orders();
-        self.issue_repeat_training();
+        if !self.rewind.showing() {
+            self.issue_ready_orders();
+            self.issue_repeat_training();
+        }
+        self.rewind_orders();
         self.submit_sim_worker_tick_and_publish(dt, None, true)
     }
 
@@ -1604,6 +1607,8 @@ impl super::CnCGameEngine {
             observe_frame: if camera_needs_tick
                 || self.orders.planned_orders.needs_tick()
                 || self.orders.production_loops.needs_tick()
+                || self.orders.squad_care.needs_tick()
+                || self.rewind.showing()
             {
                 Some(0)
             } else {

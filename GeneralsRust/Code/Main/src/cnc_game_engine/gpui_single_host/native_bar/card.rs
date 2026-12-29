@@ -157,7 +157,8 @@ pub(super) fn unit(
         .when(!doing.is_empty(), |d| {
             d.child(line(doing, layout.font.min(14.), if active { AMBER } else { PALE }).font_weight(FontWeight::SEMIBOLD))
         })
-        .when(!rank.is_empty(), |d| d.child(line(rank, 11., QUIET)));
+        .when(!rank.is_empty(), |d| d.child(line(rank, 11., QUIET)))
+        .when_some(engine.factory_feeds(id), |d, group| d.child(line(format!("New units join {group}"), 11., QUIET)));
     let foot = health(hp, max).map(IntoElement::into_any_element).into_iter().collect();
     compose(detail, art, words, foot)
 }
@@ -314,13 +315,12 @@ pub(super) fn production(
         }
         if active { main = Some(cell.into_any_element()); } else { strip = strip.child(cell); }
     }
+    let state = if total > 1 { format!("{} waiting", total - 1) } else if upgrade { "Research".into() } else { "Training".to_owned() };
+    let state = engine.factory_feeds(id).map_or(state.clone(), |group| format!("{state} · joins {group}"));
     let words = div()
         .child(line(first, 14., PALE).font_weight(FontWeight::SEMIBOLD))
         .child(line(format!("{:.0}%", progress * 100.), 19., AMBER).font_weight(FontWeight::BOLD))
-        .child(line(
-            if total > 1 { format!("{} waiting", total - 1) } else if upgrade { "Research".into() } else { "Training".to_owned() },
-            11., QUIET,
-        ));
+        .child(line(state, 11., QUIET));
     let foot = if waiting > 0 {
         Some(strip.into_any_element())
     } else {

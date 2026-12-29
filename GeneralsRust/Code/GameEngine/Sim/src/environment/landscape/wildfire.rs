@@ -83,12 +83,18 @@ impl Cell {
 }
 
 impl Ground {
-    /// Grass comes back through its own ash, sooner under rain. Called once
+    /// Grass comes back through its own ash, sooner under rain, and the ground
+    /// takes in what buildings left within a minute or two. Called once
     /// a second, so sleeping ground stays asleep the rest of the time.
     pub fn regrow(&mut self, rain: f32) {
         let k = 0.0026 * (1. + 2. * rain.clamp(0., 1.));
         let changes = &mut self.changes;
         self.cells.retain(|&at, c| {
+            if c.rubble > 0. {
+                let gone = if c.rubble < 0.3 { c.rubble } else { c.rubble * 0.03 };
+                (c.rubble, c.height) = (c.rubble - gone, c.height - gone);
+                changes.mark(at);
+            }
             if c.spent <= 0. || c.blaze > 0. || c.heat > 0.05 || c.material != Material::Turf {
                 return true;
             }

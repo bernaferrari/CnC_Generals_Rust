@@ -271,9 +271,18 @@ fn append_ribbon(
     if points.len() < 2 || points.iter().any(|point| !point.is_finite()) {
         return;
     }
-    let modern = matches!(path.style, WaypointPathStyle::ModernRoute | WaypointPathStyle::GroupRoute | WaypointPathStyle::Rally);
+    let modern = matches!(path.style, WaypointPathStyle::ModernRoute | WaypointPathStyle::GroupRoute | WaypointPathStyle::Rally | WaypointPathStyle::Foresight(_));
     let half_width = path.style.width() * 0.5;
     let color = path.style.rgb();
+    // A closed rim gets a thin wash of its colour inside.
+    if matches!(path.style, WaypointPathStyle::Foresight(_)) && points.first() == points.last() {
+        let middle = points[1..].iter().sum::<Vec3>() / (points.len() - 1) as f32;
+        for pair in points.windows(2) {
+            vertices.extend([(middle, 0.6), (pair[0], 1.), (pair[1], 1.)].map(|(p, v)| RibbonVertex {
+                position: p.to_array(), uv: [0.5, v], color, dashed: 2.,
+            }));
+        }
+    }
     let edge = |index: usize| {
         let point = points[index];
         // Leave room for the dark contour, including at reduced render scales.

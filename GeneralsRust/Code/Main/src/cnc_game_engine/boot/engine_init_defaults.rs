@@ -36,6 +36,11 @@ impl Default for crate::cnc_game_engine::types::OrderInput {
             #[cfg(gpui_menu_native)]
             build_plans: Default::default(),
             planned_orders: Default::default(),
+            squad_care: Default::default(),
+            #[cfg(feature = "game_client")]
+            told: Default::default(),
+            #[cfg(feature = "game_client")]
+            plights: Default::default(),
             production_loops: Default::default(),
             sticky_auto_attack: false,
             pending_structure_placement: None,

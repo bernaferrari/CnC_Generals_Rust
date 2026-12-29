@@ -192,6 +192,14 @@ impl Landscape {
     }
 }
 impl Ground {
+    /// Wheels and tracks grind a heap down to gravel, `share` of it at a time.
+    pub fn grind(&mut self, at: Vec2, share: f32) {
+        if let Some(c) = self.cells.get_mut(&key(at)) {
+            let gone = c.rubble * share.clamp(0., 1.);
+            c.rubble -= gone;
+            c.height -= gone;
+        }
+    }
     pub fn gust(&mut self, at: Vec2, velocity: Vec2) {
         if velocity.is_finite()
             && velocity.length_squared() > 0.01

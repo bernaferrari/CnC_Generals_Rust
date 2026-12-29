@@ -1031,6 +1031,10 @@ impl SaveFileManager {
             .collect::<Vec<_>>();
 
         for path in entries {
+            #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+            if crate::cnc_game_engine::rewind::is_ours(&path) {
+                continue;
+            }
             if path.extension().is_some_and(|extension| extension == SAVE_EXTENSION)
                 && let Some(filename) = path.file_stem().and_then(|name| name.to_str())
             {

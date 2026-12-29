@@ -41,7 +41,7 @@ impl CnCGameEngine {
     /// translated, never the deferred authoritative command-phase execution.
     /// Replay/network/AI execution does not pass through this admission seam.
 
-    fn host_play_input_command_voice(&mut self, command: &crate::command_system::GameCommand) {
+    pub(in crate::cnc_game_engine) fn host_play_input_command_voice(&mut self, command: &crate::command_system::GameCommand) {
         use crate::command_system::CommandType;
         if command.player_id != self.local_player_id_for_ui() {
             return;
@@ -106,6 +106,9 @@ impl CnCGameEngine {
     }
 
     fn admit_order(&mut self, command: crate::command_system::GameCommand, append: bool) {
+        // What was ordered then is ordered again. Nothing new.
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        if self.rewind.showing() { return; }
         self.host_play_input_command_voice(&command);
         if let Some(command) = self.plan_user_order(command, append) {
             self.queue_ground_order(command);

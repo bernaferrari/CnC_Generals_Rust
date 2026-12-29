@@ -192,7 +192,7 @@ impl RenderPipeline {
         use glam::Vec3Swizzles;
         // What was killed, however little of it stood.
         self.sites.killed(falls.iter().filter(|f| now < f.tick + 20).map(|f| f.id).chain(knocks.iter().filter(|k| k.left <= 0.).map(|k| k.id)));
-        self.ruins.hear(falls.iter().map(|f| ruins::End { id: f.id, tick: f.tick, cause: f.cause, from: f.from }), charges.iter().filter(|c| c.kind == ChargeKind::Blast)
+        self.ruins.hear(falls.iter().map(|f| ruins::End { id: f.id, tick: f.tick, cause: f.cause, from: f.from, over: f.over }), charges.iter().filter(|c| c.kind == ChargeKind::Blast)
             .map(|c| ruins::Blow { at: c.at.xzy(), tick: c.tick, damage: c.damage, reach: c.reach }),
             knocks, now);
     }

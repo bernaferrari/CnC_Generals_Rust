@@ -118,6 +118,8 @@ pub(crate) struct End {
     pub tick: u32,
     pub cause: Cause,
     pub from: Vec3,
+    /// Where its top comes down, seen from its foot. Zero if it sinks in place.
+    pub over: Vec2,
 }
 
 /// Something heavy on the move.
@@ -322,8 +324,10 @@ impl Ruin {
         let tick = end.tick;
         let (scale, turn, root) = world.to_scale_rotation_translation();
         let size = scale.x.abs().max(0.01);
-        let reach = shape.radius * size * 2.2;
         let wide = shape.radius * size;
+        let reach = (wide * 2.2).max(end.over.length() + wide * 1.2);
+        let tall = shape.pieces.iter().map(|p| world.transform_point3(p.at).y - root.y).fold(1., f32::max);
+        let topples = end.over.length_squared() > 1.;
         // Only what throws can push it over: the strongest blast of the last
         // second, if there was one.
         let blow = blows.iter().filter(|b| end.cause.throws() && tick.saturating_sub(b.tick) < 40 && b.at.distance(root) < b.reach + wide)
@@ -364,13 +368,20 @@ impl Ruin {
             let force = blow.map_or(0., |b| fling(b.damage, half));
             let out = (away.with_y(0.).normalize_or_zero() + Vec3::Y * lift) * force * near * (0.55 + 0.7 * r(6));
             let still = if *floor { 0.1 } else { 1. };
+            // A tower goes over: the higher a piece was, the farther out it lands.
+            let up = (place.y - root.y).max(0.);
+            let (slump, tips, out) = if topples {
+                let falls = (2. * up.max(2.) / GRAVITY).sqrt();
+                let way = Vec3::new(end.over.x, 0., end.over.y);
+                (way * (up / tall * (0.85 + 0.25 * b(3)) / falls), Vec3::Y.cross(way.normalize()) * (1.4 * (up / tall).sqrt() / falls), out * 0.3)
+            } else { (slump, tips, out) };
             let mut body = Body {
                 previous: (place, stood), at: place, turn: stood, v: (slump + out) * still,
                 spin: (tips + (Vec3::Y.cross(out) * 0.06 + Vec3::new(r(7) - 0.5, r(8) - 0.5, r(9) - 0.5) * 3. * near) * (5. / half.max_element().max(1.)).min(1.3)) * still,
                 half, wide: reaches, size: 1., cut: 1., borne: 0., frame: *frame, rest: *at,
                 // Floors stay where they are unless something digs them up.
                 lets_go: if *floor && near < 0.5 || !crumb && !room && near < 0.4 && stump(place, reaches) { f32::INFINITY }
-                    else { 0.03 + (away.xz().length() / pace).min(2.4) + 0.3 * b(10) * (1. - near) },
+                    else if topples { 0.05 + 0.12 * b(10) } else { 0.03 + (away.xz().length() / pace).min(2.4) + 0.3 * b(10) * (1. - near) },
                 landed: 0., lies: false, lain: false, bears: f32::MAX, hidden: built.is_some_and(|top| place.y - reaches.y > top && !floor),
                 solid: *solid, crumb: *crumb, floor: *floor, room: *room, mend: None,
             };
@@ -407,7 +418,7 @@ impl Ruin {
 
     /// Still in one piece, but made of pieces.
     fn cracked(id: ObjectId, items: Vec<RenderItem>, shape: &Shape, world: Mat4, tick: u32) -> Self {
-        let mut ruin = Self::new(id, items, shape, world, &End { id, tick, cause: Cause::Bullet, from: world.w_axis.truncate() }, &[], None);
+        let mut ruin = Self::new(id, items, shape, world, &End { id, tick, cause: Cause::Bullet, from: world.w_axis.truncate(), over: Vec2::ZERO }, &[], None);
         ruin.upright = true;
         for b in &mut ruin.bodies { (b.lets_go, b.v, b.spin) = (f32::INFINITY, Vec3::ZERO, Vec3::ZERO); }
         let near = 1.2 * ruin.scale;
@@ -580,10 +591,16 @@ impl Ruin {
         let tick = how.tick;
         let end = Self::new(self.id, Vec::new(), shape, self.world, how, blows, None);
         (self.sagged, self.embers, self.seared) = (end.sagged, end.embers, end.seared);
-        let age = self.age() - self.owed;
+        if end.reach > self.reach { (self.reach, self.bed) = (end.reach, None); }
+        let (age, root) = (self.age() - self.owed, self.world.w_axis.y);
         for (b, e) in self.bodies.iter_mut().zip(end.bodies).skip(1) {
-            if b.mend.is_none() && !b.lets_go.is_infinite() { continue; }
-            (b.mend, b.v, b.spin, b.landed) = (None, e.v, e.spin, 0.);
+            let mut share = 1.;
+            if b.mend.is_none() && !b.lets_go.is_infinite() {
+                // The last hits shook these loose. What is still up goes over with the rest.
+                if how.over == Vec2::ZERO || b.lies || b.landed > 0. || b.hidden { continue; }
+                share = ((b.at.y - root) / (e.at.y - root).max(1.)).clamp(0., 1.);
+            }
+            (b.mend, b.v, b.spin, b.landed) = (None, e.v * share, e.spin, 0.);
             (b.cut, b.borne) = (b.cut.min(e.cut), b.borne.max(e.borne));
             b.lets_go = age + e.lets_go;
         }
@@ -1115,7 +1132,7 @@ impl Ruins {
                 // Marks on the wall are enough for what breaks nothing out.
                 || k.cause.breaks() <= 0.
                 || self.heaps.iter().any(|r| r.id == k.id) { continue; }
-            if let Some(s) = self.standing.get(&k.id).filter(|s| s.breaks) { out.push((End { id: k.id, tick: k.tick, cause: k.cause, from: k.at }, s.clone())); }
+            if let Some(s) = self.standing.get(&k.id).filter(|s| s.breaks) { out.push((End { id: k.id, tick: k.tick, cause: k.cause, from: k.at, over: Vec2::ZERO }, s.clone())); }
         }
         out
     }
@@ -1498,7 +1515,7 @@ mod tests {
         Shape { skins: Vec::new(), core: crate::assets::models::W3DMesh::new("t".into()), pieces, radius: 20., filling: Filling::default() }
     }
 
-    fn end(tick: u32, cause: Cause) -> End { End { id: ObjectId(7), tick, cause, from: Vec3::new(-18., 4., 0.) } }
+    fn end(tick: u32, cause: Cause) -> End { End { id: ObjectId(7), tick, cause, from: Vec3::new(-18., 4., 0.), over: Vec2::ZERO } }
 
     fn down(tick: u32) -> Ruin { Ruin::new(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, &end(tick, Cause::Bullet), &[], None) }
 
@@ -1823,6 +1840,16 @@ mod tests {
         };
         let (near, mid, far) = (sweep(80.), sweep(150.), sweep(400.));
         assert!(near > 40. && mid > 5. && near > mid && far == 0., "{near} {mid} {far}");
+    }
+
+    #[test]
+    fn a_tower_that_goes_over_lies_along_the_way_it_fell() {
+        let fall = End { over: Vec2::X * 60., ..end(0, Cause::Bullet) };
+        let mut r = Ruin::new(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, &fall, &[], None);
+        settle(&mut r, 0.);
+        let far: Vec<f32> = r.bodies.iter().skip(1).filter(|b| !b.crumb && !b.floor).map(|b| b.at.x).collect();
+        assert!(far.iter().any(|x| *x > 35.) && far.iter().any(|x| *x < 20.), "{far:?}");
+        assert!(far.iter().all(|x| *x < 90.), "{far:?}");
     }
 
     #[test]

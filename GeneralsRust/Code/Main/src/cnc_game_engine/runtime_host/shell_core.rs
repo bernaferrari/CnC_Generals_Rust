@@ -451,6 +451,35 @@ impl CnCGameEngine {
         self.host.last_gameplay_cmd = format!("winit_click_at_ok:{x},{y}");
     }
 
+    /// `press_key|key=r|shift=1`: one key, by its letter or its name.
+    pub(super) fn runtime_host_cmd_press_key(&mut self, args: &HashMap<String, String>) -> Result<(), String> {
+        use winit::keyboard::{Key, NamedKey};
+        let name = args.get("key").map(|s| s.trim()).unwrap_or_default();
+        let key = match name {
+            "Escape" => Key::Named(NamedKey::Escape),
+            "Space" => Key::Named(NamedKey::Space),
+            "Enter" => Key::Named(NamedKey::Enter),
+            "Backspace" => Key::Named(NamedKey::Backspace),
+            _ if name.chars().count() == 1 => Key::Character(name.into()),
+            _ => {
+                self.host.last_gameplay_cmd = format!("press_key_fail_unknown:{name}");
+                return Ok(());
+            }
+        };
+        let held: Vec<Key> = [("ctrl", NamedKey::Control), ("shift", NamedKey::Shift), ("alt", NamedKey::Alt)]
+            .into_iter()
+            .filter(|(arg, _)| args.get(*arg).is_some_and(|v| v == "1"))
+            .map(|(_, key)| Key::Named(key))
+            .filter(|key| self.keyboard.keys_pressed.insert(key.clone()))
+            .collect();
+        let pressed = self.handle_mapped_key_press(&key, None, false);
+        for key in &held {
+            self.keyboard.keys_pressed.remove(key);
+        }
+        self.host.last_gameplay_cmd = format!("press_key_ok:{name}");
+        pressed
+    }
+
     /// Park the OS window in point-space so a HID clicker can hit gadgets
     /// that would otherwise sit under overlapping IDE/agent windows.
     /// Does not inject mouse and does not touch playable_claim evidence.

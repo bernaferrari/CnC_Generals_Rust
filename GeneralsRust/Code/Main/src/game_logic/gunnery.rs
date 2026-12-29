@@ -210,6 +210,9 @@ pub(crate) struct Fall {
     /// What finished it, and from where.
     pub cause: Cause,
     pub from: Vec3,
+    /// From its foot to where its top came down. Zero if it sank where it stood.
+    #[serde(default)]
+    pub over: Vec2,
 }
 
 /// A hit that cost a standing building health: the point, and what is left.
@@ -260,9 +263,15 @@ impl GameLogic {
             || o.status.sold || o.life.rebuild_hole.present || o.effects.mine_data.is_some()
             || o.status.under_construction && o.work.construction.percent < 0.3 { return; }
         let last = self.weapons.gunnery.knocks.iter().rfind(|k| k.id == id);
+        let height = Self::falling_height(o);
+        let over = self.collapse_fall_direction(id).map(Vec2::from).filter(|_| height >= super::landscape::FALLS_OVER)
+            .zip(o.surface_release()).map_or(Vec2::ZERO, |(way, walls)| {
+                let at = o.get_position();
+                self.heap_reaches(id, at, way, walls.radius.clamp(4., 60.), height) - at.xz()
+            });
         let fall = Fall {
             id, at: o.get_position(), radius: o.geometry_info().bounding_circle_radius(), tick: now,
-            cause: last.map_or(Cause::Bullet, |k| k.cause), from: last.map_or(o.get_position(), |k| k.at),
+            cause: last.map_or(Cause::Bullet, |k| k.cause), from: last.map_or(o.get_position(), |k| k.at), over,
         };
         let fall_cause = fall.cause;
         self.weapons.gunnery.falls.push(fall);
