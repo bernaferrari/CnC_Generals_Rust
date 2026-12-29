@@ -43,7 +43,7 @@ pub fn park_live_game_client() -> crate::core::game_client::GameClient {
     ensure_ambient_host();
     let client = crate::core::game_client::GameClient::new().expect("GameClient");
     crate::terrain::terrain_visual::publish_terrain_visual(std::sync::Arc::clone(
-        &client.terrain_visual_gpu,
+        &client.render.terrain_visual_gpu,
     ));
     client
 }

@@ -111,7 +111,7 @@ impl BasicDrawable {
     pub fn capture_archive(&self) -> Result<BasicDrawableArchive, String> {
         let mut modules = Vec::new();
         for module_type in 0..2u16 {
-            for module in &self.draw_modules {
+            for module in &self.model.draw_modules {
                 if module.drawable_module_type_index() != module_type as usize {
                     continue;
                 }
@@ -131,12 +131,12 @@ impl BasicDrawable {
             }
         }
 
-        let custom_ambient = if self.custom_sound_ambient_off {
+        let custom_ambient = if self.ambient.custom_off {
             CustomAmbientArchive::Silence
-        } else if let Some(info) = self.custom_sound_ambient_dynamic_info.as_ref() {
+        } else if let Some(info) = self.ambient.dynamic_info.as_ref() {
             CustomAmbientArchive::Custom {
                 base_name: self
-                    .custom_sound_ambient_base_name
+                    .ambient.base_name
                     .clone()
                     .unwrap_or_else(|| info.get_original_name().to_string()),
                 overrides: capture_dynamic_audio_overrides(info),
@@ -147,26 +147,26 @@ impl BasicDrawable {
 
         Ok(BasicDrawableArchive {
             drawable_id: self.id.0,
-            model_condition_bits: (0..self.model_condition_flags.size())
-                .map(|index| self.model_condition_flags.test(index))
+            model_condition_bits: (0..self.model.model_condition_flags.size())
+                .map(|index| self.model.model_condition_flags.test(index))
                 .collect(),
-            transform: matrix_to_archive(&Matrix4::translation(self.position).mul(&self.base_transform)),
-            selection_flash_envelope: self.selection_flash_envelope.clone(),
-            tint_envelope: self.tint_envelope.clone(),
-            terrain_decal_type: self.terrain_decal_type,
-            explicit_opacity: self.explicit_opacity,
-            stealth_opacity: self.stealth_opacity,
-            effective_stealth_opacity: self.effective_stealth_opacity,
-            decal_opacity_fade_target: self.decal_opacity_fade_target,
-            decal_opacity_fade_rate: self.decal_opacity_fade_rate,
-            decal_opacity: self.decal_opacity,
+            transform: matrix_to_archive(&Matrix4::translation(self.pose.position).mul(&self.pose.base_transform)),
+            selection_flash_envelope: self.tint.selection_flash_envelope.clone(),
+            tint_envelope: self.tint.envelope.clone(),
+            terrain_decal_type: self.decal.kind,
+            explicit_opacity: self.opacity.explicit_opacity,
+            stealth_opacity: self.opacity.stealth_opacity,
+            effective_stealth_opacity: self.opacity.effective_stealth_opacity,
+            decal_opacity_fade_target: self.decal.opacity_fade_target,
+            decal_opacity_fade_rate: self.decal.opacity_fade_rate,
+            decal_opacity: self.decal.opacity,
             object_id: self.object_id.unwrap_or(0),
             status_bits: self.status.bits,
-            tint_status_bits: self.tint_status.bits,
-            prev_tint_status_bits: self.prev_tint_status.bits,
-            fade_mode: self.fade_mode,
-            time_elapsed_fade: self.time_elapsed_fade,
-            time_to_fade: self.time_to_fade,
+            tint_status_bits: self.tint.status.bits,
+            prev_tint_status_bits: self.tint.previous_status.bits,
+            fade_mode: self.fade.mode(),
+            time_elapsed_fade: self.fade.elapsed(),
+            time_to_fade: self.fade.duration(),
             loco_info: self.loco_info.clone().map(|mut info| {
                 // DrawableLocoInfo::xfer does not persist the modulator pair.
                 // Canonicalize them away so typed restore cannot resurrect
@@ -176,13 +176,13 @@ impl BasicDrawable {
                 info
             }),
             modules,
-            flash_count: self.flash_count,
-            flash_color_argb: vector3_to_color_bits(self.flash_color),
-            hidden: self.hidden,
-            hidden_by_stealth: self.hidden_by_stealth,
-            second_material_pass_opacity: self.second_material_pass_opacity,
-            instance_transform: matrix_to_archive(&self.instance_transform),
-            instance_scale: self.instance_scale,
+            flash_count: self.tint.flash_count,
+            flash_color_argb: vector3_to_color_bits(self.tint.flash_color),
+            hidden: self.visibility.hidden,
+            hidden_by_stealth: self.visibility.hidden_by_stealth,
+            second_material_pass_opacity: self.opacity.second_material_pass_opacity,
+            instance_transform: matrix_to_archive(&self.pose.instance_transform),
+            instance_scale: self.pose.instance_scale,
             shroud_status_object_id: self.drawable_info.shroud_status_object_id,
             expiration_frame: self.expiration_frame,
             icons: self
@@ -191,8 +191,8 @@ impl BasicDrawable {
                 .map(IconInfo::capture_archive)
                 .transpose()?
                 .unwrap_or_default(),
-            ambient_sound_enabled: self.ambient_sound_enabled,
-            ambient_sound_enabled_from_script: self.ambient_sound_enabled_from_script,
+            ambient_sound_enabled: self.ambient.enabled,
+            ambient_sound_enabled_from_script: self.ambient.enabled_from_script,
             custom_ambient,
         })
     }
@@ -219,7 +219,7 @@ impl BasicDrawable {
         self.replace_model_condition_flags(flags, true);
 
         let mut transform = matrix_from_archive(archive.transform);
-        self.position = Vector3::new(
+        self.pose.position = Vector3::new(
             transform.elements[0][3],
             transform.elements[1][3],
             transform.elements[2][3],
@@ -227,26 +227,24 @@ impl BasicDrawable {
         transform.elements[0][3] = 0.0;
         transform.elements[1][3] = 0.0;
         transform.elements[2][3] = 0.0;
-        self.base_transform = transform;
+        self.pose.base_transform = transform;
 
-        self.selection_flash_envelope = archive.selection_flash_envelope.clone();
-        self.tint_envelope = archive.tint_envelope.clone();
+        self.tint.selection_flash_envelope = archive.selection_flash_envelope.clone();
+        self.tint.envelope = archive.tint_envelope.clone();
 
         self.set_terrain_decal(archive.terrain_decal_type);
-        self.explicit_opacity = archive.explicit_opacity;
-        self.stealth_opacity = archive.stealth_opacity;
-        self.effective_stealth_opacity = archive.effective_stealth_opacity;
-        self.decal_opacity_fade_target = archive.decal_opacity_fade_target;
-        self.decal_opacity_fade_rate = archive.decal_opacity_fade_rate;
-        self.decal_opacity = archive.decal_opacity;
+        self.opacity.explicit_opacity = archive.explicit_opacity;
+        self.opacity.stealth_opacity = archive.stealth_opacity;
+        self.opacity.effective_stealth_opacity = archive.effective_stealth_opacity;
+        self.decal.opacity_fade_target = archive.decal_opacity_fade_target;
+        self.decal.opacity_fade_rate = archive.decal_opacity_fade_rate;
+        self.decal.opacity = archive.decal_opacity;
         self.object_id = (archive.object_id != 0).then_some(archive.object_id);
 
         self.status.bits = archive.status_bits;
-        self.tint_status.bits = archive.tint_status_bits;
-        self.prev_tint_status.bits = archive.prev_tint_status_bits;
-        self.fade_mode = archive.fade_mode;
-        self.time_elapsed_fade = archive.time_elapsed_fade;
-        self.time_to_fade = archive.time_to_fade;
+        self.tint.status.bits = archive.tint_status_bits;
+        self.tint.previous_status.bits = archive.prev_tint_status_bits;
+        self.fade = generals_presentation::fade::DrawableFade::restore(archive.fade_mode, archive.time_elapsed_fade, archive.time_to_fade);
         self.loco_info = archive.loco_info.clone();
 
         // Drawable::xferDrawableModules walks bucket 0 then bucket 1. Unknown
@@ -257,7 +255,7 @@ impl BasicDrawable {
                 .iter()
                 .filter(|module| module.state.module_type_index() == module_type)
             {
-                let Some(module) = self.draw_modules.iter_mut().find(|module| {
+                let Some(module) = self.model.draw_modules.iter_mut().find(|module| {
                     module.drawable_module_type_index() == module_type as usize
                         && module.snapshot_module_identifier() == Some(module_archive.identifier.as_str())
                 }) else {
@@ -269,20 +267,20 @@ impl BasicDrawable {
 
         // The positional stream carries stealth look here, then resets it to
         // None before returning. Omit the dead value and preserve the result.
-        self.stealth_look = StealthLook::None;
-        self.flash_count = archive.flash_count;
-        self.flash_color = color_bits_to_vector3(archive.flash_color_argb);
-        self.hidden = archive.hidden;
-        self.hidden_by_stealth = archive.hidden_by_stealth;
-        self.second_material_pass_opacity = archive.second_material_pass_opacity;
-        self.instance_transform = matrix_from_archive(archive.instance_transform);
-        self.instance_scale = archive.instance_scale;
+        self.opacity.stealth_look = StealthLook::None;
+        self.tint.flash_count = archive.flash_count;
+        self.tint.flash_color = color_bits_to_vector3(archive.flash_color_argb);
+        self.visibility.hidden = archive.hidden;
+        self.visibility.hidden_by_stealth = archive.hidden_by_stealth;
+        self.opacity.second_material_pass_opacity = archive.second_material_pass_opacity;
+        self.pose.instance_transform = matrix_from_archive(archive.instance_transform);
+        self.pose.instance_scale = archive.instance_scale;
         self.drawable_info.shroud_status_object_id = archive.shroud_status_object_id;
         self.expiration_frame = archive.expiration_frame;
 
         self.icon_info = IconInfo::from_archive(&archive.icons, icon_content)?;
 
-        if self.hidden || self.hidden_by_stealth {
+        if self.visibility.hidden || self.visibility.hidden_by_stealth {
             self.update_hidden_status();
         }
         if let Some(device) = receiving_audio_device {
@@ -294,24 +292,24 @@ impl BasicDrawable {
             self.stop_ambient_sound();
         }
 
-        self.ambient_sound_enabled = archive.ambient_sound_enabled;
-        self.ambient_sound_enabled_from_script = archive.ambient_sound_enabled_from_script;
+        self.ambient.enabled = archive.ambient_sound_enabled;
+        self.ambient.enabled_from_script = archive.ambient_sound_enabled_from_script;
 
         match &archive.custom_ambient {
             CustomAmbientArchive::None => {
-                self.custom_sound_ambient_off = false;
-                self.custom_sound_ambient_base_name = None;
-                self.custom_sound_ambient_dynamic_info = None;
-                self.custom_sound_ambient_base_resolved = false;
+                self.ambient.custom_off = false;
+                self.ambient.base_name = None;
+                self.ambient.dynamic_info = None;
+                self.ambient.base_resolved = false;
             }
             CustomAmbientArchive::Silence => {
-                self.custom_sound_ambient_off = true;
-                self.custom_sound_ambient_base_name = None;
-                self.custom_sound_ambient_dynamic_info = None;
-                self.custom_sound_ambient_base_resolved = false;
+                self.ambient.custom_off = true;
+                self.ambient.base_name = None;
+                self.ambient.dynamic_info = None;
+                self.ambient.base_resolved = false;
             }
             CustomAmbientArchive::Custom { base_name, overrides } => {
-                self.custom_sound_ambient_off = false;
+                self.ambient.custom_off = false;
                 let compatibility_manager =
                     if receiving_audio_device.is_none() && !native_receiving_context {
                         get_global_audio_manager()
@@ -354,13 +352,13 @@ impl BasicDrawable {
                                 );
                         }
                     }
-                    self.custom_sound_ambient_base_name = Some(base_name.clone());
-                    self.custom_sound_ambient_dynamic_info = Some(custom_info);
-                    self.custom_sound_ambient_base_resolved = base.is_some();
+                    self.ambient.base_name = Some(base_name.clone());
+                    self.ambient.dynamic_info = Some(custom_info);
+                    self.ambient.base_resolved = base.is_some();
                 } else {
-                    self.custom_sound_ambient_base_name = None;
-                    self.custom_sound_ambient_dynamic_info = None;
-                    self.custom_sound_ambient_base_resolved = false;
+                    self.ambient.base_name = None;
+                    self.ambient.dynamic_info = None;
+                    self.ambient.base_resolved = false;
                 }
             }
         }
@@ -384,7 +382,7 @@ impl BasicDrawable {
         // must never resolve a same-ID object through OBJECT_REGISTRY.
         if let Some(transform) = receiving_object_transform {
             let transform = Matrix4::from_glam(transform);
-            self.position = Vector3::new(
+            self.pose.position = Vector3::new(
                 transform.elements[0][3],
                 transform.elements[1][3],
                 transform.elements[2][3],
@@ -393,11 +391,11 @@ impl BasicDrawable {
             rotation.elements[0][3] = 0.0;
             rotation.elements[1][3] = 0.0;
             rotation.elements[2][3] = 0.0;
-            self.base_transform = rotation;
+            self.pose.base_transform = rotation;
         }
 
         if let (Some(tod), Some((audio, instance))) = (time_of_day, audio) {
-            if self.ambient_sound_enabled && self.ambient_sound_enabled_from_script {
+            if self.ambient.enabled && self.ambient.enabled_from_script {
                 self.start_ambient_sound_current_state_with_audio(
                     true, tod, audio, instance, locality,
                 )?;
@@ -415,32 +413,30 @@ mod tests {
 
     fn populated_source() -> BasicDrawable {
         let mut drawable = BasicDrawable::new(DrawableId(44));
-        drawable.position = Vector3::new(9.0, 8.0, 7.0);
-        drawable.base_transform = Matrix4::rotation_z(0.25);
-        drawable.instance_transform = Matrix4::rotation_x(0.125);
-        drawable.instance_scale = 1.75;
-        drawable.explicit_opacity = 0.8;
-        drawable.stealth_opacity = 0.6;
-        drawable.effective_stealth_opacity = 0.5;
-        drawable.decal_opacity = 0.4;
-        drawable.decal_opacity_fade_target = 0.3;
-        drawable.decal_opacity_fade_rate = 0.2;
+        drawable.pose.position = Vector3::new(9.0, 8.0, 7.0);
+        drawable.pose.base_transform = Matrix4::rotation_z(0.25);
+        drawable.pose.instance_transform = Matrix4::rotation_x(0.125);
+        drawable.pose.instance_scale = 1.75;
+        drawable.opacity.explicit_opacity = 0.8;
+        drawable.opacity.stealth_opacity = 0.6;
+        drawable.opacity.effective_stealth_opacity = 0.5;
+        drawable.decal.opacity = 0.4;
+        drawable.decal.opacity_fade_target = 0.3;
+        drawable.decal.opacity_fade_rate = 0.2;
         drawable.status.bits = 0x1234;
-        drawable.tint_status.bits = 0x2345;
-        drawable.prev_tint_status.bits = 0x3456;
-        drawable.fade_mode = FadingMode::FadingOut;
-        drawable.time_elapsed_fade = 11;
-        drawable.time_to_fade = 12;
-        drawable.flash_count = 13;
-        drawable.flash_color = Vector3::new(0.25, 0.5, 0.75);
-        drawable.hidden = true;
-        drawable.hidden_by_stealth = true;
-        drawable.second_material_pass_opacity = 0.15;
+        drawable.tint.status.bits = 0x2345;
+        drawable.tint.previous_status.bits = 0x3456;
+        drawable.fade = generals_presentation::fade::DrawableFade::restore(FadingMode::FadingOut, 11, 12);
+        drawable.tint.flash_count = 13;
+        drawable.tint.flash_color = Vector3::new(0.25, 0.5, 0.75);
+        drawable.visibility.hidden = true;
+        drawable.visibility.hidden_by_stealth = true;
+        drawable.opacity.second_material_pass_opacity = 0.15;
         drawable.drawable_info.shroud_status_object_id = 77;
         drawable.expiration_frame = Some(99);
-        drawable.ambient_sound_enabled = true;
-        drawable.ambient_sound_enabled_from_script = true;
-        drawable.selection_flash_envelope = Some(TintEnvelope {
+        drawable.ambient.enabled = true;
+        drawable.ambient.enabled_from_script = true;
+        drawable.tint.selection_flash_envelope = Some(TintEnvelope {
             attack_rate: Vector3::new(1.0, 0.0, 0.0),
             decay_rate: Vector3::new(0.0, 1.0, 0.0),
             peak_color: Vector3::new(0.0, 0.0, 1.0),
@@ -559,7 +555,7 @@ mod tests {
     #[test]
     fn absent_custom_ambient_is_distinct_from_silenced_ambient() {
         let mut source = BasicDrawable::new(DrawableId(3));
-        source.custom_sound_ambient_off = true;
+        source.ambient.custom_off = true;
         let archive = source.capture_archive().unwrap();
         assert_eq!(archive.custom_ambient, CustomAmbientArchive::Silence);
 
@@ -567,7 +563,7 @@ mod tests {
         restored
             .apply_archive(&archive, None, false, DisabledIconContent::Compatibility)
             .unwrap();
-        assert!(restored.custom_sound_ambient_off);
+        assert!(restored.ambient.custom_off);
         assert_eq!(
             restored.capture_archive().unwrap().custom_ambient,
             CustomAmbientArchive::Silence

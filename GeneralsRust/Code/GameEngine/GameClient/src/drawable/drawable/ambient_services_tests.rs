@@ -134,8 +134,8 @@ fn native_ambient_playback_stop_keeps_the_event_available_for_retry() {
         audio.process_request_list();
         assert!(!audio.contains_audio_handle(handle));
         assert_eq!(actor.owned_ambient_audio_handle(), Some(handle));
-        assert!(actor.ambient_sound_enabled);
-        assert!(actor.ambient_sound_enabled_from_script);
+        assert!(actor.ambient.enabled);
+        assert!(actor.ambient.enabled_from_script);
     }
 
     let mut resolve = |_| locality;
@@ -156,8 +156,8 @@ fn native_archive_keeps_missing_ambient_definition_pending_without_playback() {
         ..AudioEventInfo::default()
     };
     let mut saved = make_actor(881);
-    saved.custom_sound_ambient_base_name = Some(base.audio_name.clone());
-    saved.custom_sound_ambient_dynamic_info = Some(DynamicAudioEventInfo::from_base_info(&base));
+    saved.ambient.base_name = Some(base.audio_name.clone());
+    saved.ambient.dynamic_info = Some(DynamicAudioEventInfo::from_base_info(&base));
     let archive = saved.capture_archive().unwrap();
     let receiving_audio = std::sync::Arc::new(std::sync::Mutex::new(make_audio()));
     let mut loaded = make_actor(17);
@@ -174,12 +174,12 @@ fn native_archive_keeps_missing_ambient_definition_pending_without_playback() {
         loaded.capture_archive().unwrap().custom_ambient,
         archive.custom_ambient
     );
-    assert!(!loaded.custom_sound_ambient_base_resolved);
-    assert!(!loaded.custom_sound_ambient_off);
-    assert_eq!(loaded.ambient_sound_enabled, saved.ambient_sound_enabled);
+    assert!(!loaded.ambient.base_resolved);
+    assert!(!loaded.ambient.custom_off);
+    assert_eq!(loaded.ambient.enabled, saved.ambient.enabled);
     assert_eq!(
-        loaded.ambient_sound_enabled_from_script,
-        saved.ambient_sound_enabled_from_script
+        loaded.ambient.enabled_from_script,
+        saved.ambient.enabled_from_script
     );
     let mut audio = receiving_audio.lock().unwrap();
     let instance = AudioInstance::default();
@@ -192,7 +192,7 @@ fn native_archive_keeps_missing_ambient_definition_pending_without_playback() {
         )
         .unwrap();
     assert_eq!(audio.pending_play_request_count(), 0);
-    assert!(!loaded.custom_sound_ambient_base_resolved);
+    assert!(!loaded.ambient.base_resolved);
     assert!(loaded.owned_ambient_audio_handle().is_none());
 }
 
@@ -230,8 +230,8 @@ fn native_ambient_archive_keeps_gameplay_and_script_permissions_independent() {
                 DisabledIconContent::Compatibility,
             )
             .unwrap();
-        assert_eq!(loaded.ambient_sound_enabled, gameplay_enabled);
-        assert_eq!(loaded.ambient_sound_enabled_from_script, script_enabled);
+        assert_eq!(loaded.ambient.enabled, gameplay_enabled);
+        assert_eq!(loaded.ambient.enabled_from_script, script_enabled);
         let mut audio = device.lock().unwrap();
         let instance = AudioInstance::default();
         loaded
@@ -277,16 +277,8 @@ fn native_retirement_queues_stop_on_the_bound_application_audio_owner() {
             .unwrap();
         audio.process_request_list();
     }
-    let handle_a = actor_a
-        .ambient_sound_event
-        .as_ref()
-        .unwrap()
-        .get_playing_handle();
-    let handle_b = actor_b
-        .ambient_sound_event
-        .as_ref()
-        .unwrap()
-        .get_playing_handle();
+    let handle_a = actor_a.ambient.event.as_ref().unwrap().get_playing_handle();
+    let handle_b = actor_b.ambient.event.as_ref().unwrap().get_playing_handle();
     assert_eq!(
         handle_a, handle_b,
         "peer audio managers reuse local handles"
@@ -308,7 +300,7 @@ fn native_retirement_queues_stop_on_the_bound_application_audio_owner() {
         &[('P', handle_b)],
         "same-ID/same-handle peer audio stays alive"
     );
-    assert!(actor_b.ambient_sound_event.is_some());
+    assert!(actor_b.ambient.event.is_some());
 }
 #[test]
 fn explicit_constructor_audio_preserves_ambient_enable_gates() {
@@ -316,7 +308,7 @@ fn explicit_constructor_audio_preserves_ambient_enable_gates() {
     let instance = AudioInstance::default();
     let locality = AudioSubmissionLocality::from_resolver(1, &Players);
     let mut actor = make_actor(21);
-    actor.ambient_sound_enabled_from_script = false;
+    actor.ambient.enabled_from_script = false;
     let mut audio = make_audio();
     actor
         .finish_native_constructor_ambient_with_audio(
@@ -328,7 +320,7 @@ fn explicit_constructor_audio_preserves_ambient_enable_gates() {
             &locality,
         )
         .unwrap();
-    assert!(actor.ambient_sound_event.is_none());
+    assert!(actor.ambient.event.is_none());
     assert_eq!(audio.pending_play_request_count(), 0);
 }
 #[test]
@@ -349,10 +341,10 @@ fn receiving_state_fallback_rubble_and_custom_off_follow_original_selection() {
         )
         .unwrap();
     assert_eq!(
-        actor.ambient_sound_event.as_ref().unwrap().get_event_name(),
+        actor.ambient.event.as_ref().unwrap().get_event_name(),
         "OwnedPristine"
     );
-    actor.custom_sound_ambient_off = true;
+    actor.ambient.custom_off = true;
     actor
         .start_ambient_sound_for_state_with_audio(
             BodyDamageType::Damaged,
@@ -363,7 +355,7 @@ fn receiving_state_fallback_rubble_and_custom_off_follow_original_selection() {
             &locality,
         )
         .unwrap();
-    assert!(actor.ambient_sound_event.is_none());
+    assert!(actor.ambient.event.is_none());
     actor
         .start_ambient_sound_for_state_with_audio(
             BodyDamageType::Rubble,
@@ -375,7 +367,7 @@ fn receiving_state_fallback_rubble_and_custom_off_follow_original_selection() {
         )
         .unwrap();
     assert_eq!(
-        actor.ambient_sound_event.as_ref().unwrap().get_event_name(),
+        actor.ambient.event.as_ref().unwrap().get_event_name(),
         "OwnedRubble"
     );
 }
@@ -404,7 +396,7 @@ fn valid_nonpermanent_or_out_of_range_events_remain_owned_without_play() {
         )
         .unwrap();
     assert!(
-        actor.ambient_sound_event.is_some(),
+        actor.ambient.event.is_some(),
         "C++ retains nonpermanent event when onlyIfPermanent skips play"
     );
     assert_eq!(audio.pending_play_request_count(), 0);
@@ -426,7 +418,7 @@ fn valid_nonpermanent_or_out_of_range_events_remain_owned_without_play() {
         )
         .unwrap();
     assert!(
-        actor.ambient_sound_event.is_some(),
+        actor.ambient.event.is_some(),
         "range boundary skips play, not event ownership"
     );
     assert_eq!(audio.pending_play_request_count(), 0);

@@ -6,15 +6,17 @@ impl BasicDrawable {
     /// or presentation query can advance this value.
     pub fn advance_material_draw(&mut self, effectively_dead: bool, frenzy: bool) {
         if !frenzy {
-            self.second_material_pass_opacity = if effectively_dead {
+            self.opacity.second_material_pass_opacity = if effectively_dead {
                 0.0
-            } else if self.second_material_pass_opacity > VERY_TRANSPARENT_MATERIAL_PASS_OPACITY {
-                self.second_material_pass_opacity * MATERIAL_PASS_OPACITY_FADE_SCALAR
+            } else if self.opacity.second_material_pass_opacity
+                > VERY_TRANSPARENT_MATERIAL_PASS_OPACITY
+            {
+                self.opacity.second_material_pass_opacity * MATERIAL_PASS_OPACITY_FADE_SCALAR
             } else {
                 0.0
             };
         }
-        self.overlay_data.second_material_pass_opacity = self.second_material_pass_opacity;
+        self.overlay_data.second_material_pass_opacity = self.opacity.second_material_pass_opacity;
     }
 
     /// The retained Core render entry owns its own Draw invocation. Native Main
@@ -35,7 +37,7 @@ impl BasicDrawable {
     }
 
     pub fn material_pass_opacity(&self) -> f32 {
-        self.second_material_pass_opacity
+        self.opacity.second_material_pass_opacity
     }
 
     /// C++ reads these observations only on a changed look; disguise retains
@@ -72,17 +74,17 @@ impl BasicDrawable {
         friendly_opacity: f32,
         write_material: bool,
     ) {
-        if look == self.stealth_look {
+        if look == self.opacity.stealth_look {
             return;
         }
-        self.stealth_opacity = 1.0;
-        self.hidden_by_stealth = look == StealthLook::Invisible;
+        self.opacity.stealth_opacity = 1.0;
+        self.visibility.hidden_by_stealth = look == StealthLook::Invisible;
         match look {
             StealthLook::VisibleFriendly | StealthLook::VisibleFriendlyDetected => {
                 if !is_disguised {
-                    self.stealth_opacity = friendly_opacity;
+                    self.opacity.stealth_opacity = friendly_opacity;
                     if write_material {
-                        self.second_material_pass_opacity =
+                        self.opacity.second_material_pass_opacity =
                             if look == StealthLook::VisibleFriendlyDetected && !is_mine {
                                 1.0
                             } else {
@@ -93,17 +95,17 @@ impl BasicDrawable {
             }
             StealthLook::VisibleDetected => {
                 if write_material {
-                    self.second_material_pass_opacity = if is_mine { 0.0 } else { 1.0 };
+                    self.opacity.second_material_pass_opacity = if is_mine { 0.0 } else { 1.0 };
                 }
             }
             StealthLook::None | StealthLook::DisguisedEnemy | StealthLook::Invisible => {
                 if write_material {
-                    self.second_material_pass_opacity = 0.0;
+                    self.opacity.second_material_pass_opacity = 0.0;
                 }
             }
         }
-        self.stealth_look = look;
+        self.opacity.stealth_look = look;
         self.update_hidden_status();
-        self.overlay_data.second_material_pass_opacity = self.second_material_pass_opacity;
+        self.overlay_data.second_material_pass_opacity = self.opacity.second_material_pass_opacity;
     }
 }

@@ -13,9 +13,9 @@ impl Drawable {
             self.object_id = owner.get_id();
             self.set_transform(owner.get_transform_matrix());
         }
-        if let Some(owner) =
-            owner.filter(|_| self.ambient_sound_enabled && self.ambient_sound_enabled_from_script)
-        {
+        if let Some(owner) = owner.filter(|_| {
+            self.audio.ambient_sound_enabled && self.audio.ambient_sound_enabled_from_script
+        }) {
             let time_of_day = TheGlobalData::get()
                 .map(|data| data.get_time_of_day())
                 .unwrap_or(TimeOfDay::Day);

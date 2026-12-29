@@ -601,7 +601,7 @@ impl GameClient {
     /// The session selects its authored level-up template. Other world
     /// animations (including pickups) retain independent playback.
     pub fn set_grouped_promotion_template(&mut self, template: Option<&str>) {
-        let current = &mut self.owned_world_animations.promotion_template;
+        let current = &mut self.effects.owned_world_animations.promotion_template;
         if current.as_deref() != template {
             *current = template.map(str::to_owned);
         }
@@ -614,7 +614,7 @@ impl GameClient {
         templates: &OwnedAnim2DTemplates,
         images: &OwnedMappedImages,
     ) {
-        self.owned_world_animations = OwnedWorldAnimations::admit(templates, images);
+        self.effects.owned_world_animations = OwnedWorldAnimations::admit(templates, images);
     }
 }
 
@@ -939,16 +939,16 @@ mod admitted_game_client_animation_tests {
         b.admit_owned_world_animations(&templates_b, &images_b);
         drop((templates_a, images_a, templates_b, images_b));
         assert_eq!(
-            a.owned_world_animations.definitions["SharedAnimation"].delay,
+            a.effects.owned_world_animations.definitions["SharedAnimation"].delay,
             3
         );
         assert_eq!(
-            b.owned_world_animations.definitions["SharedAnimation"].delay,
+            b.effects.owned_world_animations.definitions["SharedAnimation"].delay,
             300
         );
         for (client, prefix, size) in [(&a, "OwnerA", 32), (&b, "OwnerB", 64)] {
             let image = client
-                .owned_world_animations
+                .effects.owned_world_animations
                 .images
                 .find_image_by_name("SharedFrame0")
                 .expect("actual admitted native mapped image");
@@ -975,43 +975,43 @@ mod admitted_game_client_animation_tests {
         a.apply_presentation_world_anims(9, 100, false, &[event.clone()]);
         b.apply_presentation_world_anims(9, 100, true, &[event.clone()]);
         assert_eq!(
-            a.owned_world_animations.prepare_draw(&event, 100),
+            a.effects.owned_world_animations.prepare_draw(&event, 100),
             Some([3.0, 4.0, 6.0])
         );
         assert_eq!(
-            b.owned_world_animations.prepare_draw(&event, 100),
+            b.effects.owned_world_animations.prepare_draw(&event, 100),
             Some(event.position)
         );
-        let definition_a = a.owned_world_animations.definitions["SharedAnimation"].clone();
-        let definition_b = b.owned_world_animations.definitions["SharedAnimation"].clone();
-        a.owned_world_animations
+        let definition_a = a.effects.owned_world_animations.definitions["SharedAnimation"].clone();
+        let definition_b = b.effects.owned_world_animations.definitions["SharedAnimation"].clone();
+        a.effects.owned_world_animations
             .instances
             .get_mut(&7)
             .unwrap()
             .after_draw(&definition_a, 100);
-        b.owned_world_animations
+        b.effects.owned_world_animations
             .instances
             .get_mut(&7)
             .unwrap()
             .after_draw(&definition_b, 100);
-        assert_eq!(a.owned_world_animations.instances[&7].current, 1);
+        assert_eq!(a.effects.owned_world_animations.instances[&7].current, 1);
         assert_eq!(
-            b.owned_world_animations.instances[&7].current, 0,
+            b.effects.owned_world_animations.instances[&7].current, 0,
             "the peer's actual parsed delay controls only its own playback"
         );
         // Repeated matching snapshots cannot reset A's playback or live Z.
         a.apply_presentation_world_anims(9, 100, false, &[event.clone()]);
         assert_eq!(
-            a.owned_world_animations.prepare_draw(&event, 101),
+            a.effects.owned_world_animations.prepare_draw(&event, 101),
             Some([3.0, 4.0, 7.0])
         );
-        assert_eq!(a.owned_world_animations.instances[&7].current, 1);
+        assert_eq!(a.effects.owned_world_animations.instances[&7].current, 1);
         b.apply_presentation_world_anims(10, 100, false, &[]);
-        assert!(b.owned_world_animations.instances.is_empty());
+        assert!(b.effects.owned_world_animations.instances.is_empty());
         drop(b);
-        assert_eq!(a.owned_world_animations.instances[&7].current, 1);
+        assert_eq!(a.effects.owned_world_animations.instances[&7].current, 1);
         assert_eq!(
-            a.owned_world_animations
+            a.effects.owned_world_animations
                 .images
                 .find_image_by_name("SharedFrame0")
                 .unwrap()
@@ -1019,10 +1019,10 @@ mod admitted_game_client_animation_tests {
             "OwnerA-SharedFrame0.tga"
         );
         // Expiry remains tombstoned when an identical descriptor is observed again.
-        assert!(a.owned_world_animations.prepare_draw(&event, 160).is_none());
+        assert!(a.effects.owned_world_animations.prepare_draw(&event, 160).is_none());
         a.apply_presentation_world_anims(9, 100, true, &[event.clone()]);
-        assert!(a.owned_world_animations.prepare_draw(&event, 100).is_none());
-        assert!(a.owned_world_animations.instances[&7].expired);
+        assert!(a.effects.owned_world_animations.prepare_draw(&event, 100).is_none());
+        assert!(a.effects.owned_world_animations.instances[&7].expired);
     }
 
     #[test]
@@ -1075,12 +1075,12 @@ mod admitted_game_client_animation_tests {
             Some(crate::core::subsystems::InGameUISubsystem::default());
         let event = lifecycle_event();
         client.apply_presentation_world_anims(11, 103, false, &[event.clone()]);
-        client.owned_world_animations.prepare_draw(&event, 103);
-        assert_eq!(client.owned_world_animations.instances.len(), 1);
+        client.effects.owned_world_animations.prepare_draw(&event, 103);
+        assert_eq!(client.effects.owned_world_animations.instances.len(), 1);
         client.retire_native_drawable_world_for_replace().unwrap();
-        assert!(client.owned_world_animations.instances.is_empty());
-        assert_eq!(client.owned_world_animations.host_epoch, None);
-        assert_eq!(client.owned_world_animations.logic_frame, 0);
+        assert!(client.effects.owned_world_animations.instances.is_empty());
+        assert_eq!(client.effects.owned_world_animations.host_epoch, None);
+        assert_eq!(client.effects.owned_world_animations.logic_frame, 0);
         assert!(
             client
                 .subsystem_manager
@@ -1091,14 +1091,14 @@ mod admitted_game_client_animation_tests {
                 .is_empty()
         );
         assert_eq!(
-            client.owned_world_animations.definitions["SharedAnimation"]
+            client.effects.owned_world_animations.definitions["SharedAnimation"]
                 .frames
                 .len(),
             2
         );
         assert_eq!(
             client
-                .owned_world_animations
+                .effects.owned_world_animations
                 .images
                 .find_image_by_name("SharedFrame0")
                 .unwrap()
@@ -1115,15 +1115,15 @@ mod admitted_game_client_animation_tests {
         client.set_frame(159);
         let event = lifecycle_event();
         client.apply_presentation_world_anims(11, 160, false, &[event.clone()]);
-        let logic_frame = client.owned_world_animations.logic_frame;
+        let logic_frame = client.effects.owned_world_animations.logic_frame;
         assert_eq!(logic_frame, 160);
         assert_eq!(client.get_frame(), 159);
         assert!(
             client
-                .owned_world_animations
+                .effects.owned_world_animations
                 .prepare_draw(&event, logic_frame)
                 .is_none()
         );
-        assert!(client.owned_world_animations.instances[&event.identity].expired);
+        assert!(client.effects.owned_world_animations.instances[&event.identity].expired);
     }
 }

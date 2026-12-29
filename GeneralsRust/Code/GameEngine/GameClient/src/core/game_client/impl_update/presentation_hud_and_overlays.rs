@@ -5,21 +5,21 @@ impl GameClient {
     ///
     /// C++ script camera letterbox residual without dual-owning Main RenderPipeline 3D draw.
     pub fn apply_presentation_cinematic_letterbox(&mut self, enabled: bool) {
-        self.script_display.fx_mut().set_letterbox_enabled(enabled);
+        self.scripts.display.fx_mut().set_letterbox_enabled(enabled);
     }
 
     /// C++ `W3DDisplay::renderLetterBox` fade (LETTER_BOX_FADE_TIME = 1000 ms).
     pub fn letterbox_overlay_fade(&self) -> f32 {
         const LETTER_BOX_FADE_TIME_MS: f32 = 1000.0;
-        let Some(start) = self.script_display.fx().letterbox_fade_start_time else {
-            return if self.script_display.fx().letterbox_enabled() {
+        let Some(start) = self.scripts.display.fx().letterbox_fade_start_time else {
+            return if self.scripts.display.fx().letterbox_enabled() {
                 1.0
             } else {
                 0.0
             };
         };
         let t = (start.elapsed().as_millis() as f32 / LETTER_BOX_FADE_TIME_MS).clamp(0.0, 1.0);
-        if self.script_display.fx().letterbox_enabled() {
+        if self.scripts.display.fx().letterbox_enabled() {
             t
         } else {
             1.0 - t
@@ -27,7 +27,7 @@ impl GameClient {
     }
 
     pub fn letterbox_overlay_enabled(&self) -> bool {
-        self.script_display.fx().letterbox_enabled()
+        self.scripts.display.fx().letterbox_enabled()
     }
 
     /// Apply presentation military caption residual to InGameUI subsystem.
@@ -44,21 +44,17 @@ impl GameClient {
         // Presentation freezes each frame. C++ militarySubtitle always
         // remove+recreate. Re-arm when leftover remaining_ms jumps up
         // for the same string (scripts_camera re-fire).
-        if self.last_applied_military_caption.as_deref() == text {
-            if incoming_ms
-                > self
-                    .last_applied_military_caption_remaining_ms
-                    .unwrap_or(-1)
-            {
+        if self.captions.military_caption.as_deref() == text {
+            if incoming_ms > self.captions.military_caption_remaining_ms.unwrap_or(-1) {
                 if let Some(text) = text {
                     self.push_presentation_military_caption(text, remaining_ms, frame);
                 }
             }
-            self.last_applied_military_caption_remaining_ms = remaining_ms;
+            self.captions.military_caption_remaining_ms = remaining_ms;
             return;
         }
-        self.last_applied_military_caption = text.map(|t| t.to_string());
-        self.last_applied_military_caption_remaining_ms = remaining_ms;
+        self.captions.military_caption = text.map(|t| t.to_string());
+        self.captions.military_caption_remaining_ms = remaining_ms;
         let Some(text) = text else {
             // C++ removeMilitarySubtitle deletes the subtitle — nothing remains.
             if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
@@ -83,12 +79,12 @@ impl GameClient {
         };
         let ui = ui;
         let ms = remaining_ms.unwrap_or(10_000).max(0);
-        self.window_manager_owner.with_manager(|manager| {
+        self.ui.window_manager_owner.with_manager(|manager| {
             crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
                 text,
                 false,
                 manager,
-                self.menu_manager.diplomacy_mut(),
+                self.shell.menu_manager.diplomacy_mut(),
             );
             ui.push_military_subtitle(text, ms, frame, manager);
         });
@@ -113,8 +109,12 @@ impl GameClient {
         game_paused: bool,
         entries: &[game_engine::common::world_animation::WorldAnimationPresentation],
     ) {
-        self.owned_world_animations
-            .observe_owner(host_epoch, logic_frame, game_paused, entries);
+        self.effects.owned_world_animations.observe_owner(
+            host_epoch,
+            logic_frame,
+            game_paused,
+            entries,
+        );
         let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
             return;
         };
@@ -199,7 +199,7 @@ impl GameClient {
 
     pub fn set_in_game_ui_subsystem(&mut self, ui: crate::core::subsystems::InGameUISubsystem) {
         let mut ui = ui;
-        if self.input_authority == ClientInputAuthority::NativeHosted {
+        if self.input.authority == ClientInputAuthority::NativeHosted {
             ui.admit_native_control_bar_transport();
         }
         let mut ui = ui;
@@ -233,7 +233,7 @@ impl GameClient {
     /// build. Runs from the client frame tick (dual-world and presentation
     /// shell paths); C++ is same-process so this store did not exist there.
     pub fn sync_superweapon_strip_from_logic(&mut self) {
-        if self.input_authority == ClientInputAuthority::NativeHosted {
+        if self.input.authority == ClientInputAuthority::NativeHosted {
             return;
         }
         let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
@@ -279,7 +279,7 @@ impl GameClient {
     /// `RADAR:*` labels). The first local defeat also forces the radar on
     /// and switches in-game chat to Everyone (VictoryConditions.cpp:200-215).
     pub fn drain_logic_hud_messages(&mut self, logic_frame: u32) {
-        if self.input_authority == ClientInputAuthority::NativeHosted {
+        if self.input.authority == ClientInputAuthority::NativeHosted {
             return;
         }
         let world = self
@@ -306,7 +306,7 @@ impl GameClient {
                 {
                     radar.force_on(true);
                 }
-                let label = self.menu_manager.ingame_ui_mut().assign_chat_type(
+                let label = self.shell.menu_manager.ingame_ui_mut().assign_chat_type(
                     crate::gui::callbacks::ingame_callbacks::InGameChatType::Everyone,
                 );
                 if let Some(label) = label {
@@ -368,35 +368,36 @@ impl GameClient {
     ) {
         let text = text.filter(|t| !t.is_empty());
         let incoming_ms = remaining_ms.unwrap_or(-1);
-        if self.last_applied_cinematic_text.as_deref() == text {
+        if self.captions.cinematic_text.as_deref() == text {
             // C++ resets frames on every fire. Leftover remaining_ms jumps up
             // only when DISPLAY_CINEMATIC_TEXT re-arms the same string.
-            if incoming_ms > self.last_applied_cinematic_remaining_ms.unwrap_or(-1) {
+            if incoming_ms > self.captions.cinematic_remaining_ms.unwrap_or(-1) {
                 self.arm_cinematic_overlay(remaining_ms, font);
             } else if let Some(font) = font.filter(|f| !f.is_empty()) {
-                if self.cinematic_overlay_font.as_deref() != Some(font) {
-                    self.cinematic_overlay_font = Some(font.to_string());
+                if self.captions.cinematic_overlay_font.as_deref() != Some(font) {
+                    self.captions.cinematic_overlay_font = Some(font.to_string());
                 }
             }
-            self.last_applied_cinematic_remaining_ms = remaining_ms;
+            self.captions.cinematic_remaining_ms = remaining_ms;
             return;
         }
-        self.last_applied_cinematic_text = text.map(|t| t.to_string());
-        self.last_applied_cinematic_remaining_ms = remaining_ms;
+        self.captions.cinematic_text = text.map(|t| t.to_string());
+        self.captions.cinematic_remaining_ms = remaining_ms;
         let Some(_) = text else {
-            self.cinematic_overlay_font = None;
-            self.cinematic_overlay_frames = 0;
+            self.captions.cinematic_overlay_font = None;
+            self.captions.cinematic_overlay_frames = 0;
             return;
         };
         self.arm_cinematic_overlay(remaining_ms, font);
     }
 
     fn arm_cinematic_overlay(&mut self, remaining_ms: Option<i32>, font: Option<&str>) {
-        self.cinematic_overlay_font = font.filter(|f| !f.is_empty()).map(|f| f.to_string());
+        self.captions.cinematic_overlay_font =
+            font.filter(|f| !f.is_empty()).map(|f| f.to_string());
         // C++ frames = LOGICFRAMES_PER_SECOND * time; remaining_ms is the
         // live residual of that countdown.
         const LOGICFRAMES_PER_SECOND: u32 = 30;
-        self.cinematic_overlay_frames = remaining_ms
+        self.captions.cinematic_overlay_frames = remaining_ms
             .map(|ms| ((ms.max(0) as u32) * LOGICFRAMES_PER_SECOND + 999) / 1000)
             .filter(|frames| *frames > 0)
             .unwrap_or(LOGICFRAMES_PER_SECOND * 10);
@@ -447,12 +448,12 @@ impl GameClient {
 
     /// C++ `m_cinematicTextFrames--` once per rendered frame.
     pub fn decrement_cinematic_overlay_frame(&mut self) {
-        if self.cinematic_overlay_frames > 0 {
-            self.cinematic_overlay_frames -= 1;
-            if self.cinematic_overlay_frames == 0 {
-                self.last_applied_cinematic_text = None;
-                self.last_applied_cinematic_remaining_ms = None;
-                self.cinematic_overlay_font = None;
+        if self.captions.cinematic_overlay_frames > 0 {
+            self.captions.cinematic_overlay_frames -= 1;
+            if self.captions.cinematic_overlay_frames == 0 {
+                self.captions.cinematic_text = None;
+                self.captions.cinematic_remaining_ms = None;
+                self.captions.cinematic_overlay_font = None;
             }
         }
     }

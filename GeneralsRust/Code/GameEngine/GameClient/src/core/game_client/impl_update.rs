@@ -6,7 +6,7 @@ impl GameClient {
     /// Native Main supplies script output through its receiving driver. Only
     /// the standalone Core path consumes the original Core script latch.
     fn apply_core_script_display_state(&mut self) {
-        if self.input_authority == ClientInputAuthority::StandaloneCore {
+        if self.input.authority == ClientInputAuthority::StandaloneCore {
             if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
                 apply_pending_script_display_state(ui, self.subsystem_manager.input_mouse.as_mut());
             }
@@ -39,9 +39,9 @@ impl GameClient {
 
         let current_time = Instant::now();
         let elapsed = current_time
-            .saturating_duration_since(self.last_update_time)
+            .saturating_duration_since(self.timing.last_update_time)
             .as_secs_f32();
-        self.last_update_time = current_time;
+        self.timing.last_update_time = current_time;
 
         // GameLogic owns admission of the client frame (GameLogic.cpp:3593-3596).
         // Presenting or updating UI never advances simulation time.
@@ -57,7 +57,7 @@ impl GameClient {
         self.update_startup_movies()?;
         if self.startup_movies_active() {
             self.update_startup_movie_display()?;
-            self.rendered_object_count = 0;
+            self.timing.rendered_object_count = 0;
             self.finish_frame_timing(current_time);
             return Ok(());
         }
@@ -105,7 +105,7 @@ impl GameClient {
             // Wave 1022: catalog shroud residual on presentation shell tick path.
             self.update_drawable_visibility(self.local_player_id())?;
             if self.should_skip_visual_updates_for_no_draw() {
-                self.rendered_object_count = 0;
+                self.timing.rendered_object_count = 0;
                 self.finish_frame_timing(current_time);
                 return Ok(());
             }
@@ -134,7 +134,7 @@ impl GameClient {
             self.update_post_draw_ui(None, Some(frames.logic_frame), None)?;
             self.process_beacon_notifications(frames.logic_frame)?;
             self.pump_message_stream(frames.logic_frame, game_mode, Some(view))?;
-            self.rendered_object_count = 0;
+            self.timing.rendered_object_count = 0;
             self.finish_frame_timing(current_time);
             return Ok(());
         }
@@ -147,7 +147,7 @@ impl GameClient {
         // C++ lines 660-700: shroud check per-drawable then updateDrawable()
         self.update_drawables(visual_delta, frames)?;
         if self.should_skip_visual_updates_for_no_draw() {
-            self.rendered_object_count = 0;
+            self.timing.rendered_object_count = 0;
             self.finish_frame_timing(current_time);
             return Ok(());
         }
@@ -180,7 +180,7 @@ impl GameClient {
         self.process_beacon_notifications(frames.logic_frame)?;
         self.pump_message_stream(frames.logic_frame, game_mode, Some(view))?;
 
-        self.rendered_object_count = 0;
+        self.timing.rendered_object_count = 0;
 
         self.finish_frame_timing(current_time);
         Ok(())
@@ -227,7 +227,7 @@ impl GameClient {
         let target_frame_duration = if script_fps_limit > 0 {
             Duration::from_secs_f64(1.0 / script_fps_limit as f64)
         } else {
-            self.target_frame_duration
+            self.timing.target_frame_duration
         };
         let frame_elapsed = frame_start.elapsed();
         if frame_elapsed < target_frame_duration {

@@ -81,7 +81,7 @@ impl BasicDrawable {
 
     /// C++ `Drawable::stopAmbientSound`.
     pub fn stop_ambient_sound(&mut self) {
-        if let Some(event) = self.ambient_sound_event.take() {
+        if let Some(event) = self.ambient.event.take() {
             if let Some(audio) = get_global_audio_manager() {
                 if let Ok(mut manager) = audio.lock() {
                     manager.remove_audio_event(event.get_playing_handle());
@@ -92,7 +92,7 @@ impl BasicDrawable {
 
     /// C++ `Drawable::startAmbientSound(onlyIfPermanent)` (`Drawable.cpp:4528-4542`).
     pub fn start_ambient_sound(&mut self, only_if_permanent: bool) {
-        if !self.ambient_sound_enabled || !self.ambient_sound_enabled_from_script {
+        if !self.ambient.enabled || !self.ambient.enabled_from_script {
             return;
         }
         self.stop_ambient_sound();
@@ -104,7 +104,7 @@ impl BasicDrawable {
     /// Transitional mixer adapter with the receiving session TOD explicit.
     /// Preserves the existing service/playing-handle behavior; discovers no TOD.
     pub(crate) fn start_ambient_sound_at(&mut self, only_if_permanent: bool, tod: TimeOfDay) {
-        if !self.ambient_sound_enabled || !self.ambient_sound_enabled_from_script {
+        if !self.ambient.enabled || !self.ambient.enabled_from_script {
             return;
         }
         self.stop_ambient_sound();
@@ -122,7 +122,7 @@ impl BasicDrawable {
         instance: &game_engine::common::audio::AudioInstance,
         locality: &game_engine::common::audio::AudioSubmissionLocality,
     ) -> Result<(), String> {
-        if !self.ambient_sound_enabled || !self.ambient_sound_enabled_from_script {
+        if !self.ambient.enabled || !self.ambient.enabled_from_script {
             return Ok(());
         }
         self.stop_ambient_sound_with_audio(audio);
@@ -151,13 +151,13 @@ impl BasicDrawable {
             return Ok(());
         }
         self.admit_receiving_time_of_day(Some(tod));
-        let needs_start = self.ambient_sound_event.as_ref().is_none_or(|event| {
+        let needs_start = self.ambient.event.as_ref().is_none_or(|event| {
             !event.get_event_name().is_empty()
                 && !audio
                     .as_ref()
                     .is_some_and(|(device, _)| device.is_currently_playing(event.get_playing_handle()))
         });
-        if self.ambient_sound_enabled && self.ambient_sound_enabled_from_script && needs_start {
+        if self.ambient.enabled && self.ambient.enabled_from_script && needs_start {
             if let Some((audio, instance)) = audio {
                 self.start_ambient_sound_current_state_with_audio(
                     false, tod, audio, instance, locality,
@@ -180,10 +180,10 @@ impl BasicDrawable {
 
     /// C++ `Drawable::onLevelStart` (`Drawable.cpp:1320-1331`).
     pub fn on_level_start(&mut self) {
-        if self.ambient_sound_enabled
-            && self.ambient_sound_enabled_from_script
-            && (self.ambient_sound_event.is_none()
-                || self.ambient_sound_event.as_ref().is_some_and(|event| {
+        if self.ambient.enabled
+            && self.ambient.enabled_from_script
+            && (self.ambient.event.is_none()
+                || self.ambient.event.as_ref().is_some_and(|event| {
                     !event.get_event_name().is_empty() && !event.is_currently_playing()
                 }))
         {
@@ -221,16 +221,22 @@ impl BasicDrawable {
         // Authored native Drawables already carry the receiving object's condition
         // state. A compatibility Core registry may belong to a different world.
         if self.receiving_template.is_some() || dual_world_registry_unavailable() {
-            if self.model_condition_flags.test(ModelConditionFlags::RUBBLE) {
+            if self
+                .model
+                .model_condition_flags
+                .test(ModelConditionFlags::RUBBLE)
+            {
                 return BodyDamageType::Rubble;
             }
             if self
+                .model
                 .model_condition_flags
                 .test(ModelConditionFlags::REALLYDAMAGED)
             {
                 return BodyDamageType::ReallyDamaged;
             }
             if self
+                .model
                 .model_condition_flags
                 .test(ModelConditionFlags::DAMAGED)
             {
@@ -256,21 +262,21 @@ impl BasicDrawable {
         // Repeated receiving projections are inert. A change between two
         // admitted values is a live world TOD transition, not initial admission.
         if self.receiving_time_of_day != tod {
-            self.ambient_tod_changed = true;
+            self.ambient.tod_changed = true;
             if let (Some(_), Some(target)) = (self.receiving_time_of_day, tod) {
-                match self.pending_ambient_tod {
+                match self.ambient.pending_ambient_tod {
                     Some(mut pending)
                         if pending.kind == AmbientTodRestartKind::ReceivingWorldTransition =>
                     {
                         pending.target = target;
-                        self.pending_ambient_tod = Some(pending);
+                        self.ambient.pending_ambient_tod = Some(pending);
                     }
                     Some(_) => {
                         // A previously queued explicit Drawable command keeps
                         // precedence over a later receiving policy restamp.
                     }
                     None => {
-                        self.pending_ambient_tod = Some(PendingAmbientTod {
+                        self.ambient.pending_ambient_tod = Some(PendingAmbientTod {
                             kind: AmbientTodRestartKind::ReceivingWorldTransition,
                             body_state: self.current_body_damage_type(),
                             target,
@@ -353,10 +359,10 @@ impl BasicDrawable {
 
         let mut event = None;
         if dt != BodyDamageType::Rubble {
-            if self.custom_sound_ambient_off {
+            if self.ambient.custom_off {
                 // C++ no-sound marker: skip custom, do not fall through to template
                 // unless rubble (handled above).
-            } else if let Some(info) = self.custom_sound_ambient_dynamic_info.as_ref() {
+            } else if let Some(info) = self.ambient.dynamic_info.as_ref() {
                 let mut custom = AudioEventRts::new();
                 custom.set_event_name(info.get_audio_event_info().audio_name.clone());
                 custom
@@ -365,7 +371,7 @@ impl BasicDrawable {
             }
         }
 
-        if event.is_none() && (dt == BodyDamageType::Rubble || !self.custom_sound_ambient_off) {
+        if event.is_none() && (dt == BodyDamageType::Rubble || !self.ambient.custom_off) {
             event = self.get_ambient_sound_by_damage(dt);
             if event.is_none() && dt != BodyDamageType::Pristine && dt != BodyDamageType::Rubble {
                 event = self.get_ambient_sound_by_damage(BodyDamageType::Pristine);
@@ -403,8 +409,11 @@ impl BasicDrawable {
                 if only_if_permanent && !info.is_permanent_sound() {
                     return;
                 }
-                if ambient_sound_is_in_range(&info, self.position, manager.get_listener_position())
-                {
+                if ambient_sound_is_in_range(
+                    &info,
+                    self.pose.position,
+                    manager.get_listener_position(),
+                ) {
                     let handle = manager.add_audio_event(&event);
                     event.set_playing_handle(handle);
                 }
@@ -416,15 +425,15 @@ impl BasicDrawable {
         {
             return;
         }
-        self.ambient_sound_event = Some(event);
+        self.ambient.event = Some(event);
     }
 
     pub(super) fn restart_ambient_if_dropped(&mut self) {
         // C++ `updateDrawable` (`Drawable.cpp:1299-1314`).
-        if !self.ambient_sound_enabled || !self.ambient_sound_enabled_from_script {
+        if !self.ambient.enabled || !self.ambient.enabled_from_script {
             return;
         }
-        let Some(event) = self.ambient_sound_event.as_ref() else {
+        let Some(event) = self.ambient.event.as_ref() else {
             return;
         };
         if event.get_event_name().is_empty() || event.is_currently_playing() {
@@ -457,10 +466,10 @@ impl BasicDrawable {
             4 => TimeOfDay::Night,
             _ => return,
         };
-        let mut flags = self.model_condition_flags.clone();
+        let mut flags = self.model.model_condition_flags.clone();
         flags.set(ModelConditionFlags::NIGHT, matches!(tod, TimeOfDay::Night));
         self.replace_model_condition_flags(flags, false);
-        if self.ambient_sound_enabled && self.ambient_sound_enabled_from_script {
+        if self.ambient.enabled && self.ambient.enabled_from_script {
             let dt = self.current_body_damage_type();
             self.start_ambient_sound_for_state(dt, tod, false);
         }
@@ -468,7 +477,7 @@ impl BasicDrawable {
 
     /// Get the current model-condition flags.
     pub fn get_model_condition_flags(&self) -> &ModelConditionBitFlags {
-        &self.model_condition_flags
+        &self.model.model_condition_flags
     }
 
     /// Refresh the visible and hidden states together from this viewer's snapshot.
@@ -482,50 +491,50 @@ impl BasicDrawable {
         } else {
             0.0
         };
-        self.presentation_kind_names = Arc::clone(&overlay.kind_names);
-        self.presentation_indicator_color = indicator_color;
-        self.presentation_effectively_stealthed = overlay.effectively_stealthed;
-        self.presentation_health_pct = health_pct.clamp(0.0, 1.0);
-        self.presentation_selected = overlay.selected;
-        self.presentation_orientation = overlay.orientation;
-        self.selected = overlay.selected;
-        self.presentation_veterancy_level = overlay.veterancy_level;
-        self.presentation_under_construction = overlay.under_construction;
-        self.presentation_construction_percent = overlay.construction_percent.clamp(0.0, 1.0);
-        self.presentation_ammo_pip_total = overlay.ammo_pip_total;
-        self.presentation_ammo_pip_full = overlay.ammo_pip_full;
-        self.presentation_occupant_count = overlay.occupant_count;
-        self.presentation_max_garrison = overlay.max_garrison;
-        self.presentation_disabled = overlay.disabled;
-        self.presentation_is_carbomb = overlay.is_carbomb;
-        self.presentation_bomb_type = overlay.bomb_type;
-        self.presentation_bomb_timer_seconds = overlay.bomb_timer_seconds;
-        self.presentation_weapon_bonus_enthusiastic = overlay.weapon_bonus_enthusiastic;
-        self.presentation_show_healing = overlay.show_healing;
-        self.presentation_healing_icon_type = overlay.healing_icon_type;
-        self.presentation_garrisoned_ids.clone_from(&overlay.garrisoned_ids);
+        self.presentation.kind_names = Arc::clone(&overlay.kind_names);
+        self.presentation.indicator_color = indicator_color;
+        self.presentation.effectively_stealthed = overlay.effectively_stealthed;
+        self.presentation.health_pct = health_pct.clamp(0.0, 1.0);
+        self.presentation.selected = overlay.selected;
+        self.presentation.orientation = overlay.orientation;
+        self.visibility.selected = overlay.selected;
+        self.presentation.veterancy_level = overlay.veterancy_level;
+        self.health.under_construction = overlay.under_construction;
+        self.health.construction_percent = overlay.construction_percent.clamp(0.0, 1.0);
+        self.pips.ammo_pip_total = overlay.ammo_pip_total;
+        self.pips.ammo_pip_full = overlay.ammo_pip_full;
+        self.pips.occupant_count = overlay.occupant_count;
+        self.pips.max_garrison = overlay.max_garrison;
+        self.presentation.disabled = overlay.disabled;
+        self.bomb.is_carbomb = overlay.is_carbomb;
+        self.bomb.bomb_type = overlay.bomb_type;
+        self.bomb.bomb_timer_seconds = overlay.bomb_timer_seconds;
+        self.presentation.weapon_bonus_enthusiastic = overlay.weapon_bonus_enthusiastic;
+        self.health.show_healing = overlay.show_healing;
+        self.health.healing_icon_type = overlay.healing_icon_type;
+        self.pips.garrisoned_ids.clone_from(&overlay.garrisoned_ids);
         if !overlay.emoticon_name.is_empty() && overlay.emoticon_frames_left > 0 {
             let _ = self.set_emoticon(&overlay.emoticon_name, overlay.emoticon_frames_left as u32);
         } else {
             self.clear_emoticon();
         }
-        self.presentation_formation_id = overlay.formation_id;
+        self.presentation.formation_id = overlay.formation_id;
         self.set_caption_text(&overlay.caption);
 
         // C++ `m_hiddenByStealth` is viewer-relative. Do not derive it from
         // generic `isEffectivelyStealthed`: friendly stealthed units use a
         // translucent visible look and must still reach the scene path.
-        self.hidden_by_stealth = overlay.scene_hidden_by_stealth;
+        self.visibility.hidden_by_stealth = overlay.scene_hidden_by_stealth;
         self.update_hidden_status();
 
         if let Some(color) = indicator_color {
             self.set_indicator_color(Some(color));
         }
         // The HUD and the immediate icon pass consume the same normalized values.
-        self.overlay_data.health_ratio = self.presentation_health_pct;
-        self.overlay_data.veterancy_level = self.presentation_veterancy_level;
-        self.overlay_data.is_under_construction = self.presentation_under_construction;
-        self.overlay_data.construction_percent = self.presentation_construction_percent;
+        self.overlay_data.health_ratio = self.presentation.health_pct;
+        self.overlay_data.veterancy_level = self.presentation.veterancy_level;
+        self.overlay_data.is_under_construction = self.health.under_construction;
+        self.overlay_data.construction_percent = self.health.construction_percent;
         if overlay.selected {
             self.overlay_data.visible = true;
         }
@@ -533,7 +542,7 @@ impl BasicDrawable {
 
     /// C++ Object::getHealthBoxDimensions / getHealthBoxPosition residual.
     pub fn set_presentation_health_box(&mut self, width: f32, z_offset: f32) {
-        self.presentation_health_box = Some((width, z_offset));
+        self.health.health_box = Some((width, z_offset));
     }
 
     /// C++ parity: `Drawable::reactToBodyDamageStateChange` (Drawable.cpp:1077-1101).
@@ -569,7 +578,7 @@ impl BasicDrawable {
         } else {
             self.status.clear(DrawableStatus::SHADOWS);
         }
-        for dm in &mut self.draw_modules {
+        for dm in &mut self.model.draw_modules {
             dm.set_shadows_enabled(enable);
         }
     }
@@ -579,7 +588,7 @@ impl BasicDrawable {
     /// Fail-closed residual: notifies draw modules only; does **not** set status bits
     /// (use `set_shadows_enabled`) and does **not** allocate full shadow mesh GPU resources.
     pub fn allocate_shadows(&mut self) {
-        for dm in &mut self.draw_modules {
+        for dm in &mut self.model.draw_modules {
             dm.allocate_shadows();
         }
     }
@@ -589,33 +598,34 @@ impl BasicDrawable {
     /// Fail-closed residual: notifies draw modules only; does not clear status bits
     /// and does not free GPU meshes that were never allocated.
     pub fn release_shadows(&mut self) {
-        for dm in &mut self.draw_modules {
+        for dm in &mut self.model.draw_modules {
             dm.release_shadows();
         }
     }
 
     pub fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
-        if self.drawable_fully_obscured_by_shroud != fully_obscured {
-            for draw_module in &mut self.draw_modules {
+        if self.visibility.fully_obscured_by_shroud != fully_obscured {
+            for draw_module in &mut self.model.draw_modules {
                 draw_module.set_fully_obscured_by_shroud(fully_obscured);
             }
-            self.drawable_fully_obscured_by_shroud = fully_obscured;
+            self.visibility.fully_obscured_by_shroud = fully_obscured;
         }
     }
 
     /// C++ `Drawable::getFullyObscuredByShroud`.
     #[must_use]
     pub fn fully_obscured_by_shroud(&self) -> bool {
-        self.drawable_fully_obscured_by_shroud
+        self.visibility.fully_obscured_by_shroud
     }
 
     pub(crate) fn icon_ui_hidden_by_shroud(&self) -> bool {
         // W3DView.cpp:968-980 uses raw Object shroud for post-draw icons,
         // independently of the grace period used to submit 3D geometry.
-        self.presentation_icon_shroud_status.map_or(
-            self.drawable_fully_obscured_by_shroud,
-            |status| (status as u8) > (ObjectShroudStatus::PartialClear as u8),
-        )
+        self.presentation
+            .icon_shroud_status
+            .map_or(self.visibility.fully_obscured_by_shroud, |status| {
+                (status as u8) > (ObjectShroudStatus::PartialClear as u8)
+            })
     }
 
     pub(crate) fn set_presentation_icon_geometry(
@@ -623,8 +633,8 @@ impl BasicDrawable {
         health_box_position: [f32; 3],
         center_height: f32,
     ) {
-        self.presentation_health_box_position = Some(health_box_position);
-        self.presentation_construction_center_height = center_height;
+        self.health.health_box_position = Some(health_box_position);
+        self.health.construction_center_height = center_height;
     }
 
     /// Apply the GameClient half of C++ direct-object shroud handling.
@@ -640,12 +650,11 @@ impl BasicDrawable {
         raw_status: ObjectShroudStatus,
         effectively_dead: bool,
     ) -> ClientShroudVisibility {
-        self.presentation_icon_shroud_status = Some(raw_status);
-        let visibility = self.shroud_clear_state.evaluate_client_visibility(
-            logic_frame,
-            raw_status,
-            effectively_dead,
-        );
+        self.presentation.icon_shroud_status = Some(raw_status);
+        let visibility = self
+            .visibility
+            .shroud_clear_state
+            .evaluate_client_visibility(logic_frame, raw_status, effectively_dead);
         self.set_fully_obscured_by_shroud(visibility.fully_obscured);
         visibility
     }
@@ -666,7 +675,7 @@ impl BasicDrawable {
         raw_status: ObjectShroudStatus,
         effectively_dead: bool,
     ) -> crate::drawable::SceneShroudDecision {
-        self.shroud_clear_state.evaluate_scene_direct(
+        self.visibility.shroud_clear_state.evaluate_scene_direct(
             logic_frame,
             raw_status,
             effectively_dead,
@@ -679,10 +688,10 @@ impl BasicDrawable {
     /// Keep this out of ordinary `friend_bind_to_object` rebinds: C++ retains
     /// both fields for the live Drawable in that case.
     pub(super) fn reset_volatile_shroud_state(&mut self) {
-        self.shroud_clear_state.reset();
-        self.presentation_icon_shroud_status = None;
-        self.presentation_health_box_position = None;
-        self.presentation_construction_center_height = 0.0;
+        self.visibility.shroud_clear_state.reset();
+        self.presentation.icon_shroud_status = None;
+        self.health.health_box_position = None;
+        self.health.construction_center_height = 0.0;
         self.set_fully_obscured_by_shroud(false);
     }
 
@@ -890,87 +899,84 @@ impl BasicDrawable {
     }
 
     pub fn set_tint_status(&mut self, status: TintStatus) {
-        self.tint_status.set(status);
+        self.tint.status.set(status);
     }
 
     pub fn clear_tint_status(&mut self, status: TintStatus) {
-        self.tint_status.clear(status);
+        self.tint.status.clear(status);
     }
 
     pub fn test_tint_status(&self, status: TintStatus) -> bool {
-        self.tint_status.has(status)
+        self.tint.status.has(status)
     }
 
     // Native storage combines the original Draw and ClientUpdate arrays.
     pub(super) fn first_terrain_decal_draw_index(&self) -> Option<usize> {
-        self.draw_modules
+        self.model
+            .draw_modules
             .iter()
             .position(|module| module.drawable_module_type_index() == 0)
     }
 
     pub fn set_terrain_decal_size(&mut self, x: f32, y: f32) {
-        self.terrain_decal_size = Vector3::new(x, y, 0.0);
+        self.decal.size = Vector3::new(x, y, 0.0);
         self.flush_dirty_model_condition();
         if let Some(index) = self.first_terrain_decal_draw_index() {
-            self.draw_modules[index].set_terrain_decal_size(x, y);
+            self.model.draw_modules[index].set_terrain_decal_size(x, y);
         }
     }
 
     /// C++ `Drawable::setTerrainDecal` — first draw module only.
     pub fn set_terrain_decal(&mut self, decal_type: TerrainDecalType) {
         crate::drawable::ensure_logic_draw_hooks();
-        if self.terrain_decal_type == decal_type {
+        if self.decal.kind == decal_type {
             return;
         }
-        self.terrain_decal_type = decal_type;
+        self.decal.kind = decal_type;
         self.flush_dirty_model_condition();
         if let Some(index) = self.first_terrain_decal_draw_index() {
-            self.draw_modules[index].set_terrain_decal(decal_type);
+            self.model.draw_modules[index].set_terrain_decal(decal_type);
         }
     }
 
     pub fn set_terrain_decal_fade_target(&mut self, target: f32, rate: f32) {
-        if self.decal_opacity_fade_target != target {
-            self.decal_opacity_fade_target = target;
-            self.decal_opacity_fade_rate = rate;
+        if self.decal.opacity_fade_target != target {
+            self.decal.opacity_fade_target = target;
+            self.decal.opacity_fade_rate = rate;
         }
     }
 
     /// C++ `Drawable::fadeOut` — start at full opacity and ramp to 0 over `frames`.
     pub fn fade_out(&mut self, frames: u32) {
         self.set_opacity(1.0);
-        self.fade_mode = FadingMode::FadingOut;
-        self.time_elapsed_fade = 0;
-        self.time_to_fade = frames.max(1);
+        self.fade.start_out(frames);
     }
 
     /// C++ `Drawable::fadeIn` (Drawable.cpp:1059-1065).
     /// Sets explicit opacity to 0, remaining fade frames, and FADING_IN ramp.
     pub fn fade_in(&mut self, frames: u32) {
         self.set_opacity(0.0);
-        self.fade_mode = FadingMode::FadingIn;
-        self.time_elapsed_fade = 0;
-        self.time_to_fade = frames.max(1);
+        self.fade.start_in(frames);
     }
 
     /// C++ `Drawable::getEffectiveOpacity` = explicit * stealth.
     pub fn get_effective_opacity(&self) -> f32 {
-        (self.explicit_opacity * self.effective_stealth_opacity).clamp(0.0, 1.0)
+        (self.opacity.explicit_opacity * self.opacity.effective_stealth_opacity).clamp(0.0, 1.0)
     }
 
     /// C++ `Drawable::xfer` visual subset for the live-host persist tail.
     pub fn capture_xfer_visuals(&self) -> DrawableXferVisualSnapshot {
         let loco = self.loco_info.as_ref();
         DrawableXferVisualSnapshot {
-            explicit_opacity: self.explicit_opacity,
-            stealth_opacity: self.stealth_opacity,
-            effective_stealth_opacity: self.effective_stealth_opacity,
-            instance_scale: self.instance_scale,
-            heat_vision_opacity: self.second_material_pass_opacity,
-            tint_status: self.tint_status.bits,
-            prev_tint_status: self.prev_tint_status.bits,
-            hidden: self.hidden,
-            hidden_by_stealth: self.hidden_by_stealth,
+            explicit_opacity: self.opacity.explicit_opacity,
+            stealth_opacity: self.opacity.stealth_opacity,
+            effective_stealth_opacity: self.opacity.effective_stealth_opacity,
+            instance_scale: self.pose.instance_scale,
+            heat_vision_opacity: self.opacity.second_material_pass_opacity,
+            tint_status: self.tint.status.bits,
+            prev_tint_status: self.tint.previous_status.bits,
+            hidden: self.visibility.hidden,
+            hidden_by_stealth: self.visibility.hidden_by_stealth,
             expiration_date: self.expiration_frame.unwrap_or(0),
             has_loco: loco.is_some(),
             loco_pitch: loco.map(|l| l.pitch).unwrap_or(0.0),
@@ -999,16 +1005,16 @@ impl BasicDrawable {
 
     /// Restore C++ `Drawable::xfer` visual subset after live load.
     pub fn apply_xfer_visuals(&mut self, visuals: &DrawableXferVisualSnapshot) {
-        self.explicit_opacity = visuals.explicit_opacity;
-        self.opacity = visuals.explicit_opacity;
-        self.stealth_opacity = visuals.stealth_opacity;
-        self.effective_stealth_opacity = visuals.effective_stealth_opacity;
-        self.instance_scale = visuals.instance_scale;
-        self.second_material_pass_opacity = visuals.heat_vision_opacity;
-        self.tint_status.bits = visuals.tint_status;
-        self.prev_tint_status.bits = visuals.prev_tint_status;
-        self.hidden = visuals.hidden;
-        self.hidden_by_stealth = visuals.hidden_by_stealth;
+        self.opacity.explicit_opacity = visuals.explicit_opacity;
+        self.opacity.base = visuals.explicit_opacity;
+        self.opacity.stealth_opacity = visuals.stealth_opacity;
+        self.opacity.effective_stealth_opacity = visuals.effective_stealth_opacity;
+        self.pose.instance_scale = visuals.instance_scale;
+        self.opacity.second_material_pass_opacity = visuals.heat_vision_opacity;
+        self.tint.status.bits = visuals.tint_status;
+        self.tint.previous_status.bits = visuals.prev_tint_status;
+        self.visibility.hidden = visuals.hidden;
+        self.visibility.hidden_by_stealth = visuals.hidden_by_stealth;
         self.expiration_frame = if visuals.expiration_date > 0 {
             Some(visuals.expiration_date)
         } else {
@@ -1034,41 +1040,30 @@ impl BasicDrawable {
                 }
             }
         }
-        if self.hidden || self.hidden_by_stealth {
+        if self.visibility.hidden || self.visibility.hidden_by_stealth {
             self.update_hidden_status();
         }
     }
 
     pub fn time_to_fade(&self) -> u32 {
-        self.time_to_fade
+        self.fade.duration()
     }
 
     pub fn time_elapsed_fade(&self) -> u32 {
-        self.time_elapsed_fade
+        self.fade.elapsed()
     }
 
     /// One C++ `Drawable::updateDrawable` fade tick. Public so tests and
     /// callers can advance the opacity ramp without a full render pass.
     pub fn update_fade(&mut self) {
-        if self.fade_mode == FadingMode::None {
-            return;
-        }
-        let numerator = if self.fade_mode == FadingMode::FadingIn {
-            self.time_elapsed_fade as f32
-        } else {
-            (self.time_to_fade.saturating_sub(self.time_elapsed_fade)) as f32
-        };
-        let denom = self.time_to_fade.max(1) as f32;
-        self.set_opacity((numerator / denom).clamp(0.0, 1.0));
-        self.time_elapsed_fade = self.time_elapsed_fade.saturating_add(1);
-        if self.time_elapsed_fade > self.time_to_fade {
-            self.fade_mode = FadingMode::None;
+        if let Some(opacity) = self.fade.advance() {
+            self.set_opacity(opacity);
         }
     }
 
     pub fn set_second_material_pass_opacity(&mut self, opacity: f32) {
-        self.second_material_pass_opacity = opacity.clamp(0.0, 1.0);
-        self.overlay_data.second_material_pass_opacity = self.second_material_pass_opacity;
+        self.opacity.second_material_pass_opacity = opacity.clamp(0.0, 1.0);
+        self.overlay_data.second_material_pass_opacity = self.opacity.second_material_pass_opacity;
     }
 
     pub fn set_effective_opacity(&mut self, pulse_factor: f32, explicit_opacity: Option<f32>) {
@@ -1077,17 +1072,17 @@ impl BasicDrawable {
         // fade/script channel; multiplying both by the same floor doubles
         // friendly stealth transparency.
         if let Some(explicit) = explicit_opacity {
-            self.stealth_opacity = explicit.clamp(0.0, 1.0);
+            self.opacity.stealth_opacity = explicit.clamp(0.0, 1.0);
         }
         let pf = pulse_factor.clamp(0.0, 1.0);
-        let pulse_margin = 1.0 - self.stealth_opacity;
+        let pulse_margin = 1.0 - self.opacity.stealth_opacity;
         let pulse_amount = pulse_margin * pf;
-        self.effective_stealth_opacity = self.stealth_opacity + pulse_amount;
+        self.opacity.effective_stealth_opacity = self.opacity.stealth_opacity + pulse_amount;
     }
 
     pub fn color_flash(&mut self, color: Vector3, flashes: u32) {
-        self.flash_color = color;
-        self.flash_count = flashes;
+        self.tint.flash_color = color;
+        self.tint.flash_count = flashes;
     }
 
     pub fn color_flash_envelope(
@@ -1097,11 +1092,11 @@ impl BasicDrawable {
         attack_frames: u32,
         sustain_frames: u32,
     ) {
-        if self.tint_envelope.is_none() {
-            self.tint_envelope = Some(TintEnvelope::new());
+        if self.tint.envelope.is_none() {
+            self.tint.envelope = Some(TintEnvelope::new());
         }
         let color = color.unwrap_or(Vector3::new(1.0, 1.0, 1.0));
-        if let Some(ref mut envelope) = self.tint_envelope {
+        if let Some(ref mut envelope) = self.tint.envelope {
             envelope.play(color, attack_frames, decay_frames, sustain_frames);
         }
         self.status.clear(DrawableStatus::TINT_COLOR_LOCKED);
@@ -1112,10 +1107,10 @@ impl BasicDrawable {
             self.color_flash_envelope(Some(color), 0, 0, 1);
             self.status.set(DrawableStatus::TINT_COLOR_LOCKED);
         } else {
-            if self.tint_envelope.is_none() {
-                self.tint_envelope = Some(TintEnvelope::new());
+            if self.tint.envelope.is_none() {
+                self.tint.envelope = Some(TintEnvelope::new());
             }
-            if let Some(ref mut envelope) = self.tint_envelope {
+            if let Some(ref mut envelope) = self.tint.envelope {
                 envelope.rest();
             }
             self.status.clear(DrawableStatus::TINT_COLOR_LOCKED);
@@ -1124,12 +1119,12 @@ impl BasicDrawable {
 
     /// Wave 1055: stamp host control-group residual for dual group numerals.
     pub fn set_presentation_hotkey_group(&mut self, group: i8) {
-        self.presentation_hotkey_group = group;
+        self.presentation.hotkey_group = group;
     }
 
     /// Wave 1115: stamp C++ OBJECT_STATUS_SOLD residual for construct-percent.
     pub fn set_presentation_sold(&mut self, sold: bool) {
-        self.presentation_sold = sold;
+        self.health.sold = sold;
         if sold {
             self.overlay_data.is_under_construction = false;
             self.overlay_data.construction_percent = 0.0;
@@ -1140,12 +1135,13 @@ impl BasicDrawable {
         // Wave 270/965: host empty dual-world → presentation kind residual.
         // Fail-closed when presentation kinds were never stamped.
         if dual_world_registry_unavailable() || self.object_id.is_none() {
-            if self.presentation_kind_names.is_empty() {
+            if self.presentation.kind_names.is_empty() {
                 return false;
             }
             let name = format!("{kind:?}");
             return self
-                .presentation_kind_names
+                .presentation
+                .kind_names
                 .iter()
                 .any(|k| k == &name || k.eq_ignore_ascii_case(&name));
         }
@@ -1160,7 +1156,7 @@ impl BasicDrawable {
     fn object_stealth_visuals(&self) -> Option<(bool, f32)> {
         // Wave 965: host empty dual-world → presentation stealth residual.
         if dual_world_registry_unavailable() {
-            if self.presentation_effectively_stealthed {
+            if self.presentation.effectively_stealthed {
                 return Some((true, 0.5));
             }
             return None;
@@ -1177,7 +1173,7 @@ impl BasicDrawable {
     /// Sets stealth opacity, hidden-by-stealth flag, and second material pass opacity
     /// based on the stealth look type. The trait's set_stealth_look delegates here.
     pub fn apply_stealth_look(&mut self, look: StealthLook) {
-        if look == self.stealth_look {
+        if look == self.opacity.stealth_look {
             return;
         }
         let (is_disguised, friendly_opacity) = if matches!(
@@ -1204,7 +1200,7 @@ impl BasicDrawable {
     /// and calls replaceIndicatorColor on each ObjectDrawInterface.
     pub fn set_indicator_color(&mut self, color: Option<(u8, u8, u8)>) {
         self.indicator_color = color;
-        for dm in &mut self.draw_modules {
+        for dm in &mut self.model.draw_modules {
             dm.replace_indicator_color(color);
         }
     }
@@ -1223,7 +1219,7 @@ impl BasicDrawable {
         if let Some(color) = self.bound_object_indicator_color() {
             self.set_indicator_color(Some(color));
         }
-        for dm in &mut self.draw_modules {
+        for dm in &mut self.model.draw_modules {
             dm.on_drawable_bound_to_object();
         }
         // C++ friend_bindToObject does not start/restart ambient audio.
@@ -1239,7 +1235,7 @@ impl BasicDrawable {
     ) {
         self.object_id = Some(object_id);
         self.set_indicator_color(Some(color));
-        for dm in &mut self.draw_modules {
+        for dm in &mut self.model.draw_modules {
             dm.on_drawable_bound_to_object();
         }
     }
@@ -1253,7 +1249,7 @@ impl BasicDrawable {
     fn bound_object_indicator_color(&self) -> Option<(u8, u8, u8)> {
         // Wave 965: host empty dual-world → presentation team color residual.
         if dual_world_registry_unavailable() {
-            return self.presentation_indicator_color;
+            return self.presentation.indicator_color;
         }
 
         let object_id = self.object_id?;
@@ -1288,11 +1284,11 @@ mod receiving_tod_tests {
             .store(2, std::sync::atomic::Ordering::Relaxed);
         owner.apply_pending_time_of_day();
         assert_eq!(owner.current_time_of_day(), TimeOfDay::Night);
-        assert!(owner.ambient_sound_event.is_none());
+        assert!(owner.ambient.event.is_none());
         for _ in 0..120 {
             owner.admit_receiving_time_of_day(Some(TimeOfDay::Night));
         }
-        assert!(owner.ambient_sound_event.is_none());
+        assert!(owner.ambient.event.is_none());
         peer.admit_receiving_time_of_day(Some(TimeOfDay::Evening));
         assert_eq!(owner.current_time_of_day(), TimeOfDay::Night);
         assert_eq!(peer.current_time_of_day(), TimeOfDay::Evening);

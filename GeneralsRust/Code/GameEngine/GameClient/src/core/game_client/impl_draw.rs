@@ -29,7 +29,7 @@ impl LiveInGameHudDrawCounts {
 impl GameClient {
     /// One receiving frame admission, independent of the standalone Core world.
     pub fn admit_draw_icon_ui(&mut self, enabled: bool) {
-        self.receiving_draw_icon_ui = enabled;
+        self.render.receiving_draw_icon_ui = enabled;
     }
 
     /// Use the completed display camera for this world's drawable post-draw.
@@ -39,7 +39,7 @@ impl GameClient {
         zoom: f32,
         fx_pitch: f32,
     ) {
-        self.drawable_icon_camera = Some(crate::drawable::drawable::DrawableIconCamera::new(
+        self.render.drawable_icon_camera = Some(crate::drawable::drawable::DrawableIconCamera::new(
             projection, zoom, fx_pitch,
         ));
     }
@@ -110,14 +110,14 @@ impl GameClient {
         if let Some(display) = &self.subsystem_manager.display {
             lock_or_recover(display).draw_with_snow_owned(
                     &snow,
-                    self.script_display.fx_mut(),
-                    self.ui_renderer.as_mut(),
-                    Some(&self.window_manager_owner),
+                    self.scripts.display.fx_mut(),
+                    self.ui.ui_renderer.as_mut(),
+                    Some(&self.ui.window_manager_owner),
                     self.subsystem_manager.in_game_ui.as_ref(),
                     self.frame,
                     logic_frame,
                     &mut self.drawable_manager,
-                    &mut self.render_bridge,
+                    &mut self.render.render_bridge,
                     &drawables.state.fx,
                     &drawables.state.projected_decals.manager,
                     &mut self.client_random,
@@ -135,21 +135,21 @@ impl GameClient {
     pub fn load_screen_runtime_state_mut(
         &mut self,
     ) -> &mut crate::gui::load_screen::LoadScreenRuntime {
-        &mut self.load_screen_runtime
+        &mut self.loading.load_screen_runtime
     }
 
     pub fn load_screen_runtime_mut<'a>(
         &'a mut self,
         menu_audio: &'a mut dyn crate::gui::menu_audio::MenuAudioEffects,
     ) -> crate::gui::load_screen::LoadScreenOperation<'a> {
-        self.script_display
+        self.scripts.display
             .bind(self.subsystem_manager.display.as_ref());
         crate::gui::load_screen::LoadScreenOperation {
-            state: &mut self.load_screen_runtime,
-            windows: &self.window_manager_owner,
-            first_load: &mut self.shell_game_first_load,
-            renderer: self.ui_renderer.as_mut(),
-            message_stream: &mut self.message_stream,
+            state: &mut self.loading.load_screen_runtime,
+            windows: &self.ui.window_manager_owner,
+            first_load: &mut self.shell.shell_game_first_load,
+            renderer: self.ui.ui_renderer.as_mut(),
+            message_stream: &mut self.input.message_stream,
             client_fx: &self.drawables.fx,
             projected_decals: &self.drawables.projected_decals.manager,
 client_random: &mut self.client_random,
@@ -167,19 +167,19 @@ client_random: &mut self.client_random,
                 pending_window_callbacks: Default::default(),
                 diplomacy_world: None,
                 manager: None,
-                menus: Some(self.menu_manager.receiving_menus(self.input_authority)),
-                ime: Some(&mut self.ime),
-                window_manager_owner: Some(&self.window_manager_owner),
+                menus: Some(self.shell.menu_manager.receiving_menus(self.input.authority)),
+                ime: Some(&mut self.ui.ime),
+                window_manager_owner: Some(&self.ui.window_manager_owner),
                 selected_window: None,
                 lent_windows: Vec::new(),
-                emitted_messages: &mut self.load_screen_messages,
+                emitted_messages: &mut self.loading.load_screen_messages,
                 pending_control_bar_clicks: None,
-                campaign_manager: Some(&mut self.campaign_manager),
-                main_menu: Some(&mut self.main_menu),
+                campaign_manager: Some(&mut self.shell.campaign_manager),
+                main_menu: Some(&mut self.shell.main_menu),
                 menu_world: None,
-                menu_host: Some(&mut self.menu_host),
-                script_display: Some(&mut self.script_display),
-                window_videos: Some(&mut self.window_videos.loading),
+                menu_host: Some(&mut self.shell.menu_host),
+                script_display: Some(&mut self.scripts.display),
+                window_videos: Some(&mut self.media.window_videos.loading),
                 pending_main_menu_actions: Vec::new(),
             },
         }
@@ -187,12 +187,12 @@ client_random: &mut self.client_random,
     pub fn window_video_manager_mut(
         &mut self,
     ) -> &mut crate::gui::window_video_manager::WindowVideoManager {
-        &mut self.window_videos.in_game
+        &mut self.media.window_videos.in_game
     }
     pub fn play_radar_movie(&mut self, name: &str) -> bool {
         crate::gui::window_video_manager::play_radar_movie_for_owner(
-            &self.window_manager_owner,
-            &mut self.window_videos.in_game,
+            &self.ui.window_manager_owner,
+            &mut self.media.window_videos.in_game,
             name,
         )
     }
@@ -219,8 +219,8 @@ client_random: &mut self.client_random,
             .map(|ui| ui.get_moused_over_drawable_id());
         let mut text_ids = Vec::new();
         for (id, drawable) in self.drawables.drawable_map.iter_mut() {
-            let group = if self.input_authority == ClientInputAuthority::StandaloneCore {
-                Some(drawable.get_object_id().and_then(|id| self.message_stream.control_group_for_object(id).flatten()))
+            let group = if self.input.authority == ClientInputAuthority::StandaloneCore {
+                Some(drawable.get_object_id().and_then(|id| self.input.message_stream.control_group_for_object(id).flatten()))
             } else {
                 None
             };
@@ -236,9 +236,9 @@ client_random: &mut self.client_random,
                     .downcast_mut::<crate::drawable::drawable::BasicDrawable>()
                 {
                     basic.draw_icon_ui_with_group_and_camera(
-                        self.receiving_draw_icon_ui,
+                        self.render.receiving_draw_icon_ui,
                         group,
-                        self.drawable_icon_camera.as_ref(),
+                        self.render.drawable_icon_camera.as_ref(),
                     );
                 } else {
                     drawable.draw_icon_ui();
@@ -258,7 +258,7 @@ client_random: &mut self.client_random,
     }
 
     pub fn last_live_ingame_hud_draw(&self) -> LiveInGameHudDrawCounts {
-        self.last_live_ingame_hud_draw
+        self.render.last_live_ingame_hud_draw
     }
 
     /// Queue already-packed InGameUI HUD + icon overlays onto the live UIRenderer.
@@ -276,7 +276,7 @@ client_random: &mut self.client_random,
         self.draw_ingame_post_draw_hud(frame, &mut counts);
         self.draw_drawable_icon_overlays(&mut counts);
         let _ = self.flush_text_bearing_drawables();
-        self.last_live_ingame_hud_draw = counts;
+        self.render.last_live_ingame_hud_draw = counts;
         counts
     }
 
@@ -346,12 +346,12 @@ client_random: &mut self.client_random,
                 ) == ShroudStatus::Clear
             })
             .collect();
-        let animation_logic_frame = self.owned_world_animations.logic_frame;
+        let animation_logic_frame = self.effects.owned_world_animations.logic_frame;
         let prepared_animations: Vec<_> = world_anims
             .iter()
             .map(|animation| {
                 let pos = self
-                    .owned_world_animations
+                    .effects.owned_world_animations
                     .prepare_draw(animation, animation_logic_frame)?;
                 (self.get_shroud_status_for_player(
                     self.local_player_id(),
@@ -383,7 +383,7 @@ client_random: &mut self.client_random,
                     crate::gui::ingame_ui::LiveCountdownStyle::default(),
                 )
             };
-        if let Some(renderer) = self.ui_renderer.as_mut() {
+        if let Some(renderer) = self.ui.ui_renderer.as_mut() {
             let (screen_w, screen_h) = renderer.screen_size();
             let screen_w = if screen_w == 0 {
                 1024.0
@@ -508,13 +508,13 @@ client_random: &mut self.client_random,
                 };
                 let world = Point3::new(pos[0], pos[1], pos[2]);
                 let alpha = self
-                    .owned_world_animations
+                    .effects.owned_world_animations
                     .visible_alpha(animation, animation_logic_frame);
                 let Some(screen) = with_tactical_view_ref(|view| view.world_to_screen(&world))
                 else {
                     continue;
                 };
-                let owner = &mut self.owned_world_animations;
+                let owner = &mut self.effects.owned_world_animations;
                 if owner.promotion_template.as_deref() == Some(animation.template.as_str()) {
                     let Some(def) = owner.definitions.get(&animation.template) else { continue };
                     let Some(image) = def.frames.iter().flatten()
@@ -532,7 +532,7 @@ client_random: &mut self.client_random,
                     }
                     continue;
                 }
-                self.owned_world_animations.draw(
+                self.effects.owned_world_animations.draw(
                     animation,
                     screen.x as f32,
                     screen.y as f32,
@@ -542,7 +542,7 @@ client_random: &mut self.client_random,
                     renderer,
                 );
             }
-            self.owned_world_animations
+            self.effects.owned_world_animations
                 .draw_promotions(badges, zoom_scale, renderer);
 
             // C++ W3DMouse.cpp:565-567 / Mouse.cpp:963-1023 — tooltip after delay.
@@ -559,7 +559,7 @@ client_random: &mut self.client_random,
         use crate::gui::ui_renderer::UIRect;
         use glam::Vec2;
 
-        if self.drawable_icon_camera.as_ref().is_some_and(|camera| camera.fx_pitch < 0.0) {
+        if self.render.drawable_icon_camera.as_ref().is_some_and(|camera| camera.fx_pitch < 0.0) {
             return;
         }
 
@@ -583,8 +583,8 @@ client_random: &mut self.client_random,
             .collect();
         counts.icon_overlays = overlays.len() as u32;
 
-        let display_facts = self.script_display.fx().draw_facts();
-        if let Some(renderer) = self.ui_renderer.as_mut() {
+        let display_facts = self.scripts.display.fx().draw_facts();
+        if let Some(renderer) = self.ui.ui_renderer.as_mut() {
             for (_, overlay) in &overlays {
                 let Some(region) = overlay.health_region else {
                     draw_cpp_construct_percent(renderer, overlay);
@@ -632,13 +632,13 @@ client_random: &mut self.client_random,
                         // anchored at the health-box right edge + (1,1).
                         // SCALE_ICONS_WITH_ZOOM_ML is off in retail ZH, so
                         // objScale is 1.0 (native mapped-image size).
-                        let _ = self.window_manager_owner.with_manager(|manager| {
+                        let _ = self.ui.window_manager_owner.with_manager(|manager| {
                             let mut draw_context =
                                 crate::gui::window_draw_context::WindowDrawContext {
                                     shell_scheme: None,
                                     renderer: Some(&mut *renderer),
                                     display: display_facts.clone(),
-                                    ime: Some(&self.ime),
+                                    ime: Some(&self.ui.ime),
                                     manager: Some(manager),
                                     receiving_power: None,
                                     receiving_images: None,
@@ -674,13 +674,13 @@ client_random: &mut self.client_random,
                             "SCPAmmoEmpty"
                         };
                         let x = bar_x + (i as f32) * (pip + 1.0);
-                        let drew = self.window_manager_owner.with_manager(|manager| {
+                        let drew = self.ui.window_manager_owner.with_manager(|manager| {
                             let mut draw_context =
                                 crate::gui::window_draw_context::WindowDrawContext {
                                     shell_scheme: None,
                                     renderer: Some(&mut *renderer),
                                     display: display_facts.clone(),
-                                    ime: Some(&self.ime),
+                                    ime: Some(&self.ui.ime),
                                     manager: Some(manager),
                                     receiving_power: None,
                                     receiving_images: None,
@@ -731,13 +731,13 @@ client_random: &mut self.client_random,
                         } else {
                             0xFF00_00FF // C++ NON_INFANTRY_COLOR GameMakeColor(0,0,255,255)
                         };
-                        let drew = self.window_manager_owner.with_manager(|manager| {
+                        let drew = self.ui.window_manager_owner.with_manager(|manager| {
                             let mut draw_context =
                                 crate::gui::window_draw_context::WindowDrawContext {
                                     shell_scheme: None,
                                     renderer: Some(&mut *renderer),
                                     display: display_facts.clone(),
-                                    ime: Some(&self.ime),
+                                    ime: Some(&self.ui.ime),
                                     manager: Some(manager),
                                     receiving_power: None,
                                     receiving_images: None,
@@ -784,9 +784,9 @@ client_random: &mut self.client_random,
             }
         };
 
-        if let Some(renderer) = self.ui_renderer.as_mut() {
+        if let Some(renderer) = self.ui.ui_renderer.as_mut() {
             let drawables = &mut self.drawables.state;
-            let content = self.owned_world_animations.drawable_icon_content(self.input_authority);
+            let content = self.effects.owned_world_animations.drawable_icon_content(self.input.authority);
             for (id, overlay) in &overlays {
                 use crate::drawable::drawable::IconType;
                 let Some(region) = overlay.health_region else {
@@ -802,7 +802,7 @@ client_random: &mut self.client_random,
                         kind, &drawables.anim2d, content, random,
                     ) {
                         icon.draw_above_health_bar(
-                            &region, kind, content, self.receiving_ui_images.as_mut(), renderer,
+                            &region, kind, content, self.ui.receiving_ui_images.as_mut(), renderer,
                         );
                     }
                 };
@@ -842,7 +842,7 @@ client_random: &mut self.client_random,
         // Main projects health bars with the current tactical camera. A missing
         // icon there can mean the unit left the frustum. Reprojecting it through
         // the standalone view leaves a second bar behind after a camera jump.
-        if self.input_authority == ClientInputAuthority::NativeHosted {
+        if self.input.authority == ClientInputAuthority::NativeHosted {
             return;
         }
         let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
@@ -859,7 +859,7 @@ client_random: &mut self.client_random,
         use crate::gui::ui_renderer::UIRect;
 
         let overlay_ids = self.icon_overlay_object_ids();
-        if let Some(renderer) = self.ui_renderer.as_mut() {
+        if let Some(renderer) = self.ui.ui_renderer.as_mut() {
             for u in &units {
                 if overlay_ids.contains(&u.object_id) {
                     continue;

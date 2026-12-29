@@ -568,7 +568,7 @@ use crate::message_stream::game_message::GameMessageType;
     fn test_context_command_uses_stored_translator() {
         crate::test_support::ensure_ambient_host();
         let mut client = GameClient::new().expect("GameClient::new should succeed");
-        client.command_translator = Some(Arc::new(StubCommandTranslator));
+        client.input.command_translator = Some(Arc::new(StubCommandTranslator));
 
         insert_basic_drawable_for_test(
             &mut client,
@@ -782,7 +782,7 @@ use crate::message_stream::game_message::GameMessageType;
         }
 
         let mut client = GameClient::new().expect("GameClient::new should succeed");
-        client.startup_sizzle_pending = true;
+        client.shell.startup_sizzle_pending = true;
         assert!(client.subsystem_manager.display.is_none());
 
         client
@@ -794,7 +794,7 @@ use crate::message_stream::game_message::GameMessageType;
         assert!(!global.media.after_intro);
         assert!(global.media.break_the_movie);
         assert!(global.media.allow_exit_out_of_movies);
-        assert!(!client.startup_sizzle_pending);
+        assert!(!client.shell.startup_sizzle_pending);
         assert!(!client.startup_movies_active());
     }
 

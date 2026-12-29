@@ -30,8 +30,8 @@ fn native_archive_resolves_custom_ambient_from_receiving_catalog() {
     let mut custom = DynamicAudioEventInfo::from_base_info(&source_base);
     custom.override_audio_name(" CUSTOM 77 OwnedAmbientBase");
     custom.override_volume(0.75);
-    saved.custom_sound_ambient_base_name = Some(source_base.audio_name.clone());
-    saved.custom_sound_ambient_dynamic_info = Some(custom);
+    saved.ambient.base_name = Some(source_base.audio_name.clone());
+    saved.ambient.dynamic_info = Some(custom);
     let archive = saved.capture_archive().unwrap();
 
     let mut loaded = BasicDrawable::new(DrawableId(0));
@@ -43,7 +43,7 @@ fn native_archive_resolves_custom_ambient_from_receiving_catalog() {
             DisabledIconContent::Compatibility,
         )
         .unwrap();
-    let loaded = loaded.custom_sound_ambient_dynamic_info.as_ref().unwrap();
+    let loaded = loaded.ambient.dynamic_info.as_ref().unwrap();
     assert_eq!(loaded.get_original_name(), "OwnedAmbientBase");
     assert_eq!(loaded.get_audio_event_info().audio_name, " CUSTOM 77 OwnedAmbientBase");
     assert_eq!((loaded.get_audio_event_info().control, loaded.get_audio_event_info().loop_count), (1, 0));

@@ -106,14 +106,12 @@ impl GameClient {
             ));
         }
 
-        self.presentation_shell_generation = self
-            .presentation_shell_generation
-            .checked_add(1)
-            .ok_or_else(|| {
+        self.shell.shell_generation =
+            self.shell.shell_generation.checked_add(1).ok_or_else(|| {
                 GameClientError::InvalidOperation("Client presentation operation exhausted".into())
             })?;
         let current_time = Instant::now();
-        self.last_update_time = current_time;
+        self.timing.last_update_time = current_time;
         // GameLogic owns admission of the client frame (GameLogic.cpp:3593-3596).
         // Presenting or updating UI never advances simulation time.
 
@@ -220,11 +218,11 @@ impl GameClient {
             }
         }
         if self.should_skip_visual_updates_for_no_draw() {
-            self.rendered_object_count = 0;
+            self.timing.rendered_object_count = 0;
             // Wave 876: Main owns frame pacing — no shell dual-sleep.
             return Ok(PreparedPresentationShell {
-                owner: std::sync::Arc::clone(&self.presentation_shell_owner),
-                generation: self.presentation_shell_generation,
+                owner: std::sync::Arc::clone(&self.shell.shell_owner),
+                generation: self.shell.shell_generation,
                 frames: particle_frames,
                 game_mode,
                 frozen: freeze_time,
@@ -240,8 +238,8 @@ impl GameClient {
         // 3D present path; skip draw_display to avoid dual surface present.
         self.update_display_only()?;
         Ok(PreparedPresentationShell {
-            owner: std::sync::Arc::clone(&self.presentation_shell_owner),
-            generation: self.presentation_shell_generation,
+            owner: std::sync::Arc::clone(&self.shell.shell_owner),
+            generation: self.shell.shell_generation,
             frames: particle_frames,
             game_mode,
             frozen: freeze_time,
@@ -313,8 +311,8 @@ impl GameClient {
         physics: Option<&mut NativeDrawPhysics<'_>>,
         menu_world: Option<crate::gui::campaign_launch_host_bridge::MenuWorldFacts>,
     ) -> GameClientResult<()> {
-        if !std::sync::Arc::ptr_eq(&prepared.owner, &self.presentation_shell_owner)
-            || prepared.generation != self.presentation_shell_generation
+        if !std::sync::Arc::ptr_eq(&prepared.owner, &self.shell.shell_owner)
+            || prepared.generation != self.shell.shell_generation
             || prepared.frames.client_frame != self.frame
         {
             return Err(GameClientError::InvalidOperation(
@@ -364,7 +362,7 @@ impl GameClient {
         self.sync_superweapon_strip_from_logic();
         // C++ InGameUI::preDraw/postDraw + Drawable::drawIconUI submit.
         let _ = self.draw_live_ingame_hud(prepared.frames.logic_frame);
-        if let Some(renderer) = self.ui_renderer.as_mut() {
+        if let Some(renderer) = self.ui.ui_renderer.as_mut() {
             renderer.finish_client_presentation();
         }
 
@@ -384,7 +382,7 @@ impl GameClient {
             self.pump_message_stream(prepared.frames.logic_frame, prepared.game_mode, None)?;
         }
 
-        self.rendered_object_count = 0;
+        self.timing.rendered_object_count = 0;
         // Wave 876: Main owns frame pacing — no shell dual-sleep.
         Ok(())
     }
@@ -513,8 +511,8 @@ impl GameClient {
     }
 
     fn consume_visual_frame(&mut self, frozen: bool) -> bool {
-        let frozen = frozen || self.last_visual_time_frame == self.frame;
-        self.last_visual_time_frame = self.frame;
+        let frozen = frozen || self.render.last_visual_time_frame == self.frame;
+        self.render.last_visual_time_frame = self.frame;
         frozen
     }
 

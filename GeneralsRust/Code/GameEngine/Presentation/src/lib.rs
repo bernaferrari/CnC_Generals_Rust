@@ -10,6 +10,7 @@ pub mod draw;
 pub mod drawable_archive;
 pub mod drawable_state;
 pub mod events;
+pub mod fade;
 pub mod fx;
 pub mod hooks;
 pub mod hud;

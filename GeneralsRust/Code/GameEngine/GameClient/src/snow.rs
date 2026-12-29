@@ -751,17 +751,22 @@ mod tests {
     }
 
     #[test]
-    fn game_client_reset_source_resets_snow_manager() {
+    fn client_reset_preserves_weather_time_and_other_clients_visibility() {
+        use crate::core::game_client::{ClientInputAuthority, GameClient};
         crate::test_support::ensure_ambient_host();
-        let init = include_str!("core/game_client/impl_init.rs");
-        let reset_fn = init
-            .split("pub fn reset(&mut self)")
-            .nth(1)
-            .and_then(|rest| rest.split("pub fn init_core_subsystems").next())
-            .unwrap_or(init);
-        assert!(
-            reset_fn.contains("self.snow.reset()"),
-            "C++ GameClient::reset calls TheSnowManager->reset()"
-        );
+        let native = || GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
+        let mut owner = native();
+        let mut peer = native();
+        owner.snow_mut().set_visible(false);
+        peer.snow_mut().set_visible(false);
+        owner.snow_mut().update(0.25);
+        let time = owner.snow_render_state().manager.time();
+        assert!(time > 0.0);
+
+        owner.reset().unwrap();
+
+        assert!(owner.snow_render_state().manager.is_visible());
+        assert_eq!(owner.snow_render_state().manager.time(), time);
+        assert!(!peer.snow_render_state().manager.is_visible());
     }
 }

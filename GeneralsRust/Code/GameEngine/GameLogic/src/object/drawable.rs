@@ -3,6 +3,10 @@
 //! Drawables are the client-side visual representation of game objects.
 //! They handle rendering, animation, effects, and visual state management.
 
+#[path = "drawable_components.rs"]
+mod drawable_components;
+use drawable_components::*;
+
 #[path = "drawable_core.rs"]
 mod drawable_core;
 #[path = "drawable_deletion.rs"]
@@ -667,146 +671,38 @@ fn allocate_local_drawable_id(counter: &std::sync::atomic::AtomicU32) -> Drawabl
 pub struct Drawable {
     /// Unique drawable identifier (matches C++ Drawable::m_id semantics).
     drawable_id: DrawableID,
-
     /// Associated game object
     object_id: ObjectID,
-
     /// Back-reference to the owning object (for script/selection integrations).
     object_ref: Option<Weak<RwLock<crate::object::Object>>>,
-
     /// Weak because the visual world may retain this Drawable in its map.
     visual_owner: Option<DrawableVisualOwner>,
-
     /// Drawable classification
     #[allow(dead_code)]
     drawable_type: DrawableType,
-
-    /// Transform and positioning
-    transform: Matrix3D,
-    instance_matrix: Option<Matrix3D>,
-    instance_scale: Real,
-    world_position: Coord3D,
-    world_rotation: Coord3D,
-    world_scale: Coord3D,
-
-    /// Visibility and culling
-    is_visible: bool,
-    hidden: bool,
-    hidden_by_stealth: bool,
-    always_visible: bool,   // Never culled
-    frustum_culled: bool,   // Currently frustum culled
-    occlusion_culled: bool, // Currently occlusion culled
-    distance_culled: bool,  // Currently distance culled
-    current_lod: LevelOfDetail,
-    lod_distances: [Real; 4], // Distance thresholds for LOD levels
-
-    /// Model and geometry
-    model_name: String,
-    submesh_names: Vec<String>,
-    materials: Vec<Material>,
-    bounding_box: BoundingBox,
-    bounding_sphere: BoundingSphere,
-
-    /// Animation system
-    skeleton: Vec<BoneData>,
-    animation_clips: HashMap<String, AnimationClip>,
-    current_animation: Option<String>,
-    animation_time: Real,
-    animation_speed: Real,
-    animation_state: AnimationState,
-    blend_animations: Vec<AnimationBlend>,
-    bone_transforms: Vec<Matrix3D>,
-    swaying_enabled: bool,
-
-    /// Model conditions (for state-based model switching)
-    model_conditions: ModelConditionFlags,
-    conditional_models: HashMap<ModelConditionFlags, String>,
-
-    /// Rendering properties
-    render_flags: RenderFlags,
-    draw_priority: i32, // Render order priority
-    alpha: Real,        // Overall transparency
-    color_tint: Color,  // Color tinting
-    indicator_color: Color,
-    selection_flash_envelope: Option<LegacyTintEnvelope>,
-    color_tint_envelope: Option<LegacyTintEnvelope>,
+    pose: DrawablePose,
+    visibility: DrawableVisibility,
+    geometry: DrawableGeometry,
+    animation: DrawableAnimation,
+    material: DrawableMaterial,
+    tint: DrawableTint,
     drawable_status_bits: u32,
-    tint_status: TintStatus,
-    prev_tint_status: TintStatus,
-    fade_mode: u32,
-    time_elapsed_fade: u32,
-    time_to_fade: u32,
+    fade: generals_presentation::fade::DrawableFade,
     loco_info: Option<LegacyDrawableLocoInfo>,
-    flash_count: i32,
-    flash_color: Color,
     shroud_status_object_id: ObjectID,
     expiration_date: u32,
     legacy_icons: Vec<LegacyDrawableIcon>,
-
-    /// Lighting
-    receives_lighting: bool,
-    casts_shadows: bool,
-    receives_shadows: bool,
-    self_illuminated: Real, // Self-illumination amount
-
-    /// Particle systems
-    particle_systems: Vec<ParticleSystem>,
-
-    /// Attachments (weapons, effects, etc.)
-    attachments: HashMap<String, Attachment>,
-
-    /// Damage visualization
-    damage_states: Vec<DamageState>,
-    current_damage_state: usize,
-
-    /// Selection and highlighting
-    is_selected: bool,
-    selection_circle: Option<SelectionCircle>,
-    health_bar: Option<HealthBar>,
-    terrain_decal: TerrainDecalType,
-    decal_opacity: Real,
-    decal_opacity_fade_target: Real,
-    decal_opacity_fade_rate: Real,
-    drawable_fully_obscured_by_shroud: bool,
-
-    /// Special effects
-    active_effects: Vec<VisualEffect>,
-    timed_effects: Vec<TimedEffect>,
-
+    lighting: DrawableLighting,
+    effects: DrawableEffects,
+    damage: DrawableDamage,
+    selection: DrawableSelection,
+    decal: DrawableDecal,
     /// Registered draw modules
     modules: Vec<Arc<DrawModuleEntry>>,
-
-    /// Stealth and cloaking
-    stealth_factor: Real, // C++ m_stealthOpacity: minimum opacity floor while stealthed
-    effective_stealth_opacity: Real, // C++ m_effectiveStealthOpacity
-    stealth_look: StealthLookType,
-    second_material_pass_opacity: Real,
-    cloak_texture: Option<String>,
-    distortion_amount: Real,
-
-    /// Environmental effects
-    weather_affected: bool,
-    wetness_factor: Real,    // For rain effects
-    snow_accumulation: Real, // For snow effects
-
-    /// Audio integration
-    attached_sounds: Vec<AttachedSound>,
-    ambient_sound_handle: u32,
-    /// The engine whose TheAudio plays `ambient_sound_handle`.
-    ambient_sound_audio: Option<crate::helpers::TheAudio>,
-    ambient_sound_enabled: Bool,
-    ambient_sound_enabled_from_script: Bool,
-    custom_sound_ambient_off: Bool,
-    custom_sound_ambient_info: Option<Arc<AudioEventInfo>>,
-    custom_sound_ambient_dynamic_info: Option<DynamicAudioEventInfo>,
-
-    /// Terrain adaptation
-    terrain_following: bool,
-    ground_offset: Real,
-    slope_adaptation: Real, // How much to adapt to terrain slope
-
-    /// Screen-space effects
-    screen_effects: Vec<ScreenEffect>,
+    stealth: DrawableStealth,
+    weather: DrawableWeather,
+    audio: DrawableAudio,
+    ground: DrawableGround,
 }
 
 /// Animation blending information

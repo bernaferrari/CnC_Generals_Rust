@@ -85,5 +85,5 @@ fn actual_client_icon_dispatch_uses_only_its_admitted_policy() {
     a.admit_draw_icon_ui(false);
     a.draw_drawable_icon_ui();
     assert!(!visible(&mut a, aid));
-    assert!(!b.receiving_draw_icon_ui);
+    assert!(!b.render.receiving_draw_icon_ui);
 }

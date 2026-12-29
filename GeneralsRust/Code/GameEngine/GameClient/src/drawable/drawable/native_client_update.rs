@@ -89,8 +89,8 @@ impl BasicDrawable {
     /// C++ Drawable::getTransformMatrix returns the underlying Thing/Object
     /// transform, separate from instance scale and render-only recoil.
     pub(crate) fn native_particle_parent_transform(&self) -> glam::Mat4 {
-        Matrix4::translation(self.position)
-            .mul(&self.base_transform)
+        Matrix4::translation(self.pose.position)
+            .mul(&self.pose.base_transform)
             .to_glam()
     }
 
@@ -117,10 +117,10 @@ impl BasicDrawable {
             world = swizzle * world * swizzle;
         }
         let pose = ReceivingBonePose { world, assets };
-        for index in 0..self.draw_modules.len() {
+        for index in 0..self.model.draw_modules.len() {
             let is_visible = self.is_visible();
             let mut sway_xfrm = self.get_instance_transform().to_glam();
-            let installed = &mut self.draw_modules[index];
+            let installed = &mut self.model.draw_modules[index];
             if installed.drawable_module_type_index() != 1 {
                 continue;
             }
@@ -143,11 +143,11 @@ impl BasicDrawable {
             // Life belongs to this admitted module. It is deliberately absent
             // from native Xfer, matching the original version-only payload.
             animated.client_update_with(|| {});
-            for draw_index in 0..self.draw_modules.len() {
-                if self.draw_modules[draw_index].drawable_module_type_index() != 0 {
+            for draw_index in 0..self.model.draw_modules.len() {
+                if self.model.draw_modules[draw_index].drawable_module_type_index() != 0 {
                     continue;
                 }
-                let Some(module) = self.draw_modules[draw_index].logic_module_mut() else {
+                let Some(module) = self.model.draw_modules[draw_index].logic_module_mut() else {
                     continue;
                 };
                 let mut runtime = ReceivingParticleBones {
@@ -189,32 +189,32 @@ impl BasicDrawable {
     ) -> Result<(), String> {
         self.update_fade();
 
-        if self.terrain_decal_type != TerrainDecalType::None {
+        if self.decal.kind != TerrainDecalType::None {
             // C++ updateDrawable requests Draw modules only in the decal branch.
             self.flush_dirty_model_condition();
             if let Some(index) = self.first_terrain_decal_draw_index() {
-                if self.decal_opacity_fade_rate != 0.0 {
-                    self.draw_modules[index].set_terrain_decal_opacity(self.decal_opacity);
-                    if let Some(handle) = &self.terrain_decal_handle {
-                        handle.set_opacity((self.decal_opacity.clamp(0.0, 1.0) * 255.0) as i32);
+                if self.decal.opacity_fade_rate != 0.0 {
+                    self.model.draw_modules[index].set_terrain_decal_opacity(self.decal.opacity);
+                    if let Some(handle) = &self.decal.handle {
+                        handle.set_opacity((self.decal.opacity.clamp(0.0, 1.0) * 255.0) as i32);
                     }
-                    self.decal_opacity += self.decal_opacity_fade_rate;
-                    if self.decal_opacity_fade_rate < 0.0 && self.decal_opacity <= 0.0 {
-                        self.decal_opacity_fade_rate = 0.0;
-                        self.decal_opacity = 0.0;
+                    self.decal.opacity += self.decal.opacity_fade_rate;
+                    if self.decal.opacity_fade_rate < 0.0 && self.decal.opacity <= 0.0 {
+                        self.decal.opacity_fade_rate = 0.0;
+                        self.decal.opacity = 0.0;
                         self.set_terrain_decal(TerrainDecalType::None);
-                    } else if self.decal_opacity_fade_rate > 0.0 && self.decal_opacity >= 1.0 {
-                        self.decal_opacity = 1.0;
-                        self.decal_opacity_fade_rate = 0.0;
-                        self.draw_modules[index].set_terrain_decal_opacity(self.decal_opacity);
+                    } else if self.decal.opacity_fade_rate > 0.0 && self.decal.opacity >= 1.0 {
+                        self.decal.opacity = 1.0;
+                        self.decal.opacity_fade_rate = 0.0;
+                        self.model.draw_modules[index].set_terrain_decal_opacity(self.decal.opacity);
                     }
                 }
             }
-            if let Some(handle) = &self.terrain_decal_handle {
-                handle.set_position(self.position.x, self.position.y, self.position.z);
+            if let Some(handle) = &self.decal.handle {
+                handle.set_position(self.pose.position.x, self.pose.position.y, self.pose.position.z);
             }
         } else {
-            self.decal_opacity = 0.0;
+            self.decal.opacity = 0.0;
         }
 
         // C++ Drawable.cpp:1209-1213 — `m_expirationDate != 0 && now >= m_expirationDate`
@@ -224,19 +224,19 @@ impl BasicDrawable {
             return Ok(());
         }
 
-        if self.flash_count > 0 && self.current_frame.is_multiple_of(DRAWABLE_FRAMES_PER_FLASH) {
-            self.color_flash_envelope(Some(self.flash_color), DEF_DECAY_FRAMES, 0, 0);
-            self.flash_count = self.flash_count.saturating_sub(1);
+        if self.tint.flash_count > 0 && self.current_frame.is_multiple_of(DRAWABLE_FRAMES_PER_FLASH) {
+            self.color_flash_envelope(Some(self.tint.flash_color), DEF_DECAY_FRAMES, 0, 0);
+            self.tint.flash_count = self.tint.flash_count.saturating_sub(1);
         }
 
         self.update_tint_status();
 
         // C++ `updateDrawable` ticks both envelopes every frame so EMP/status
         // tints and selection flash actually fade instead of sticking.
-        if let Some(envelope) = self.tint_envelope.as_mut() {
+        if let Some(envelope) = self.tint.envelope.as_mut() {
             envelope.update();
         }
-        if let Some(envelope) = self.selection_flash_envelope.as_mut() {
+        if let Some(envelope) = self.tint.selection_flash_envelope.as_mut() {
             envelope.update();
         }
 

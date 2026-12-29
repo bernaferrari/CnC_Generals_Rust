@@ -30,7 +30,7 @@ impl GameClient {
 
     /// C++ `TheSnowManager->UPDATE()` + `TheAnim2DCollection->UPDATE()`.
     pub fn update_cpp_snow_and_anim2d(&mut self, delta_seconds: f32, logic_frame: u32) {
-        self.snow.update(delta_seconds);
+        self.effects.snow.update(delta_seconds);
         self.drawables.anim2d.lock().update_at(logic_frame);
     }
 
@@ -140,29 +140,8 @@ impl GameClient {
             lock_or_recover(audio).update()?;
         }
 
-        if let (Some(queue), Some(engine)) = (&mut self.audio_event_queue, &mut self.audio_engine) {
-            for request in queue.drain() {
-                match request {
-                    crate::audio::AudioRequest::Play { event, .. } => {
-                        let _ = engine.play_event(&event.event_name, event.position);
-                    }
-                    crate::audio::AudioRequest::Pause { handle } => {
-                        // AudioEngine doesn't have pause yet; stop for now.
-                        engine.stop_event(handle);
-                    }
-                    crate::audio::AudioRequest::Stop { handle } => {
-                        engine.stop_event(handle);
-                    }
-                }
-            }
-        }
-
-        if let (Some(music), Some(engine)) = (&mut self.music_system, &mut self.audio_engine) {
-            music.update(engine);
-        }
-
-        if let (Some(speech), Some(engine)) = (&mut self.speech_system, &mut self.audio_engine) {
-            speech.update(engine);
+        if let Some(playback) = &mut self.audio.standalone {
+            playback.update();
         }
 
         Ok(())
@@ -225,7 +204,7 @@ impl GameClient {
         // before drawables and particle systems advance this frame.
         let _ = self.flush_bridge_fx_effects();
         {
-            let assets = self.render_bridge.asset_manager();
+            let assets = self.render.render_bridge.asset_manager();
             self.drawables
                 .particles
                 .as_mut()
@@ -242,14 +221,14 @@ impl GameClient {
             if let Some(ambient) = ambient {
                 NativeRenderReceiver::new_with_ambient(
                     state,
-                    &mut self.native_particle_capability_gaps,
-                    self.native_audio_device.as_ref(),
+                    &mut self.render.native_particle_capability_gaps,
+                    self.audio.native_audio_device.as_ref(),
                     ui,
                     self.frame,
                     local_player_id,
-                    self.input_authority,
+                    self.input.authority,
                     ambient,
-                    &self.native_audio_instance,
+                    &self.audio.native_audio_instance,
                 )
                 .tick_mapped_drawables_with_particles(
                     frames,
@@ -260,12 +239,12 @@ impl GameClient {
             } else {
                 NativeRenderReceiver::new(
                     state,
-                    &mut self.native_particle_capability_gaps,
-                    self.native_audio_device.as_ref(),
+                    &mut self.render.native_particle_capability_gaps,
+                    self.audio.native_audio_device.as_ref(),
                     ui,
                     self.frame,
                     local_player_id,
-                    self.input_authority,
+                    self.input.authority,
                 )
                 .tick_mapped_drawables_with_particles(
                     frames,

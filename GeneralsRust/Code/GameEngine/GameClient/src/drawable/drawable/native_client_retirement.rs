@@ -24,7 +24,8 @@ impl BasicDrawable {
     }
 
     fn native_ambient_stop_required(&self) -> bool {
-        self.ambient_sound_event
+        self.ambient
+            .event
             .as_ref()
             .is_some_and(|event| event.get_playing_handle() != 0)
     }
@@ -90,17 +91,19 @@ impl BasicDrawable {
             self.preflight_native_retirement_with_device(audio_device)?;
         }
         while let Some(bucket) = self
+            .model
             .draw_modules
             .iter()
             .map(|module| module.drawable_module_type_index())
             .min()
         {
             while let Some(index) = self
+                .model
                 .draw_modules
                 .iter()
                 .position(|module| module.drawable_module_type_index() == bucket)
             {
-                drop(self.draw_modules.remove(index));
+                drop(self.model.draw_modules.remove(index));
             }
         }
         if require_receiving_audio || audio_device.is_some() {
@@ -114,15 +117,15 @@ impl BasicDrawable {
                 self.stop_ambient_sound_with_audio(&mut audio);
             } else {
                 // An inert event has no mixer request to stop.
-                self.ambient_sound_event.take();
+                self.ambient.event.take();
             }
         } else {
             // Standalone compatibility path for clients that were never bound
             // to a native application's audio service.
             self.stop_ambient_sound();
         }
-        self.custom_sound_ambient_dynamic_info = None;
-        self.custom_sound_ambient_base_resolved = false;
+        self.ambient.dynamic_info = None;
+        self.ambient.base_resolved = false;
         Ok(())
     }
 }

@@ -194,7 +194,7 @@ impl GameClient {
             ClientFrameWriter {
                 frame: &mut self.frame,
             },
-            &mut self.snow,
+            &mut self.effects.snow,
             NativeDrawablePresence {
                 drawables: &self.drawables,
             },
@@ -208,14 +208,14 @@ impl GameClient {
         NativeDrawableOwner<'_>,
     ) {
         let drawable_owner = self.drawables.borrow_native_with_audio(
-            self.native_audio_device.as_ref(),
-            Some(&self.native_audio_instance),
+            self.audio.native_audio_device.as_ref(),
+            Some(&self.audio.native_audio_instance),
         );
         (
             ClientFrameWriter {
                 frame: &mut self.frame,
             },
-            &mut self.snow,
+            &mut self.effects.snow,
             drawable_owner,
         )
     }
@@ -236,19 +236,20 @@ impl GameClient {
     ) {
         let client_frame = self.frame;
         let drawable_owner = self.drawables.borrow_native_with_audio(
-            self.native_audio_device.as_ref(),
-            Some(&self.native_audio_instance),
+            self.audio.native_audio_device.as_ref(),
+            Some(&self.audio.native_audio_instance),
         );
-        self.script_display
+        self.scripts
+            .display
             .bind(self.subsystem_manager.display.as_ref());
-        let text = &*self.game_text_store;
+        let text = &*self.localization.game_text_store;
         (
             ClientFrameWriter {
                 frame: &mut self.frame,
             },
-            &mut self.snow,
+            &mut self.effects.snow,
             drawable_owner,
-            &mut self.command_hints,
+            &mut self.effects.command_hints,
             crate::gui::game_window::WindowEventEffects {
                 cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
                 control_bar_observation: None,
@@ -262,29 +263,33 @@ impl GameClient {
                 payloads: Default::default(),
                 pending_window_callbacks: Default::default(),
                 diplomacy_world: None,
-                menus: Some(self.menu_manager.receiving_menus(self.input_authority)),
+                menus: Some(
+                    self.shell
+                        .menu_manager
+                        .receiving_menus(self.input.authority),
+                ),
                 manager: None,
-                ime: Some(&mut self.ime),
-                window_manager_owner: Some(&self.window_manager_owner),
+                ime: Some(&mut self.ui.ime),
+                window_manager_owner: Some(&self.ui.window_manager_owner),
                 selected_window: None,
                 lent_windows: Vec::new(),
                 emitted_messages: emitted,
                 pending_control_bar_clicks: None,
-                campaign_manager: Some(&mut self.campaign_manager),
-                main_menu: Some(&mut self.main_menu),
+                campaign_manager: Some(&mut self.shell.campaign_manager),
+                main_menu: Some(&mut self.shell.main_menu),
                 menu_world: None,
-                menu_host: Some(&mut self.menu_host),
-                script_display: Some(&mut self.script_display),
-                window_videos: Some(&mut self.window_videos.challenge),
+                menu_host: Some(&mut self.shell.menu_host),
+                script_display: Some(&mut self.scripts.display),
+                window_videos: Some(&mut self.media.window_videos.challenge),
                 pending_main_menu_actions: Vec::new(),
             },
-            &mut self.message_stream,
+            &mut self.input.message_stream,
             text,
         )
     }
 
     pub fn command_hint_snapshot(&self) -> Vec<crate::gui::command_hints::CommandHint> {
-        self.command_hints.snapshot(self.frame)
+        self.effects.command_hints.snapshot(self.frame)
     }
     pub fn set_client_frame_number(&mut self, frame: u32) {
         self.frame = frame;
@@ -296,7 +301,7 @@ impl GameClient {
         self.drawables.finish_tick(tick);
     }
     pub fn game_text_arc(&self) -> std::sync::Arc<std::sync::RwLock<crate::game_text::GameText>> {
-        std::sync::Arc::clone(&self.game_text_store)
+        std::sync::Arc::clone(&self.localization.game_text_store)
     }
     pub fn placement_preview_pending(&self) -> bool {
         self.subsystem_manager
@@ -308,24 +313,26 @@ impl GameClient {
             })
     }
     pub fn snow_mut(&mut self) -> &mut crate::snow::SnowManager {
-        &mut self.snow
+        &mut self.effects.snow
     }
     pub fn snow_render_state(&self) -> crate::snow::SnowRenderState {
         crate::snow::SnowRenderState {
-            manager: self.snow.clone(),
-            definition: self.snow_definition.clone(),
+            manager: self.effects.snow.clone(),
+            definition: self.effects.snow_definition.clone(),
         }
     }
     /// C++ GameLogic::reset deletes definition overrides without refreshing
     /// SnowManager's cached parameters or noise. Only a parsed Weather block
     /// calls updateIniSettings; immutable definition admission is separate.
     pub fn admit_base_snow_definition(&mut self) {
-        self.snow_definition = self.snow_base_definition.clone();
+        self.effects.snow_definition = self.effects.snow_base_definition.clone();
     }
     /// Admit one successfully parsed Weather block, including its runtime refresh.
     pub fn admit_snow_definition(&mut self, definition: &crate::snow::WeatherSetting) {
-        self.snow_definition = definition.clone();
-        self.snow.update_ini_settings_with_definition(definition);
+        self.effects.snow_definition = definition.clone();
+        self.effects
+            .snow
+            .update_ini_settings_with_definition(definition);
     }
 }
 

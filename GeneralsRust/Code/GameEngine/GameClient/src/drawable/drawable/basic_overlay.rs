@@ -50,7 +50,7 @@ impl BasicDrawable {
     pub fn compute_health_region(&self) -> Option<IRegion2D> {
         // A live presentation region is output from this draw, never a seeded
         // fallback. C++ recomputes it for the current camera on every draw.
-        if dual_world_registry_unavailable() && self.presentation_health_box.is_some() {
+        if dual_world_registry_unavailable() && self.health.health_box.is_some() {
             return self.compute_health_region_from_presentation_pose();
         }
         if let Some(region) = self.compute_health_region_from_object() {
@@ -87,14 +87,14 @@ impl BasicDrawable {
     /// Wave 977: host presentation pose → health bar from C++ health box geometry.
     fn compute_health_region_from_presentation_pose(&self) -> Option<IRegion2D> {
         if self
-            .presentation_kind_names
+            .presentation.kind_names
             .iter()
             .any(|k| k.eq_ignore_ascii_case("IgnoredInGui"))
         {
             return None;
         }
-        let pos = self.position;
-        let (width, z_off) = self.presentation_health_box?;
+        let pos = self.pose.position;
+        let (width, z_off) = self.health.health_box?;
         if width <= 0.0 {
             return None;
         }
@@ -121,11 +121,11 @@ impl BasicDrawable {
         &self,
         camera: &DrawableIconCamera,
     ) -> Option<IRegion2D> {
-        let (width, _) = self.presentation_health_box?;
+        let (width, _) = self.health.health_box?;
         if width <= 0.0 {
             return None;
         }
-        let world = glam::Vec3::from_array(self.presentation_health_box_position?);
+        let world = glam::Vec3::from_array(self.health.health_box_position?);
         let (screen, on_screen) = camera.project(world)?;
         on_screen.then(|| Self::health_region_from_screen_center(screen, width, camera.zoom))
     }
@@ -167,7 +167,7 @@ impl BasicDrawable {
         let (health, max_health, under_construction, disabled_not_held, really_damaged, damaged) =
             if use_presentation {
                 // Wave 1114: dual health-bar residual fail-closed on dead presentation.
-                if self.presentation_health_pct <= 0.0 {
+                if self.presentation.health_pct <= 0.0 {
                     return;
                 }
                 // The presentation sync stamps the damage bits onto this drawable
@@ -176,13 +176,13 @@ impl BasicDrawable {
                 // model-condition flags are authoritative here, exactly like C++
                 // reading `m_conditionState`.
                 (
-                    self.presentation_health_pct,
+                    self.presentation.health_pct,
                     1.0,
-                    self.presentation_under_construction,
-                    self.presentation_disabled,
-                    self.model_condition_flags
+                    self.health.under_construction,
+                    self.presentation.disabled,
+                    self.model.model_condition_flags
                         .test(ModelConditionFlags::REALLYDAMAGED),
-                    self.model_condition_flags.test(ModelConditionFlags::DAMAGED),
+                    self.model.model_condition_flags.test(ModelConditionFlags::DAMAGED),
                 )
             } else {
                 let Some(obj_id) = self.object_id else {
@@ -254,11 +254,11 @@ impl BasicDrawable {
         // Wave 970: host empty dual-world → presentation veterancy residual.
         if dual_world_registry_unavailable() {
             // Wave 1114: dual veterancy residual fail-closed on dead presentation.
-            if self.presentation_health_pct <= 0.0 {
+            if self.presentation.health_pct <= 0.0 {
                 self.overlay_data.veterancy_level = 0;
                 return;
             }
-            self.overlay_data.veterancy_level = self.presentation_veterancy_level;
+            self.overlay_data.veterancy_level = self.presentation.veterancy_level;
             return;
         }
 
@@ -277,9 +277,9 @@ impl BasicDrawable {
 
     fn draw_construct_percent(&mut self, camera: Option<&DrawableIconCamera>) {
         let facts = if dual_world_registry_unavailable() {
-            (self.presentation_under_construction && !self.presentation_sold).then_some((
-                self.presentation_construction_percent,
-                self.presentation_construction_center_height,
+            (self.health.under_construction && !self.health.sold).then_some((
+                self.health.construction_percent,
+                self.health.construction_center_height,
             ))
         } else {
             self.object_id.and_then(|id| OBJECT_REGISTRY.get_object(id)).and_then(|object| {
@@ -297,7 +297,7 @@ impl BasicDrawable {
         self.overlay_data.construct_center = facts.and_then(|(_, height)| {
             // Drawable.cpp:3718-3729 projects geometry center, independently
             // of whether the health-box projection produced a screen region.
-            let pos = self.position;
+            let pos = self.pose.position;
             let screen = if let Some(camera) = camera {
                 let center = glam::Vec3::new(pos.x, pos.y + height, pos.z);
                 camera.project(center).map(|(screen, _)| screen)
@@ -321,7 +321,7 @@ impl BasicDrawable {
         if let Some(caption) = self.caption_text.as_ref() {
             self.overlay_data.caption = Some(caption.clone());
             self.overlay_data.caption_world =
-                Some([self.position.x, self.position.y, self.position.z]);
+                Some([self.pose.position.x, self.pose.position.y, self.pose.position.z]);
             self.overlay_data.visible = true;
         } else {
             self.overlay_data.caption = None;
@@ -354,11 +354,11 @@ impl BasicDrawable {
     /// Admit the receiving client's current hover once for this presentation
     /// traversal. UI-text and icon gates read the same completed draw facts.
     pub fn admit_presentation_moused_over(&mut self, hovered: bool) {
-        self.presentation_moused_over = hovered && self.id != DrawableId::INVALID;
+        self.presentation.moused_over = hovered && self.id != DrawableId::INVALID;
     }
 
     pub(super) fn selected_or_moused_over_for_icon_pips(&self) -> bool {
-        self.selected || self.presentation_selected || self.presentation_moused_over
+        self.visibility.selected || self.presentation.selected || self.presentation.moused_over
     }
 
     fn show_object_health_enabled(&self) -> bool {
@@ -405,16 +405,16 @@ impl BasicDrawable {
     }
 
     fn draws_any_ui_text_with_group(&self, group: Option<Option<u8>>) -> bool {
-        if !self.selected && !self.presentation_selected {
+        if !self.visibility.selected && !self.presentation.selected {
             return false;
         }
         if group.is_none() || dual_world_registry_unavailable() || self.object_id.is_none() {
             let group = group.map(|value| value.map(i32::from).unwrap_or(NO_HOTKEY_SQUAD))
-                .unwrap_or(self.presentation_hotkey_group as i32);
+                .unwrap_or(self.presentation.hotkey_group as i32);
             if group > NO_HOTKEY_SQUAD && group < NUM_HOTKEY_SQUADS as i32 {
                 return true;
             }
-            return self.presentation_formation_id != 0;
+            return self.presentation.formation_id != 0;
         }
         let Some(obj_id) = self.object_id else {
             return false;
@@ -441,11 +441,11 @@ impl BasicDrawable {
         self.overlay_data.queue_ui_text = true;
         if group.is_none() || dual_world_registry_unavailable() || self.object_id.is_none() {
             let group = group.map(|value| value.map(i32::from).unwrap_or(NO_HOTKEY_SQUAD))
-                .unwrap_or(self.presentation_hotkey_group as i32);
+                .unwrap_or(self.presentation.hotkey_group as i32);
             if group > NO_HOTKEY_SQUAD && group < NUM_HOTKEY_SQUADS as i32 {
                 self.overlay_data.group_numeral = Some(group as u8);
             }
-            if self.presentation_formation_id != 0 {
+            if self.presentation.formation_id != 0 {
                 self.overlay_data.show_formation = true;
             }
             return;
@@ -512,16 +512,16 @@ impl BasicDrawable {
         }
         if dual_world_registry_unavailable() {
             // Wave 1114: dual ammo residual fail-closed on dead presentation.
-            if self.presentation_health_pct <= 0.0 || self.presentation_effectively_stealthed {
+            if self.presentation.health_pct <= 0.0 || self.presentation.effectively_stealthed {
                 self.overlay_data.show_ammo = false;
                 return;
             }
-            if self.presentation_ammo_pip_total == 0 {
+            if self.pips.ammo_pip_total == 0 {
                 self.overlay_data.show_ammo = false;
                 return;
             }
-            self.overlay_data.ammo_total = self.presentation_ammo_pip_total;
-            self.overlay_data.ammo_full = self.presentation_ammo_pip_full;
+            self.overlay_data.ammo_total = self.pips.ammo_pip_total;
+            self.overlay_data.ammo_full = self.pips.ammo_pip_full;
             self.overlay_data.show_ammo = true;
             return;
         }
@@ -564,18 +564,18 @@ impl BasicDrawable {
         }
         if dual_world_registry_unavailable() {
             // Wave 1114: dual contain residual fail-closed on dead presentation.
-            if self.presentation_health_pct <= 0.0 || self.presentation_effectively_stealthed {
+            if self.presentation.health_pct <= 0.0 || self.presentation.effectively_stealthed {
                 self.overlay_data.show_contained = false;
                 return;
             }
-            if self.presentation_max_garrison == 0 {
+            if self.pips.max_garrison == 0 {
                 self.overlay_data.show_contained = false;
                 return;
             }
-            self.overlay_data.contained_total = self.presentation_max_garrison;
+            self.overlay_data.contained_total = self.pips.max_garrison;
             self.overlay_data.contained_full = self
-                .presentation_occupant_count
-                .min(self.presentation_max_garrison);
+                .pips.occupant_count
+                .min(self.pips.max_garrison);
             self.overlay_data.contained_infantry_count = self.overlay_data.contained_full;
             self.overlay_data.show_contained = true;
             return;
@@ -635,13 +635,13 @@ impl BasicDrawable {
     pub fn draw_healing(&mut self, _health_region: &IRegion2D) {
         // Wave 983: host empty dual-world → presentation healing residual.
         if dual_world_registry_unavailable() {
-            let healing = self.presentation_health_pct > 0.0
-                && self.presentation_show_healing
-                && !self.presentation_kind_names.iter().any(|name| {
+            let healing = self.presentation.health_pct > 0.0
+                && self.health.show_healing
+                && !self.presentation.kind_names.iter().any(|name| {
                     name.eq_ignore_ascii_case("NoHealIcon") || name.eq_ignore_ascii_case("NO_HEAL_ICON")
                 });
             self.overlay_data.show_healing = healing;
-            self.overlay_data.healing_icon_type = if healing { self.presentation_healing_icon_type } else { 0 };
+            self.overlay_data.healing_icon_type = if healing { self.health.healing_icon_type } else { 0 };
             if !healing {
                 self.clear_healing_icons();
             }
@@ -707,11 +707,11 @@ impl BasicDrawable {
         // Wave 972: host empty dual-world → presentation enthusiastic residual.
         if dual_world_registry_unavailable() {
             // Wave 1114: dual enthusiastic residual fail-closed on dead presentation.
-            if self.presentation_health_pct <= 0.0 {
+            if self.presentation.health_pct <= 0.0 {
                 self.overlay_data.show_enthusiastic = false;
                 return;
             }
-            self.overlay_data.show_enthusiastic = self.presentation_weapon_bonus_enthusiastic;
+            self.overlay_data.show_enthusiastic = self.presentation.weapon_bonus_enthusiastic;
             return;
         }
 
@@ -761,20 +761,20 @@ impl BasicDrawable {
         // Wave 972: host empty dual-world → presentation carbomb residual.
         if dual_world_registry_unavailable() {
             // Wave 1114: dual bombed residual fail-closed on dead presentation.
-            if self.presentation_health_pct <= 0.0 {
+            if self.presentation.health_pct <= 0.0 {
                 self.overlay_data.show_bombed = false;
                 self.overlay_data.bomb_type = 0;
                 self.overlay_data.bomb_timer_seconds = 0;
                 return;
             }
-            if self.presentation_is_carbomb {
+            if self.bomb.is_carbomb {
                 self.overlay_data.show_bombed = true;
                 self.overlay_data.bomb_type = 3;
                 self.overlay_data.bomb_timer_seconds = 0;
-            } else if self.presentation_bomb_type != 0 {
+            } else if self.bomb.bomb_type != 0 {
                 self.overlay_data.show_bombed = true;
-                self.overlay_data.bomb_type = self.presentation_bomb_type;
-                self.overlay_data.bomb_timer_seconds = self.presentation_bomb_timer_seconds;
+                self.overlay_data.bomb_type = self.bomb.bomb_type;
+                self.overlay_data.bomb_timer_seconds = self.bomb.bomb_timer_seconds;
             } else {
                 self.overlay_data.show_bombed = false;
                 self.overlay_data.bomb_type = 0;
@@ -857,11 +857,11 @@ impl BasicDrawable {
         // Wave 972: host empty dual-world → presentation disabled residual.
         if dual_world_registry_unavailable() {
             // Wave 1114: dual disabled residual fail-closed on dead presentation.
-            if self.presentation_health_pct <= 0.0 {
+            if self.presentation.health_pct <= 0.0 {
                 self.overlay_data.show_disabled = false;
                 return;
             }
-            self.observe_disabled_icon(self.presentation_disabled);
+            self.observe_disabled_icon(self.presentation.disabled);
             return;
         }
 
@@ -912,9 +912,9 @@ impl BasicDrawable {
         // C++ `setStealthLook` is independent of drawIconUI. Friendly cloak
         // stays VisibleFriendly (translucent); only Invisible hides.
         if dual_world_registry_unavailable() {
-            let look = if self.hidden_by_stealth {
+            let look = if self.visibility.hidden_by_stealth {
                 StealthLook::Invisible
-            } else if self.presentation_effectively_stealthed {
+            } else if self.presentation.effectively_stealthed {
                 StealthLook::VisibleFriendly
             } else {
                 StealthLook::None
@@ -937,13 +937,13 @@ impl BasicDrawable {
         } else {
             self.compute_health_region()
         };
-        if region.is_none() && self.presentation_health_box.is_some() {
+        if region.is_none() && self.health.health_box.is_some() {
             self.overlay_data.health_region = None;
             self.clear_icon_ui_overlay();
         }
 
         if dual_world_registry_unavailable()
-            && self.presentation_effectively_stealthed
+            && self.presentation.effectively_stealthed
             && !self.selected_or_moused_over_for_icon_pips()
         {
             self.clear_icon_ui_overlay();
@@ -959,9 +959,9 @@ impl BasicDrawable {
         self.draw_construct_percent(camera);
 
         let is_dead = if group.is_none() || dual_world_registry_unavailable() {
-            self.presentation_health_pct <= 0.0
+            self.presentation.health_pct <= 0.0
                 || self
-                    .presentation_kind_names
+                    .presentation.kind_names
                     .iter()
                     .any(|k| k == "IgnoredInGui" || k.eq_ignore_ascii_case("ignoredingui"))
         } else {

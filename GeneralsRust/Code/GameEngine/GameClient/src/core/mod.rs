@@ -47,9 +47,6 @@ pub use crate::system::{
     GameMessage, GameMessageDisposition, MessageStream, SubsystemInterface, TimeOfDay,
 };
 
-/// Maximum number of client translators that can be registered
-pub const MAX_CLIENT_TRANSLATORS: usize = 32;
-
 /// Default drawable hash table size for performance optimization
 pub const DRAWABLE_HASH_SIZE: usize = 8192;
 
@@ -96,7 +93,6 @@ mod tests {
     #[test]
     fn test_constants() {
         crate::test_support::ensure_ambient_host();
-        assert_eq!(MAX_CLIENT_TRANSLATORS, 32);
         assert_eq!(DRAWABLE_HASH_SIZE, 8192);
         assert_eq!(INVALID_DRAWABLE_ID, DrawableId(0));
     }

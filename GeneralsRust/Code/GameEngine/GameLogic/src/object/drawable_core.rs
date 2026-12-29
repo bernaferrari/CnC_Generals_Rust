@@ -19,118 +19,40 @@ impl Drawable {
             object_ref: None,
             visual_owner: None,
             drawable_type,
-
-            transform: Matrix3D::IDENTITY,
-            instance_matrix: None,
-            instance_scale: 1.0,
-            world_position: Coord3D::new(0.0, 0.0, 0.0),
-            world_rotation: Coord3D::new(0.0, 0.0, 0.0),
-            world_scale: Coord3D::new(1.0, 1.0, 1.0),
-
-            is_visible: true,
-            hidden: false,
-            hidden_by_stealth: false,
-            always_visible: false,
-            frustum_culled: false,
-            occlusion_culled: false,
-            distance_culled: false,
-            current_lod: LevelOfDetail::High,
-            lod_distances: [50.0, 100.0, 200.0, 400.0],
-
-            model_name,
-            submesh_names: Vec::new(),
-            materials: Vec::new(),
-            bounding_box: BoundingBox {
-                min: Coord3D::new(-1.0, -1.0, -1.0),
-                max: Coord3D::new(1.0, 1.0, 1.0),
+            pose: DrawablePose::default(),
+            visibility: DrawableVisibility::default(),
+            geometry: DrawableGeometry {
+                model_name,
+                submesh_names: Vec::new(),
+                materials: Vec::new(),
+                bounding_box: BoundingBox {
+                    min: Coord3D::new(-1.0, -1.0, -1.0),
+                    max: Coord3D::new(1.0, 1.0, 1.0),
+                },
+                bounding_sphere: BoundingSphere {
+                    center: Coord3D::new(0.0, 0.0, 0.0),
+                    radius: 1.0,
+                },
             },
-            bounding_sphere: BoundingSphere {
-                center: Coord3D::new(0.0, 0.0, 0.0),
-                radius: 1.0,
-            },
-
-            skeleton: Vec::new(),
-            animation_clips: HashMap::new(),
-            current_animation: None,
-            animation_time: 0.0,
-            animation_speed: 1.0,
-            animation_state: AnimationState::Idle,
-            blend_animations: Vec::new(),
-            bone_transforms: Vec::new(),
-            swaying_enabled: true,
-
-            model_conditions: ModelConditionFlags::empty(),
-            conditional_models: HashMap::new(),
-
-            render_flags: RenderFlags::CAST_SHADOW | RenderFlags::RECEIVE_SHADOW,
-            draw_priority: 0,
-            alpha: 1.0,
-            color_tint: Color::white(),
-            indicator_color: Color::black(),
-            selection_flash_envelope: None,
-            color_tint_envelope: None,
+            animation: DrawableAnimation::default(),
+            material: DrawableMaterial::default(),
+            tint: DrawableTint::default(),
             drawable_status_bits: 0x00000002, // DRAWABLE_STATUS_SHADOWS
-            tint_status: TintStatus::NONE,
-            prev_tint_status: TintStatus::NONE,
-            fade_mode: 0,
-            time_elapsed_fade: 0,
-            time_to_fade: 0,
+            fade: Default::default(),
             loco_info: None,
-            flash_count: 0,
-            flash_color: Color::white(),
             shroud_status_object_id: object_id,
             expiration_date: 0,
             legacy_icons: Vec::new(),
-
-            receives_lighting: true,
-            casts_shadows: true,
-            receives_shadows: true,
-            self_illuminated: 0.0,
-
-            particle_systems: Vec::new(),
-            attachments: HashMap::new(),
-            damage_states: Vec::new(),
-            current_damage_state: 0,
-
-            is_selected: false,
-            selection_circle: None,
-            health_bar: None,
-            terrain_decal: TerrainDecalType::None,
-            decal_opacity: 0.0,
-            decal_opacity_fade_target: 0.0,
-            decal_opacity_fade_rate: 0.0,
-            drawable_fully_obscured_by_shroud: false,
-
-            active_effects: Vec::new(),
-            timed_effects: Vec::new(),
-
+            lighting: DrawableLighting::default(),
+            effects: DrawableEffects::default(),
+            damage: DrawableDamage::default(),
+            selection: DrawableSelection::default(),
+            decal: DrawableDecal::default(),
             modules: Vec::new(),
-
-            stealth_factor: 1.0,
-            effective_stealth_opacity: 1.0,
-            stealth_look: StealthLookType::None,
-            second_material_pass_opacity: 0.0,
-            cloak_texture: None,
-            distortion_amount: 0.0,
-
-            weather_affected: true,
-            wetness_factor: 0.0,
-            snow_accumulation: 0.0,
-
-            attached_sounds: Vec::new(),
-            ambient_sound_handle: 0,
-            ambient_sound_audio: None,
-            ambient_sound_enabled: true,
-            ambient_sound_enabled_from_script: true,
-            custom_sound_ambient_off: false,
-            custom_sound_ambient_info: None,
-            custom_sound_ambient_dynamic_info: None,
-
-            terrain_following: false,
-            ground_offset: 0.0,
-            slope_adaptation: 0.0,
-
-            screen_effects: Vec::new(),
+            stealth: DrawableStealth::default(),
+            weather: DrawableWeather::default(),
+            audio: DrawableAudio::default(),
+            ground: DrawableGround::default(),
         }
     }
 
@@ -267,29 +189,29 @@ impl Drawable {
 
     /// Enable or disable sway effects (used by topple logic).
     pub fn set_swaying_enabled(&mut self, enabled: bool) {
-        self.swaying_enabled = enabled;
+        self.animation.swaying_enabled = enabled;
     }
 
     /// Set tint status bit(s) on this drawable.
     pub fn set_tint_status(&mut self, status_bits: TintStatus) {
-        self.tint_status.set(status_bits);
+        self.tint.status.set(status_bits);
     }
 
     /// Get current color tint.
     pub fn get_tint_color(&self) -> Color {
-        self.color_tint
+        self.material.color_tint
     }
 
     /// C++ `Drawable::setColorTintEnvelope` — copy the full envelope curve.
     pub fn copy_color_tint_envelope_from(&mut self, other: &Drawable) {
-        self.color_tint_envelope = other.color_tint_envelope.clone();
-        self.color_tint = other.color_tint;
-        self.tint_status = other.tint_status;
+        self.tint.color_tint_envelope = other.tint.color_tint_envelope.clone();
+        self.material.color_tint = other.material.color_tint;
+        self.tint.status = other.tint.status;
     }
 
     /// C++ overlord aircraft copies only when `getColorTintEnvelope()` is non-null.
     pub fn copy_color_tint_envelope_if_present(&mut self, other: &Drawable) {
-        if other.color_tint_envelope.is_some() {
+        if other.tint.color_tint_envelope.is_some() {
             self.copy_color_tint_envelope_from(other);
         }
     }
@@ -308,11 +230,11 @@ impl Drawable {
 
     /// C++ Drawable::setInstanceScale — pulse drawables grow via this, not identity snap.
     pub fn set_instance_scale(&mut self, scale: Real) {
-        self.instance_scale = scale;
+        self.pose.instance_scale = scale;
     }
 
     pub fn get_instance_scale(&self) -> Real {
-        self.instance_scale
+        self.pose.instance_scale
     }
 
     /// C++ Drawable::colorTint — lock a saturated tint on the pulse drawable.
@@ -321,16 +243,16 @@ impl Drawable {
         if let Some(color) = color {
             self.color_flash(Some(color), 0, 0, true);
             self.set_drawable_status(TINT_COLOR_LOCKED);
-            self.color_tint = color;
+            self.material.color_tint = color;
         } else {
-            if self.color_tint_envelope.is_none() {
-                self.color_tint_envelope = Some(LegacyTintEnvelope::default());
+            if self.tint.color_tint_envelope.is_none() {
+                self.tint.color_tint_envelope = Some(LegacyTintEnvelope::default());
             }
-            if let Some(envelope) = self.color_tint_envelope.as_mut() {
+            if let Some(envelope) = self.tint.color_tint_envelope.as_mut() {
                 envelope.rest();
             }
             self.clear_drawable_status(TINT_COLOR_LOCKED);
-            self.color_tint = Color::white();
+            self.material.color_tint = Color::white();
         }
     }
 
@@ -343,8 +265,8 @@ impl Drawable {
         sustain_at_peak: bool,
     ) {
         const TINT_COLOR_LOCKED: u32 = 0x00000004;
-        if self.color_tint_envelope.is_none() {
-            self.color_tint_envelope = Some(LegacyTintEnvelope::default());
+        if self.tint.color_tint_envelope.is_none() {
+            self.tint.color_tint_envelope = Some(LegacyTintEnvelope::default());
         }
         let rgb = color.unwrap_or(Color::white());
         let peak = Coord3D::new(
@@ -352,7 +274,7 @@ impl Drawable {
             rgb.g as f32 / 255.0,
             rgb.b as f32 / 255.0,
         );
-        if let Some(envelope) = self.color_tint_envelope.as_mut() {
+        if let Some(envelope) = self.tint.color_tint_envelope.as_mut() {
             envelope.play(peak, attack_frames, decay_frames, sustain_at_peak);
         }
         self.clear_drawable_status(TINT_COLOR_LOCKED);
@@ -372,7 +294,7 @@ impl Drawable {
     }
 
     pub fn set_indicator_color(&mut self, color: Color) {
-        self.indicator_color = color;
+        self.tint.indicator_color = color;
         let packed = ((color.r as i32) << 16) | ((color.g as i32) << 8) | (color.b as i32);
         let facts = self.model_draw_context();
         self.for_each_draw_module_mut(|draw| {
@@ -383,17 +305,17 @@ impl Drawable {
     }
 
     pub fn get_indicator_color(&self) -> Color {
-        self.indicator_color
+        self.tint.indicator_color
     }
 
     /// Clear tint status bit(s) on this drawable.
     pub fn clear_tint_status(&mut self, status_bits: TintStatus) {
-        self.tint_status.clear(status_bits);
+        self.tint.status.clear(status_bits);
     }
 
     /// Test tint status bit(s).
     pub fn test_tint_status(&self, status_bits: TintStatus) -> bool {
-        self.tint_status.is_set(status_bits)
+        self.tint.status.is_set(status_bits)
     }
 
     /// Return draw modules that advertise the requested interface.

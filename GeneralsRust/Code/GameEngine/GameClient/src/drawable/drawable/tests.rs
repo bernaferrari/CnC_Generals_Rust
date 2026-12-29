@@ -122,11 +122,11 @@ fn expired_update_fades_then_skips_flash_and_tint() {
         "fade runs before the expiration destroy"
     );
     assert!(
-        drawable.tint_envelope.is_none(),
+        drawable.tint.envelope.is_none(),
         "flash and tint status run after expiration and must not start"
     );
     assert_eq!(
-        drawable.flash_count, 2,
+        drawable.tint.flash_count, 2,
         "flash count is not consumed on the expiration frame"
     );
 }
@@ -171,12 +171,12 @@ fn test_drawable_selection() {
 
     drawable.set_selected(true);
     assert!(drawable.is_selected());
-    assert!(drawable.selection_flash_envelope.is_some());
+    assert!(drawable.tint.selection_flash_envelope.is_some());
 
     drawable.set_selected(false);
     assert!(!drawable.is_selected());
     // C++ onUnselected is empty — envelope decays, it is not cut off.
-    assert!(drawable.selection_flash_envelope.is_some());
+    assert!(drawable.tint.selection_flash_envelope.is_some());
 }
 
 #[test]
@@ -443,7 +443,7 @@ fn test_drawable_archive_preserves_instance_matrix() {
         .unwrap();
 
     assert_eq!(loaded.get_id(), DrawableId(77));
-    assert_eq!(loaded.instance_transform, instance);
+    assert_eq!(loaded.pose.instance_transform, instance);
     assert_eq!(loaded.get_instance_scale(), 3.0);
     assert!(!loaded.is_instance_identity());
 }
@@ -472,9 +472,9 @@ fn test_drawable_archive_preserves_ambient_sound_flags() {
     crate::test_support::ensure_ambient_host();
 
     let mut saved = BasicDrawable::new(DrawableId(99));
-    saved.ambient_sound_enabled = false;
-    saved.ambient_sound_enabled_from_script = true;
-    saved.custom_sound_ambient_off = true;
+    saved.ambient.enabled = false;
+    saved.ambient.enabled_from_script = true;
+    saved.ambient.custom_off = true;
 
     let archive = saved.capture_archive().unwrap();
     let mut loaded = BasicDrawable::new(DrawableId(0));
@@ -483,9 +483,9 @@ fn test_drawable_archive_preserves_ambient_sound_flags() {
         .unwrap();
 
     assert_eq!(loaded.get_id(), DrawableId(99));
-    assert!(!loaded.ambient_sound_enabled);
-    assert!(loaded.ambient_sound_enabled_from_script);
-    assert!(loaded.custom_sound_ambient_off);
+    assert!(!loaded.ambient.enabled);
+    assert!(loaded.ambient.enabled_from_script);
+    assert!(loaded.ambient.custom_off);
 }
 
 #[test]
@@ -539,7 +539,7 @@ fn is_object_kind_of_fail_closed_when_dual_world_empty_and_no_presentation_kinds
     crate::test_support::ensure_ambient_host();
     let drawable = BasicDrawable::new(DrawableId(11));
     assert!(
-        drawable.presentation_kind_names.is_empty(),
+        drawable.presentation.kind_names.is_empty(),
         "new drawable has no presentation KindOf residual"
     );
     assert!(
@@ -563,10 +563,10 @@ fn draw_construct_percent_fail_closed_on_sold_not_dead_health() {
 
     let mut building = BasicDrawable::new(DrawableId(8));
     building.overlay_data.health_region = Some(region);
-    building.presentation_under_construction = true;
-    building.presentation_construction_percent = 0.42;
-    building.presentation_sold = false;
-    building.presentation_health_pct = 0.0;
+    building.health.under_construction = true;
+    building.health.construction_percent = 0.42;
+    building.health.sold = false;
+    building.presentation.health_pct = 0.0;
     building.overlay_data.is_under_construction = true;
     building.overlay_data.construction_percent = 0.42;
     building.draw_icon_ui();
@@ -579,7 +579,7 @@ fn draw_construct_percent_fail_closed_on_sold_not_dead_health() {
         "construct percent stays at presentation residual when not sold"
     );
 
-    building.presentation_sold = true;
+    building.health.sold = true;
     building.draw_icon_ui();
     assert!(
         !building.overlay_data.is_under_construction,
@@ -589,10 +589,10 @@ fn draw_construct_percent_fail_closed_on_sold_not_dead_health() {
 
     let mut complete = BasicDrawable::new(DrawableId(9));
     complete.overlay_data.health_region = Some(region);
-    complete.presentation_under_construction = false;
-    complete.presentation_construction_percent = 0.8;
-    complete.presentation_sold = false;
-    complete.presentation_health_pct = 1.0;
+    complete.health.under_construction = false;
+    complete.health.construction_percent = 0.8;
+    complete.health.sold = false;
+    complete.presentation.health_pct = 1.0;
     complete.overlay_data.is_under_construction = true;
     complete.overlay_data.construction_percent = 0.8;
     complete.draw_icon_ui();
@@ -621,11 +621,11 @@ fn construction_chrome_projects_owned_world_anchors_with_the_receiving_camera() 
     };
     let camera = DrawableIconCamera::new(projection, 2.0, 1.0);
     let mut site = BasicDrawable::new(DrawableId(8));
-    site.position = Vector3::new(0.125, 0.0, 0.75);
+    site.pose.position = Vector3::new(0.125, 0.0, 0.75);
     site.set_presentation_icon_geometry([0.25, 0.5, 0.5], 0.25);
     site.set_presentation_health_box(64.0, 0.0);
-    site.presentation_under_construction = true;
-    site.presentation_health_pct = 1.0;
+    site.health.under_construction = true;
+    site.presentation.health_pct = 1.0;
     site.draw_icon_ui_with_group_and_camera(true, None, Some(&camera));
     assert_eq!(
         site.overlay_data.health_region,
@@ -634,7 +634,7 @@ fn construction_chrome_projects_owned_world_anchors_with_the_receiving_camera() 
     assert_eq!(site.overlay_data.construct_center, Some(ICoord2D::new(123, 60)));
     assert_eq!(site.overlay_data.construct_text, None, "planned sites have no countdown");
 
-    site.presentation_construction_percent = 0.42;
+    site.health.construction_percent = 0.42;
     site.set_presentation_icon_geometry([2.0, 0.5, 0.5], 0.25);
     site.draw_icon_ui_with_group_and_camera(true, None, Some(&camera));
     assert_eq!(site.overlay_data.health_region, None);
@@ -951,9 +951,9 @@ fn visible_friendly_stealth_uses_module_friendly_opacity_like_cpp() {
     drawable.set_object_id(Some(object_id));
     drawable.apply_stealth_look(StealthLook::VisibleFriendly);
 
-    assert_near(drawable.stealth_opacity, 0.5);
-    assert!(!drawable.hidden_by_stealth);
-    assert_eq!(drawable.second_material_pass_opacity, 0.0);
+    assert_near(drawable.opacity.stealth_opacity, 0.5);
+    assert!(!drawable.visibility.hidden_by_stealth);
+    assert_eq!(drawable.opacity.second_material_pass_opacity, 0.0);
 
     OBJECT_REGISTRY.unregister_object(object_id);
     global_data.write().markers.stealth_friendly_opacity = original_global_opacity;
@@ -991,13 +991,13 @@ fn disguised_friendly_stealth_leaves_opacity_and_second_pass_like_cpp_break() {
 
     let mut drawable = BasicDrawable::new(DrawableId(4));
     drawable.set_object_id(Some(object_id));
-    drawable.second_material_pass_opacity = 0.75;
+    drawable.opacity.second_material_pass_opacity = 0.75;
     drawable.apply_stealth_look(StealthLook::VisibleFriendlyDetected);
 
-    assert_near(drawable.stealth_opacity, 1.0);
-    assert!(!drawable.hidden_by_stealth);
-    assert_eq!(drawable.stealth_look, StealthLook::VisibleFriendlyDetected);
-    assert_near(drawable.second_material_pass_opacity, 0.75);
+    assert_near(drawable.opacity.stealth_opacity, 1.0);
+    assert!(!drawable.visibility.hidden_by_stealth);
+    assert_eq!(drawable.opacity.stealth_look, StealthLook::VisibleFriendlyDetected);
+    assert_near(drawable.opacity.second_material_pass_opacity, 0.75);
 
     OBJECT_REGISTRY.unregister_object(object_id);
 }
@@ -1093,7 +1093,7 @@ fn detected_stealth_does_not_invent_first_pass_opacity() {
     drawable.apply_stealth_look(StealthLook::VisibleDetected);
     assert!(!drawable.is_effectively_hidden());
     assert_near(drawable.get_opacity(), 1.0);
-    assert_near(drawable.second_material_pass_opacity, 1.0);
+    assert_near(drawable.opacity.second_material_pass_opacity, 1.0);
 }
 
 #[test]
@@ -1108,7 +1108,7 @@ fn stealth_invisible_hides_modules_and_deselects() {
     assert!(drawable.is_selected());
 
     drawable.apply_stealth_look(StealthLook::Invisible);
-    assert!(drawable.hidden_by_stealth);
+    assert!(drawable.visibility.hidden_by_stealth);
     assert!(!drawable.is_selected());
     assert_eq!(observed.lock().hidden, Some(true));
 }
@@ -1140,7 +1140,7 @@ fn selection_flash_uses_saturated_white_and_survives_deselect() {
     crate::test_support::ensure_ambient_host();
     let mut drawable = BasicDrawable::new(DrawableId(1));
     drawable.flash_as_selected(None);
-    let envelope = drawable.selection_flash_envelope.as_ref().unwrap();
+    let envelope = drawable.tint.selection_flash_envelope.as_ref().unwrap();
     // saturateRGB(white, 0.5) = (0.25, 0.25, 0.25)
     assert_near(envelope.peak_color.x, 0.25);
     assert_near(envelope.peak_color.y, 0.25);
@@ -1149,7 +1149,7 @@ fn selection_flash_uses_saturated_white_and_survives_deselect() {
     drawable.set_selected(true);
     drawable.set_selected(true);
     drawable.set_selected(false);
-    assert!(drawable.selection_flash_envelope.is_some());
+    assert!(drawable.tint.selection_flash_envelope.is_some());
 }
 
 #[test]
@@ -1169,7 +1169,7 @@ fn frenzy_status_plays_vehicle_frenzy_color_without_infantry_kind() {
     let mut drawable = BasicDrawable::new(DrawableId(1));
     drawable.set_tint_status(TintStatus::FRENZY);
     drawable.update(0.0, 0);
-    let envelope = drawable.tint_envelope.as_ref().expect("frenzy envelope");
+    let envelope = drawable.tint.envelope.as_ref().expect("frenzy envelope");
     assert_near(envelope.peak_color.x, FRENZY_COLOR.x);
     assert_near(envelope.peak_color.y, FRENZY_COLOR.y);
     assert_near(envelope.peak_color.z, FRENZY_COLOR.z);
@@ -1239,17 +1239,17 @@ fn health_bar_requires_selected_and_show_object_health() {
     let region = IRegion2D::new(ICoord2D::new(10, 20), ICoord2D::new(74, 32));
     let mut drawable = BasicDrawable::new(DrawableId(9));
     drawable.overlay_data.health_region = Some(region);
-    drawable.presentation_health_pct = 0.8;
-    drawable.presentation_selected = false;
-    drawable.selected = false;
+    drawable.presentation.health_pct = 0.8;
+    drawable.presentation.selected = false;
+    drawable.visibility.selected = false;
     drawable.draw_icon_ui();
     assert!(
         !drawable.overlay_data.health_bar_visible,
         "unselected drawable must not draw a health bar"
     );
 
-    drawable.selected = true;
-    drawable.presentation_selected = true;
+    drawable.visibility.selected = true;
+    drawable.presentation.selected = true;
     drawable.draw_icon_ui();
     // ShowObjectHealth defaults false (C++ GlobalData.cpp:795).
     assert!(!drawable.overlay_data.health_bar_visible);
@@ -1282,7 +1282,7 @@ fn presentation_health_region_reprojects_after_zoom_and_camera_motion() {
         view.sync_pose_from_host(&Point3::origin(), 0.0, 0.7, 1.0);
     });
     let mut drawable = BasicDrawable::new(DrawableId(9907));
-    drawable.presentation_health_pct = 1.0;
+    drawable.presentation.health_pct = 1.0;
     drawable.set_presentation_health_box(100.0, 40.0);
     drawable.draw_icon_ui();
     let first = drawable
@@ -1332,10 +1332,10 @@ fn health_bar_force_attackable_is_hidden() {
     let region = IRegion2D::new(ICoord2D::new(10, 20), ICoord2D::new(74, 32));
     let mut drawable = BasicDrawable::new(DrawableId(10));
     drawable.overlay_data.health_region = Some(region);
-    drawable.presentation_health_pct = 1.0;
-    drawable.selected = true;
-    drawable.presentation_selected = true;
-    drawable.presentation_kind_names = std::sync::Arc::new(vec!["ForceAttackable".to_string()]);
+    drawable.presentation.health_pct = 1.0;
+    drawable.visibility.selected = true;
+    drawable.presentation.selected = true;
+    drawable.presentation.kind_names = std::sync::Arc::new(vec!["ForceAttackable".to_string()]);
     drawable.draw_icon_ui();
     assert!(!drawable.overlay_data.health_bar_visible);
     if let Some(data) = game_engine::common::ini::get_global_data() {
@@ -1386,11 +1386,11 @@ fn ammo_pips_require_show_object_health_and_local() {
     let region = IRegion2D::new(ICoord2D::new(10, 20), ICoord2D::new(74, 32));
     let mut drawable = BasicDrawable::new(DrawableId(11));
     drawable.overlay_data.health_region = Some(region);
-    drawable.presentation_health_pct = 1.0;
-    drawable.presentation_ammo_pip_total = 5;
-    drawable.presentation_ammo_pip_full = 2;
-    drawable.selected = true;
-    drawable.presentation_selected = true;
+    drawable.presentation.health_pct = 1.0;
+    drawable.pips.ammo_pip_total = 5;
+    drawable.pips.ammo_pip_full = 2;
+    drawable.visibility.selected = true;
+    drawable.presentation.selected = true;
     drawable.draw_icon_ui();
     assert!(!drawable.overlay_data.show_ammo);
 
@@ -1435,9 +1435,9 @@ fn receiving_group_observation_controls_indicator_for_same_object_id() {
     let mut second = BasicDrawable::new(DrawableId(13));
     for drawable in [&mut first, &mut second] {
         drawable.set_object_id(Some(7));
-        drawable.selected = true;
-        drawable.presentation_selected = true;
-        drawable.presentation_health_pct = 1.0;
+        drawable.visibility.selected = true;
+        drawable.presentation.selected = true;
+        drawable.presentation.health_pct = 1.0;
     }
     first.draw_icon_ui_with_group(true, Some(Some(2)));
     second.draw_icon_ui_with_group(true, Some(Some(5)));
@@ -1447,7 +1447,7 @@ fn receiving_group_observation_controls_indicator_for_same_object_id() {
     drop(second);
     first.draw_icon_ui_with_group(true, Some(Some(2)));
     assert_eq!(first.overlay_data.group_numeral, Some(2));
-    first.presentation_health_pct = 0.0;
+    first.presentation.health_pct = 0.0;
     first.draw_icon_ui_with_group(true, None);
     assert!(!first.overlay_data.queue_ui_text);
     assert_eq!(first.overlay_data.group_numeral, None);
@@ -1466,11 +1466,11 @@ fn status_icons_are_submitted_on_overlay_data() {
     let region = IRegion2D::new(ICoord2D::new(10, 20), ICoord2D::new(74, 32));
     let mut drawable = BasicDrawable::new(DrawableId(14));
     drawable.overlay_data.health_region = Some(region);
-    drawable.presentation_health_pct = 0.5;
-    drawable.presentation_show_healing = true;
-    drawable.presentation_disabled = true;
-    drawable.presentation_weapon_bonus_enthusiastic = true;
-    drawable.presentation_is_carbomb = true;
+    drawable.presentation.health_pct = 0.5;
+    drawable.health.show_healing = true;
+    drawable.presentation.disabled = true;
+    drawable.presentation.weapon_bonus_enthusiastic = true;
+    drawable.bomb.is_carbomb = true;
     drawable.draw_icon_ui();
     assert!(drawable.overlay_data.show_healing);
     assert!(drawable.overlay_data.show_disabled);

@@ -169,6 +169,18 @@ impl GameMessageTranslator for EmittingTranslator {
 /// A message appended during translator A's pass is seen by later iterations
 /// of that same pass, then by translator B.
 #[test]
+fn detaching_stale_registrations_preserves_other_owners_across_reset() {
+    let mut stream = MessageStream::new();
+    let handler = || Arc::new(RwLock::new(TestTranslator::new("handler", false)));
+    let old = stream.attach_translator(handler(), 10);
+    stream.reset().unwrap();
+    stream.attach_translator(handler(), 10);
+    let current = stream.attach_translator(handler(), 20);
+    stream.detach_translators(&[old, current]);
+    assert_eq!(stream.translator_count(), 1);
+}
+
+#[test]
 fn propagate_is_translator_major_and_same_pass_sees_appended() {
     let mut stream = MessageStream::new();
     let first = Arc::new(RwLock::new(EmittingTranslator {

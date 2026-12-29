@@ -25,27 +25,27 @@ impl crate::drawable::Drawable for Drawable {
         // C++ Drawable::draw parity: fade thermal/second pass unless frenzy tint is active.
         if !self.test_tint_status(TintStatus::FRENZY) {
             if object_effectively_dead {
-                self.second_material_pass_opacity = 0.0;
-            } else if self.second_material_pass_opacity > VERY_TRANSPARENT_MATERIAL_PASS_OPACITY {
-                self.second_material_pass_opacity *= MATERIAL_PASS_OPACITY_FADE_SCALAR;
+                self.material.second_material_pass_opacity = 0.0;
+            } else if self.material.second_material_pass_opacity > VERY_TRANSPARENT_MATERIAL_PASS_OPACITY {
+                self.material.second_material_pass_opacity *= MATERIAL_PASS_OPACITY_FADE_SCALAR;
             } else {
-                self.second_material_pass_opacity = 0.0;
+                self.material.second_material_pass_opacity = 0.0;
             }
         }
 
-        if self.hidden || self.hidden_by_stealth || self.drawable_fully_obscured_by_shroud {
+        if self.visibility.hidden || self.visibility.hidden_by_stealth || self.visibility.fully_obscured_by_shroud {
             return;
         }
 
         if self.object_ref.is_some() && !object_effectively_dead {
             self.set_shadows_enabled(!matches!(
-                self.stealth_look,
+                self.stealth.stealth_look,
                 StealthLookType::VisibleDetected
             ));
         }
 
-        let mut transform_mtx = transform.copied().unwrap_or(self.transform);
-        if let Some(instance_mtx) = self.instance_matrix {
+        let mut transform_mtx = transform.copied().unwrap_or(self.pose.transform);
+        if let Some(instance_mtx) = self.pose.instance_matrix {
             transform_mtx = transform_mtx * instance_mtx;
         }
         // C++ Drawable.cpp:2649 — applyPhysicsXform after instance, before modules.
@@ -97,16 +97,16 @@ impl crate::drawable::Drawable for Drawable {
     }
 
     fn is_visible(&self) -> bool {
-        self.is_visible
+        self.visibility.is_visible
     }
 
     fn set_visible(&mut self, visible: bool) {
-        self.is_visible = visible;
+        self.visibility.is_visible = visible;
     }
 
     /// Get current world transform
     fn get_transform(&self) -> Matrix3D {
-        self.transform
+        self.pose.transform
     }
 }
 

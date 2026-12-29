@@ -6,13 +6,13 @@ include!("impl_message_stream.rs");
 
 impl GameClient {
     pub fn popup_save_load_bridge_installed(&self) -> bool {
-        self.menu_manager.save_load_host_installed()
+        self.shell.menu_manager.save_load_host_installed()
     }
     pub fn publish_popup_save_load_entries(
         &mut self,
         entries: Vec<crate::gui::callbacks::popup_save_load::PopupSaveLoadEntry>,
     ) {
-        self.menu_manager.publish_save_load_entries(entries);
+        self.shell.menu_manager.publish_save_load_entries(entries);
     }
     pub fn complete_popup_save_load_delete(
         &mut self,
@@ -27,11 +27,11 @@ impl GameClient {
     pub fn take_popup_save_load_requests(
         &mut self,
     ) -> Vec<crate::gui::callbacks::popup_save_load::HostPopupSaveLoadPublishedRequest> {
-        self.menu_manager.take_save_load_requests()
+        self.shell.menu_manager.take_save_load_requests()
     }
 
     pub fn in_game_callbacks(&self) -> &crate::gui::callbacks::ingame_callbacks::InGameUISystem {
-        self.menu_manager.ingame_ui()
+        self.shell.menu_manager.ingame_ui()
     }
     pub fn set_in_game_chat_type_owned(
         &mut self,
@@ -39,7 +39,7 @@ impl GameClient {
         local_player_active: bool,
     ) {
         let label = self
-            .menu_manager
+            .shell.menu_manager
             .ingame_ui_mut()
             .assign_chat_type(chat_type.clone());
         if let Some(label) = label {
@@ -87,126 +87,71 @@ impl GameClient {
         let game_text_store =
             std::sync::Arc::new(std::sync::RwLock::new(crate::game_text::GameText::default()));
         window_manager_owner.with_manager(|wm| wm.admit_game_text(std::sync::Arc::clone(&game_text_store)));
-        // NativeHosted is supplied the application's Common audio device by
-        // its host. Keep the standalone playback stack exclusive to the
-        // standalone client so a native GameClient does not open a second
-        // platform stream during construction.
-        let (audio_event_queue, music_system, speech_system, audio_engine) =
-            match input_authority {
-                ClientInputAuthority::StandaloneCore => (
-                    Some(AudioEventQueue::new(256)),
-                    Some(MusicSystem::new()),
-                    Some(SpeechSystem::new()),
-                    AudioEngine::new().ok(),
-                ),
-                ClientInputAuthority::NativeHosted => (None, None, None, None),
-            };
-        let client = Self {
-            window_manager_owner,
-            prepare_background_layout: None,
-            campaign_manager: crate::gui::campaign_manager::CampaignManager::new(),
-            main_menu: crate::gui::shell::main_menu::MainMenu::new(),
-            menu_manager: crate::gui::callbacks::menu_callbacks::MenuManager::new(),
-            menu_host: crate::gui::campaign_launch_host_bridge::MenuHostMailbox::default(),
-            ui_renderer: None,
-            ime: crate::gui::ime_manager::ImeManager::new(),
-            script_display: crate::core::script_action_handler::ScriptDisplayReceiver::default(),
-            script_runtime: crate::core::script_action_runtime::ScriptActionRuntime::new(),
+        let standalone = match input_authority {
+            ClientInputAuthority::StandaloneCore => StandalonePlayback::open(),
+            ClientInputAuthority::NativeHosted => None,
+        };
+        Ok(Self {
+            ui: ClientUi {
+                ui_renderer: None,
+                ime: crate::gui::ime_manager::ImeManager::new(),
+                window_manager_owner,
+                prepare_background_layout: None,
+                receiving_ui_images: None,
+                draw_group_info: None,
+                header_template_manager: None,
+                font_library: None,
+            },
+            shell: ClientShell::default(),
+            scripts: ClientScripts::default(),
             draw_schedule: crate::display::client_draw_schedule::ClientDrawScheduleState::default(),
-            message_stream: crate::message_stream::message_stream::MessageStream::new(),
-            input_authority,
-            shell_game_first_load: true,
-            host_startup_notice: None,
-            window_videos: crate::gui::window_video_manager::ClientWindowVideos::new(),
-            load_screen_runtime: crate::gui::load_screen::LoadScreenRuntime::default(),
-            load_screen_messages: Vec::new(),
+            input: ClientInput {
+                message_stream: crate::message_stream::message_stream::MessageStream::new(),
+                authority: input_authority,
+                host_command_authority: None,
+                translator_ids: Vec::new(),
+                command_translator: None,
+                message_dispatcher: Arc::new(GameClientMessageDispatcher::new()),
+            },
+            media: ClientMedia::default(),
+            loading: ClientLoading::default(),
             frame: 0,
-            session_time_of_day: 2,
-            session_weather_is_snowy: false,
-            session_force_models_to_follow_time_of_day: false,
-            session_force_models_to_follow_weather: true,
-            session_lighting: Default::default(),
-            command_hints: Default::default(),
-            owned_world_animations: OwnedWorldAnimations::default(),
-            receiving_ui_images: None,
+            environment: ClientEnvironment::default(),
+            effects: ClientEffects::default(),
             client_stores: None,
-            snow_manager: None,
-            draw_group_info: None,
-            game_text_store,
-            global_language_data: None,
-            language_filter: None,
-            smudge_manager: None,
-            header_template_manager: None,
-            host_command_authority: None,
-            font_library: None,
+            localization: ClientLocalization {
+                game_text_store,
+                global_language_data: None,
+                language_filter: None,
+            },
             tactical_view: {
                 let mut view = crate::display::view::View::new();
                 view.init();
                 view
             },
-            terrain_visual_gpu: std::sync::Arc::new(parking_lot::Mutex::new(None)),
-            render_bridge_next_line_id: std::sync::atomic::AtomicU64::new(1),
-            win_draw_image_commands: std::sync::atomic::AtomicUsize::new(0),
-            shipped_ui_draw_commands: std::sync::atomic::AtomicUsize::new(0),
-            text_entry_draw_cnt: std::sync::atomic::AtomicU8::new(0),
-            asset_id_counter: std::sync::atomic::AtomicU64::new(1),
-            supply_and_tech_images: None,
-            map_cache_manager: None,
-            movie_install_root: None,
-            video_player_slot: None,
-            startup_shell_image_reported: std::collections::HashSet::new(),
-            receiving_draw_icon_ui: true,
-            drawable_icon_camera: None,
-            snow: crate::snow::SnowManager::new(),
-            snow_definition: crate::snow::WeatherSetting::default(),
-            snow_base_definition: crate::snow::WeatherSetting::default(),
-            last_visual_time_frame: u32::MAX,
-            // C++ W3DDisplay initializes lastFrame to ~0; reset does not clear it.
-            last_native_draw_frame: u32::MAX,
-            native_particle_capability_gaps: Vec::new(),
+            render: ClientRendering::default(),
+            draw_counts: UiDrawCounts::default(),
             local_player_id: 0,
-            native_audio_device: None,
-            native_audio_instance: Default::default(),
+            audio: ClientAudio {
+                native_audio_device: None,
+                native_audio_instance: Default::default(),
+                random: game_engine::common::random_value::RandomState::default(),
+                standalone,
+            },
             visual_world: None,
-            last_applied_military_caption: None,
-            last_applied_military_caption_remaining_ms: None,
-            last_applied_cinematic_text: None,
-            last_applied_cinematic_remaining_ms: None,
-            cinematic_overlay_font: None,
-            cinematic_overlay_frames: 0,
-            last_live_ingame_hud_draw: LiveInGameHudDrawCounts::default(),
-
-            render_bridge: crate::render_bridge::RenderBridge::new(),
+            captions: ClientCaptions::default(),
             drawable_manager: crate::drawable::DrawableManager::new(),
             host_contained_flash_queue: Vec::new(),
             client_random: game_engine::common::random_value::RandomState::default(),
-            audio_random: game_engine::common::random_value::RandomState::default(),
             drawables: crate::core::scene_access::SceneOwner::new(NativeDrawableWorld::new()),
             radius_snapshot: Vec::new(),
             pending_drawable_post_process_order: None,
-            loaded_map: None,
-            translators: [TRANSLATOR_ID_INVALID; super::MAX_CLIENT_TRANSLATORS],
-            num_translators: 0,
-            command_translator: None,
-            message_dispatcher: Arc::new(GameClientMessageDispatcher::new()),
             network_bridge: None,
             subsystem_manager: SubsystemManager::new(),
-            audio_event_queue,
-            music_system,
-            speech_system,
-            audio_engine,
-            shadow_map: std::collections::HashMap::new(),
-            shadows_enabled: true,
-            rendered_object_count: 0,
-            last_update_time: Instant::now(),
-            presentation_shell_owner: std::sync::Arc::new(()),
-            presentation_shell_generation: 0,
-            target_frame_duration: Duration::from_millis(33),
-            startup_sizzle_pending: false,
+            shadows: ClientShadows::default(),
+            timing: ClientTiming::default(),
             initialized: false,
-        };
-
-        Ok(client)
+        })
     }
 
     /// Bind the native device and the scope shared by this engine's audio producers.
@@ -219,52 +164,52 @@ impl GameClient {
             lock_or_recover(audio)
                 .bind_common_audio_instance(std::sync::Arc::clone(&device), instance.clone());
         }
-        if let Some(slot) = self.video_player_slot.as_ref() {
+        if let Some(slot) = self.media.video_player_slot.as_ref() {
             crate::video_player::bind_video_slot_movie_audio_device(slot, &device);
         }
-        self.native_audio_device = Some(device);
-        self.native_audio_instance = instance;
+        self.audio.native_audio_device = Some(device);
+        self.audio.native_audio_instance = instance;
     }
 
     /// Initializes all subsystems and resources
     /// Borrow this client's live campaign progress.
     pub fn campaign_manager(&self) -> &crate::gui::campaign_manager::CampaignManager {
-        &self.campaign_manager
+        &self.shell.campaign_manager
     }
 
     pub fn challenge_generals(&self) -> &crate::gui::challenge_generals::ChallengeGenerals {
-        self.menu_manager.challenge_generals()
+        self.shell.menu_manager.challenge_generals()
     }
     pub fn admit_challenge_generals(
         &mut self,
         catalog: crate::gui::challenge_generals::ChallengeGenerals,
     ) {
-        self.menu_manager.admit_challenge_generals(catalog);
+        self.shell.menu_manager.admit_challenge_generals(catalog);
     }
 
     /// Mutably borrow this client's live campaign progress.
     pub fn campaign_manager_mut(&mut self) -> &mut crate::gui::campaign_manager::CampaignManager {
-        &mut self.campaign_manager
+        &mut self.shell.campaign_manager
     }
 
     /// Set once before display initialization. The original client and a WND
     /// host keep their own startup layouts, including the hidden replay tree.
     pub fn set_host_presents_startup(&mut self, enabled: bool) {
-        self.menu_host.host_presents_startup =
-            enabled && self.input_authority == ClientInputAuthority::NativeHosted;
+        self.shell.menu_host.host_presents_startup =
+            enabled && self.input.authority == ClientInputAuthority::NativeHosted;
     }
 
     pub fn host_presents_startup(&self) -> bool {
-        self.menu_host.host_presents_startup
+        self.shell.menu_host.host_presents_startup
     }
 
     /// ShellGameLoadScreen and the low-memory LegalPage use this same label.
     /// A native host displays it without sleeping on the window event thread.
     pub fn begin_host_startup_notice(&mut self, play_intro: bool) {
-        if !self.host_presents_startup() || !self.shell_game_first_load {
+        if !self.host_presents_startup() || !self.shell.shell_game_first_load {
             return;
         }
-        self.shell_game_first_load = false;
+        self.shell.shell_game_first_load = false;
         if !play_intro {
             return;
         }
@@ -272,16 +217,16 @@ impl GameClient {
         let (notice, found) = write_or_recover(&text)
             .fetch_with_exists_owned("GUI:EACopyright");
         if found && !notice.trim().is_empty() {
-            self.host_startup_notice = Some((notice, Instant::now()));
+            self.shell.host_startup_notice = Some((notice, Instant::now()));
         }
     }
 
     pub fn host_startup_notice(&self) -> Option<&str> {
-        self.host_startup_notice.as_ref().map(|(text, _)| text.as_str())
+        self.shell.host_startup_notice.as_ref().map(|(text, _)| text.as_str())
     }
 
     pub fn host_startup_notice_active(&self) -> bool {
-        self.host_startup_notice.as_ref().is_some_and(|(_, start)| {
+        self.shell.host_startup_notice.as_ref().is_some_and(|(_, start)| {
             start.elapsed() < Duration::from_millis(u64::from(
                 crate::gui::load_screen::SHELL_GAME_LEGAL_HOLD_MILLIS,
             ))
@@ -293,7 +238,7 @@ impl GameClient {
         &mut self,
         settings: crate::gui::campaign_launch_host_bridge::ShellMapSettings,
     ) {
-        self.menu_host.configure_shell_map(settings);
+        self.shell.menu_host.configure_shell_map(settings);
     }
 
     pub fn init(&mut self) -> GameClientResult<()> {
@@ -308,7 +253,7 @@ impl GameClient {
         }
 
         crate::terrain::terrain_visual::publish_terrain_visual(std::sync::Arc::clone(
-            &self.terrain_visual_gpu,
+            &self.render.terrain_visual_gpu,
         ));
         Self::register_w3d_ghost_snapshot_bridges();
 
@@ -330,7 +275,7 @@ impl GameClient {
         self.init_recorder_bridge();
         // Each receiving GameClient owns its own campaign runtime. Definitions
         // are initialized here; construction itself remains inert.
-        self.campaign_manager.init();
+        self.shell.campaign_manager.init();
 
         self.initialized = true;
 
@@ -341,7 +286,7 @@ impl GameClient {
     pub fn mark_initialized(&mut self) {
         // Native Main owns its client directly. Snapshot, frame, bone and FX
         // operations receive that owner and never publish its address.
-        self.campaign_manager.init();
+        self.shell.campaign_manager.init();
         self.initialized = true;
     }
 
@@ -350,7 +295,7 @@ impl GameClient {
         &mut self,
         campaigns: &game_engine::common::ini::ini_campaign::CampaignStore,
     ) {
-        self.campaign_manager.install_definitions(campaigns);
+        self.shell.campaign_manager.install_definitions(campaigns);
         self.initialized = true;
     }
 
@@ -367,7 +312,7 @@ impl GameClient {
     /// Bind the committed logic world's presentation queues to this client.
     /// A staged candidate does not call this until its world is installed.
     pub fn bind_visual_world(&mut self, visual_world: gamelogic::helpers::ClientVisualHandle) {
-        if self.initialized && self.input_authority == ClientInputAuthority::StandaloneCore {
+        if self.initialized && self.input.authority == ClientInputAuthority::StandaloneCore {
             // The standalone core's ControlBar hooks follow its bound world.
             crate::helpers::register_legacy_core_control_bar_ui_ingress(
                 visual_world.world_services(),
@@ -381,7 +326,7 @@ impl GameClient {
             std::sync::Arc::clone(&self.drawables.tracer_ray)
                 as std::sync::Arc<dyn std::any::Any + Send + Sync>,
         );
-        if self.input_authority == ClientInputAuthority::StandaloneCore {
+        if self.input.authority == ClientInputAuthority::StandaloneCore {
             crate::fx_list::register_fx_list_manager_bridge_for_world(visual_world.world_services());
         }
         crate::drawable::logic_visual_hooks::ensure_logic_draw_hooks_in(
@@ -416,10 +361,10 @@ impl GameClient {
 
     fn try_invalidate_presentation_drawable_world(&mut self) -> GameClientResult<()> {
         self.drawables
-            .preflight_native_retirement_with_device(self.native_audio_device.as_ref())?;
+            .preflight_native_retirement_with_device(self.audio.native_audio_device.as_ref())?;
         self.retire_native_drawable_particles(None)?;
         self.drawables
-            .finish_native_retirement_with_device(self.native_audio_device.as_ref())?;
+            .finish_native_retirement_with_device(self.audio.native_audio_device.as_ref())?;
         self.invalidate_presentation_shell();
         for drawable in self.drawables.drawable_map.values_mut() {
             drawable.reset_volatile_shroud_state();
@@ -435,9 +380,9 @@ impl GameClient {
         self.drawables.drawable_object_map.clear();
         self.drawables.presentation_direct_drawable_bindings.clear();
         self.drawables.text_bearing_drawables.clear();
-        self.shadow_map.clear();
-        self.rendered_object_count = 0;
-        self.render_bridge.reset_world_after_drawable_retirement();
+        self.shadows.map.clear();
+        self.timing.rendered_object_count = 0;
+        self.render.render_bridge.reset_world_after_drawable_retirement();
         self.drawable_manager.clear_drawables();
         if let Some(display) = self.subsystem_manager.display.as_ref() {
             lock_or_recover(display).clear_owned_draw_state();
@@ -456,7 +401,7 @@ impl GameClient {
         // callback token before finish_drawable_tick could receive it.
         self.drawables.reclaim_abandoned_tick();
         self.drawables
-            .finish_native_retirement_with_device(self.native_audio_device.as_ref())?;
+            .finish_native_retirement_with_device(self.audio.native_audio_device.as_ref())?;
         self.drawables.drawable_map.clear();
         self.drawables.native_drawable_order.clear();
         self.drawables.drawable_object_map.clear();
@@ -472,7 +417,7 @@ impl GameClient {
 
     fn clear_world_animation_runtime_after_retirement(&mut self) -> GameClientResult<()> {
         let ui = self.subsystem_manager.in_game_ui.as_mut();
-        self.owned_world_animations.clear_runtime();
+        self.effects.owned_world_animations.clear_runtime();
         if let Some(ui) = ui {
             ui.replace_world_anims_from_presentation(&[]);
         }
@@ -487,8 +432,7 @@ impl GameClient {
     /// callers must not treat failure as an empty candidate or continue commit.
     pub fn retire_native_drawable_world_for_replace(&mut self) -> GameClientResult<()> {
         self.try_invalidate_presentation_drawable_world()?;
-        self.pending_drawable_post_process_order = None;
-        self.command_hints.clear();
+        self.effects.command_hints.clear();
         Ok(())
     }
     /// Only after retirement succeeded. No callbacks or failure after moving
@@ -521,8 +465,8 @@ impl GameClient {
         retire_popup: impl FnOnce(&mut Self),
     ) -> GameClientResult<()> {
         self.pending_drawable_post_process_order = None;
-        self.window_manager_owner.clear_replay_steps();
-        self.window_videos.reset();
+        self.ui.window_manager_owner.clear_replay_steps();
+        self.media.window_videos.reset();
         self.reset_with_window_owner(retire_popup)
     }
 
@@ -530,14 +474,13 @@ impl GameClient {
         &mut self,
         retire_popup: impl FnOnce(&mut Self),
     ) -> GameClientResult<()> {
-        self.pending_drawable_post_process_order = None;
-        self.command_hints.clear();
-        self.receiving_draw_icon_ui = true;
-        self.drawable_icon_camera = None;
-        if let Some(renderer) = self.ui_renderer.as_mut() {
+        self.effects.command_hints.clear();
+        self.render.receiving_draw_icon_ui = true;
+        self.render.drawable_icon_camera = None;
+        if let Some(renderer) = self.ui.ui_renderer.as_mut() {
             renderer.clear_client_presentation();
         }
-        self.startup_sizzle_pending = false;
+        self.shell.startup_sizzle_pending = false;
 
         // C++ parity: show a blank transition window while subsystems reset.
         let reset_background = if self.host_presents_startup() {
@@ -573,7 +516,7 @@ impl GameClient {
 
         self.try_invalidate_presentation_drawable_world()?;
 
-        if let Some(loaded) = self.loaded_map.take() {
+        if let Some(loaded) = self.loading.loaded_map.take() {
             if let Some(ref asset_manager) = self.subsystem_manager.asset_manager {
                 asset_manager.release_asset(loaded.handle);
             }
@@ -581,10 +524,10 @@ impl GameClient {
 
         // Reset subsystems
         if self.subsystem_manager.display.is_none() {
-            self.script_display.stop_native_movie();
+            self.scripts.display.stop_native_movie();
         }
         self.subsystem_manager
-            .reset_all(self.script_display.fx_mut(), &self.session_lighting)?;
+            .reset_all(self.scripts.display.fx_mut(), &self.environment.lighting)?;
         // C++ GameClient::reset unconditionally calls TheEva->reset
         // (GameClient.cpp:450); ClientInputAuthority only decides who owns
         // camera input, not whether this client owns an EVA speaker.
@@ -604,8 +547,8 @@ impl GameClient {
             }
         }
         if let Some(particles) = self.drawables.particles.as_mut() { particles.reset_runtime(); };
-        self.window_manager_owner
-            .with_manager(|manager| self.ime.reset(manager));
+        self.ui.window_manager_owner
+            .with_manager(|manager| self.ui.ime.reset(manager));
 
         // C++ GameClient.cpp:438-451 clears Drawables, then resets the
         // Display/Terrain/RayEffects for the next match. Drop the Rust
@@ -620,9 +563,7 @@ impl GameClient {
 
         // C++ GameClient.cpp:451-452 TheSnowManager->reset() restores
         // m_isVisible=TRUE so SHOW_WEATHER=No does not stick across maps.
-        self.snow.reset();
-
-        // Clear TOC
+        self.effects.snow.reset();
 
         log::info!("GameClient reset completed");
         Ok(())
@@ -781,7 +722,7 @@ impl GameClient {
     }
 
     fn video_search_paths(&self) -> crate::video_player::VideoSearchPaths {
-        let game_root = self.movie_install_root.clone()
+        let game_root = self.media.movie_install_root.clone()
             .or_else(|| self.subsystem_manager.asset_manager.as_ref()
                 .map(|assets| assets.base_path().to_path_buf()))
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
@@ -811,7 +752,7 @@ impl GameClient {
         log::info!("init_display_subsystems: starting");
         // C++ initializes TheVideoPlayer before Shell can request menu movies.
         // Game subsystem registration reuses these paths after display startup.
-        self.movie_install_root = movie_install_root;
+        self.media.movie_install_root = movie_install_root;
         let video_player_slot = self.ensure_video_player_slot();
         let video_search_paths = self.video_search_paths();
         crate::video_player::init_video_player_slot(
@@ -819,17 +760,17 @@ impl GameClient {
             &video_search_paths,
             video_catalog,
         );
-        if let Some(device) = self.native_audio_device.as_ref() {
+        if let Some(device) = self.audio.native_audio_device.as_ref() {
             crate::video_player::bind_video_slot_movie_audio_device(&video_player_slot, device);
         }
-        self.script_display
+        self.scripts.display
             .bind_video_player_slot(video_player_slot.clone());
-        self.window_videos.bind_video_player_slot(video_player_slot);
+        self.media.window_videos.bind_video_player_slot(video_player_slot);
         // Definitions have been loaded; construction itself publishes nothing.
-        if !self.menu_host.shell_map_is_configured() {
+        if !self.shell.menu_host.shell_map_is_configured() {
             if let Some(global) = get_global_data() {
                 let definitions = global.read();
-                self.menu_host.configure_shell_map(
+                self.shell.menu_host.configure_shell_map(
                     crate::gui::campaign_launch_host_bridge::ShellMapSettings {
                         initial_file: definitions.files.initial_file.clone(),
                         enabled: definitions.media.shell_map_on,
@@ -869,7 +810,7 @@ impl GameClient {
             display.bind_video_player_slot(self.ensure_video_player_slot());
             display.init()?;
             if let Some(data) = get_global_data() {
-                self.script_display
+                self.scripts.display
                     .fx_mut()
                     .set_gamma_state(data.read().display.display_gamma, 0.0, 1.0);
             }
@@ -885,7 +826,7 @@ impl GameClient {
             let pipeline = lock_or_recover(display).drawable_pipeline_handle();
             if let Some(pipeline) = pipeline {
                 asset_manager.bind_drawable_pipeline(Arc::clone(&pipeline));
-                self.render_bridge.bind_drawable_pipeline(pipeline);
+                self.render.render_bridge.bind_drawable_pipeline(pipeline);
             }
         }
         // If neither PlatformContext nor display exists, we skip GraphicsDisplay
@@ -909,13 +850,13 @@ impl GameClient {
 
         if !self.subsystem_manager.window_manager_initialized {
             log::info!("init_display_subsystems: initializing WindowManager");
-            self.window_manager_owner
+            self.ui.window_manager_owner
                 .with_manager(|manager| manager.init());
             self.subsystem_manager.window_manager_initialized = true;
         }
 
         if let Some(inputs) = replay_menu {
-            self.window_manager_owner
+            self.ui.window_manager_owner
                 .with_manager(|manager| manager.configure_replay_menu_owned(inputs));
         }
 
@@ -924,7 +865,7 @@ impl GameClient {
             if self.host_presents_startup() {
                 // The WND candidate list is also created on demand if an
                 // original text control is opened later.
-                self.window_manager_owner.with_manager(|manager| self.ime.reset(manager));
+                self.ui.window_manager_owner.with_manager(|manager| self.ui.ime.reset(manager));
             } else {
                 self.with_window_event_effects(None, |effects| {
                     effects.with_manager(|manager, effects| {
@@ -936,7 +877,7 @@ impl GameClient {
 
         {
             log::info!("init_display_subsystems: initializing Shell");
-            let mut shell = self.window_manager_owner.shell_handle();
+            let mut shell = self.ui.window_manager_owner.shell_handle();
             shell.init().map_err(|err| {
                 GameClientError::SubsystemError(format!("Shell init failed: {err}"))
             })?;
@@ -973,12 +914,12 @@ impl GameClient {
 
     /// Clone the handle to this client's sole native WND tree.
     pub fn window_manager_owner(&self) -> WindowManagerOwner {
-        self.window_manager_owner.clone()
+        self.ui.window_manager_owner.clone()
     }
 
     /// Borrow this client's native WND identity without cloning its owner handle.
     pub fn window_manager_owner_ref(&self) -> &WindowManagerOwner {
-        &self.window_manager_owner
+        &self.ui.window_manager_owner
     }
 
     pub(crate) fn drawable_manager(&self) -> &crate::drawable::DrawableManager {
@@ -1002,38 +943,38 @@ impl GameClient {
     /// C++ `InitRandom(seed)` presentation half: reseed this instance's
     /// client and audio streams only.
     pub fn seed_presentation_random(&mut self, seed: u32) {
-        self.audio_random.seed_random(seed);
+        self.audio.random.seed_random(seed);
         self.client_random.seed_random(seed);
     }
 
     /// Borrow this client's message pipeline for its synchronous producer/consumer operations.
     pub fn message_stream(&self) -> &crate::message_stream::message_stream::MessageStream {
-        &self.message_stream
+        &self.input.message_stream
     }
 
     /// Borrow this client's message pipeline for an explicit producer operation.
     pub fn message_stream_mut(
         &mut self,
     ) -> &mut crate::message_stream::message_stream::MessageStream {
-        &mut self.message_stream
+        &mut self.input.message_stream
     }
     /// Authored CommandMap belonging to this receiving client.
     pub fn meta_map(&self) -> &crate::message_stream::meta_event::MetaMap {
-        &self.menu_manager.command_map
+        &self.shell.menu_manager.command_map
     }
 
     pub fn meta_map_mut(&mut self) -> &mut crate::message_stream::meta_event::MetaMap {
-        &mut self.menu_manager.command_map
+        &mut self.shell.menu_manager.command_map
     }
 
     pub fn init_audio_subsystems(&mut self) -> GameClientResult<()> {
         if self.subsystem_manager.audio.is_none() {
             let mut audio = AudioSubsystem::new()
                 .map_err(|e| GameClientError::SubsystemError(format!("Audio init failed: {e}")))?;
-            if let Some(device) = self.native_audio_device.as_ref() {
+            if let Some(device) = self.audio.native_audio_device.as_ref() {
                 audio.bind_common_audio_instance(
                     std::sync::Arc::clone(device),
-                    self.native_audio_instance.clone(),
+                    self.audio.native_audio_instance.clone(),
                 );
             }
             audio.init()?;
@@ -1063,7 +1004,7 @@ impl GameClient {
 
     pub fn init_game_subsystems(&mut self) -> GameClientResult<()> {
         crate::snow::register_weather_definition_parser();
-        if self.input_authority == ClientInputAuthority::StandaloneCore {
+        if self.input.authority == ClientInputAuthority::StandaloneCore {
             {
                 let eva = self
                     .subsystem_manager
@@ -1123,7 +1064,7 @@ impl GameClient {
 
         init_fx_list_store()
             .map_err(|e| GameClientError::SubsystemError(format!("FXList init failed: {e}")))?;
-        if self.input_authority == ClientInputAuthority::StandaloneCore {
+        if self.input.authority == ClientInputAuthority::StandaloneCore {
             crate::fx_list::register_fx_list_manager_bridge();
         }
         crate::effects::particle_manager::initialize_particle_system_manager(
@@ -1161,13 +1102,13 @@ impl GameClient {
         // `TheChallengeGenerals` immediately after TheInGameUI.  The Rust UI
         // object is now only a projection of Common's authoritative authored
         // persona table, which also serves headless Skirmish validation.
-        self.menu_manager.init_challenge_generals();
+        self.shell.menu_manager.init_challenge_generals();
 
         // Observer-locality and tactical-view audio hooks are installed by
         // bind_visual_world into the exact admitted world; installing them
         // here would select whatever world happened to be active during
         // client initialization.
-        if self.input_authority == ClientInputAuthority::StandaloneCore {
+        if self.input.authority == ClientInputAuthority::StandaloneCore {
             // The hooks belong to this client's own world; an unbound
             // client has no world to install them in (fails closed).
             if let Some(handle) = self.visual_world.as_ref() {
@@ -1178,20 +1119,20 @@ impl GameClient {
         }
         self.install_core_nonwindow_script_services();
 
-        self.snow_base_definition =
+        self.effects.snow_base_definition =
             game_engine::common::ini::ini_weather::get_base_weather_setting()
                 .as_ref()
                 .map(crate::snow::WeatherSetting::from_common)
                 .unwrap_or_default();
-        self.snow_definition = self.snow_base_definition.clone();
-        self.snow.init_with_definition(&self.snow_definition);
+        self.effects.snow_definition = self.effects.snow_base_definition.clone();
+        self.effects.snow.init_with_definition(&self.effects.snow_definition);
 
         if self.subsystem_manager.video_player.is_none() {
             let slot = self.ensure_video_player_slot();
             let mut video_player =
                 VideoPlayerSubsystem::new(slot.clone(), self.video_search_paths());
             video_player.init()?;
-            if let Some(device) = self.native_audio_device.as_ref() {
+            if let Some(device) = self.audio.native_audio_device.as_ref() {
                 crate::video_player::bind_video_slot_movie_audio_device(&slot, device);
             }
             self.subsystem_manager.video_player = Some(Arc::new(Mutex::new(video_player)));
@@ -1209,7 +1150,7 @@ impl GameClient {
                     "Display string manager lock poisoned during post-process load".to_string(),
                 )
             })?;
-            self.window_manager_owner.with_display_string_manager_mut(|manager| {
+            self.ui.window_manager_owner.with_display_string_manager_mut(|manager| {
                 display_strings.post_process_load(&draw_group_info, manager)
             })?;
         }
@@ -1228,52 +1169,8 @@ impl GameClient {
     }
 
     pub fn init_message_translators(&mut self) -> GameClientResult<()> {
-        self.message_stream.clear_messages();
-        self.menu_host.clear_pending();
-        let stream = &mut self.message_stream;
-
-        self.num_translators = 0;
-
-        let mut register_translator = |translator, priority| {
-            let id = stream.attach_translator(translator, priority);
-            if self.num_translators < self.translators.len() {
-                self.translators[self.num_translators] = id;
-                self.num_translators += 1;
-            }
-        };
-
-        register_translator(TranslatorFactory::create_window_translator(), 10);
-        register_translator(TranslatorFactory::create_meta_event_translator(), 20);
-        register_translator(TranslatorFactory::create_hot_key_translator(), 25);
-        register_translator(TranslatorFactory::create_place_event_translator(), 30);
-        register_translator(TranslatorFactory::create_gui_command_translator(), 40);
-        register_translator(TranslatorFactory::create_selection_translator(), 50);
-        // Main's physical/raw input and per-frame camera step already own
-        // the native view. Only standalone Core installs its LookAt state.
-        if self.input_authority.runs_core_look_at() {
-            register_translator(TranslatorFactory::create_look_at_translator(), 60);
-        }
-
-        let command_translator = TranslatorFactory::create_command_translator();
-        self.command_translator = Some(command_translator.clone());
-        register_translator(
-            Arc::new(RwLock::new(CommandTranslatorMessageAdapter::new(
-                command_translator,
-            ))),
-            70,
-        );
-
-        register_translator(TranslatorFactory::create_hint_spy(), 100);
-
-        let dispatcher_translator = Arc::new(RwLock::new(DispatcherTranslator::new(Arc::clone(
-            &self.message_dispatcher,
-        ))));
-        let dispatcher_id = stream.attach_translator(dispatcher_translator, 999_999_999);
-        if self.num_translators < self.translators.len() {
-            self.translators[self.num_translators] = dispatcher_id;
-            self.num_translators += 1;
-        }
-
+        self.shell.menu_host.clear_pending();
+        self.input.install_translators();
         Ok(())
     }
 
@@ -1282,7 +1179,7 @@ impl GameClient {
             return;
         }
 
-        match NetworkBridgeHandle::install(&mut self.load_screen_runtime) {
+        match NetworkBridgeHandle::install(&mut self.loading.load_screen_runtime) {
             Some(handle) => {
                 log::info!("Network command bridge installed");
                 self.network_bridge = Some(handle);
@@ -1300,7 +1197,7 @@ impl GameClient {
     pub fn create_frame_tick_message(&mut self) -> GameClientResult<()> {
         let frame = self.frame;
         let message = self
-            .message_stream
+            .input.message_stream
             .append_message(GameMessageType::FrameTick(frame));
         message.append_timestamp_argument(frame);
         Ok(())
@@ -1313,12 +1210,12 @@ impl GameClient {
         lighting: &game_engine::common::ini::ini_game_data::LightingContentRules,
         weather_is_snowy: bool,
     ) {
-        self.session_time_of_day = lighting.time_of_day as i32;
-        self.session_weather_is_snowy = weather_is_snowy;
-        self.session_force_models_to_follow_time_of_day =
+        self.environment.time_of_day = lighting.time_of_day as i32;
+        self.environment.weather_is_snowy = weather_is_snowy;
+        self.environment.force_models_to_follow_time_of_day =
             lighting.force_models_to_follow_time_of_day;
-        self.session_force_models_to_follow_weather = lighting.force_models_to_follow_weather;
-        self.session_lighting.clone_from(lighting);
+        self.environment.force_models_to_follow_weather = lighting.force_models_to_follow_weather;
+        self.environment.lighting.clone_from(lighting);
     }
 
     /// Transfer a local demo TOD input to the GameLogic instance driving this client.
@@ -1345,61 +1242,61 @@ impl GameClient {
         Option<&mut crate::core::subsystems::InGameUISubsystem>,
         Option<&mut crate::input::Mouse>,
     ) {
-        self.script_display
+        self.scripts.display
             .bind(self.subsystem_manager.display.as_ref());
         (
-            &self.window_manager_owner,
-            &mut self.campaign_manager,
-            &mut self.main_menu,
-            &mut self.menu_host,
-            &mut self.script_display,
-            &mut self.window_videos,
-            &mut self.ime,
-            self.menu_manager.receiving_menus(self.input_authority),
+            &self.ui.window_manager_owner,
+            &mut self.shell.campaign_manager,
+            &mut self.shell.main_menu,
+            &mut self.shell.menu_host,
+            &mut self.scripts.display,
+            &mut self.media.window_videos,
+            &mut self.ui.ime,
+            self.shell.menu_manager.receiving_menus(self.input.authority),
             self.subsystem_manager.in_game_ui.as_mut(),
             self.subsystem_manager.input_mouse.as_mut(),
         )
     }
     pub fn main_menu(&self) -> &crate::gui::shell::main_menu::MainMenu {
-        &self.main_menu
+        &self.shell.main_menu
     }
     pub fn bind_options_preferences_path(&mut self, path: &std::path::Path) -> Result<(), &'static str> {
         if !path.is_absolute() {
             return Err("Options path must be absolute");
         }
         let filename = path.to_str().ok_or("Options path is not UTF-8")?;
-        self.menu_manager.options_menu_mut().preferences_path = Some(filename.to_owned());
+        self.shell.menu_manager.options_menu_mut().preferences_path = Some(filename.to_owned());
         Ok(())
     }
 
     pub fn take_host_options_requests(
         &mut self,
     ) -> Vec<crate::gui::options_host_bridge::HostOptionsRequest> {
-        self.menu_host.options.take_requests()
+        self.shell.menu_host.options.take_requests()
     }
     pub fn take_menu_host_requests(
         &mut self,
     ) -> Vec<crate::gui::campaign_launch_host_bridge::QueuedMenuHostRequest> {
-        self.menu_host.take_requests()
+        self.shell.menu_host.take_requests()
     }
     pub fn has_menu_host_requests(&self) -> bool {
-        self.menu_host.has_requests()
+        self.shell.menu_host.has_requests()
     }
     pub fn clear_pending_client_messages(&mut self) {
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
             crate::gui::control_bar::clear_host_control_bar_requests(ui);
             crate::gui::control_bar::clear_host_production_pause_requests(ui);
         }
-        self.message_stream.clear_messages();
-        self.menu_host.clear_pending();
-        self.window_manager_owner
+        self.input.message_stream.clear_messages();
+        self.shell.menu_host.clear_pending();
+        self.ui.window_manager_owner
             .discard_pending_event_operations_for_world_boundary();
     }
     pub fn finish_source_menu_campaign_start(&mut self) {
-        self.main_menu.complete_source_campaign_start();
+        self.shell.main_menu.complete_source_campaign_start();
     }
     pub fn finish_source_menu_campaign_shutdown(&mut self) {
-        self.main_menu.complete_source_campaign_shutdown();
+        self.shell.main_menu.complete_source_campaign_shutdown();
     }
     pub fn set_receiving_menu_cursor_visibility(&mut self, visible: bool) {
         if let Some(mouse) = self.subsystem_manager.input_mouse.as_mut() {
@@ -1415,22 +1312,22 @@ impl GameClient {
     pub fn script_display_receiver(
         &mut self,
     ) -> &mut crate::core::script_action_handler::ScriptDisplayReceiver {
-        self.script_display
+        self.scripts.display
             .bind(self.subsystem_manager.display.as_ref());
-        &mut self.script_display
+        &mut self.scripts.display
     }
 
     pub fn take_pending_display_mode(
         &mut self,
     ) -> Option<crate::display::display_fx::PendingDeviceMode> {
-        self.script_display.take_pending_device_mode()
+        self.scripts.display.take_pending_device_mode()
     }
 
     pub fn ime(&self) -> &crate::gui::ime_manager::ImeManager {
-        &self.ime
+        &self.ui.ime
     }
     pub fn ime_mut(&mut self) -> &mut crate::gui::ime_manager::ImeManager {
-        &mut self.ime
+        &mut self.ui.ime
     }
 
     pub fn clear_owned_popup_message(&mut self) -> Option<(bool, bool)> {
@@ -1509,11 +1406,11 @@ impl GameClient {
             &mut crate::gui::window_video_manager::WindowVideoManager,
         ) -> R,
     ) -> R {
-        self.script_display
+        self.scripts.display
             .bind(self.subsystem_manager.display.as_ref());
         // WND callbacks can run before full subsystem initialization.
         self.ensure_receiving_in_game_ui();
-        let owner = &self.window_manager_owner;
+        let owner = &self.ui.window_manager_owner;
         let mut messages = Vec::new();
         let mut effects = crate::gui::game_window::WindowEventEffects {
             cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
@@ -1531,27 +1428,27 @@ impl GameClient {
             payloads: Default::default(),
             pending_window_callbacks: Default::default(),
             diplomacy_world: None,
-            menus: Some(self.menu_manager.receiving_menus(self.input_authority)),
+            menus: Some(self.shell.menu_manager.receiving_menus(self.input.authority)),
             manager: None,
-            ime: Some(&mut self.ime),
+            ime: Some(&mut self.ui.ime),
             window_manager_owner: Some(owner),
             selected_window: None,
             lent_windows: Vec::new(),
             emitted_messages: &mut messages,
             pending_control_bar_clicks: None,
-            campaign_manager: Some(&mut self.campaign_manager),
-            main_menu: Some(&mut self.main_menu),
+            campaign_manager: Some(&mut self.shell.campaign_manager),
+            main_menu: Some(&mut self.shell.main_menu),
             menu_world,
-            menu_host: Some(&mut self.menu_host),
-            script_display: Some(&mut self.script_display),
-            window_videos: Some(&mut self.window_videos.challenge),
+            menu_host: Some(&mut self.shell.menu_host),
+            script_display: Some(&mut self.scripts.display),
+            window_videos: Some(&mut self.media.window_videos.challenge),
             pending_main_menu_actions: Vec::new(),
         };
-        let result = operation(&mut effects, &mut self.window_videos.control_bar);
+        let result = operation(&mut effects, &mut self.media.window_videos.control_bar);
         owner.complete_event_callbacks(&mut effects);
         drop(effects);
         for message in messages {
-            self.message_stream.append_message_value(message);
+            self.input.message_stream.append_message_value(message);
         }
         result
     }
@@ -1586,9 +1483,9 @@ impl GameClient {
             &mut crate::gui::game_window::WindowEventEffects<'_>,
         ) -> R,
     ) -> Option<R> {
-        self.script_display
+        self.scripts.display
             .bind(self.subsystem_manager.display.as_ref());
-        let owner = &self.window_manager_owner;
+        let owner = &self.ui.window_manager_owner;
         let mut messages = Vec::new();
         let mut effects = crate::gui::game_window::WindowEventEffects {
             cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
@@ -1605,34 +1502,34 @@ impl GameClient {
             payloads: Default::default(),
             pending_window_callbacks: Default::default(),
             diplomacy_world: None,
-            menus: Some(self.menu_manager.receiving_menus(self.input_authority)),
+            menus: Some(self.shell.menu_manager.receiving_menus(self.input.authority)),
             manager: None,
-            ime: Some(&mut self.ime),
+            ime: Some(&mut self.ui.ime),
             window_manager_owner: Some(owner),
             selected_window: None,
             lent_windows: Vec::new(),
             emitted_messages: &mut messages,
             pending_control_bar_clicks: None,
-            campaign_manager: Some(&mut self.campaign_manager),
-            main_menu: Some(&mut self.main_menu),
+            campaign_manager: Some(&mut self.shell.campaign_manager),
+            main_menu: Some(&mut self.shell.main_menu),
             menu_world,
-            menu_host: Some(&mut self.menu_host),
-            script_display: Some(&mut self.script_display),
-            window_videos: Some(&mut self.window_videos.challenge),
+            menu_host: Some(&mut self.shell.menu_host),
+            script_display: Some(&mut self.scripts.display),
+            window_videos: Some(&mut self.media.window_videos.challenge),
             pending_main_menu_actions: Vec::new(),
         };
         let result = owner.with_shell_effects_mut(&mut effects, operation);
         owner.complete_event_callbacks(&mut effects);
         drop(effects);
         for message in messages {
-            self.message_stream.append_message_value(message);
+            self.input.message_stream.append_message_value(message);
         }
         result
     }
 
     pub fn admit_replay_control_visibility(&mut self, hidden: bool) {
         if self.host_presents_startup() {
-            if self.window_manager_owner.with_manager_ref(|manager| manager.native_layouts_only()) {
+            if self.ui.window_manager_owner.with_manager_ref(|manager| manager.native_layouts_only()) {
                 return;
             }
             // The GPUI shell can explicitly select the original HUD.
@@ -1640,7 +1537,7 @@ impl GameClient {
                 self.ensure_replay_transport();
             }
         }
-        self.window_manager_owner.with_manager(|manager| {
+        self.ui.window_manager_owner.with_manager(|manager| {
             crate::gui::callbacks::replay_controls::apply_replay_control_visibility_owned(
                 manager, hidden,
             )
@@ -1815,39 +1712,79 @@ mod load_screen_latch_owner_tests {
         let mut receiving = GameClient::new().unwrap();
         let peer = GameClient::new().unwrap();
 
-        assert!(receiving.shell_game_first_load);
-        assert!(peer.shell_game_first_load);
-        receiving.shell_game_first_load = false;
-        assert!(!receiving.shell_game_first_load);
-        assert!(peer.shell_game_first_load);
+        assert!(receiving.shell.shell_game_first_load);
+        assert!(peer.shell.shell_game_first_load);
+        receiving.shell.shell_game_first_load = false;
+        assert!(!receiving.shell.shell_game_first_load);
+        assert!(peer.shell.shell_game_first_load);
     }
 }
 
 impl GameClient {
     pub fn set_ui_renderer(&mut self, renderer: crate::gui::UIRenderer) {
-        if let Some(images) = &mut self.receiving_ui_images {
+        if let Some(images) = &mut self.ui.receiving_ui_images {
             images.clear_gpu_textures();
         }
-        self.owned_world_animations.count_plates.clear();
-        self.owned_world_animations.images.clear_gpu_textures();
-        self.ui_renderer = Some(renderer);
+        self.effects.owned_world_animations.count_plates.clear();
+        self.effects.owned_world_animations.images.clear_gpu_textures();
+        self.ui.ui_renderer = Some(renderer);
     }
     pub fn ui_renderer(&self) -> Option<&crate::gui::UIRenderer> {
-        self.ui_renderer.as_ref()
+        self.ui.ui_renderer.as_ref()
     }
     pub fn ui_renderer_mut(&mut self) -> Option<&mut crate::gui::UIRenderer> {
-        self.ui_renderer.as_mut()
+        self.ui.ui_renderer.as_mut()
     }
 }
 
 impl GameClient {
     pub fn diplomacy(&self) -> &crate::gui::callbacks::diplomacy::DiplomacyCallbacks {
-        self.menu_manager.diplomacy()
+        self.shell.menu_manager.diplomacy()
     }
 }
 
 impl GameClient {
     pub fn message_boxes(&self) -> &crate::gui::callbacks::message_box::MessageBoxSystem {
-        self.menu_manager.message_boxes()
+        self.shell.menu_manager.message_boxes()
+    }
+}
+
+impl ClientInput {
+    fn install_translators(&mut self) {
+        let stream = &mut self.message_stream;
+        stream.clear_messages();
+        stream.detach_translators(&self.translator_ids);
+        self.translator_ids.clear();
+        let mut register_translator = |translator, priority| {
+            self.translator_ids.push(stream.attach_translator(translator, priority));
+        };
+
+        register_translator(TranslatorFactory::create_window_translator(), 10);
+        register_translator(TranslatorFactory::create_meta_event_translator(), 20);
+        register_translator(TranslatorFactory::create_hot_key_translator(), 25);
+        register_translator(TranslatorFactory::create_place_event_translator(), 30);
+        register_translator(TranslatorFactory::create_gui_command_translator(), 40);
+        register_translator(TranslatorFactory::create_selection_translator(), 50);
+        // Main's physical/raw input and per-frame camera step already own
+        // the native view. Only standalone Core installs its LookAt state.
+        if self.authority.runs_core_look_at() {
+            register_translator(TranslatorFactory::create_look_at_translator(), 60);
+        }
+
+        let command_translator = TranslatorFactory::create_command_translator();
+        self.command_translator = Some(command_translator.clone());
+        register_translator(
+            Arc::new(RwLock::new(CommandTranslatorMessageAdapter::new(
+                command_translator,
+            ))),
+            70,
+        );
+
+        register_translator(TranslatorFactory::create_hint_spy(), 100);
+
+        let dispatcher_translator = Arc::new(RwLock::new(DispatcherTranslator::new(Arc::clone(
+            &self.message_dispatcher,
+        ))));
+        register_translator(dispatcher_translator, 999_999_999);
     }
 }

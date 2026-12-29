@@ -111,7 +111,7 @@ fn native_visual_time_is_instance_scoped_and_repeated_frame_is_consumed_once() {
 fn invalid_visual_speed_does_not_consume_receiving_frame() {
     crate::test_support::ensure_ambient_host();
     let mut client = client(93);
-    let before = client.last_visual_time_frame;
+    let before = client.render.last_visual_time_frame;
     for speed in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         assert!(
             client
@@ -121,7 +121,7 @@ fn invalid_visual_speed_does_not_consume_receiving_frame() {
                 })
                 .is_err()
         );
-        assert_eq!(client.last_visual_time_frame, before);
+        assert_eq!(client.render.last_visual_time_frame, before);
     }
     assert_eq!(
         client
@@ -168,7 +168,7 @@ fn receiving_freeze_admission_matches_extracted_cpp_truth_repeat_and_unsigned_wr
             frame
         );
         assert_eq!(speed, 1.);
-        assert_eq!(client.last_visual_time_frame, frame);
+        assert_eq!(client.render.last_visual_time_frame, frame);
         rows += 1;
     }
     assert_eq!(

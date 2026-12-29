@@ -22,8 +22,8 @@ impl BasicDrawable {
     /// `saturateRGB` by `m_selectionFlashSaturationFactor` (default 0.5)
     /// and `play(color, 0, 4)`.
     pub fn flash_as_selected(&mut self, color: Option<Vector3>) {
-        if self.selection_flash_envelope.is_none() {
-            self.selection_flash_envelope = Some(TintEnvelope::new());
+        if self.tint.selection_flash_envelope.is_none() {
+            self.tint.selection_flash_envelope = Some(TintEnvelope::new());
         }
         let peak = match color {
             Some(color) => color,
@@ -39,7 +39,7 @@ impl BasicDrawable {
                     .unwrap_or((false, 0.5));
                 let mut temp = if use_house {
                     self.indicator_color
-                        .or(self.presentation_indicator_color)
+                        .or(self.presentation.indicator_color)
                         .map(|(r, g, b)| {
                             Vector3::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0)
                         })
@@ -51,7 +51,7 @@ impl BasicDrawable {
                 temp
             }
         };
-        if let Some(envelope) = self.selection_flash_envelope.as_mut() {
+        if let Some(envelope) = self.tint.selection_flash_envelope.as_mut() {
             envelope.play(peak, 0, 4, DEF_SUSTAIN_FRAMES);
         }
     }

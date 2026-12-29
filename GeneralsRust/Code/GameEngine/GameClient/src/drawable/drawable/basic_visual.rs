@@ -52,7 +52,7 @@ impl BasicDrawable {
     }
 
     pub fn is_effectively_hidden(&self) -> bool {
-        self.hidden || !self.visible || self.hidden_by_stealth
+        self.visibility.hidden || !self.visibility.visible || self.visibility.hidden_by_stealth
     }
 
     /// Exact C++ `Drawable::isDrawableEffectivelyHidden` predicate used by
@@ -63,83 +63,83 @@ impl BasicDrawable {
     /// the source scene branch checks only `m_hidden || m_hiddenByStealth`
     /// before deciding whether it may refresh `m_shroudClearFrame`.
     pub(crate) fn is_scene_effectively_hidden(&self) -> bool {
-        self.hidden || self.hidden_by_stealth
+        self.visibility.hidden || self.visibility.hidden_by_stealth
     }
 
     pub fn set_drawable_hidden(&mut self, hidden: bool) {
-        if self.hidden == hidden {
+        if self.visibility.hidden == hidden {
             return;
         }
-        self.hidden = hidden;
+        self.visibility.hidden = hidden;
         self.update_hidden_status();
     }
 
     pub fn set_selectable(&mut self, selectable: bool) {
-        self.selectable = selectable;
+        self.visibility.selectable = selectable;
         if !selectable {
-            self.selected = false;
+            self.visibility.selected = false;
         }
     }
 
     pub fn is_selectable(&self) -> bool {
-        self.selectable
+        self.visibility.selectable
     }
 
     pub fn tint_color_effect(&self) -> Option<Vector3> {
-        self.tint_envelope
+        self.tint.envelope
             .as_ref()
             .filter(|env| env.is_effective)
             .map(|env| env.color())
     }
 
     pub fn selection_color_effect(&self) -> Option<Vector3> {
-        self.selection_flash_envelope
+        self.tint.selection_flash_envelope
             .as_ref()
             .filter(|env| env.is_effective)
             .map(|env| env.color())
     }
 
     pub(super) fn update_tint_status(&mut self) {
-        if self.prev_tint_status == self.tint_status {
+        if self.tint.previous_status == self.tint.status {
             return;
         }
 
         if self.test_tint_status(TintStatus::DISABLED) {
-            if self.tint_envelope.is_none() {
-                self.tint_envelope = Some(TintEnvelope::new());
+            if self.tint.envelope.is_none() {
+                self.tint.envelope = Some(TintEnvelope::new());
             }
-            if let Some(ref mut envelope) = self.tint_envelope {
+            if let Some(ref mut envelope) = self.tint.envelope {
                 envelope.play(DARK_GRAY_DISABLED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
             }
         } else if self.test_tint_status(TintStatus::GAINING_SUBDUAL_DAMAGE) {
-            if self.tint_envelope.is_none() {
-                self.tint_envelope = Some(TintEnvelope::new());
+            if self.tint.envelope.is_none() {
+                self.tint.envelope = Some(TintEnvelope::new());
             }
-            if let Some(ref mut envelope) = self.tint_envelope {
+            if let Some(ref mut envelope) = self.tint.envelope {
                 envelope.play(SUBDUAL_DAMAGE_COLOR, 150, 150, SUSTAIN_INDEFINITELY);
             }
         } else if self.test_tint_status(TintStatus::FRENZY) {
-            if self.tint_envelope.is_none() {
-                self.tint_envelope = Some(TintEnvelope::new());
+            if self.tint.envelope.is_none() {
+                self.tint.envelope = Some(TintEnvelope::new());
             }
             let frenzy = if self.is_object_kind_of(generals_sim::kind_of::classic::KindOf::Infantry) {
                 FRENZY_COLOR_INFANTRY
             } else {
                 FRENZY_COLOR
             };
-            if let Some(ref mut envelope) = self.tint_envelope {
+            if let Some(ref mut envelope) = self.tint.envelope {
                 envelope.play(frenzy, 30, 30, SUSTAIN_INDEFINITELY);
             }
         } else {
-            if self.tint_envelope.is_none() {
-                self.tint_envelope = Some(TintEnvelope::new());
+            if self.tint.envelope.is_none() {
+                self.tint.envelope = Some(TintEnvelope::new());
             }
-            if let Some(ref mut envelope) = self.tint_envelope {
+            if let Some(ref mut envelope) = self.tint.envelope {
                 envelope.release();
             }
         }
 
-        self.prev_tint_status = self.tint_status;
+        self.tint.previous_status = self.tint.status;
     }
 
     /// Compute render condition flags from drawable state.
@@ -151,77 +151,77 @@ impl BasicDrawable {
         let mut flags = RenderConditionFlags::empty();
 
         if self
-            .model_condition_flags
+            .model.model_condition_flags
             .test(ModelConditionFlags::DAMAGED)
         {
             flags |= RenderConditionFlags::DAMAGED;
         }
         if self
-            .model_condition_flags
+            .model.model_condition_flags
             .test(ModelConditionFlags::REALLYDAMAGED)
         {
             flags |= RenderConditionFlags::REALLY_DAMAGED;
         }
-        if self.model_condition_flags.test(ModelConditionFlags::RUBBLE) {
+        if self.model.model_condition_flags.test(ModelConditionFlags::RUBBLE) {
             flags |= RenderConditionFlags::RUBBLE;
         }
-        if self.model_condition_flags.test(ModelConditionFlags::NIGHT) {
+        if self.model.model_condition_flags.test(ModelConditionFlags::NIGHT) {
             flags |= RenderConditionFlags::NIGHT;
         }
-        if self.model_condition_flags.test(ModelConditionFlags::SNOW) {
+        if self.model.model_condition_flags.test(ModelConditionFlags::SNOW) {
             flags |= RenderConditionFlags::SNOW;
         }
         if self
-            .model_condition_flags
+            .model.model_condition_flags
             .test(ModelConditionFlags::AWAITING_CONSTRUCTION)
         {
             flags |= RenderConditionFlags::AWAITING_CONSTRUCTION;
         }
         if self
-            .model_condition_flags
+            .model.model_condition_flags
             .test(ModelConditionFlags::PARTIALLY_CONSTRUCTED)
         {
             flags |= RenderConditionFlags::PARTIALLY_CONSTRUCTED;
         }
         if self
-            .model_condition_flags
+            .model.model_condition_flags
             .test(ModelConditionFlags::ACTIVELY_BEING_CONSTRUCTED)
         {
             flags |= RenderConditionFlags::ACTIVELY_CONSTRUCTED;
         }
-        if self.model_condition_flags.test(ModelConditionFlags::AFLAME) {
+        if self.model.model_condition_flags.test(ModelConditionFlags::AFLAME) {
             flags |= RenderConditionFlags::AFLAME;
         }
         if self
-            .model_condition_flags
+            .model.model_condition_flags
             .test(ModelConditionFlags::SMOLDERING)
         {
             flags |= RenderConditionFlags::SMOLDERING;
         }
         if self
-            .model_condition_flags
+            .model.model_condition_flags
             .test(ModelConditionFlags::TOPPLED)
         {
             flags |= RenderConditionFlags::TOPPLED;
         }
         if self
-            .model_condition_flags
+            .model.model_condition_flags
             .test(ModelConditionFlags::FLOODED)
         {
             flags |= RenderConditionFlags::FLOODED;
         }
         if self
-            .model_condition_flags
+            .model.model_condition_flags
             .test(ModelConditionFlags::DISGUISED)
         {
             flags |= RenderConditionFlags::DISGUISED;
         }
 
-        if self.selected {
+        if self.visibility.selected {
             flags |= RenderConditionFlags::SELECTED;
         }
 
-        if matches!(self.stealth_look, StealthLook::DisguisedEnemy) {
+        if matches!(self.opacity.stealth_look, StealthLook::DisguisedEnemy) {
             flags |= RenderConditionFlags::DISGUISED;
         }
 

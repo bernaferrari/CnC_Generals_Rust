@@ -90,6 +90,7 @@ fn independent_lifetime(manager: &ParticleSystemManager, id: u32) -> u32 {
 
 fn capability_gaps(client: &GameClient) -> Vec<(DrawableId, usize, bool, bool, bool)> {
     client
+        .render
         .native_particle_capability_gaps
         .iter()
         .map(|gap| {

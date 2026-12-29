@@ -362,12 +362,12 @@ impl GameClient {
         let drawables = &mut *self.drawables;
         NativeRenderReceiver::new(
             &mut drawables.state,
-            &mut self.native_particle_capability_gaps,
-            self.native_audio_device.as_ref(),
+            &mut self.render.native_particle_capability_gaps,
+            self.audio.native_audio_device.as_ref(),
             self.subsystem_manager.in_game_ui.as_mut(),
             self.frame,
             local_player_id,
-            self.input_authority,
+            self.input.authority,
         )
         .destroy_drawable_with_particles(
             id,
@@ -471,7 +471,7 @@ impl GameClient {
             logic_frame,
             self.frame,
         );
-        match &self.command_translator {
+        match &self.input.command_translator {
             Some(translator) => {
                 Ok(translator.evaluate_context_command(drawable, position, cmd_type, &mut ui)?)
             }
@@ -488,16 +488,16 @@ impl GameClient {
     pub fn flush_text_bearing_drawables(&mut self) -> GameClientResult<()> {
         let draw_group_info = self.ensure_draw_group_info();
         let draw_group_info = read_or_recover(&draw_group_info);
-        let facts = self.script_display.fx().draw_facts();
+        let facts = self.scripts.display.fx().draw_facts();
         let mut draw_context = crate::gui::window_draw_context::WindowDrawContext::new(
-            self.ui_renderer.as_mut(),
+            self.ui.ui_renderer.as_mut(),
             facts,
         );
-        self.window_manager_owner.with_display_string_manager_mut(|strings| -> GameClientResult<()> {
+        self.ui.window_manager_owner.with_display_string_manager_mut(|strings| -> GameClientResult<()> {
             for &drawable_id in &self.drawables.text_bearing_drawables {
                 if let Some(drawable) = self.drawables.drawable_map.get(&drawable_id) {
-                    let group = if self.input_authority == ClientInputAuthority::StandaloneCore {
-                        Some(drawable.get_object_id().and_then(|id| self.message_stream.control_group_for_object(id).flatten()))
+                    let group = if self.input.authority == ClientInputAuthority::StandaloneCore {
+                        Some(drawable.get_object_id().and_then(|id| self.input.message_stream.control_group_for_object(id).flatten()))
                     } else {
                         None
                     };
@@ -520,7 +520,7 @@ impl GameClient {
             let mut display = display.lock().map_err(|_| {
                 GameClientError::SubsystemError("Display lock poisoned".to_string())
             })?;
-            display.set_time_of_day(map_client_time_of_day_to_ini(tod), &self.session_lighting);
+            display.set_time_of_day(map_client_time_of_day_to_ini(tod), &self.environment.lighting);
         }
         Ok(())
     }
@@ -532,7 +532,7 @@ impl GameClient {
         }
 
         if self
-            .loaded_map
+            .loading.loaded_map
             .as_ref()
             .map(|map| map.name == map_name)
             .unwrap_or(false)
@@ -567,11 +567,11 @@ impl GameClient {
                 Ok(handle) => {
                     log::info!("Loaded map asset: {}", candidate);
 
-                    if let Some(previous) = self.loaded_map.take() {
+                    if let Some(previous) = self.loading.loaded_map.take() {
                         asset_manager.release_asset(previous.handle);
                     }
 
-                    self.loaded_map = Some(LoadedMap {
+                    self.loading.loaded_map = Some(LoadedMap {
                         name: map_name.to_string(),
                         handle,
                     });
@@ -645,8 +645,8 @@ impl GameClient {
     /// C++ reference: `GameClient::releaseShadows` iterates all drawables and
     /// calls `releaseShadows()` on each.
     pub fn release_shadows(&mut self) {
-        self.shadow_map.clear();
-        self.shadows_enabled = false;
+        self.shadows.map.clear();
+        self.shadows.enabled = false;
         // C++ also iterates drawables and calls drawable->releaseShadows().
         // PARITY_NOTE: Drawable shadow release is handled per-drawable in the
         // W3D renderer layer, not in the core GameClient.
@@ -658,7 +658,7 @@ impl GameClient {
     /// C++ reference: `GameClient::allocateShadows` iterates all drawables and
     /// calls `allocateShadows()` on each.
     pub fn allocate_shadows(&mut self) {
-        self.shadows_enabled = true;
+        self.shadows.enabled = true;
     }
 
     // ==================================================================================
@@ -745,7 +745,7 @@ impl GameClient {
     /// last translator on the message stream before messages go to the network.
     /// It gives the client a chance to respond to or create new messages.
     pub fn translate_game_message(&self, msg: &GameMessage) -> GameMessageDisposition {
-        self.message_dispatcher.translate_game_message(msg)
+        self.input.message_dispatcher.translate_game_message(msg)
     }
 
     // ==================================================================================
@@ -1138,14 +1138,14 @@ impl Drop for GameClient {
         // must not clear the live presentation's visual.
         // Only this client's own visual; C++ keeps the pointer cell for the
         // next GameClient, so any publication of this Arc stays as an empty cell.
-        *self.terrain_visual_gpu.lock() = None;
+        *self.render.terrain_visual_gpu.lock() = None;
 
         // Only this client's stream is stopped. The native decoder pool belongs
         // to application services and may still serve a peer GameClient.
         if let Some(display) = self.subsystem_manager.display.as_ref() {
             if let Ok(mut display) = display.lock() {
                 display.clear_owned_draw_state();
-                display.stop_movie(self.script_display.fx_mut());
+                display.stop_movie(self.scripts.display.fx_mut());
             }
         }
 
@@ -1191,7 +1191,7 @@ impl GameClient {
             -> game_engine::common::audio::AudioSubmissionLocality,
         mut transform_for_object: impl FnMut(Option<u32>) -> Option<glam::Mat4>,
     ) -> Result<(), String> {
-        let device = self.native_audio_device.as_ref().cloned();
+        let device = self.audio.native_audio_device.as_ref().cloned();
         for (index, id) in order.iter().enumerate() {
             if order[..index].contains(id) {
                 return Err(format!(
@@ -1223,7 +1223,7 @@ impl GameClient {
                 drawable.load_post_process_with_audio(
                     time_of_day,
                     &locality,
-                    Some((&mut audio, &self.native_audio_instance)),
+                    Some((&mut audio, &self.audio.native_audio_instance)),
                     transform,
                 )?;
             } else {

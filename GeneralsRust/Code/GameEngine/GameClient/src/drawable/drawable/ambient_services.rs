@@ -65,19 +65,19 @@ impl<'a> NativeAmbientUpdate<'a> {
         // A queued Core TOD is consumed for model-condition timing below, but
         // its audio restart remains owed until a receiving service can apply it.
         if pending_tod.is_some() {
-            drawable.ambient_tod_changed = true;
+            drawable.ambient.tod_changed = true;
             let previous_body_state = drawable
-                .pending_ambient_tod
+                .ambient.pending_ambient_tod
                 .map(|pending| pending.body_state)
                 .unwrap_or_else(|| drawable.current_body_damage_type());
-            drawable.pending_ambient_tod = pending_tod.map(|target| PendingAmbientTod {
+            drawable.ambient.pending_ambient_tod = pending_tod.map(|target| PendingAmbientTod {
                 kind: AmbientTodRestartKind::DrawableCommand,
                 body_state: previous_body_state,
                 target,
             });
         }
         let model_tod =
-            pending_tod.or_else(|| drawable.pending_ambient_tod.map(|pending| pending.target));
+            pending_tod.or_else(|| drawable.ambient.pending_ambient_tod.map(|pending| pending.target));
         let apply_pending_model_tod = |drawable: &mut BasicDrawable| {
             if let Some(tod) = model_tod {
                 let mut clear = create_model_condition_flags();
@@ -89,10 +89,10 @@ impl<'a> NativeAmbientUpdate<'a> {
         };
 
         let time_of_day = pending_tod
-            .or_else(|| drawable.pending_ambient_tod.map(|pending| pending.target))
+            .or_else(|| drawable.ambient.pending_ambient_tod.map(|pending| pending.target))
             .or(drawable.receiving_time_of_day)
             .or(self.time_of_day);
-        let event = drawable.ambient_sound_event.as_ref().map(|event| {
+        let event = drawable.ambient.event.as_ref().map(|event| {
             (
                 event.get_event_name().is_empty(),
                 event.get_playing_handle(),
@@ -119,19 +119,19 @@ impl<'a> NativeAmbientUpdate<'a> {
                 TimeOfDay::Night => AudioTimeOfDay::Night,
             }
         };
-        let explicit_tod_transition = drawable.pending_ambient_tod.is_some();
+        let explicit_tod_transition = drawable.ambient.pending_ambient_tod.is_some();
         let time_changed = explicit_tod_transition
             || pending_tod.is_some()
-            || (drawable.ambient_tod_changed
+            || (drawable.ambient.tod_changed
                 && event.is_none_or(|(_, _, event_tod, _)| {
                     event_tod != event_time_of_day(time_of_day)
                 }));
         if !explicit_tod_transition
-            && (!drawable.ambient_sound_enabled || !drawable.ambient_sound_enabled_from_script)
+            && (!drawable.ambient.enabled || !drawable.ambient.enabled_from_script)
         {
             apply_pending_model_tod(drawable);
-            drawable.ambient_tod_changed = false;
-            drawable.pending_ambient_tod = None;
+            drawable.ambient.tod_changed = false;
+            drawable.ambient.pending_ambient_tod = None;
             return Ok(());
         }
 
@@ -151,7 +151,7 @@ impl<'a> NativeAmbientUpdate<'a> {
                 }
             };
             let state = drawable
-                .pending_ambient_tod
+                .ambient.pending_ambient_tod
                 .map(|pending| pending.body_state)
                 .unwrap_or_else(|| drawable.current_body_damage_type());
             let restart = drawable.start_ambient_sound_for_state_with_audio(
@@ -164,8 +164,8 @@ impl<'a> NativeAmbientUpdate<'a> {
             );
             apply_pending_model_tod(drawable);
             restart?;
-            drawable.ambient_tod_changed = false;
-            drawable.pending_ambient_tod = None;
+            drawable.ambient.tod_changed = false;
+            drawable.ambient.pending_ambient_tod = None;
             return Ok(());
         }
 
@@ -173,8 +173,8 @@ impl<'a> NativeAmbientUpdate<'a> {
         // native AudioManager already exists. Keep the override on this
         // Drawable and retry it from the ordinary receiving update once the
         // owner catalog exposes the base; do not publish a custom alias.
-        if !drawable.custom_sound_ambient_base_resolved
-            && let Some(base_name) = drawable.custom_sound_ambient_base_name.as_deref()
+        if !drawable.ambient.base_resolved
+            && let Some(base_name) = drawable.ambient.base_name.as_deref()
         {
             let locality = (self.locality_for_object)(drawable.object_id);
             let mut audio = audio_device.lock().map_err(|_| {
@@ -191,8 +191,8 @@ impl<'a> NativeAmbientUpdate<'a> {
                     &locality,
                 )?;
                 apply_pending_model_tod(drawable);
-                drawable.ambient_tod_changed = false;
-                drawable.pending_ambient_tod = None;
+                drawable.ambient.tod_changed = false;
+                drawable.ambient.pending_ambient_tod = None;
                 return Ok(());
             }
         }
@@ -200,8 +200,8 @@ impl<'a> NativeAmbientUpdate<'a> {
         let Some((event_name_empty, handle, _, permanent)) = event else {
             if !time_changed {
                 apply_pending_model_tod(drawable);
-                drawable.ambient_tod_changed = false;
-                drawable.pending_ambient_tod = None;
+                drawable.ambient.tod_changed = false;
+                drawable.ambient.pending_ambient_tod = None;
                 return Ok(());
             }
             let locality = (self.locality_for_object)(drawable.object_id);
@@ -219,14 +219,14 @@ impl<'a> NativeAmbientUpdate<'a> {
             );
             apply_pending_model_tod(drawable);
             restart?;
-            drawable.ambient_tod_changed = false;
-            drawable.pending_ambient_tod = None;
+            drawable.ambient.tod_changed = false;
+            drawable.ambient.pending_ambient_tod = None;
             return Ok(());
         };
         if event_name_empty {
             apply_pending_model_tod(drawable);
-            drawable.ambient_tod_changed = false;
-            drawable.pending_ambient_tod = None;
+            drawable.ambient.tod_changed = false;
+            drawable.ambient.pending_ambient_tod = None;
             return Ok(());
         }
 
@@ -246,8 +246,8 @@ impl<'a> NativeAmbientUpdate<'a> {
             )?;
         }
         apply_pending_model_tod(drawable);
-        drawable.ambient_tod_changed = false;
-        drawable.pending_ambient_tod = None;
+        drawable.ambient.tod_changed = false;
+        drawable.ambient.pending_ambient_tod = None;
         Ok(())
     }
 }
@@ -299,7 +299,7 @@ impl BasicDrawable {
     ) -> Result<(), String> {
         use game_engine::common::thing::thing_template::ThingTemplateAudioType;
 
-        let was_enabled = self.ambient_sound_enabled_from_script;
+        let was_enabled = self.ambient.enabled_from_script;
         let mut replaced_sound = false;
         let (enabled, retrigger) = match change {
             NativeAmbientChange::StopPlayback => {
@@ -311,10 +311,10 @@ impl BasicDrawable {
             NativeAmbientChange::GameplayEnabled(enabled) => {
                 // Drawable::enableAmbientSound only acts on a change. The
                 // map/script permission belongs to a separate saved flag.
-                if self.ambient_sound_enabled == enabled {
+                if self.ambient.enabled == enabled {
                     return Ok(());
                 }
-                self.ambient_sound_enabled = enabled;
+                self.ambient.enabled = enabled;
                 if !enabled {
                     if let Some((audio, _)) = audio {
                         self.stop_ambient_playback_with_audio(audio);
@@ -339,10 +339,10 @@ impl BasicDrawable {
                 ) {
                     ResolvedMapAmbient::Silence => {
                         replaced_sound = true;
-                        self.custom_sound_ambient_off = true;
-                        self.custom_sound_ambient_base_name = None;
-                        self.custom_sound_ambient_dynamic_info = None;
-                        self.custom_sound_ambient_base_resolved = false;
+                        self.ambient.custom_off = true;
+                        self.ambient.base_name = None;
+                        self.ambient.dynamic_info = None;
+                        self.ambient.base_resolved = false;
                         (Some(false), false)
                     }
                     ResolvedMapAmbient::Selected { enabled, custom } => {
@@ -351,10 +351,10 @@ impl BasicDrawable {
                             info.override_audio_name(&format!(
                                 " CUSTOM {} {base_name}", self.id.0 as i32
                             ));
-                            self.custom_sound_ambient_off = false;
-                            self.custom_sound_ambient_base_name = Some(base_name);
-                            self.custom_sound_ambient_dynamic_info = Some(info);
-                            self.custom_sound_ambient_base_resolved = true;
+                            self.ambient.custom_off = false;
+                            self.ambient.base_name = Some(base_name);
+                            self.ambient.dynamic_info = Some(info);
+                            self.ambient.base_resolved = true;
                             replaced_sound = true;
                         }
                         (enabled, replaced_sound || (!was_enabled && enabled == Some(true)))
@@ -364,14 +364,14 @@ impl BasicDrawable {
         };
 
         if let Some(enabled) = enabled {
-            self.ambient_sound_enabled_from_script = enabled;
+            self.ambient.enabled_from_script = enabled;
         }
         if let Some((audio, instance)) = audio {
             if replaced_sound || enabled == Some(false) {
                 self.stop_ambient_sound_with_audio(audio);
             }
             if retrigger && !defer_start
-                && self.ambient_sound_enabled && self.ambient_sound_enabled_from_script
+                && self.ambient.enabled && self.ambient.enabled_from_script
             {
                 self.start_ambient_sound_for_state_with_audio_policy(
                     self.current_body_damage_type(),
@@ -388,7 +388,7 @@ impl BasicDrawable {
     }
 
     pub fn owned_ambient_audio_handle(&self) -> Option<u32> {
-        self.ambient_sound_event
+        self.ambient.event
             .as_ref()
             .map(|event| event.get_playing_handle())
             .filter(|handle| (1000..0xFFFF_FFF0).contains(handle))
@@ -405,12 +405,12 @@ impl BasicDrawable {
     /// Retires the actual previous handle through the same receiving manager.
     pub fn stop_ambient_sound_with_audio(&mut self, audio: &mut AudioManager) {
         self.stop_ambient_playback_with_audio(audio);
-        self.ambient_sound_event = None;
+        self.ambient.event = None;
     }
 
     /// Drawable::stopAmbientSound keeps the event for the normal retry path.
     fn stop_ambient_playback_with_audio(&self, audio: &mut AudioManager) {
-        if let Some(event) = &self.ambient_sound_event {
+        if let Some(event) = &self.ambient.event {
             audio.remove_audio_event(event.get_playing_handle());
         }
     }
@@ -466,15 +466,15 @@ impl BasicDrawable {
         // Selection is pure while the template is borrowed; stop still precedes
         // resource admission. A missing resource is ordinary C++ null behavior.
         let mut selected = if state != BodyDamageType::Rubble {
-            if self.custom_sound_ambient_off {
+            if self.ambient.custom_off {
                 None
-            } else if let Some(info) = self.custom_sound_ambient_dynamic_info.as_ref() {
+            } else if let Some(info) = self.ambient.dynamic_info.as_ref() {
                 let base = self
-                    .custom_sound_ambient_base_name
+                    .ambient.base_name
                     .as_deref()
                     .and_then(|base_name| audio.find_audio_event_info(base_name));
-                self.custom_sound_ambient_base_resolved =
-                    base.is_some() || self.custom_sound_ambient_base_name.is_none();
+                self.ambient.base_resolved =
+                    base.is_some() || self.ambient.base_name.is_none();
                 let event_info = base
                     .map(|base| info.rebase_onto(&base).get_audio_event_info().clone())
                     .unwrap_or_else(|| info.get_audio_event_info().clone());
@@ -491,8 +491,8 @@ impl BasicDrawable {
         if selected.is_none()
             && state != BodyDamageType::Pristine
             && state != BodyDamageType::Rubble
-            && !self.custom_sound_ambient_off
-            && self.custom_sound_ambient_dynamic_info.is_none()
+            && !self.ambient.custom_off
+            && self.ambient.dynamic_info.is_none()
         {
             selected = read(BodyDamageType::Pristine);
         }
@@ -508,7 +508,7 @@ impl BasicDrawable {
         };
         event.set_audio_event_info(info.clone());
         if (!only_if_permanent || info.is_permanent_sound())
-            && ambient_sound_is_in_range(&info, self.position, audio.get_listener_position())
+            && ambient_sound_is_in_range(&info, self.pose.position, audio.get_listener_position())
         {
             event.set_drawable_id_override(self.id.0);
             event.set_time_of_day(match time_of_day {
@@ -530,7 +530,7 @@ impl BasicDrawable {
             event.set_playing_handle(audio.add_audio_event_with_locality(&event, locality));
         }
         // C++ retains a valid event even if range/permanent gating skips play.
-        self.ambient_sound_event = Some(event);
+        self.ambient.event = Some(event);
         Ok(())
     }
 

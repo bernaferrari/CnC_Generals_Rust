@@ -103,8 +103,8 @@ impl GameClient {
     /// presentation operation.
     pub fn borrow_native_drawable_owner(&mut self) -> NativeDrawableOwner<'_> {
         self.drawables.borrow_native_with_audio(
-            self.native_audio_device.as_ref(),
-            Some(&self.native_audio_instance),
+            self.audio.native_audio_device.as_ref(),
+            Some(&self.audio.native_audio_instance),
         )
     }
 }

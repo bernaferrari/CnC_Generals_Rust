@@ -6,7 +6,7 @@ use crate::drawable::update::LaserUpdateModule;
 
 impl BasicDrawable {
     pub(super) fn native_laser_updates(&mut self) -> impl Iterator<Item = &mut LaserUpdateModule> {
-        self.draw_modules.iter_mut().filter_map(|slot| {
+        self.model.draw_modules.iter_mut().filter_map(|slot| {
             slot.logic_module_mut()?
                 .as_any_mut()
                 .downcast_mut::<LaserUpdateModule>()
@@ -51,7 +51,7 @@ impl BasicDrawable {
         // C++ Drawable::draw calls getDrawModules before W3DLaserDraw::doDrawModule.
         // This is an explicit Draw phase; CU lookup and identity operations stay inert.
         self.flush_dirty_model_condition();
-        let modules = &mut self.draw_modules;
+        let modules = &mut self.model.draw_modules;
         let update_index = modules
             .iter_mut()
             .position(|slot| {
@@ -110,7 +110,7 @@ impl BasicDrawable {
         &mut self,
         mut configure: impl FnMut(&mut dyn TracerDrawInterface),
     ) {
-        for slot in &mut self.draw_modules {
+        for slot in &mut self.model.draw_modules {
             if let Some(tracer) = slot
                 .logic_module_mut()
                 .and_then(as_draw_module_mut)
@@ -124,7 +124,7 @@ impl BasicDrawable {
         &mut self,
         logic_frame: u32,
     ) -> Vec<game_engine::common::system::SceneLineDesc> {
-        let has_tracer = self.draw_modules.iter_mut().any(|slot| {
+        let has_tracer = self.model.draw_modules.iter_mut().any(|slot| {
             slot.logic_module_mut()
                 .and_then(as_draw_module_mut)
                 .and_then(|draw| draw.get_tracer_draw_interface_mut())

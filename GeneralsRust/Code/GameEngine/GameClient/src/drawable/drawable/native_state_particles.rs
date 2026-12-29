@@ -133,6 +133,7 @@ impl BasicDrawable {
     /// a present module whose emitters still belong to the host.
     fn state_particle_owner(&mut self, tag: &str, transition: bool) -> StateParticleOwner<'_> {
         let Some(module) = self
+            .model
             .draw_modules
             .iter_mut()
             .find(|module| module.snapshot_module_identifier() == Some(tag))
@@ -160,13 +161,13 @@ impl BasicDrawable {
     ) -> Result<bool, String> {
         let context = NativeStateParticleContext {
             conditions: game_engine::common::model_condition::ModelConditionFlags::empty(),
-            instance_scale: self.instance_scale,
+            instance_scale: self.pose.instance_scale,
             state_particles: !self.status.has(DrawableStatus::NO_STATE_PARTICLES),
             drawable_id: self.id.0,
-            hidden: self.hidden
-                || self.hidden_by_stealth
-                || matches!(self.stealth_look, StealthLook::Invisible),
-            fully_obscured: self.drawable_fully_obscured_by_shroud,
+            hidden: self.visibility.hidden
+                || self.visibility.hidden_by_stealth
+                || matches!(self.opacity.stealth_look, StealthLook::Invisible),
+            fully_obscured: self.visibility.fully_obscured_by_shroud,
             creation_frame,
         };
         let mut receiver = ReceivingStateParticles {
@@ -183,7 +184,8 @@ impl BasicDrawable {
     }
 
     pub(crate) fn native_state_particle_count(&mut self) -> usize {
-        self.draw_modules
+        self.model
+            .draw_modules
             .iter_mut()
             .filter_map(|slot| slot.logic_module_mut())
             .map(gamelogic::object::drawable::native_state_particle_count)
@@ -194,18 +196,18 @@ impl BasicDrawable {
         &mut self,
         particles: &mut ParticleSystemManager,
     ) {
-        let hidden = self.hidden
-            || self.hidden_by_stealth
-            || matches!(self.stealth_look, StealthLook::Invisible);
-        let shrouded = self.drawable_fully_obscured_by_shroud;
+        let hidden = self.visibility.hidden
+            || self.visibility.hidden_by_stealth
+            || matches!(self.opacity.stealth_look, StealthLook::Invisible);
+        let shrouded = self.visibility.fully_obscured_by_shroud;
         let mut receiver = ReceivingStateParticles {
             particles,
             assets: None,
             public_bones: &[],
-            scale: self.instance_scale,
+            scale: self.pose.instance_scale,
             keys: None,
         };
-        for slot in &mut self.draw_modules {
+        for slot in &mut self.model.draw_modules {
             if slot.drawable_module_type_index() != 0 {
                 continue;
             }
@@ -225,10 +227,10 @@ impl BasicDrawable {
             particles,
             assets: None,
             public_bones: &[],
-            scale: self.instance_scale,
+            scale: self.pose.instance_scale,
             keys: None,
         };
-        for slot in &mut self.draw_modules {
+        for slot in &mut self.model.draw_modules {
             if slot.drawable_module_type_index() != 0 {
                 continue;
             }
@@ -282,19 +284,23 @@ impl BasicDrawable {
         let mut outcomes = Vec::new();
         let context = NativeStateParticleContext {
             conditions: game_engine::common::model_condition::ModelConditionFlags::from_bits_retain(
-                self.model_condition_flags.low_bits(),
+                self.model.model_condition_flags.low_bits(),
             ),
-            instance_scale: self.instance_scale,
+            instance_scale: self.pose.instance_scale,
             state_particles: !self.status.has(DrawableStatus::NO_STATE_PARTICLES),
             drawable_id: self.id.0,
-            hidden: self.hidden
-                || self.hidden_by_stealth
-                || matches!(self.stealth_look, StealthLook::Invisible),
-            fully_obscured: self.drawable_fully_obscured_by_shroud,
+            hidden: self.visibility.hidden
+                || self.visibility.hidden_by_stealth
+                || matches!(self.opacity.stealth_look, StealthLook::Invisible),
+            fully_obscured: self.visibility.fully_obscured_by_shroud,
             creation_frame,
         };
-        let (position, base, instance, scale) =
-            (self.position, self.base_transform, self.instance_transform, self.instance_scale);
+        let (position, base, instance, scale) = (
+            self.pose.position,
+            self.pose.base_transform,
+            self.pose.instance_transform,
+            self.pose.instance_scale,
+        );
         let draw_world = |local| {
             // Drawable.cpp:2639–2653 applies instance then physics, and
             // W3DModelDraw.cpp:2022 scales before following its bone attachments.
@@ -310,10 +316,10 @@ impl BasicDrawable {
             particles,
             assets,
             public_bones,
-            scale: self.instance_scale,
+            scale: self.pose.instance_scale,
             keys,
         };
-        for (module_index, slot) in self.draw_modules.iter_mut().enumerate() {
+        for (module_index, slot) in self.model.draw_modules.iter_mut().enumerate() {
             if slot.drawable_module_type_index() != 0 {
                 continue;
             }

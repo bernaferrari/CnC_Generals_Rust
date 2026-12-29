@@ -7,14 +7,14 @@ use super::*;
 
 impl Drawable {
     pub fn is_selected(&self) -> bool {
-        self.is_selected
+        self.selection.is_selected
     }
 
     pub fn set_terrain_decal(&mut self, decal_type: TerrainDecalType) {
-        if self.terrain_decal == decal_type {
+        if self.decal.kind == decal_type {
             return;
         }
-        self.terrain_decal = decal_type;
+        self.decal.kind = decal_type;
         // C++ Drawable::setTerrainDecal: only the first draw module gets a decal.
         if let Some(first) = self
             .get_draw_modules_with_interface(ModuleInterfaceType::DRAW)
@@ -34,9 +34,9 @@ impl Drawable {
     }
 
     pub fn set_terrain_decal_fade_target(&mut self, target: Real, rate: Real) {
-        if (self.decal_opacity_fade_target - target).abs() > f32::EPSILON {
-            self.decal_opacity_fade_target = target;
-            self.decal_opacity_fade_rate = rate;
+        if (self.decal.opacity_fade_target - target).abs() > f32::EPSILON {
+            self.decal.opacity_fade_target = target;
+            self.decal.opacity_fade_rate = rate;
         }
     }
 
@@ -92,7 +92,7 @@ impl Drawable {
     }
 
     pub fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
-        if self.drawable_fully_obscured_by_shroud != fully_obscured {
+        if self.visibility.fully_obscured_by_shroud != fully_obscured {
             for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
                 module_handle.with_module(|module| {
                     with_draw_module_mut(module, |draw| {
@@ -100,13 +100,13 @@ impl Drawable {
                     })
                 });
             }
-            self.drawable_fully_obscured_by_shroud = fully_obscured;
+            self.visibility.fully_obscured_by_shroud = fully_obscured;
         }
     }
 
     /// C++ `Drawable::getFullyObscuredByShroud`.
     pub fn fully_obscured_by_shroud(&self) -> bool {
-        self.drawable_fully_obscured_by_shroud
+        self.visibility.fully_obscured_by_shroud
     }
 
     /// Mirror C++ Drawable::changedTeam.
@@ -142,10 +142,10 @@ impl Drawable {
     }
 
     pub fn enable_ambient_sound_from_script(&mut self, enabled: Bool) {
-        self.ambient_sound_enabled_from_script = enabled;
+        self.audio.ambient_sound_enabled_from_script = enabled;
         if !enabled {
             self.stop_ambient_sound();
-        } else if self.ambient_sound_enabled {
+        } else if self.audio.ambient_sound_enabled {
             if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade()) {
                 if let Ok(obj_guard) = object.read() {
                     let time_of_day = TheGlobalData::get()
@@ -158,7 +158,7 @@ impl Drawable {
     }
 
     pub fn is_ambient_sound_enabled_effective(&self) -> Bool {
-        self.ambient_sound_enabled && self.ambient_sound_enabled_from_script
+        self.audio.ambient_sound_enabled && self.audio.ambient_sound_enabled_from_script
     }
 
     pub(super) fn mangle_custom_audio_name(&self, base_name: &str) -> String {
@@ -194,9 +194,10 @@ impl Drawable {
         audio.register_audio_event_info(info_copy.clone());
         let registered_info = audio.find_audio_event_info(&info_name);
 
-        self.custom_sound_ambient_off = false;
-        self.custom_sound_ambient_dynamic_info = Some(custom_info);
-        self.custom_sound_ambient_info = registered_info.or_else(|| Some(Arc::new(info_copy)));
+        self.audio.custom_sound_ambient_off = false;
+        self.audio.custom_sound_ambient_dynamic_info = Some(custom_info);
+        self.audio.custom_sound_ambient_info =
+            registered_info.or_else(|| Some(Arc::new(info_copy)));
 
         if restart_sound && self.is_ambient_sound_enabled_effective() {
             if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade()) {
@@ -221,11 +222,11 @@ impl Drawable {
 
     pub fn set_custom_sound_ambient_off(&mut self) {
         self.clear_custom_sound_ambient(false);
-        self.custom_sound_ambient_off = true;
+        self.audio.custom_sound_ambient_off = true;
     }
 
     pub fn is_custom_sound_ambient_off(&self) -> Bool {
-        self.custom_sound_ambient_off
+        self.audio.custom_sound_ambient_off
     }
 
     fn is_permanent_ambient_sound(info: &AudioEventInfo) -> bool {
@@ -290,13 +291,13 @@ impl Drawable {
             return;
         }
 
-        if self.custom_sound_ambient_off && damage_state != BodyDamageType::Rubble {
+        if self.audio.custom_sound_ambient_off && damage_state != BodyDamageType::Rubble {
             self.stop_ambient_sound();
             return;
         }
 
         let (event_name, event_info) = if damage_state != BodyDamageType::Rubble {
-            if let Some(custom_info) = &self.custom_sound_ambient_info {
+            if let Some(custom_info) = &self.audio.custom_sound_ambient_info {
                 (
                     custom_info.audio_name.clone(),
                     Some(Arc::clone(custom_info)),
@@ -356,15 +357,15 @@ impl Drawable {
         });
 
         if let Some(audio) = TheAudio::of_object(object) {
-            self.ambient_sound_handle = audio.add_audio_event_for_owner(&audio_event, object);
-            self.ambient_sound_audio = Some(audio);
+            self.audio.ambient_sound_handle = audio.add_audio_event_for_owner(&audio_event, object);
+            self.audio.ambient_sound_audio = Some(audio);
         }
     }
 
     pub fn clear_custom_sound_ambient(&mut self, restart_sound: bool) {
-        self.custom_sound_ambient_info = None;
-        self.custom_sound_ambient_dynamic_info = None;
-        self.custom_sound_ambient_off = false;
+        self.audio.custom_sound_ambient_info = None;
+        self.audio.custom_sound_ambient_dynamic_info = None;
+        self.audio.custom_sound_ambient_off = false;
         if restart_sound && self.is_ambient_sound_enabled_effective() {
             if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade()) {
                 if let Ok(obj_guard) = object.read() {
@@ -378,13 +379,13 @@ impl Drawable {
     }
 
     pub fn stop_ambient_sound(&mut self) {
-        if self.ambient_sound_handle == 0 {
+        if self.audio.ambient_sound_handle == 0 {
             return;
         }
-        if let Some(audio) = self.ambient_sound_audio.take() {
-            audio.remove_audio_event(self.ambient_sound_handle);
+        if let Some(audio) = self.audio.ambient_sound_audio.take() {
+            audio.remove_audio_event(self.audio.ambient_sound_handle);
         }
-        self.ambient_sound_handle = 0;
+        self.audio.ambient_sound_handle = 0;
     }
 
     pub fn start_ambient_sound(&mut self, object: &crate::object::Object, time_of_day: TimeOfDay) {
@@ -393,8 +394,8 @@ impl Drawable {
 
     /// Set whether the drawable is hidden
     pub fn set_drawable_hidden(&mut self, hidden: bool) -> Result<(), GameError> {
-        self.hidden = hidden;
-        self.is_visible = !hidden;
+        self.visibility.hidden = hidden;
+        self.visibility.is_visible = !hidden;
         self.update_hidden_status();
         Ok(())
     }
@@ -415,12 +416,12 @@ impl Drawable {
     /// Matches C++ Drawable.h line 305: isDrawableEffectivelyHidden()
     /// Returns true if hidden via setDrawableHidden OR fully stealthed
     pub fn is_drawable_effectively_hidden(&self) -> bool {
-        self.hidden || self.hidden_by_stealth
+        self.visibility.hidden || self.visibility.hidden_by_stealth
     }
 
     /// Update hidden state on draw modules and selection data.
     pub(super) fn update_hidden_status(&mut self) {
-        let hidden = self.hidden || self.hidden_by_stealth;
+        let hidden = self.visibility.hidden || self.visibility.hidden_by_stealth;
         if hidden {
             self.set_selected(false);
         }
@@ -434,7 +435,7 @@ impl Drawable {
     /// Set a specific model condition state flag
     /// Updates the model conditions by setting the specified flag
     pub fn set_model_condition_state(&mut self, state: ModelConditionFlags) {
-        self.model_conditions |= state;
+        self.material.model_conditions |= state;
         self.update_conditional_model();
         self.propagate_model_condition_state_to_draw_modules();
     }
@@ -442,7 +443,7 @@ impl Drawable {
     /// Clear a specific model condition state flag
     /// Updates the model conditions by clearing the specified flag
     pub fn clear_model_condition_state(&mut self, state: ModelConditionFlags) {
-        self.model_conditions &= !state;
+        self.material.model_conditions &= !state;
         self.update_conditional_model();
         self.propagate_model_condition_state_to_draw_modules();
     }
@@ -454,8 +455,8 @@ impl Drawable {
         clear: ModelConditionFlags,
         set: ModelConditionFlags,
     ) {
-        self.model_conditions &= !clear;
-        self.model_conditions |= set;
+        self.material.model_conditions &= !clear;
+        self.material.model_conditions |= set;
         self.update_conditional_model();
         self.propagate_model_condition_state_to_draw_modules();
     }
@@ -505,7 +506,7 @@ impl Drawable {
             BodyDamageType::ReallyDamaged => ModelConditionFlags::REALLYDAMAGED,
             BodyDamageType::Rubble => ModelConditionFlags::RUBBLE,
         };
-        self.model_conditions = (self.model_conditions & !clear) | set;
+        self.material.model_conditions = (self.material.model_conditions & !clear) | set;
         self.update_conditional_model();
     }
 }

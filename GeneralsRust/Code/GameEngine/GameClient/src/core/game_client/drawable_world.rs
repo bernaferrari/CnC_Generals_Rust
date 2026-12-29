@@ -326,13 +326,13 @@ impl GameClient {
     }
 
     pub fn script_runtime(&self) -> &crate::core::script_action_runtime::ScriptActionRuntime {
-        &self.script_runtime
+        &self.scripts.runtime
     }
 
     pub fn script_runtime_mut(
         &mut self,
     ) -> &mut crate::core::script_action_runtime::ScriptActionRuntime {
-        &mut self.script_runtime
+        &mut self.scripts.runtime
     }
 
     pub fn beacons(&self) -> &crate::system::beacon_display::BeaconDisplayState {
@@ -389,7 +389,8 @@ impl GameClient {
     pub fn ensure_draw_group_info(
         &mut self,
     ) -> std::sync::Arc<std::sync::RwLock<crate::draw_group_info::DrawGroupInfo>> {
-        self.draw_group_info
+        self.ui
+            .draw_group_info
             .get_or_insert_with(|| {
                 std::sync::Arc::new(std::sync::RwLock::new(
                     crate::draw_group_info::DrawGroupInfo::default(),
@@ -401,12 +402,12 @@ impl GameClient {
     pub fn ensure_game_text_store(
         &mut self,
     ) -> std::sync::Arc<std::sync::RwLock<crate::game_text::GameText>> {
-        std::sync::Arc::clone(&self.game_text_store)
+        std::sync::Arc::clone(&self.localization.game_text_store)
     }
 
     /// Borrow this client's existing text catalog for a synchronous UI phase.
     pub fn game_text_store(&mut self) -> &std::sync::RwLock<crate::game_text::GameText> {
-        &*self.game_text_store
+        &*self.localization.game_text_store
     }
 
     /// Replace map-specific labels for one receiving GameText owner.
@@ -449,7 +450,8 @@ impl GameClient {
     pub fn ensure_language_filter(
         &mut self,
     ) -> std::sync::Arc<std::sync::RwLock<crate::language_filter::LanguageFilter>> {
-        self.language_filter
+        self.localization
+            .language_filter
             .get_or_insert_with(crate::language_filter::get_language_filter)
             .clone()
     }
@@ -457,7 +459,8 @@ impl GameClient {
     pub fn ensure_smudge_manager(
         &mut self,
     ) -> std::sync::Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>> {
-        self.smudge_manager
+        self.effects
+            .smudge_manager
             .get_or_insert_with(|| {
                 std::sync::Arc::new(std::sync::Mutex::new(
                     crate::system::smudge::SmudgeManager::new(),
@@ -470,7 +473,7 @@ impl GameClient {
     pub fn lan_setup(
         &self,
     ) -> std::sync::Arc<std::sync::Mutex<crate::gui::lan_setup::LanSetup>> {
-        self.window_manager_owner.lan_setup()
+        self.ui.window_manager_owner.lan_setup()
     }
 
     /// Snapshot the active LAN or GameSpy lobby for GENREP header recording,
@@ -568,7 +571,7 @@ impl GameClient {
     ) -> std::sync::Arc<std::sync::Mutex<crate::gui::skirmish_setup::SkirmishSetup>> {
         // `TheSkirmishGameInfo` lives on this client's UI tree so window
         // handlers reach it through their `WindowManagerOwner` loan.
-        self.window_manager_owner.skirmish_setup()
+        self.ui.window_manager_owner.skirmish_setup()
     }
 
     pub fn set_host_command_authority(
@@ -579,7 +582,7 @@ impl GameClient {
             >,
         >,
     ) {
-        self.host_command_authority = sink;
+        self.input.host_command_authority = sink;
     }
 
     pub fn host_command_authority(
@@ -587,36 +590,37 @@ impl GameClient {
     ) -> Option<
         &(dyn Fn(&[crate::message_stream::game_message::GameMessage]) + Send + Sync),
     > {
-        self.host_command_authority.as_deref()
+        self.input.host_command_authority.as_deref()
     }
 
     pub fn win_draw_image_commands(&self) -> &std::sync::atomic::AtomicUsize {
-        &self.win_draw_image_commands
+        &self.draw_counts.win_draw_image_commands
     }
 
     pub fn shipped_ui_draw_commands(&self) -> &std::sync::atomic::AtomicUsize {
-        &self.shipped_ui_draw_commands
+        &self.draw_counts.shipped_ui_draw_commands
     }
 
     pub fn text_entry_draw_cnt(&self) -> &std::sync::atomic::AtomicU8 {
-        &self.text_entry_draw_cnt
+        &self.draw_counts.text_entry_draw_cnt
     }
 
     pub fn ensure_map_cache_manager_with(
         &mut self,
         make_cache: impl FnOnce() -> crate::map_util::MapCache,
     ) -> std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>> {
-        if let Some(cache) = &self.map_cache_manager {
+        if let Some(cache) = &self.loading.map_cache_manager {
             return std::sync::Arc::clone(cache);
         }
         let cache = std::sync::Arc::new(std::sync::Mutex::new(make_cache()));
-        self.window_manager_owner.bind_skirmish_map_cache(&cache);
-        self.map_cache_manager = Some(std::sync::Arc::clone(&cache));
+        self.ui.window_manager_owner.bind_skirmish_map_cache(&cache);
+        self.loading.map_cache_manager = Some(std::sync::Arc::clone(&cache));
         cache
     }
 
     pub fn ensure_video_player_slot(&mut self) -> crate::video_player::VideoPlayerHandle {
-        self.video_player_slot
+        self.media
+            .video_player_slot
             .get_or_insert_with(|| std::sync::Arc::new(std::sync::Mutex::new(None)))
             .clone()
     }

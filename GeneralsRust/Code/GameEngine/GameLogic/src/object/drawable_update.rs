@@ -19,36 +19,36 @@ impl Drawable {
         self.update_fade();
 
         // Update terrain decal opacity fade, only when a draw module exists.
-        if self.terrain_decal != TerrainDecalType::None {
+        if self.decal.kind != TerrainDecalType::None {
             if let Some(first) = self
                 .get_draw_modules_with_interface(ModuleInterfaceType::DRAW)
                 .first()
                 .cloned()
             {
-                if self.decal_opacity_fade_rate != 0.0 {
+                if self.decal.opacity_fade_rate != 0.0 {
                     first.with_module(|module| {
                         with_draw_module_mut(module, |draw| {
-                            draw.set_terrain_decal_opacity(self.decal_opacity)
+                            draw.set_terrain_decal_opacity(self.decal.opacity)
                         });
                     });
-                    self.decal_opacity += self.decal_opacity_fade_rate;
+                    self.decal.opacity += self.decal.opacity_fade_rate;
                 }
-                if self.decal_opacity_fade_rate < 0.0 && self.decal_opacity <= 0.0 {
-                    self.decal_opacity_fade_rate = 0.0;
-                    self.decal_opacity = 0.0;
+                if self.decal.opacity_fade_rate < 0.0 && self.decal.opacity <= 0.0 {
+                    self.decal.opacity_fade_rate = 0.0;
+                    self.decal.opacity = 0.0;
                     self.set_terrain_decal(TerrainDecalType::None);
-                } else if self.decal_opacity_fade_rate > 0.0 && self.decal_opacity >= 1.0 {
-                    self.decal_opacity = 1.0;
-                    self.decal_opacity_fade_rate = 0.0;
+                } else if self.decal.opacity_fade_rate > 0.0 && self.decal.opacity >= 1.0 {
+                    self.decal.opacity = 1.0;
+                    self.decal.opacity_fade_rate = 0.0;
                     first.with_module(|module| {
                         with_draw_module_mut(module, |draw| {
-                            draw.set_terrain_decal_opacity(self.decal_opacity)
+                            draw.set_terrain_decal_opacity(self.decal.opacity)
                         });
                     });
                 }
             }
         } else {
-            self.decal_opacity = 0.0;
+            self.decal.opacity = 0.0;
         }
 
         // C++ Drawable::updateDrawable destroys when `m_expirationDate` is reached
@@ -59,9 +59,9 @@ impl Drawable {
         }
 
         // Each invocation at a flash boundary emits a pulse.
-        if self.flash_count > 0 && client_frame % 15 == 0 {
-            self.color_flash(Some(self.flash_color), 4, 0, false);
-            self.flash_count -= 1;
+        if self.tint.flash_count > 0 && client_frame % 15 == 0 {
+            self.color_flash(Some(self.tint.flash_color), 4, 0, false);
+            self.tint.flash_count -= 1;
         }
 
         self.update_animation(delta_time)?;
@@ -119,16 +119,16 @@ impl Drawable {
 
     /// Set the world transform
     pub fn set_transform(&mut self, transform: Matrix3D) {
-        let old_mtx = self.transform;
-        let old_pos = self.world_position;
-        let old_angle = self.world_rotation.y;
+        let old_mtx = self.pose.transform;
+        let old_pos = self.pose.world_position;
+        let old_angle = self.pose.world_rotation.y;
 
-        self.transform = transform;
+        self.pose.transform = transform;
         let (scale, rotation, translation) = transform.to_scale_rotation_translation();
-        self.world_position = translation;
-        self.world_scale = scale;
+        self.pose.world_position = translation;
+        self.pose.world_scale = scale;
         let (rx, ry, rz) = rotation.to_euler(EulerRot::XYZ);
-        self.world_rotation = Coord3D::new(rx, ry, rz);
+        self.pose.world_rotation = Coord3D::new(rx, ry, rz);
 
         // Update bounding volumes
         self.update_bounding_volumes();
@@ -172,15 +172,15 @@ impl Drawable {
         _loop_animation: bool,
         blend_time: Real,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if self.animation_clips.contains_key(animation_name) {
-            if let Some(current) = &self.current_animation {
+        if self.animation.clips.contains_key(animation_name) {
+            if let Some(current) = &self.animation.current_animation {
                 if current == animation_name {
                     return Ok(()); // Already playing this animation
                 }
 
                 // Start blending from current animation
                 if blend_time > 0.0 {
-                    self.blend_animations.push(AnimationBlend {
+                    self.animation.blend_animations.push(AnimationBlend {
                         animation_name: current.clone(),
                         weight: 1.0,
                         fade_time: blend_time,
@@ -189,8 +189,8 @@ impl Drawable {
                 }
             }
 
-            self.current_animation = Some(animation_name.to_string());
-            self.animation_time = 0.0;
+            self.animation.current_animation = Some(animation_name.to_string());
+            self.animation.time = 0.0;
         }
 
         Ok(())
@@ -198,7 +198,7 @@ impl Drawable {
 
     /// Set visibility
     pub fn set_visible(&mut self, visible: bool) {
-        self.is_visible = visible;
+        self.visibility.is_visible = visible;
         self.update_hidden_status();
     }
 
@@ -243,18 +243,18 @@ impl Drawable {
     }
 
     pub fn set_selected(&mut self, selected: bool) {
-        self.is_selected = selected;
+        self.selection.is_selected = selected;
 
-        if selected && self.selection_circle.is_none() {
+        if selected && self.selection.selection_circle.is_none() {
             // Create default selection circle
-            self.selection_circle = Some(SelectionCircle {
-                radius: self.bounding_sphere.radius * 1.2,
+            self.selection.selection_circle = Some(SelectionCircle {
+                radius: self.geometry.bounding_sphere.radius * 1.2,
                 color: Color::new(0, 255, 0, 204),
                 texture: "SelectionRing.tga".to_string(),
                 animation_speed: 2.0,
             });
         } else if !selected {
-            self.selection_circle = None;
+            self.selection.selection_circle = None;
         }
     }
 
@@ -268,7 +268,7 @@ impl Drawable {
     /// Add visual effect
     pub fn add_effect(&mut self, effect: VisualEffect, duration: Option<Real>) {
         if let Some(dur) = duration {
-            self.timed_effects.push(TimedEffect {
+            self.effects.timed_effects.push(TimedEffect {
                 effect,
                 duration: dur,
                 elapsed_time: 0.0,
@@ -276,18 +276,18 @@ impl Drawable {
                 fade_out_time: 0.2,
             });
         } else {
-            self.active_effects.push(effect);
+            self.effects.active_effects.push(effect);
         }
     }
 
     /// Get bone world transform by name
     pub fn get_bone_transform(&self, bone_name: &str) -> Option<Matrix3D> {
         // Find bone index
-        for (index, bone) in self.skeleton.iter().enumerate() {
+        for (index, bone) in self.animation.skeleton.iter().enumerate() {
             if bone.name == bone_name {
-                if index < self.bone_transforms.len() {
-                    let local_transform = self.bone_transforms[index];
-                    return Some(self.transform * local_transform);
+                if index < self.animation.bone_transforms.len() {
+                    let local_transform = self.animation.bone_transforms[index];
+                    return Some(self.pose.transform * local_transform);
                 }
                 break;
             }
@@ -297,10 +297,10 @@ impl Drawable {
 
     /// Get bone local transform by name (without applying object transform).
     pub fn get_bone_local_transform(&self, bone_name: &str) -> Option<Matrix3D> {
-        for (index, bone) in self.skeleton.iter().enumerate() {
+        for (index, bone) in self.animation.skeleton.iter().enumerate() {
             if bone.name == bone_name {
-                if index < self.bone_transforms.len() {
-                    return Some(self.bone_transforms[index]);
+                if index < self.animation.bone_transforms.len() {
+                    return Some(self.animation.bone_transforms[index]);
                 }
                 break;
             }
@@ -350,7 +350,7 @@ impl Drawable {
         start_index: usize,
         max_bones: usize,
     ) -> (Vec<Coord3D>, Vec<Matrix3D>) {
-        let condition = self.model_conditions;
+        let condition = self.material.model_conditions;
         let mut positions = vec![Coord3D::origin(); max_bones];
         let mut transforms = vec![Matrix3D::IDENTITY; max_bones];
         let mut total = 0;
@@ -401,16 +401,16 @@ impl Drawable {
         &mut self,
         delta_time: Real,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(anim_name) = &self.current_animation.clone() {
-            if let Some(clip) = self.animation_clips.get(anim_name).cloned() {
-                self.animation_time += delta_time * self.animation_speed;
+        if let Some(anim_name) = &self.animation.current_animation.clone() {
+            if let Some(clip) = self.animation.clips.get(anim_name).cloned() {
+                self.animation.time += delta_time * self.animation.speed;
 
                 // Handle looping
-                if self.animation_time >= clip.duration {
+                if self.animation.time >= clip.duration {
                     if clip.loop_animation {
-                        self.animation_time = self.animation_time % clip.duration;
+                        self.animation.time = self.animation.time % clip.duration;
                     } else {
-                        self.animation_time = clip.duration;
+                        self.animation.time = clip.duration;
                         // Animation finished - could trigger callback here
                     }
                 }
@@ -421,7 +421,7 @@ impl Drawable {
         }
 
         // Update animation blends
-        self.blend_animations.retain_mut(|blend| {
+        self.animation.blend_animations.retain_mut(|blend| {
             blend.current_fade += delta_time;
             blend.weight = 1.0 - (blend.current_fade / blend.fade_time);
             blend.weight > 0.0
@@ -438,26 +438,26 @@ impl Drawable {
             return Ok(());
         }
 
-        if self.animation_time <= clip.keyframes[0].time {
-            self.bone_transforms = clip.keyframes[0].bone_transforms.clone();
+        if self.animation.time <= clip.keyframes[0].time {
+            self.animation.bone_transforms = clip.keyframes[0].bone_transforms.clone();
             return Ok(());
         }
 
         for window in clip.keyframes.windows(2) {
             let previous = &window[0];
             let next = &window[1];
-            if self.animation_time > next.time {
+            if self.animation.time > next.time {
                 continue;
             }
 
             let span = (next.time - previous.time).max(f32::EPSILON);
-            let t = ((self.animation_time - previous.time) / span).clamp(0.0, 1.0);
-            self.bone_transforms =
+            let t = ((self.animation.time - previous.time) / span).clamp(0.0, 1.0);
+            self.animation.bone_transforms =
                 interpolate_bone_transforms(&previous.bone_transforms, &next.bone_transforms, t);
             return Ok(());
         }
 
-        self.bone_transforms = clip
+        self.animation.bone_transforms = clip
             .keyframes
             .last()
             .map(|keyframe| keyframe.bone_transforms.clone())
@@ -469,7 +469,7 @@ impl Drawable {
         &mut self,
         _delta_time: Real,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        for particle_system in &mut self.particle_systems {
+        for particle_system in &mut self.effects.particle_systems {
             if particle_system.is_active {
                 // Update particle system parameters
                 // Real implementation would update particle positions, spawn new particles, etc.
@@ -483,7 +483,7 @@ impl Drawable {
         delta_time: Real,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Update timed effects
-        self.timed_effects.retain_mut(|effect| {
+        self.effects.timed_effects.retain_mut(|effect| {
             effect.elapsed_time += delta_time;
             effect.elapsed_time < effect.duration
         });
@@ -500,15 +500,15 @@ impl Drawable {
         // Calculate distance to camera and select appropriate LOD.
         // Until the camera system is exposed in GameLogic, use origin as a stable reference.
         let distance_to_camera = {
-            let pos = self.world_position;
+            let pos = self.pose.world_position;
             (pos.x * pos.x + pos.y * pos.y + pos.z * pos.z).sqrt()
         };
 
-        self.current_lod = if distance_to_camera < self.lod_distances[0] {
+        self.visibility.current_lod = if distance_to_camera < self.visibility.lod_distances[0] {
             LevelOfDetail::High
-        } else if distance_to_camera < self.lod_distances[1] {
+        } else if distance_to_camera < self.visibility.lod_distances[1] {
             LevelOfDetail::Medium
-        } else if distance_to_camera < self.lod_distances[2] {
+        } else if distance_to_camera < self.visibility.lod_distances[2] {
             LevelOfDetail::Low
         } else {
             LevelOfDetail::Impostor
@@ -522,10 +522,10 @@ impl Drawable {
         delta_time: Real,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Update stealth visual effects like shimmering
-        let stealth_blend = (1.0 - self.effective_stealth_opacity).clamp(0.0, 1.0);
-        if stealth_blend > 0.0 && !self.hidden_by_stealth {
+        let stealth_blend = (1.0 - self.stealth.effective_stealth_opacity).clamp(0.0, 1.0);
+        if stealth_blend > 0.0 && !self.visibility.hidden_by_stealth {
             // Add subtle animation to distortion
-            self.distortion_amount += (delta_time * 2.0).p_sin() * 0.01;
+            self.stealth.distortion_amount += (delta_time * 2.0).p_sin() * 0.01;
         }
 
         Ok(())
@@ -536,7 +536,7 @@ impl Drawable {
         _delta_time: Real,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Update weather effects
-        if self.weather_affected {
+        if self.weather.weather_affected {
             // This would query the weather system
             // self.wetness_factor = weather_system.get_rain_intensity();
             // self.snow_accumulation += weather_system.get_snow_rate() * delta_time;
@@ -551,18 +551,18 @@ impl Drawable {
         client_frame: u32,
         logic_frame: u32,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let attachment_keys: Vec<String> = self.attachments.keys().cloned().collect();
+        let attachment_keys: Vec<String> = self.effects.attachments.keys().cloned().collect();
         let mut expired_attachments = Vec::new();
         for key in attachment_keys {
             // Update attachment position based on bone transform
-            let bone_name = if let Some(attachment) = self.attachments.get(&key) {
+            let bone_name = if let Some(attachment) = self.effects.attachments.get(&key) {
                 attachment.bone_name.clone()
             } else {
                 continue;
             };
 
             if let Some(bone_transform) = self.get_bone_transform(&bone_name) {
-                if let Some(attachment) = self.attachments.get_mut(&key) {
+                if let Some(attachment) = self.effects.attachments.get_mut(&key) {
                     let attachment_transform =
                         bone_transform * Matrix3D::from_translation(attachment.offset);
 
@@ -586,7 +586,7 @@ impl Drawable {
             if let Some(client) = crate::helpers::TheGameClient::get() {
                 client.destroy_drawable(id);
             }
-            self.attachments.remove(&key);
+            self.effects.attachments.remove(&key);
         }
 
         Ok(())
@@ -594,16 +594,16 @@ impl Drawable {
 
     fn update_bounding_volumes(&mut self) {
         // Update bounding sphere center
-        self.bounding_sphere.center = self.world_position;
+        self.geometry.bounding_sphere.center = self.pose.world_position;
 
         // Update bounding box (simplified)
         let half_size = Coord3D::new(1.0, 1.0, 1.0); // Would be calculated from model
-        self.bounding_box.min = self.world_position - half_size;
-        self.bounding_box.max = self.world_position + half_size;
+        self.geometry.bounding_box.min = self.pose.world_position - half_size;
+        self.geometry.bounding_box.max = self.pose.world_position + half_size;
     }
 
     fn start_particle_system(&mut self, particle_name: &str) {
-        for particle_system in &mut self.particle_systems {
+        for particle_system in &mut self.effects.particle_systems {
             if particle_system.name == particle_name {
                 particle_system.is_active = true;
                 break;

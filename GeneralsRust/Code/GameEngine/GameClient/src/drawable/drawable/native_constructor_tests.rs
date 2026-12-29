@@ -14,7 +14,7 @@ fn custom(draw: &mut BasicDrawable, name: &str) {
         audio_name: name.to_owned(),
         ..Default::default()
     };
-    draw.custom_sound_ambient_dynamic_info = Some(DynamicAudioEventInfo::from_base_info(&info));
+    draw.ambient.dynamic_info = Some(DynamicAudioEventInfo::from_base_info(&info));
 }
 fn plan() -> Arc<AdmittedReceivingTemplate> {
     let mut catalog = ModuleFactory::new_receiving(NameKeyNamespace::new());
@@ -53,11 +53,11 @@ fn object_binding_does_not_bypass_suppressed_constructor_ambient() {
         custom(&mut draw, "SuppressedConstructorAmbient");
         draw.initialize_native_constructor_template(Some("CtorTemplate".into()), Some(plan()));
         draw.finish_native_constructor_ambient(loading_map, in_load_game);
-        assert!(draw.ambient_sound_event.is_none());
+        assert!(draw.ambient.event.is_none());
         draw.set_object_id(Some(42));
         assert_eq!(draw.object_id(), Some(42));
         assert!(
-            draw.ambient_sound_event.is_none(),
+            draw.ambient.event.is_none(),
             "friend_bindToObject cannot start a suppressed constructor event"
         );
     }
@@ -75,19 +75,19 @@ fn retained_template_observation_preserves_same_arc_and_restarts_replacement() {
     custom(&mut draw, "FirstAmbient");
     draw.set_template_name_with_receiving(Some("CtorTemplate".into()), Some(Arc::clone(&first)));
     assert_eq!(
-        draw.ambient_sound_event.as_ref().unwrap().get_event_name(),
+        draw.ambient.event.as_ref().unwrap().get_event_name(),
         "FirstAmbient"
     );
     custom(&mut draw, "ReplacementAmbient");
     draw.set_template_name_with_receiving(Some("CtorTemplate".into()), Some(first));
     assert_eq!(
-        draw.ambient_sound_event.as_ref().unwrap().get_event_name(),
+        draw.ambient.event.as_ref().unwrap().get_event_name(),
         "FirstAmbient",
         "same Arc observation does not restart"
     );
     draw.set_template_name_with_receiving(Some("CtorTemplate".into()), Some(replacement));
     assert_eq!(
-        draw.ambient_sound_event.as_ref().unwrap().get_event_name(),
+        draw.ambient.event.as_ref().unwrap().get_event_name(),
         "ReplacementAmbient"
     );
 }

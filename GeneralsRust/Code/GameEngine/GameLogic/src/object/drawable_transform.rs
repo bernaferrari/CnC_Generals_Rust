@@ -6,61 +6,41 @@
 use super::*;
 
 impl Drawable {
-    /// C++ FadingMode stored as u32 for xfer parity (Drawable.cpp:5068).
-    pub const FADING_NONE: u32 = 0;
-    pub const FADING_IN: u32 = 1;
-    pub const FADING_OUT: u32 = 2;
-
     /// C++ `Drawable::setDrawableOpacity` — sets explicit/override alpha.
     pub fn set_drawable_opacity(&mut self, opacity: Real) {
-        self.alpha = opacity.clamp(0.0, 1.0);
+        self.material.alpha = opacity.clamp(0.0, 1.0);
     }
 
     /// C++ `Drawable::getEffectiveOpacity` = explicit * stealth pulse.
     pub fn get_effective_opacity(&self) -> Real {
-        (self.alpha * self.effective_stealth_opacity).clamp(0.0, 1.0)
+        (self.material.alpha * self.stealth.effective_stealth_opacity).clamp(0.0, 1.0)
     }
 
     pub fn time_to_fade(&self) -> UnsignedInt {
-        self.time_to_fade
+        self.fade.duration()
     }
 
     pub fn time_elapsed_fade(&self) -> UnsignedInt {
-        self.time_elapsed_fade
+        self.fade.elapsed()
     }
 
     /// C++ `Drawable::fadeIn` (Drawable.cpp:1059-1065).
     /// OCL GenericObjectCreationNugget calls this when `FadeIn` is set.
     pub fn fade_in(&mut self, frames: UnsignedInt) {
         self.set_drawable_opacity(0.0);
-        self.fade_mode = Self::FADING_IN;
-        self.time_elapsed_fade = 0;
-        self.time_to_fade = frames.max(1);
+        self.fade.start_in(frames);
     }
 
     /// C++ `Drawable::fadeOut` (Drawable.cpp:1048-1054).
     pub fn fade_out(&mut self, frames: UnsignedInt) {
         self.set_drawable_opacity(1.0);
-        self.fade_mode = Self::FADING_OUT;
-        self.time_elapsed_fade = 0;
-        self.time_to_fade = frames.max(1);
+        self.fade.start_out(frames);
     }
 
     /// One C++ `updateDrawable` fade tick: ramp opacity, then increment elapsed.
     pub fn update_fade(&mut self) {
-        if self.fade_mode == Self::FADING_NONE {
-            return;
-        }
-        let numerator = if self.fade_mode == Self::FADING_IN {
-            self.time_elapsed_fade as Real
-        } else {
-            self.time_to_fade.saturating_sub(self.time_elapsed_fade) as Real
-        };
-        let denom = self.time_to_fade.max(1) as Real;
-        self.set_drawable_opacity((numerator / denom).clamp(0.0, 1.0));
-        self.time_elapsed_fade = self.time_elapsed_fade.saturating_add(1);
-        if self.time_elapsed_fade > self.time_to_fade {
-            self.fade_mode = Self::FADING_NONE;
+        if let Some(opacity) = self.fade.advance() {
+            self.set_drawable_opacity(opacity);
         }
     }
 
@@ -68,28 +48,29 @@ impl Drawable {
     /// `pulse_factor` is clamped [0..1], and `explicit_opacity` updates the stealth floor when set.
     pub fn set_effective_opacity(&mut self, pulse_factor: Real, explicit_opacity: Option<Real>) {
         if let Some(opacity) = explicit_opacity {
-            self.stealth_factor = opacity.clamp(0.0, 1.0);
+            self.stealth.stealth_factor = opacity.clamp(0.0, 1.0);
         }
 
         let pf = pulse_factor.clamp(0.0, 1.0);
-        let pulse_margin = 1.0 - self.stealth_factor;
+        let pulse_margin = 1.0 - self.stealth.stealth_factor;
         let pulse_amount = pulse_margin * pf;
-        self.effective_stealth_opacity = (self.stealth_factor + pulse_amount).clamp(0.0, 1.0);
+        self.stealth.effective_stealth_opacity =
+            (self.stealth.stealth_factor + pulse_amount).clamp(0.0, 1.0);
     }
 
     /// C++ Drawable::setSecondMaterialPassOpacity — heat-vision overlay.
     pub fn set_second_material_pass_opacity(&mut self, opacity: Real) {
-        self.second_material_pass_opacity = opacity.clamp(0.0, 1.0);
+        self.material.second_material_pass_opacity = opacity.clamp(0.0, 1.0);
     }
 
     /// Set stealth appearance mode and hidden state (C++ Drawable::setStealthLook parity).
     pub fn set_stealth_look(&mut self, look: StealthLookType) {
-        if look == self.stealth_look {
+        if look == self.stealth.stealth_look {
             return;
         }
 
         // C++ parity: reset stealth floor before applying look-specific behavior.
-        self.stealth_factor = 1.0;
+        self.stealth.stealth_factor = 1.0;
 
         let is_mine = self
             .object_ref
@@ -103,9 +84,9 @@ impl Drawable {
             })
             .unwrap_or(false);
 
-        self.stealth_look = look;
-        self.hidden_by_stealth = matches!(look, StealthLookType::Invisible);
-        self.second_material_pass_opacity = match look {
+        self.stealth.stealth_look = look;
+        self.visibility.hidden_by_stealth = matches!(look, StealthLookType::Invisible);
+        self.material.second_material_pass_opacity = match look {
             StealthLookType::VisibleDetected if !is_mine => 1.0,
             StealthLookType::VisibleFriendlyDetected if !is_mine => 1.0,
             _ => 0.0,
@@ -118,15 +99,15 @@ impl Drawable {
     }
 
     pub fn get_stealth_look(&self) -> StealthLookType {
-        self.stealth_look
+        self.stealth.stealth_look
     }
 
     /// Helper to update the model based on conditional model settings
     pub(super) fn update_conditional_model(&mut self) {
         // Check if we need to switch models based on conditions
-        for (flags, model_name) in &self.conditional_models {
-            if self.model_conditions.intersects(*flags) {
-                self.model_name = model_name.clone();
+        for (flags, model_name) in &self.material.conditional_models {
+            if self.material.model_conditions.intersects(*flags) {
+                self.geometry.model_name = model_name.clone();
                 return;
             }
         }
@@ -142,7 +123,7 @@ impl Drawable {
     }
 
     pub(super) fn propagate_model_condition_state_to_draw_modules(&mut self) {
-        let conditions = self.model_conditions;
+        let conditions = self.material.model_conditions;
         let facts = self.model_draw_context();
         Self::dispatch_model_condition_state(
             self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW),
@@ -168,7 +149,7 @@ impl Drawable {
     /// Clear model condition flags
     /// Updates the model conditions by clearing the specified flags
     pub fn clear_model_condition_flags(&mut self, clear: ModelConditionFlags) {
-        self.model_conditions &= !clear;
+        self.material.model_conditions &= !clear;
         self.update_conditional_model();
     }
 
@@ -176,44 +157,44 @@ impl Drawable {
     /// Updates the world rotation to reflect the new angle
     pub fn set_orientation(&mut self, angle: Real) {
         // Update the Y-axis rotation (yaw) and rebuild world transform.
-        self.world_rotation.y = angle;
+        self.pose.world_rotation.y = angle;
         let rotation = Quat::from_euler(
             EulerRot::XYZ,
-            self.world_rotation.x,
-            self.world_rotation.y,
-            self.world_rotation.z,
+            self.pose.world_rotation.x,
+            self.pose.world_rotation.y,
+            self.pose.world_rotation.z,
         );
         let new_transform = Matrix3D::from_scale_rotation_translation(
-            self.world_scale,
+            self.pose.world_scale,
             rotation,
-            self.world_position,
+            self.pose.world_position,
         );
         self.set_transform(new_transform);
     }
 
     /// Get the current world position of the drawable
     pub fn get_position(&self) -> Coord3D {
-        self.world_position
+        self.pose.world_position
     }
 
     /// Get the current world transform matrix.
     pub fn get_transform_matrix(&self) -> Matrix3D {
-        self.transform
+        self.pose.transform
     }
 
     /// Get current world-space bounding box.
     pub fn get_bounding_box(&self) -> BoundingBox {
-        self.bounding_box.clone()
+        self.geometry.bounding_box.clone()
     }
 
     /// Get current world-space bounding sphere radius.
     pub fn get_bounding_sphere_radius(&self) -> Real {
-        self.bounding_sphere.radius
+        self.geometry.bounding_sphere.radius
     }
 
     /// Get decomposed world scale used by bone-space conversions.
     pub fn get_world_scale(&self) -> Coord3D {
-        self.world_scale
+        self.pose.world_scale
     }
 
     /// Get the object associated with this drawable
@@ -500,9 +481,13 @@ impl Drawable {
         // Do not propagate here: this function is already the module notify,
         // and set_model_condition_state would re-enter the draw modules.
         if current_supply > 0 {
-            self.model_conditions.insert(ModelConditionFlags::CARRYING);
+            self.material
+                .model_conditions
+                .insert(ModelConditionFlags::CARRYING);
         } else {
-            self.model_conditions.remove(ModelConditionFlags::CARRYING);
+            self.material
+                .model_conditions
+                .remove(ModelConditionFlags::CARRYING);
         }
         self.update_conditional_model();
         self.propagate_model_condition_state_to_draw_modules();

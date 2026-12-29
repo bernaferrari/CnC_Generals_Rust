@@ -7,9 +7,9 @@ impl GameClient {
         mut messages: Vec<GameMessage>,
         menu_world: Option<crate::gui::campaign_launch_host_bridge::MenuWorldFacts>,
     ) {
-        self.script_display
+        self.scripts.display
             .bind(self.subsystem_manager.display.as_ref());
-        let owner = &self.window_manager_owner;
+        let owner = &self.ui.window_manager_owner;
         let mut effects = crate::gui::game_window::WindowEventEffects {
             cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
             control_bar_observation: None,
@@ -23,26 +23,26 @@ impl GameClient {
             payloads: Default::default(),
             pending_window_callbacks: Default::default(),
             diplomacy_world: None,
-            menus: Some(self.menu_manager.receiving_menus(self.input_authority)),
+            menus: Some(self.shell.menu_manager.receiving_menus(self.input.authority)),
             manager: None,
-            ime: Some(&mut self.ime),
+            ime: Some(&mut self.ui.ime),
             window_manager_owner: Some(owner),
             selected_window: None,
             lent_windows: Vec::new(),
             emitted_messages: &mut messages,
             pending_control_bar_clicks: None,
-            campaign_manager: Some(&mut self.campaign_manager),
-            main_menu: Some(&mut self.main_menu),
+            campaign_manager: Some(&mut self.shell.campaign_manager),
+            main_menu: Some(&mut self.shell.main_menu),
             menu_world,
-            menu_host: Some(&mut self.menu_host),
-            script_display: Some(&mut self.script_display),
-            window_videos: Some(&mut self.window_videos.challenge),
+            menu_host: Some(&mut self.shell.menu_host),
+            script_display: Some(&mut self.scripts.display),
+            window_videos: Some(&mut self.media.window_videos.challenge),
             pending_main_menu_actions: Vec::new(),
         };
         owner.complete_event_callbacks(&mut effects);
         drop(effects);
         for message in messages {
-            self.message_stream.append_message_value(message);
+            self.input.message_stream.append_message_value(message);
         }
     }
 
@@ -236,7 +236,7 @@ impl GameClient {
         eva: Option<&mut dyn game_engine::common::message_stream::ReceivingEvaFeedback>,
         world: Option<&gamelogic::system::engine_stores::WorldServices>,
     ) -> GameClientResult<game_engine::common::message_stream::PropagationProgress> {
-        let bound_world = if self.input_authority == ClientInputAuthority::StandaloneCore {
+        let bound_world = if self.input.authority == ClientInputAuthority::StandaloneCore {
             self.visual_world
                 .as_ref()
                 .map(|handle| std::sync::Arc::clone(handle.world_services()))
@@ -244,27 +244,27 @@ impl GameClient {
             None
         };
         let world = world.or(bound_world.as_deref());
-        self.script_display
+        self.scripts.display
             .bind(self.subsystem_manager.display.as_ref());
         // C++ TheInGameUI is already present when the message stream runs.
         self.ensure_receiving_in_game_ui();
         use game_engine::common::message_stream::PropagationProgress;
         let yielded = std::cell::Cell::new(false);
         let frame = self.frame;
-        let native_hosted = self.input_authority == ClientInputAuthority::NativeHosted;
-        let time_of_day = self.session_time_of_day;
-        let weather_is_snowy = self.session_weather_is_snowy;
-        let force_models_to_follow_time_of_day = self.session_force_models_to_follow_time_of_day;
-        let force_models_to_follow_weather = self.session_force_models_to_follow_weather;
-        let owner = &self.window_manager_owner;
-        let campaign = &mut self.campaign_manager;
-        let menu = &mut self.main_menu;
-        let host = &mut self.menu_host;
-        let mut menus = self.menu_manager.receiving_menus(self.input_authority);
+        let native_hosted = self.input.authority == ClientInputAuthority::NativeHosted;
+        let time_of_day = self.environment.time_of_day;
+        let weather_is_snowy = self.environment.weather_is_snowy;
+        let force_models_to_follow_time_of_day = self.environment.force_models_to_follow_time_of_day;
+        let force_models_to_follow_weather = self.environment.force_models_to_follow_weather;
+        let owner = &self.ui.window_manager_owner;
+        let campaign = &mut self.shell.campaign_manager;
+        let menu = &mut self.shell.main_menu;
+        let host = &mut self.shell.menu_host;
+        let mut menus = self.shell.menu_manager.receiving_menus(self.input.authority);
         let command_map = menus.command_map;
-        let display = &mut self.script_display;
-        let videos = &mut self.window_videos;
-        let ime = &mut self.ime;
+        let display = &mut self.scripts.display;
+        let videos = &mut self.media.window_videos;
+        let ime = &mut self.ui.ime;
         let ui = self
             .subsystem_manager
             .in_game_ui
@@ -314,7 +314,7 @@ impl GameClient {
             view.native_drawables = self.drawables.borrow_native().translator_pick_drawables();
         }
         let mut progress = self
-            .message_stream
+            .input.message_stream
             .propagate_messages_until_host_boundary_with_receiving_eva(
                 &mut dispatch,
                 cursor,

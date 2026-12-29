@@ -30,35 +30,36 @@ fn receiving_snow_lifecycle_and_snapshots_do_not_mutate_peer() {
         snow_velocity: 4.,
         ..Default::default()
     };
-    owner.snow.init_with_definition(&definition);
-    owner.snow_definition = definition.clone();
+    owner.effects.snow.init_with_definition(&definition);
+    owner.effects.snow_definition = definition.clone();
     owner.update_cpp_snow_and_anim2d(0.75, 1);
-    owner.snow.set_visible(false);
+    owner.effects.snow.set_visible(false);
     let snapshot = owner.snow_render_state();
-    let heights_at_snapshot = owner.snow.starting_heights().to_vec();
-    peer.snow.init_with_definition(&definition);
+    let heights_at_snapshot = owner.effects.snow.starting_heights().to_vec();
+    peer.effects.snow.init_with_definition(&definition);
     peer.update_cpp_snow_and_anim2d(0.25, 1);
-    peer.snow.reset();
-    assert_eq!(owner.snow.time(), 0.75);
-    assert!(!owner.snow.is_visible());
+    peer.effects.snow.reset();
+    assert_eq!(owner.effects.snow.time(), 0.75);
+    assert!(!owner.effects.snow.is_visible());
     let changed = crate::snow::WeatherSetting {
         snow_velocity: 8.,
         ..definition
     };
     owner.admit_snow_definition(&changed);
-    assert_eq!(owner.snow.time(), 0.75);
-    assert!(!owner.snow.is_visible());
-    assert_eq!(owner.snow_definition.snow_velocity, 8.);
-    assert_eq!(peer.snow.time(), 0.25);
+    assert_eq!(owner.effects.snow.time(), 0.75);
+    assert!(!owner.effects.snow.is_visible());
+    assert_eq!(owner.effects.snow_definition.snow_velocity, 8.);
+    assert_eq!(peer.effects.snow.time(), 0.25);
     assert!(
-        peer.snow
+        peer.effects
+            .snow
             .starting_heights()
             .iter()
             .all(|height| *height >= 0. && *height < 64.)
     );
-    owner.snow.reset();
-    assert!(owner.snow.is_visible());
-    assert_eq!(owner.snow.time(), 0.75);
+    owner.effects.snow.reset();
+    assert!(owner.effects.snow.is_visible());
+    assert_eq!(owner.effects.snow.time(), 0.75);
     assert!(!snapshot.manager.is_visible());
     assert_eq!(snapshot.manager.time(), 0.75);
     // The snapshot froze the pre-admission CRT-rand noise table even though
@@ -74,16 +75,16 @@ fn receiving_snow_lifecycle_and_snapshots_do_not_mutate_peer() {
 fn base_definition_admission_preserves_cached_map_snow_until_next_weather_block() {
     crate::test_support::ensure_ambient_host();
     let mut owner = GameClient::new().unwrap();
-    owner.snow_base_definition = crate::snow::WeatherSetting {
+    owner.effects.snow_base_definition = crate::snow::WeatherSetting {
         snow_box_dimensions: 73.,
         snow_velocity: 7.,
         snow_amplitude: 11.,
         ..Default::default()
     };
-    let original = owner.snow_base_definition.clone();
-    owner.snow.init_with_definition(&original);
-    owner.snow.update(0.5);
-    owner.snow.set_visible(false);
+    let original = owner.effects.snow_base_definition.clone();
+    owner.effects.snow.init_with_definition(&original);
+    owner.effects.snow.update(0.5);
+    owner.effects.snow.set_visible(false);
     let changed = crate::snow::WeatherSetting {
         snow_box_dimensions: 31.,
         snow_velocity: 3.,
@@ -115,6 +116,6 @@ fn base_definition_admission_preserves_cached_map_snow_until_next_weather_block(
         72 * 72
     );
     assert_eq!(refreshed.time(), 0.5);
-    assert!(!owner.snow.is_visible());
+    assert!(!owner.effects.snow.is_visible());
 }
 

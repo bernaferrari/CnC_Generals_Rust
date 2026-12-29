@@ -785,6 +785,15 @@ impl MessageStream {
         id
     }
 
+    /// Remove one owner's registrations without disturbing independently attached handlers.
+    pub fn detach_translators(&mut self, ids: &[TranslatorID]) {
+        self.translators.retain(|entry| !ids.contains(&entry.id));
+    }
+
+    pub fn translator_count(&self) -> usize {
+        self.translators.len()
+    }
+
     /// Get the number of messages currently in the stream
     pub fn message_count(&self) -> usize {
         self.base.message_count()
@@ -829,7 +838,7 @@ impl SubsystemInterface for MessageStream {
         info!("Resetting MessageStream");
         self.base.reset()?;
         self.translators.clear();
-        self.next_translator_id = 1;
+        // Keep IDs unique for the life of the stream. Owners can retain old IDs across reset.
         Ok(())
     }
 

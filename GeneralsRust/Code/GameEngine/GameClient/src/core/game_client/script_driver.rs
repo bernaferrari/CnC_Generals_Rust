@@ -164,17 +164,20 @@ impl ScriptExecutionDriver for ReceivingClientScriptDriver<'_, '_> {
 }
 impl GameClient {
     pub fn native_popup_message(&self) -> Option<(usize, &str)> {
-        self.menu_manager.native_popup_message()
+        self.shell.menu_manager.native_popup_message()
     }
 
     pub fn quit_menu_visible(&self) -> bool {
-        self.menu_manager.quit_menu_visible()
+        self.shell.menu_manager.quit_menu_visible()
     }
 
     /// Route incoming `DisconnectChat` lines to the disconnect screen
     /// (`C++ ConnectionManager.cpp:599-612` -> `TheDisconnectMenu->showChat`).
     pub fn show_disconnect_chat(&mut self, text: &str) {
-        self.menu_manager.disconnect_menu_mut().show_chat(text);
+        self.shell
+            .menu_manager
+            .disconnect_menu_mut()
+            .show_chat(text);
     }
 
     /// Retire this client's popup before resetting a standalone Core session.
@@ -210,11 +213,12 @@ impl GameClient {
         world: &mut gamelogic::system::game_logic::GameLogic,
         operation: impl FnOnce(&mut dyn ScriptExecutionDriver) -> generals_sim::GameLogicResult<R>,
     ) -> generals_sim::GameLogicResult<R> {
-        self.script_display
+        self.scripts
+            .display
             .bind(self.subsystem_manager.display.as_ref());
         let mut messages = Vec::new();
         let logic_frame = world.get_frame();
-        let text = &*self.game_text_store;
+        let text = &*self.localization.game_text_store;
         let mut driver = ReceivingClientScriptDriver {
             world,
             effects: WindowEventEffects {
@@ -230,24 +234,28 @@ impl GameClient {
                 payloads: Default::default(),
                 pending_window_callbacks: Default::default(),
                 diplomacy_world: None,
-                menus: Some(self.menu_manager.receiving_menus(self.input_authority)),
+                menus: Some(
+                    self.shell
+                        .menu_manager
+                        .receiving_menus(self.input.authority),
+                ),
                 manager: None,
-                ime: Some(&mut self.ime),
-                window_manager_owner: Some(&self.window_manager_owner),
+                ime: Some(&mut self.ui.ime),
+                window_manager_owner: Some(&self.ui.window_manager_owner),
                 selected_window: None,
                 lent_windows: Vec::new(),
                 emitted_messages: &mut messages,
                 pending_control_bar_clicks: None,
-                campaign_manager: Some(&mut self.campaign_manager),
-                main_menu: Some(&mut self.main_menu),
+                campaign_manager: Some(&mut self.shell.campaign_manager),
+                main_menu: Some(&mut self.shell.main_menu),
                 menu_world: None,
-                menu_host: Some(&mut self.menu_host),
-                script_display: Some(&mut self.script_display),
-                window_videos: Some(&mut self.window_videos.challenge),
+                menu_host: Some(&mut self.shell.menu_host),
+                script_display: Some(&mut self.scripts.display),
+                window_videos: Some(&mut self.media.window_videos.challenge),
                 pending_main_menu_actions: Vec::new(),
             },
             bar,
-            stream: &mut self.message_stream,
+            stream: &mut self.input.message_stream,
             text,
         };
         let result = operation(&mut driver);

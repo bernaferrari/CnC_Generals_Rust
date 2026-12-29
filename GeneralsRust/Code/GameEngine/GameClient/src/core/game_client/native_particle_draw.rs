@@ -23,7 +23,8 @@ impl GameClient {
         // Preflight before erasing diagnostics or reaching any service.
         let required = drawables.native_particle_retirement_required(id)?;
         if !required {
-            self.native_particle_capability_gaps
+            self.render
+                .native_particle_capability_gaps
                 .retain(|gap| id.is_some_and(|id| gap.drawable_id != id));
             return Ok(());
         }
@@ -35,7 +36,8 @@ impl GameClient {
         drawables
             .state
             .retire_native_particles_with_services(id, manager)?;
-        self.native_particle_capability_gaps
+        self.render
+            .native_particle_capability_gaps
             .retain(|gap| id.is_some_and(|id| gap.drawable_id != id));
         Ok(())
     }
@@ -78,7 +80,7 @@ impl GameClient {
             .iter()
             .map(|bone| bone.as_str().to_owned())
             .collect();
-        let assets = self.render_bridge.asset_manager();
+        let assets = self.render.render_bridge.asset_manager();
         self.drawables
             .particles
             .as_mut()
@@ -101,12 +103,12 @@ impl GameClient {
         );
         NativeRenderReceiver::new(
             state,
-            &mut self.native_particle_capability_gaps,
-            self.native_audio_device.as_ref(),
+            &mut self.render.native_particle_capability_gaps,
+            self.audio.native_audio_device.as_ref(),
             self.subsystem_manager.in_game_ui.as_mut(),
             self.frame,
             local_player_id,
-            self.input_authority,
+            self.input.authority,
         )
         .run_native_draw_particle_phase_with_services(
             particles,
@@ -120,10 +122,10 @@ impl GameClient {
     }
 
     fn admit_native_draw_frame(&mut self, frozen: bool) -> bool {
-        let repeated = self.last_native_draw_frame == self.frame;
+        let repeated = self.render.last_native_draw_frame == self.frame;
         // C++ records lastFrame before freeze/fast/Draw work, including failures.
         // Reset/load does not reset the Display static observation.
-        self.last_native_draw_frame = self.frame;
+        self.render.last_native_draw_frame = self.frame;
         !frozen && !repeated
     }
 

@@ -301,7 +301,7 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
                 && let (Some(binding), Some(advance)) = (binding, physics.as_deref_mut())
             {
                 let local = advance(binding, &mut drawable.loco_info);
-                drawable.native_draw_physics_local = local.map(|local| (binding, local));
+                drawable.pose.native_draw_physics_local = local.map(|local| (binding, local));
                 completed_physics = Some(local.unwrap_or(glam::Mat4::IDENTITY));
             }
             let outcomes = drawable
@@ -645,7 +645,10 @@ impl drawable_world::DrawableState {
 
 impl GameClient {
     pub fn receiving_ui_image(&self, name: &str) -> Option<&crate::display::image::Image> {
-        self.receiving_ui_images.as_ref()?.find_image_by_name(name)
+        self.ui
+            .receiving_ui_images
+            .as_ref()?
+            .find_image_by_name(name)
     }
 
     /// Admit UI image definitions without sharing mutable GPU caches with peers.
@@ -653,29 +656,29 @@ impl GameClient {
         &mut self,
         images: &game_engine::common::ini::ini_mapped_image::OwnedMappedImages,
     ) {
-        self.receiving_ui_images =
+        self.ui.receiving_ui_images =
             Some(crate::display::image::ImageCollection::from_owned_mapped_images(images));
     }
 
     fn native_render_receiver(&mut self) -> NativeRenderReceiver<'_, '_> {
         NativeRenderReceiver::new(
             &mut self.drawables.state,
-            &mut self.native_particle_capability_gaps,
-            self.native_audio_device.as_ref(),
+            &mut self.render.native_particle_capability_gaps,
+            self.audio.native_audio_device.as_ref(),
             self.subsystem_manager.in_game_ui.as_mut(),
             self.frame,
             self.local_player_id,
-            self.input_authority,
+            self.input.authority,
         )
     }
 }
 
 impl GameClient {
     pub fn render_bridge(&self) -> &crate::render_bridge::RenderBridge {
-        &self.render_bridge
+        &self.render.render_bridge
     }
     pub fn render_bridge_mut(&mut self) -> &mut crate::render_bridge::RenderBridge {
-        &mut self.render_bridge
+        &mut self.render.render_bridge
     }
 }
 
@@ -741,10 +744,14 @@ impl NativeDrawableOwner<'_> {
         }
         let drawable = self.drawables.drawable_map.get(&key.drawable_id)
             .and_then(|drawable| drawable.as_any().downcast_ref::<BasicDrawable>())
-            .ok_or_else(|| GameClientError::InvalidOperation(
-                "native mesh pose is missing its receiving Drawable".into(),
-            ))?;
-        let local = drawable.native_draw_physics_local
+            .ok_or_else(|| {
+                GameClientError::InvalidOperation(
+                    "native mesh pose is missing its receiving Drawable".into(),
+                )
+            })?;
+        let local = drawable
+            .pose
+            .native_draw_physics_local
             .filter(|(current, _)| *current == key)
             .map(|(_, matrix)| matrix);
         Ok((drawable.get_instance_transform().to_glam(), local))
@@ -847,21 +854,27 @@ impl GameClient {
         NativeDisplayOverlay<'_>,
     ) {
         let fade = self.letterbox_overlay_fade();
-        let caption = self.last_applied_cinematic_text.as_deref()
-            .filter(|_| self.cinematic_overlay_frames > 0)
-            .map(|text| (text, self.cinematic_overlay_font.as_deref()));
+        let caption = self
+            .captions
+            .cinematic_text
+            .as_deref()
+            .filter(|_| self.captions.cinematic_overlay_frames > 0)
+            .map(|text| (text, self.captions.cinematic_overlay_font.as_deref()));
         (
-            &mut self.render_bridge,
-            self.drawables.available().then(|| self.drawables.borrow_native_with_audio(
-                self.native_audio_device.as_ref(), Some(&self.native_audio_instance),
-            )),
-            self.ui_renderer.as_mut(),
-            &self.window_manager_owner,
-            &self.ime,
+            &mut self.render.render_bridge,
+            self.drawables.available().then(|| {
+                self.drawables.borrow_native_with_audio(
+                    self.audio.native_audio_device.as_ref(),
+                    Some(&self.audio.native_audio_instance),
+                )
+            }),
+            self.ui.ui_renderer.as_mut(),
+            &self.ui.window_manager_owner,
+            &self.ui.ime,
             self.subsystem_manager.in_game_ui.as_mut(),
             self.subsystem_manager.input_mouse.as_mut(),
             NativeDisplayOverlay {
-                fx: self.script_display.fx_mut(),
+                fx: self.scripts.display.fx_mut(),
                 fade,
                 caption,
             },

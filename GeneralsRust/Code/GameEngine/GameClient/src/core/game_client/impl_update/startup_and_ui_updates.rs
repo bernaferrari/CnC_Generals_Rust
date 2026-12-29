@@ -85,10 +85,10 @@ impl GameClient {
 
     fn update_display_only(&mut self) -> GameClientResult<()> {
         if let Some(ref display) = self.subsystem_manager.display {
-            lock_or_recover(display).update_receiving(self.script_display.fx_mut())?;
+            lock_or_recover(display).update_receiving(self.scripts.display.fx_mut())?;
         } else {
             // Main presents this receiver's DisplayFxState through its existing WGPU overlay.
-            self.script_display.update_native_movie();
+            self.scripts.display.update_native_movie();
         }
         Ok(())
     }
@@ -97,18 +97,18 @@ impl GameClient {
         if let Some(ref display) = self.subsystem_manager.display {
             let mut display = lock_or_recover(display);
             display.draw_owned(
-                self.script_display.fx_mut(),
-                self.ui_renderer.as_mut(),
-                Some(&self.window_manager_owner),
+                self.scripts.display.fx_mut(),
+                self.ui.ui_renderer.as_mut(),
+                Some(&self.ui.window_manager_owner),
                 self.subsystem_manager.in_game_ui.as_ref(),
                 self.frame,
                 &mut self.drawable_manager,
-                &mut self.render_bridge,
+                &mut self.render.render_bridge,
                 &self.drawables.fx,
                 &self.drawables.projected_decals.manager,
 &mut self.client_random,
             )?;
-            display.update_receiving(self.script_display.fx_mut())?;
+            display.update_receiving(self.scripts.display.fx_mut())?;
         }
         Ok(())
     }
@@ -123,7 +123,7 @@ impl GameClient {
     }
 
     fn should_activate_shell_after_startup(&self) -> bool {
-        !self.host_presents_startup() && self.menu_host.shell_map_settings().initial_file.is_empty()
+        !self.host_presents_startup() && self.shell.menu_host.shell_map_settings().initial_file.is_empty()
     }
 
     fn activate_shell_after_startup(&mut self) -> GameClientResult<()> {
@@ -152,7 +152,7 @@ impl GameClient {
             global.media.allow_exit_out_of_movies = true;
             global.media.after_intro = false;
             global.media.play_intro = false;
-            self.startup_sizzle_pending = false;
+            self.shell.startup_sizzle_pending = false;
         }
 
         self.activate_shell_after_startup()
@@ -178,7 +178,7 @@ impl GameClient {
             global.media.play_intro,
             global.media.after_intro,
             global.media.play_sizzle,
-            self.startup_sizzle_pending,
+            self.shell.startup_sizzle_pending,
         ) else {
             return Ok(());
         };
@@ -186,22 +186,22 @@ impl GameClient {
         match action {
             StartupMovieAction::PlayLogo(movie_name) => {
                 display.play_logo_movie(
-                    self.script_display.fx_mut(),
+                    self.scripts.display.fx_mut(),
                     movie_name.to_string(),
                     5000,
                     3000,
                 );
                 global.media.play_intro = false;
                 global.media.after_intro = true;
-                self.startup_sizzle_pending = true;
+                self.shell.startup_sizzle_pending = true;
             }
             StartupMovieAction::PlaySizzle(movie_name) => {
                 global.media.allow_exit_out_of_movies = true;
-                if display.play_movie(self.script_display.fx_mut(), movie_name.to_string()) {
-                    self.startup_sizzle_pending = false;
+                if display.play_movie(self.scripts.display.fx_mut(), movie_name.to_string()) {
+                    self.shell.startup_sizzle_pending = false;
                     return Ok(());
                 }
-                self.startup_sizzle_pending = false;
+                self.shell.startup_sizzle_pending = false;
                 global.media.break_the_movie = true;
                 global.media.after_intro = false;
                 drop(global);
@@ -233,10 +233,10 @@ impl GameClient {
         // can queue NewGame the way C++ Shell::showShellMap does.
         // Refresh when the caller omitted MenuWorldFacts so flipped test/global
         // shell_map_on bits are visible (C++ rereads TheGlobalData each show).
-        if !self.menu_host.shell_map_is_configured() || menu_world.is_none() {
+        if !self.shell.menu_host.shell_map_is_configured() || menu_world.is_none() {
             if let Some(global) = get_global_data() {
                 let definitions = global.read();
-                self.menu_host.configure_shell_map(
+                self.shell.menu_host.configure_shell_map(
                     crate::gui::campaign_launch_host_bridge::ShellMapSettings {
                         initial_file: definitions.files.initial_file.clone(),
                         enabled: definitions.media.shell_map_on,
@@ -315,10 +315,10 @@ impl GameClient {
         eva_logic_frame: Option<u32>,
         mut audio: Option<&mut dyn crate::gui::menu_audio::MenuAudioEffects>,
     ) -> GameClientResult<()> {
-        self.script_display
+        self.scripts.display
             .bind(self.subsystem_manager.display.as_ref());
         {
-            let mut shell = self.window_manager_owner.shell_handle();
+            let mut shell = self.ui.window_manager_owner.shell_handle();
             let mut messages = Vec::new();
             let mut effects = crate::gui::game_window::WindowEventEffects {
                 cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
@@ -335,20 +335,20 @@ impl GameClient {
                 payloads: Default::default(),
                 pending_window_callbacks: Default::default(),
                 diplomacy_world: None,
-                menus: Some(self.menu_manager.receiving_menus(self.input_authority)),
-                ime: Some(&mut self.ime),
+                menus: Some(self.shell.menu_manager.receiving_menus(self.input.authority)),
+                ime: Some(&mut self.ui.ime),
                 manager: None,
-                script_display: Some(&mut self.script_display),
-                window_videos: Some(&mut self.window_videos.challenge),
-                window_manager_owner: Some(&self.window_manager_owner),
+                script_display: Some(&mut self.scripts.display),
+                window_videos: Some(&mut self.media.window_videos.challenge),
+                window_manager_owner: Some(&self.ui.window_manager_owner),
                 selected_window: None,
                 lent_windows: Vec::new(),
                 emitted_messages: &mut messages,
                 pending_control_bar_clicks: None,
-                campaign_manager: Some(&mut self.campaign_manager),
-                main_menu: Some(&mut self.main_menu),
+                campaign_manager: Some(&mut self.shell.campaign_manager),
+                main_menu: Some(&mut self.shell.main_menu),
                 menu_world,
-                menu_host: Some(&mut self.menu_host),
+                menu_host: Some(&mut self.shell.menu_host),
                 pending_main_menu_actions: Vec::new(),
             };
             shell.update(&mut effects).map_err(|err| {
@@ -356,20 +356,20 @@ impl GameClient {
             })?;
             // Shell update callbacks may enqueue owned continuations. Complete
             // them with this same world's effects after the Shell loan ends.
-            self.window_manager_owner.complete_event_callbacks(&mut effects);
+            self.ui.window_manager_owner.complete_event_callbacks(&mut effects);
             for message in messages {
-                self.message_stream.append_message_value(message);
+                self.input.message_stream.append_message_value(message);
             }
         }
 
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            self.window_videos.in_game.update_in_game_movies();
-            self.window_manager_owner.with_manager(|manager| {
-                ui.update_receiving(manager, self.menu_manager.diplomacy_mut())
+            self.media.window_videos.in_game.update_in_game_movies();
+            self.ui.window_manager_owner.with_manager(|manager| {
+                ui.update_receiving(manager, self.shell.menu_manager.diplomacy_mut())
             })?;
         }
 
-        if self.input_authority == ClientInputAuthority::StandaloneCore {
+        if self.input.authority == ClientInputAuthority::StandaloneCore {
             // C++ Eva belongs to this client; it reads its own world's logic
             // EVA queue and roster (Eva.cpp:265-300).
             if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
@@ -398,7 +398,7 @@ impl GameClient {
     fn process_beacon_notifications(&mut self, logic_frame: u32) -> GameClientResult<()> {
         // Native Main projects its own world beacon records in camera_drain.
         // Its UI must never drain another standalone Core session's queue.
-        if self.input_authority == ClientInputAuthority::NativeHosted {
+        if self.input.authority == ClientInputAuthority::NativeHosted {
             return Ok(());
         }
         let notifications = beacon_display::drain_notifications(self.beacons_mut());
@@ -431,7 +431,7 @@ impl GameClient {
             ));
         }
 
-        self.target_frame_duration = duration_per_frame;
+        self.timing.target_frame_duration = duration_per_frame;
         log::info!(
             "Target frame duration set to {:?} (~{:.2} FPS)",
             duration_per_frame,

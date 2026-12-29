@@ -72,45 +72,45 @@ impl Drawable for BasicDrawable {
     }
 
     fn get_position(&self) -> Vector3 {
-        self.position
+        self.pose.position
     }
 
     fn set_position(&mut self, position: Vector3) {
-        self.position = position;
+        self.pose.position = position;
     }
 
     fn get_transform(&self) -> Matrix4 {
         // Combine position, scale, and instance transform
-        let translation = Matrix4::translation(self.position);
-        let scale = Matrix4::scale(self.instance_scale);
+        let translation = Matrix4::translation(self.pose.position);
+        let scale = Matrix4::scale(self.pose.instance_scale);
         translation
-            .mul(&self.base_transform)
-            .mul(&self.instance_transform)
-            .mul(&self.recoil_visual)
+            .mul(&self.pose.base_transform)
+            .mul(&self.pose.instance_transform)
+            .mul(&self.pose.recoil_visual)
             .mul(&scale)
     }
 
     fn set_base_transform(&mut self, transform: Matrix4) {
-        self.base_transform = transform;
+        self.pose.base_transform = transform;
     }
     fn get_instance_transform(&self) -> Matrix4 {
-        self.instance_transform
+        self.pose.instance_transform
     }
 
     fn set_instance_transform(&mut self, transform: Matrix4) {
-        self.instance_transform = transform;
+        self.pose.instance_transform = transform;
     }
 
     fn is_instance_identity(&self) -> bool {
-        self.instance_transform == Matrix4::identity()
+        self.pose.instance_transform == Matrix4::identity()
     }
 
     fn get_instance_scale(&self) -> f32 {
-        self.instance_scale
+        self.pose.instance_scale
     }
 
     fn set_instance_scale(&mut self, scale: f32) {
-        self.instance_scale = scale;
+        self.pose.instance_scale = scale;
     }
 
     fn get_status(&self) -> DrawableStatus {
@@ -122,14 +122,14 @@ impl Drawable for BasicDrawable {
     }
 
     fn is_visible(&self) -> bool {
-        self.visible
-            && !self.hidden
-            && !self.hidden_by_stealth
-            && !matches!(self.stealth_look, StealthLook::Invisible)
+        self.visibility.visible
+            && !self.visibility.hidden
+            && !self.visibility.hidden_by_stealth
+            && !matches!(self.opacity.stealth_look, StealthLook::Invisible)
     }
 
     fn set_visible(&mut self, visible: bool) {
-        self.visible = visible;
+        self.visibility.visible = visible;
     }
 
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
@@ -177,28 +177,28 @@ impl Drawable for BasicDrawable {
     }
 
     fn is_selected(&self) -> bool {
-        self.selected
+        self.visibility.selected
     }
 
     fn set_selected(&mut self, selected: bool) {
         // C++ `friend_setSelected` / `friend_clearSelected`: flash only on
         // the rising edge. `onUnselected` is empty so the envelope decays.
-        if !self.selectable {
-            if self.selected {
-                self.selected = false;
+        if !self.visibility.selectable {
+            if self.visibility.selected {
+                self.visibility.selected = false;
             }
             return;
         }
         if selected {
-            if !self.selected {
-                self.selected = true;
+            if !self.visibility.selected {
+                self.visibility.selected = true;
                 self.flash_as_selected(None);
                 if let Some(object_id) = self.object_id {
                     self.flash_contained_objects(object_id);
                 }
             }
-        } else if self.selected {
-            self.selected = false;
+        } else if self.visibility.selected {
+            self.visibility.selected = false;
         }
     }
 
@@ -210,12 +210,12 @@ impl Drawable for BasicDrawable {
     }
 
     fn set_opacity(&mut self, opacity: f32) {
-        self.opacity = opacity.clamp(0.0, 1.0);
-        self.explicit_opacity = self.opacity;
+        self.opacity.base = opacity.clamp(0.0, 1.0);
+        self.opacity.explicit_opacity = self.opacity.base;
     }
 
     fn get_stealth_look(&self) -> StealthLook {
-        self.stealth_look
+        self.opacity.stealth_look
     }
 
     fn set_stealth_look(&mut self, stealth_look: StealthLook) {
@@ -229,11 +229,11 @@ impl Drawable for BasicDrawable {
     fn get_tint_color(&self) -> Vector3 {
         // C++ `getTintColor` returns only the status/EMP envelope.
         // Selection flash is a separate light add (`getSelectionColor`).
-        self.tint_color_effect().unwrap_or(self.tint_color)
+        self.tint_color_effect().unwrap_or(self.tint.color)
     }
 
     fn set_tint_color(&mut self, color: Vector3) {
-        self.tint_color = color;
+        self.tint.color = color;
     }
 
     fn flash_color(&mut self, color: Vector3, duration_frames: u32) {
@@ -287,7 +287,7 @@ impl Drawable for BasicDrawable {
     }
 
     fn get_bounding_sphere(&self) -> (Vector3, f32) {
-        (self.position, 1.0) // Default 1.0 unit radius
+        (self.pose.position, 1.0) // Default 1.0 unit radius
     }
 
     fn receives_dynamic_lights(&self) -> bool {
@@ -299,7 +299,7 @@ impl Drawable for BasicDrawable {
     }
 
     fn get_terrain_decal_type(&self) -> TerrainDecalType {
-        self.terrain_decal_type
+        self.decal.kind
     }
 
     fn set_terrain_decal_type(&mut self, decal_type: TerrainDecalType) {
@@ -319,7 +319,7 @@ impl Drawable for BasicDrawable {
         strings: &mut crate::gui::display_string::DisplayStringManager,
     ) -> Result<(), Box<dyn Error>> {
         let overlay = &self.overlay_data;
-        if !overlay.queue_ui_text || self.drawable_fully_obscured_by_shroud {
+        if !overlay.queue_ui_text || self.visibility.fully_obscured_by_shroud {
             return Ok(());
         }
         // Reuse the health region projected by this frame's icon camera.
@@ -328,7 +328,7 @@ impl Drawable for BasicDrawable {
         let mut color = info.color_for_text;
         if info.use_player_color {
             if group.is_none() || dual_world_registry_unavailable() {
-                if let Some((r, g, b)) = self.presentation_indicator_color {
+                if let Some((r, g, b)) = self.presentation.indicator_color {
                     color = u32::from_be_bytes([255, r as u8, g as u8, b as u8]);
                 }
             } else if let Some(object) = self.object_id.and_then(|id| OBJECT_REGISTRY.get_object(id))
@@ -401,10 +401,10 @@ impl BasicDrawable {
         bridge: Option<&mut crate::render_bridge::RenderBridge>,
     ) {
         self.advance_core_material_draw();
-        if !self.visible
-            || self.hidden
-            || self.hidden_by_stealth
-            || self.drawable_fully_obscured_by_shroud
+        if !self.visibility.visible
+            || self.visibility.hidden
+            || self.visibility.hidden_by_stealth
+            || self.visibility.fully_obscured_by_shroud
         {
             return;
         }
@@ -421,7 +421,7 @@ impl BasicDrawable {
                 .and_then(|obj_arc| obj_arc.read().ok().map(|guard| guard.is_effectively_dead()))
                 .unwrap_or(false);
             if !effectively_dead {
-                self.set_shadows_enabled(self.stealth_look != StealthLook::VisibleDetected);
+                self.set_shadows_enabled(self.opacity.stealth_look != StealthLook::VisibleDetected);
             }
         }
 
@@ -445,7 +445,7 @@ impl BasicDrawable {
 
         // C++ parity: Drawable::draw() validates position (Drawable.cpp:2634 validatePos()).
         // Skip rendering if position contains NaN or is unreasonably large.
-        let pos = &self.position;
+        let pos = &self.pose.position;
         if pos.x.is_nan()
             || pos.y.is_nan()
             || pos.z.is_nan()
@@ -594,9 +594,9 @@ impl BasicDrawable {
                     let (_, radius) = self.get_bounding_sphere();
                     ww3d_core::BoundingSphere::new(
                         ww3d_core::glam::Vec3::new(
-                            self.position.x,
-                            self.position.y,
-                            self.position.z,
+                            self.pose.position.x,
+                            self.pose.position.y,
+                            self.pose.position.z,
                         ),
                         radius,
                     )
@@ -623,7 +623,7 @@ impl BasicDrawable {
 
         // C++ parity: Drawable::draw() iterates draw modules after setting up
         // the world transform. Each draw module renders its portion of the model.
-        for dm in &mut self.draw_modules {
+        for dm in &mut self.model.draw_modules {
             dm.do_draw(&base_world_transform, view_matrix, projection_matrix);
         }
     }
@@ -633,6 +633,6 @@ impl BasicDrawable {
     /// already stores Y-up coordinates here; only storage layout changes at
     /// the renderer boundary.
     pub(crate) fn native_base_transform(&self) -> Matrix4 {
-        Matrix4::translation(self.position).mul(&self.base_transform)
+        Matrix4::translation(self.pose.position).mul(&self.pose.base_transform)
     }
 }

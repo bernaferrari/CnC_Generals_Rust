@@ -125,7 +125,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
     /// Get the current model condition flags
     fn get_model_condition_flags(&self) -> ModelConditionFlags {
         if let Ok(guard) = self.read() {
-            guard.model_conditions
+            guard.material.model_conditions
         } else {
             ModelConditionFlags::empty()
         }
@@ -134,7 +134,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
     /// Get the current world transform
     fn get_transform(&self) -> Matrix3D {
         if let Ok(guard) = self.read() {
-            guard.transform
+            guard.pose.transform
         } else {
             Matrix3D::IDENTITY
         }
@@ -142,7 +142,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
 
     fn get_instance_matrix(&self) -> Matrix3D {
         if let Ok(guard) = self.read() {
-            guard.instance_matrix.unwrap_or(Matrix3D::IDENTITY)
+            guard.pose.instance_matrix.unwrap_or(Matrix3D::IDENTITY)
         } else {
             Matrix3D::IDENTITY
         }
@@ -151,7 +151,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
     /// Set the instance matrix for this drawable (used for jitter effects, rocking, etc.)
     fn set_instance_matrix(&self, matrix: Option<&Matrix3D>) {
         if let Ok(mut guard) = self.write() {
-            guard.instance_matrix = matrix.cloned();
+            guard.pose.instance_matrix = matrix.cloned();
         }
     }
 
@@ -176,10 +176,10 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
                 owner.get_id(),
                 "terrain-decal owner mismatch"
             );
-            if drawable.terrain_decal == decal_type {
+            if drawable.decal.kind == decal_type {
                 return;
             }
-            drawable.terrain_decal = decal_type;
+            drawable.decal.kind = decal_type;
             drawable
                 .get_draw_modules_with_interface(ModuleInterfaceType::DRAW)
                 .first()
@@ -465,7 +465,7 @@ impl Drawable {
         barrel_index: i32,
         turret_type: TurretType,
     ) -> Option<ProjectileLaunchOffset> {
-        let condition = self.model_conditions;
+        let condition = self.material.model_conditions;
         let mut launch_pos = Matrix3D::IDENTITY;
         let mut turret_rot_pos = Coord3D::origin();
         let mut turret_pitch_pos = Coord3D::origin();

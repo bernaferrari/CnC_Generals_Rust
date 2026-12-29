@@ -16,16 +16,24 @@ impl BasicDrawable {
         clr: &ModelConditionBitFlags,
         set: &ModelConditionBitFlags,
     ) {
-        if self.model_condition_flags.clear_and_set_changed(clr, set) {
-            self.is_model_dirty = true;
+        if self
+            .model
+            .model_condition_flags
+            .clear_and_set_changed(clr, set)
+        {
+            self.model.is_model_dirty = true;
         }
     }
 
     /// [`Self::clear_and_set_model_condition_flags`] with the clear mask and
     /// set bits given as the low 128 condition bits.
     pub fn assign_model_condition_bits(&mut self, mask: u128, value: u128) {
-        if self.model_condition_flags.assign_low_bits_changed(mask, value) {
-            self.is_model_dirty = true;
+        if self
+            .model
+            .model_condition_flags
+            .assign_low_bits_changed(mask, value)
+        {
+            self.model.is_model_dirty = true;
         }
     }
 
@@ -47,15 +55,15 @@ impl BasicDrawable {
         flags: ModelConditionBitFlags,
         force_replace: bool,
     ) {
-        if !force_replace && self.model_condition_flags == flags {
+        if !force_replace && self.model.model_condition_flags == flags {
             return;
         }
-        self.model_condition_flags = flags;
+        self.model.model_condition_flags = flags;
         if force_replace {
             self.apply_model_condition_to_draw_modules();
-            self.is_model_dirty = false;
+            self.model.is_model_dirty = false;
         } else {
-            self.is_model_dirty = true;
+            self.model.is_model_dirty = true;
         }
     }
 
@@ -70,25 +78,25 @@ impl BasicDrawable {
     }
 
     fn assign_model_condition_bit(&mut self, index: usize, value: bool) {
-        let flags = &mut self.model_condition_flags;
+        let flags = &mut self.model.model_condition_flags;
         if index < flags.size() && flags.test(index) != value {
             flags.set(index, value);
-            self.is_model_dirty = true;
+            self.model.is_model_dirty = true;
         }
     }
 
     /// C++ `Drawable::getDrawModules` dirty flush.
     pub(super) fn flush_dirty_model_condition(&mut self) {
-        if !self.is_model_dirty {
+        if !self.model.is_model_dirty {
             return;
         }
         self.apply_model_condition_to_draw_modules();
-        self.is_model_dirty = false;
+        self.model.is_model_dirty = false;
     }
 
     fn apply_model_condition_to_draw_modules(&mut self) {
-        let flags = &self.model_condition_flags;
-        for module in &mut self.draw_modules {
+        let flags = &self.model.model_condition_flags;
+        for module in &mut self.model.draw_modules {
             module.replace_model_condition_state(flags);
         }
     }

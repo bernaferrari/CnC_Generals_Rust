@@ -50,8 +50,8 @@ pub type NativeDrawPhysics<'a> = dyn FnMut(
 
 impl GameClient {
     fn invalidate_presentation_shell(&mut self) {
-        self.presentation_shell_owner = std::sync::Arc::new(());
-        self.presentation_shell_generation = 0;
+        self.shell.shell_owner = std::sync::Arc::new(());
+        self.shell.shell_generation = 0;
     }
 
     pub fn draw_native_views_with_receiving_state(
@@ -82,7 +82,7 @@ impl GameClient {
         if !phase.draw_drawables && !phase.update_particles {
             return Ok(());
         }
-        let assets = self.render_bridge.asset_manager();
+        let assets = self.render.render_bridge.asset_manager();
         self.drawables
             .particles
             .as_mut()
@@ -97,12 +97,12 @@ impl GameClient {
         );
         let mut receiver = NativeRenderReceiver::new(
             state,
-            &mut self.native_particle_capability_gaps,
-            self.native_audio_device.as_ref(),
+            &mut self.render.native_particle_capability_gaps,
+            self.audio.native_audio_device.as_ref(),
             self.subsystem_manager.in_game_ui.as_mut(),
             self.frame,
             local_player_id,
-            self.input_authority,
+            self.input.authority,
         );
         if phase.draw_drawables {
             let global_data = game_engine::common::global_data::read();

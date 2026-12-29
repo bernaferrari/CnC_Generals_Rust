@@ -98,10 +98,10 @@ fn capture(drawable: &BasicDrawable) -> BasicDrawableArchive {
 }
 fn fade(drawable: &BasicDrawable) -> (TerrainDecalType, f32, f32, f32) {
     (
-        drawable.terrain_decal_type,
-        drawable.decal_opacity,
-        drawable.decal_opacity_fade_rate,
-        drawable.decal_opacity_fade_target,
+        drawable.decal.kind,
+        drawable.decal.opacity,
+        drawable.decal.opacity_fade_rate,
+        drawable.decal.opacity_fade_target,
     )
 }
 
@@ -129,10 +129,7 @@ fn receiving_decal_setter_flushes_before_first_draw_and_equal_type_is_inert() {
     basic(&mut client, id).get_draw_modules_mut();
     assert_eq!(events.sequence.load(Ordering::SeqCst), 0x12312);
     assert_eq!(peer_events.sequence.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        basic(&mut peer, peer_id).terrain_decal_type,
-        TerrainDecalType::None
-    );
+    assert_eq!(basic(&mut peer, peer_id).decal.kind, TerrainDecalType::None);
 }
 
 #[test]
@@ -146,10 +143,7 @@ fn receiving_decal_size_flushes_and_routes_to_first_actual_draw() {
         0x126,
         "size must flush conditions then skip the installed CU and use first Draw only"
     );
-    assert_eq!(
-        basic(&mut client, id).terrain_decal_size,
-        Vector3::new(4., 7., 0.)
-    );
+    assert_eq!(basic(&mut client, id).decal.size, Vector3::new(4., 7., 0.));
     basic(&mut client, id).set_terrain_decal_size(4., 7.);
     assert_eq!(
         events.sequence.load(Ordering::SeqCst),
@@ -168,9 +162,9 @@ fn receiving_no_draw_decal_fade_is_frozen_including_actual_cu_only() {
             let (mut peer, peer_id) = receiver(cu);
             assert_eq!((id, id), (restored_id, peer_id));
             let first = basic(&mut client, id);
-            assert_eq!(first.draw_modules.len(), usize::from(cu));
+            assert_eq!(first.model.draw_modules.len(), usize::from(cu));
             first.set_terrain_decal(TerrainDecalType::ShadowTexture);
-            first.decal_opacity = 0.35;
+            first.decal.opacity = 0.35;
             first.set_terrain_decal_fade_target(0.7, rate);
             let initial = fade(first);
             let saved = capture(first);
@@ -194,7 +188,7 @@ fn receiving_no_draw_decal_fade_is_frozen_including_actual_cu_only() {
                 );
             }
             if cu {
-                let module = basic(&mut client, id).draw_modules[0]
+                let module = basic(&mut client, id).model.draw_modules[0]
                     .logic_module_mut()
                     .unwrap();
                 assert_eq!(
@@ -213,12 +207,12 @@ fn receiving_no_draw_decal_fade_is_frozen_including_actual_cu_only() {
                 initial.1,
                 "later admitted Draw starts from preserved old opacity"
             );
-            assert_eq!(basic(&mut client, id).decal_opacity, initial.1 + rate);
+            assert_eq!(basic(&mut client, id).decal.opacity, initial.1 + rate);
             assert_eq!(
                 fade(basic(&mut peer, peer_id)),
                 (TerrainDecalType::None, 0., 0., 0.)
             );
-            basic(&mut restored, id).terrain_decal_type = TerrainDecalType::None;
+            basic(&mut restored, id).decal.kind = TerrainDecalType::None;
             step(basic(&mut restored, id), &mut particles, 4);
             assert_eq!(
                 fade(basic(&mut restored, id)),
@@ -234,7 +228,7 @@ fn receiving_first_draw_decal_fade_preserves_callbacks_crossings_and_expiry_phas
     let (mut client, id) = receiver(true);
     let first = basic(&mut client, id);
     first.set_terrain_decal(TerrainDecalType::ShadowTexture);
-    first.decal_opacity = 0.8;
+    first.decal.opacity = 0.8;
     first.set_terrain_decal_fade_target(0.9, 0.3);
     first.set_expiration_frame(15);
     first.color_flash(Vector3::new(1., 0., 0.), 2);
@@ -251,7 +245,7 @@ fn receiving_first_draw_decal_fade_preserves_callbacks_crossings_and_expiry_phas
         (TerrainDecalType::ShadowTexture, 1., 0., 0.9)
     );
     assert_eq!(
-        basic(&mut client, id).flash_count,
+        basic(&mut client, id).tint.flash_count,
         2,
         "decal precedes expiry, flash follows it"
     );
@@ -260,7 +254,7 @@ fn receiving_first_draw_decal_fade_preserves_callbacks_crossings_and_expiry_phas
     let (mut client, id) = receiver(true);
     let first = basic(&mut client, id);
     first.set_terrain_decal(TerrainDecalType::ShadowTexture);
-    first.decal_opacity = 0.1;
+    first.decal.opacity = 0.1;
     first.set_terrain_decal_fade_target(0.9, -0.2);
     let events = probes(first, 2);
     step(basic(&mut client, id), &mut particles, 1);
@@ -288,7 +282,7 @@ fn receiving_first_draw_decal_fade_preserves_callbacks_crossings_and_expiry_phas
         step(basic(&mut client, id), &mut particles, frame);
     }
     assert_eq!(
-        basic(&mut client, id).decal_opacity,
+        basic(&mut client, id).decal.opacity,
         0.6,
         "target is not an integration clamp"
     );
@@ -306,8 +300,8 @@ fn native_decal_archive_applies_conditions_before_decal_and_continues_fade() {
     let peer_events = probes(basic(&mut peer, id), 1);
     let first = basic(&mut source, id);
     first.set_terrain_decal(TerrainDecalType::ShadowTexture);
-    first.explicit_opacity = f32::from_bits(0x3ed4_87ab);
-    first.decal_opacity = 0.8;
+    first.opacity.explicit_opacity = f32::from_bits(0x3ed4_87ab);
+    first.decal.opacity = 0.8;
     first.set_terrain_decal_fade_target(0.9, 0.3);
     let before_save = source_events.sequence.load(Ordering::SeqCst);
     let saved = capture(first);
@@ -345,10 +339,7 @@ fn native_decal_archive_applies_conditions_before_decal_and_continues_fade() {
         );
     }
     assert_eq!(peer_events.sequence.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        basic(&mut peer, peer_id).terrain_decal_type,
-        TerrainDecalType::None
-    );
+    assert_eq!(basic(&mut peer, peer_id).decal.kind, TerrainDecalType::None);
 }
 
 #[test]
@@ -361,22 +352,22 @@ fn decal_target_exact_float_changes_preserve_cpp_rate_rule() {
     first.set_terrain_decal_fade_target(adjacent, 0.2);
     assert_eq!(
         (
-            first.decal_opacity_fade_target,
-            first.decal_opacity_fade_rate
+            first.decal.opacity_fade_target,
+            first.decal.opacity_fade_rate
         ),
         (adjacent, 0.2),
         "distinct adjacent targets must change rate even within EPSILON"
     );
     first.set_terrain_decal_fade_target(adjacent, 0.7);
-    assert_eq!(first.decal_opacity_fade_rate, 0.2);
+    assert_eq!(first.decal.opacity_fade_rate, 0.2);
     first.set_terrain_decal_fade_target(f32::NAN, 0.3);
-    assert!(first.decal_opacity_fade_target.is_nan());
+    assert!(first.decal.opacity_fade_target.is_nan());
     first.set_terrain_decal_fade_target(f32::NAN, 0.4);
-    assert_eq!(first.decal_opacity_fade_rate, 0.4);
+    assert_eq!(first.decal.opacity_fade_rate, 0.4);
     first.set_terrain_decal_fade_target(0., 0.5);
     first.set_terrain_decal_fade_target(-0., 0.6);
     assert_eq!(
-        first.decal_opacity_fade_rate, 0.5,
+        first.decal.opacity_fade_rate, 0.5,
         "signed zero targets compare equal"
     );
     assert_eq!(fade(&peer), (TerrainDecalType::None, 0., 0., 0.));

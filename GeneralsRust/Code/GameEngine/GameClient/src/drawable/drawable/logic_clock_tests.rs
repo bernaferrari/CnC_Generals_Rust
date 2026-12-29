@@ -9,14 +9,14 @@ fn receiving_logic_expiry_keeps_client_flash_clock_independent() {
     drawable.fade_out(8);
     drawable.set_current_frame(30);
     drawable.update(0.0, 3);
-    assert_eq!(drawable.flash_count, 1);
+    assert_eq!(drawable.tint.flash_count, 1);
     assert_eq!(drawable.time_elapsed_fade(), 1);
     assert!(!drawable.is_expired(3));
 
     drawable.set_current_frame(45);
     drawable.update(0.0, 4);
     assert_eq!(
-        drawable.flash_count, 1,
+        drawable.tint.flash_count, 1,
         "Logic expiry returns before the scheduled Client flash"
     );
     assert_eq!(
@@ -31,9 +31,9 @@ fn receiving_logic_expiry_keeps_client_flash_clock_independent() {
     peer.color_flash(Vector3::new(1.0, 0.0, 0.0), 2);
     peer.set_current_frame(3);
     peer.update(0.0, 30);
-    assert_eq!(peer.flash_count, 2);
+    assert_eq!(peer.tint.flash_count, 2);
     assert!(peer.is_expired(30));
-    assert_eq!(drawable.flash_count, 1);
+    assert_eq!(drawable.tint.flash_count, 1);
 }
 
 #[test]

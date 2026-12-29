@@ -31,19 +31,19 @@ impl BasicDrawable {
     /// Add a draw module to this drawable.
     /// C++ parity: Drawable constructor allocates DrawModules from ThingTemplate.
     pub fn add_draw_module(&mut self, module: Box<dyn DrawModule>) {
-        self.draw_modules.push(module);
-        self.is_model_dirty = true;
+        self.model.draw_modules.push(module);
+        self.model.is_model_dirty = true;
     }
 
     /// Get reference to the draw modules list.
     pub fn get_draw_modules(&self) -> &[Box<dyn DrawModule>] {
-        &self.draw_modules
+        &self.model.draw_modules
     }
 
     /// Get mutable reference to the draw modules list.
     pub fn get_draw_modules_mut(&mut self) -> &mut Vec<Box<dyn DrawModule>> {
         self.flush_dirty_model_condition();
-        &mut self.draw_modules
+        &mut self.model.draw_modules
     }
 
     // -----------------------------------------------------------------------
@@ -57,7 +57,7 @@ impl BasicDrawable {
         }
         let mut adjusted_angle = recoil_angle;
         if dual_world_registry_unavailable() {
-            adjusted_angle -= self.presentation_orientation;
+            adjusted_angle -= self.presentation.orientation;
         } else if let Some(obj_id) = self.object_id {
             if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
                 if let Ok(obj_guard) = obj_arc.read() {
@@ -74,7 +74,7 @@ impl BasicDrawable {
     /// One recoil spring step. Does not run wheels, treads, or hover.
     pub fn integrate_recoil_visual(&mut self) {
         let Some(loco) = self.loco_info.as_mut() else {
-            self.recoil_visual = Matrix4::identity();
+            self.pose.recoil_visual = Matrix4::identity();
             return;
         };
         // Settle the impulse without locomotor velocity. Stiffness and damping
@@ -98,12 +98,12 @@ impl BasicDrawable {
             total_roll: loco.acceleration_roll,
             ..Default::default()
         };
-        self.recoil_visual =
+        self.pose.recoil_visual =
             crate::physics_visual::post_multiply_physics_visual_xform(Matrix4::identity(), xform);
     }
 
     pub fn recoil_visual(&self) -> Matrix4 {
-        self.recoil_visual
+        self.pose.recoil_visual
     }
 
     /// Handle weapon fire FX: apply recoil, then dispatch FX to draw modules.
@@ -162,7 +162,7 @@ impl BasicDrawable {
         self.apply_recoil_impulse(recoil_amount, recoil_angle);
 
         // C++ iterates draw modules and dispatches FX
-        for (module_index, dm) in self.draw_modules.iter_mut().enumerate() {
+        for (module_index, dm) in self.model.draw_modules.iter_mut().enumerate() {
             if dm.handle_weapon_fire_fx(
                 wslot,
                 barrel,
@@ -186,14 +186,14 @@ impl BasicDrawable {
     /// Iterates draw modules; first non-zero count wins.
     pub fn get_barrel_count(&self, wslot: WeaponSlotType) -> i32 {
         // C++ iterates draw modules first
-        for dm in &self.draw_modules {
+        for dm in &self.model.draw_modules {
             let count = dm.get_barrel_count(wslot);
             if count != 0 {
                 return count;
             }
         }
         // Fall back to bone_data barrel counts if no draw module provides them
-        if let Some(ref bd) = self.bone_data {
+        if let Some(ref bd) = self.model.bone_data {
             return bd.barrel_count_for_slot(wslot);
         }
         0
@@ -218,7 +218,7 @@ impl BasicDrawable {
         let mut remaining = max_bones;
 
         // C++ iterates draw modules
-        for dm in &self.draw_modules {
+        for dm in &self.model.draw_modules {
             if remaining == 0 {
                 break;
             }
@@ -236,7 +236,7 @@ impl BasicDrawable {
 
         // Fall back to inline bone_data
         if count == 0 {
-            if let Some(ref bd) = self.bone_data {
+            if let Some(ref bd) = self.model.bone_data {
                 return bd.query_pristine_bones(bone_name, start, positions, transforms);
             }
         }
@@ -256,7 +256,7 @@ impl BasicDrawable {
         let mut count = 0;
         let mut remaining = max_bones;
 
-        for dm in &self.draw_modules {
+        for dm in &self.model.draw_modules {
             if remaining == 0 {
                 break;
             }
@@ -273,7 +273,7 @@ impl BasicDrawable {
         }
 
         if count == 0 {
-            if let Some(ref bd) = self.bone_data {
+            if let Some(ref bd) = self.model.bone_data {
                 return bd.query_current_bones(bone_name, start, positions, transforms);
             }
         }
@@ -288,13 +288,13 @@ impl BasicDrawable {
         transform: &mut Matrix4,
     ) -> bool {
         // C++ iterates draw modules
-        for dm in &self.draw_modules {
+        for dm in &self.model.draw_modules {
             if dm.get_current_worldspace_client_bone_positions(bone_name, transform) {
                 return true;
             }
         }
         // Fall back to inline bone_data
-        if let Some(ref bd) = self.bone_data {
+        if let Some(ref bd) = self.model.bone_data {
             return bd.query_worldspace_bone(bone_name, transform);
         }
         false
@@ -319,7 +319,7 @@ impl BasicDrawable {
     ) -> bool {
         // C++ iterates draw modules via ObjectDrawInterface and forwards all
         // output pointers to the first module that can answer.
-        for dm in &self.draw_modules {
+        for dm in &self.model.draw_modules {
             if dm.get_projectile_launch_offset(
                 wslot,
                 barrel,
@@ -335,7 +335,7 @@ impl BasicDrawable {
         // Fall back: derive from bone_data if available.
         // PARITY_NOTE: C++ computes this from W3D bone transforms. Here we
         // approximate by looking up "WeaponBone" entries in bone_data.
-        if let Some(ref bd) = self.bone_data {
+        if let Some(ref bd) = self.model.bone_data {
             let bone_name = match wslot {
                 WeaponSlotType::Primary => "WeaponBone",
                 WeaponSlotType::Secondary => "WeaponBone02",

@@ -71,7 +71,7 @@ impl GameClient {
                 .in_game_ui_subsystem()
                 .map(|ui| ui.live_hud.named_timer_flash),
             briefing_history: crate::gui::callbacks::diplomacy::get_briefing_text_list(
-                self.menu_manager.diplomacy_mut(),
+                self.shell.menu_manager.diplomacy_mut(),
             ),
         };
         archive.validate()?;
@@ -144,14 +144,14 @@ impl GameClient {
         let decoded_drawable_order = result?;
 
         // GameClient::xfer clears and replays briefing history after Drawable admission.
-        let diplomacy = self.menu_manager.diplomacy_mut();
-        self.window_manager_owner.with_manager(|manager| {
+        let diplomacy = self.shell.menu_manager.diplomacy_mut();
+        self.ui.window_manager_owner.with_manager(|manager| {
             crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
                 "", true, manager, diplomacy,
             )
         });
         for entry in &archive.briefing_history {
-            self.window_manager_owner.with_manager(|manager| {
+            self.ui.window_manager_owner.with_manager(|manager| {
                 crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
                     entry, false, manager, diplomacy,
                 )
@@ -313,9 +313,9 @@ impl GameClient {
             };
             basic.apply_archive(
                 &entry.drawable,
-                self.native_audio_device.as_ref(),
+                self.audio.native_audio_device.as_ref(),
                 native_receiving,
-                self.owned_world_animations.drawable_icon_content(self.input_authority),
+                self.effects.owned_world_animations.drawable_icon_content(self.input.authority),
             )?;
 
             if native_receiving {
