@@ -184,7 +184,7 @@ impl GameLogic {
                 }
                 #[cfg(not(feature = "game_client"))]
                 {
-                    self.special_power_strikes.record_impact_wave(
+                    self.special_ops.special_power_strikes.record_impact_wave(
                         fx_arg_0, fx_arg_1, fx_arg_2, fx_arg_3, fx_arg_4, fx_arg_5, fx_arg_6,
                     )
                 }

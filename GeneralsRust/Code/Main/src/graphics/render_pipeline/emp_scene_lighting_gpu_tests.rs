@@ -106,7 +106,7 @@ fn render_emp_sphere(
             .expect("retail EXEMPSphere needs both authored archives");
     }
     let model = assets
-        .load_w3d_model_blocking("exempsphere")
+        .load_w3d_model("exempsphere")
         .expect("retail sphere mesh");
     assert_eq!(model.meshes.len(), 2);
     for mesh in &model.meshes {
@@ -149,7 +149,7 @@ fn render_emp_sphere(
             item
         })
         .collect();
-    graphics.cache_model("exempsphere".into(), model);
+    graphics.cache_shared_model("exempsphere".into(), model);
 
     let diffuse = if ambient_only { [0.; 3] } else { [0.25; 3] };
     forward.object_scene_lights[0] = Some(PresentationPrimaryGlobalLight {

@@ -664,7 +664,11 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
         GraphicsSystem::new(device.clone(), queue.clone(), color_format, depth_format).unwrap();
     // The worker may replace an HTree while we still present the previous
     // generation. Retained skinning must resolve both model keys unchanged.
-    graphics.cache_model_aliases("Ranger", "RangerAlias", &model("Ranger", 3.));
+    graphics.cache_model_aliases(
+        "Ranger",
+        "RangerAlias",
+        &std::sync::Arc::new(model("Ranger", 3.)),
+    );
     let retained = graphics.retained_view();
     let source = retained.get_model("RangerAlias").unwrap();
     assert!(Arc::ptr_eq(source, graphics.get_model("Ranger").unwrap()));

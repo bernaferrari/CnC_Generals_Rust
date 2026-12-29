@@ -1331,7 +1331,9 @@ impl super::RenderPipeline {
         units: &[crate::presentation_frame::UnitRenderInput], frustum: &[super::CullingPlane; 6], camera: Vec3, bypass: bool,
         #[cfg(feature = "game_client")] relief: Option<&generals_sim::environment::relief::GroundRelief>,
     ) {
-        let Some(frame) = frame.filter(|f| f.poses.host_physics_visuals.enhanced) else { return };
+        let Some(frame) = frame.filter(|f| f.poses.enhanced_physics()) else {
+            return;
+        };
         let now = frame.frame.0;
         let (mut movers, mut sites, mut loads, mut blocks) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let quiet = self.ruins.idle() && self.remains.idle();

@@ -539,7 +539,8 @@ impl GameLogic {
                 .map_err(generals_sim::GameLogicError::Configuration)?;
         }
         #[cfg(not(feature = "game_client"))]
-        self.combat_particles
+        self.weapons
+            .combat_particles
             .clear()
             .map_err(generals_sim::GameLogicError::Configuration)?;
         self.special_ops.special_power_strikes.clear();

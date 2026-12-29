@@ -262,7 +262,7 @@ impl CnCGameEngine {
                 .with_shell_ref(|shell| shell.is_shell_active())
                 .unwrap_or(false);
         #[cfg(not(feature = "game_client"))]
-        let shell_live = self.shell_menu_active;
+        let shell_live = self.shell.shell_menu_active;
         if !shell_live {
             self.host.last_gameplay_cmd = format!(
                 "winit_menu_nav_miss:shell_not_active:state={:?}",

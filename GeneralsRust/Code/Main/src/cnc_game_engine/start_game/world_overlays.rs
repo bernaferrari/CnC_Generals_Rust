@@ -26,7 +26,6 @@ pub(super) const STRUCTURE_PLACEMENT_GHOST_OPACITY: f32 = 0.45;
 #[cfg(any(feature = "game_client", test))]
 const STRUCTURE_PLACEMENT_ILLEGAL_TINT: [f32; 3] = [1.0, 0.0, 0.0];
 /// Standalone client DrawableID for the live host place-icon (not an ObjectID).
-#[cfg(feature = "game_client")]
 const STRUCTURE_PLACEMENT_GHOST_DRAWABLE_ID: u32 = 0x504C_4143;
 /// The building in hand and every one that waits its turn.
 pub(crate) const PLAN_DRAWABLES: std::ops::Range<u32> =

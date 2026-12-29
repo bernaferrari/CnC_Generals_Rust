@@ -280,7 +280,7 @@ impl CnCGameEngine {
         };
         #[cfg(not(feature = "game_client"))]
         let effects = crate::game_logic::ScriptPresentationEffects {
-            pristine_bones: Some(self.application_assets.as_ref()),
+            pristine_bones: Some(self.application.application_assets.as_ref()),
             audio: audio.as_mut().map(|service| service.receiver()),
             ..Default::default()
         };

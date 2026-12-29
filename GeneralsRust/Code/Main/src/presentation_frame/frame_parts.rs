@@ -93,6 +93,19 @@ pub struct FramePoses {
     pub(crate) host_physics_visuals: physics_visual_host::FrozenHostPhysicsVisuals,
 }
 
+impl FramePoses {
+    pub(crate) fn enhanced_physics(&self) -> bool {
+        #[cfg(feature = "game_client")]
+        {
+            self.host_physics_visuals.enhanced
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            false
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocalPlayerView {
     /// Full native Draw science membership; transient immutable receiving facts.

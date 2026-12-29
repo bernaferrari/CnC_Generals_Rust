@@ -142,9 +142,7 @@ impl CnCGameEngine {
         );
         if !repeat {
             let _ = self.orders.pending_map_command.take();
-            if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-                ui.clear_attack_move_to_mode();
-            }
+            self.sync_attack_move_mode(false);
             self.clear_radius_cursor_overlays();
         }
         // C++ GUICommandTranslator.cpp:471-473: keep selection for one

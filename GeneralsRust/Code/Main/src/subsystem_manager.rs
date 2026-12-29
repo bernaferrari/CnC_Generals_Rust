@@ -97,6 +97,7 @@ fn resolve_save_directory_from(user_data: Option<&str>) -> PathBuf {
 
 macro_rules! impl_bootstrap_subsystem {
     ($name:ident, $display_name:literal, $init:block) => {
+        #[derive(Default)]
         pub struct $name;
 
         impl $name {

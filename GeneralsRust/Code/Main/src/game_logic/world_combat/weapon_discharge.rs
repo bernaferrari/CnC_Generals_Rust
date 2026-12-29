@@ -339,7 +339,8 @@ impl GameLogic {
         }
         #[cfg(not(feature = "game_client"))]
         {
-            self.combat_particles
+            self.weapons
+                .combat_particles
                 .spawn_weapon_fire_fx_named_ocl_oriented(
                     muzzle_position,
                     impact_position,

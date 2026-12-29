@@ -15,8 +15,8 @@ impl GameLogic {
         use generals_sim::special_power_strikes::DispatchOnlyUplinkEffects;
 
         let viewer = self.local_player_id();
-        let shroud = self.world_services.shroud();
-        let catalog = &self.world_services.common().ini.fx_list;
+        let shroud = self.services.world_services.shroud();
+        let catalog = &self.services.world_services.common().ini.fx_list;
         let audio = &mut self.queued_audio_events;
         let mut dispatch = |name: &str, position, _, _, _, _| {
             queue_detached_fx(
@@ -29,7 +29,7 @@ impl GameLogic {
             )
         };
         run(
-            &mut self.special_power_strikes,
+            &mut self.special_ops.special_power_strikes,
             &mut DispatchOnlyUplinkEffects(&mut dispatch),
         );
     }
@@ -208,7 +208,7 @@ impl GameLogic {
                 if let Some(terrain) = effects.terrain.as_mut() {
                     let position = event.position;
                     // The C++ Scorch_1 through Scorch_4 ordinals.
-                    let scorch = self.session_view.client_random.next_int(0, 3);
+                    let scorch = self.view.session_view.client_random.next_int(0, 3);
                     terrain.add_world_scorch(position, event.scorch_radius, scorch);
                 }
                 if let Some(fx) = event.ground_hit_fx.as_deref() {

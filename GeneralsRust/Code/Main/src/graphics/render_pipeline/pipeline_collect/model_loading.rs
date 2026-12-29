@@ -332,7 +332,6 @@ impl RenderPipeline {
             }
         };
         drop(asset_manager);
-        let model = Arc::new(model);
         if let Some(key) = extra_key.filter(|key| key != resolved_key && key != model_name) {
             graphics_system.cache_shared_model(key, Arc::clone(&model));
         }

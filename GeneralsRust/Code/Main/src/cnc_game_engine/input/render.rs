@@ -516,7 +516,10 @@ impl CnCGameEngine {
             (&view.camera, view.target)
         };
         #[cfg(not(feature = "game_client"))]
-        let (camera, camera_target) = (&self.game_logic.session_view.camera, self.game_logic.session_view.target);
+        let (camera, camera_target) = (
+            &self.game_logic.view.session_view.camera,
+            self.game_logic.view.session_view.target,
+        );
         let camera_base_pos = camera.camera_position;
         let camera_zoom = camera.camera_zoom;
         let raw_view_matrix = camera.view_matrix;

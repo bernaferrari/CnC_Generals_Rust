@@ -171,7 +171,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         let camera = self.game_logic.displayed_camera_mut();
         #[cfg(not(feature = "game_client"))]
-        let camera = &mut self.game_logic.session_view.camera;
+        let camera = &mut self.game_logic.view.session_view.camera;
         if let Err(error) = camera.resize_display(width, height) {
             warn!("Tactical view resize rejected: {error}");
         }
@@ -637,7 +637,7 @@ impl CnCGameEngine {
         {
             let mut terrain_lod = |_reduction| {};
             Ok(route_host_ui_key_with_terrain_lod(
-                &mut self.ui_manager,
+                &mut self.control.ui_manager,
                 key,
                 false,
                 input_enabled,
@@ -847,7 +847,7 @@ impl CnCGameEngine {
             .with_shell_ref(|shell| shell.is_shell_active())
             .unwrap_or(false);
         #[cfg(not(feature = "game_client"))]
-        let shell_active = self.shell_menu_active;
+        let shell_active = self.shell.shell_menu_active;
         let mut hud_cameo_consumed = false;
         #[cfg(not(feature = "game_client"))]
         let mut terrain_lod = |_reduction| {};
@@ -879,7 +879,7 @@ impl CnCGameEngine {
                     }
                     #[cfg(not(feature = "game_client"))]
                     {
-                        hud_cameo_consumed = self.ui_manager.handle_mouse_click_with_terrain_lod(
+                        hud_cameo_consumed = self.control.ui_manager.handle_mouse_click_with_terrain_lod(
                             x,
                             y,
                             ui_button,
@@ -906,7 +906,7 @@ impl CnCGameEngine {
                     }
                     #[cfg(not(feature = "game_client"))]
                     {
-                        let _ = self.ui_manager.handle_mouse_click_with_terrain_lod(
+                        let _ = self.control.ui_manager.handle_mouse_click_with_terrain_lod(
                             x,
                             y,
                             ui_button,

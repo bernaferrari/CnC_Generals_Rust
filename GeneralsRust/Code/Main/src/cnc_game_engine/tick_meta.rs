@@ -219,7 +219,7 @@ pub(in crate::cnc_game_engine) fn apply_sim_feedback_item(
             logic.set_receiving_time_of_day(time_of_day);
         }
         SimFeedback::CancelLookAt => {
-            logic.split_filter_camera_owner().3.cancel();
+            logic.player_camera_look_at_cancellation().cancel();
         }
         SimFeedback::AdmitHostGhostDraws(draws) => {
             logic.admit_host_ghost_draws(draws);

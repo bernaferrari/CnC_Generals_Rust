@@ -622,7 +622,9 @@ impl GameLogic {
         self.view.session_view.camera.rotation_registers.finish();
     }
 
-    fn player_camera_look_at_cancellation(&mut self) -> PlayerCameraLookAtCancellation<'_> {
+    pub(crate) fn player_camera_look_at_cancellation(
+        &mut self,
+    ) -> PlayerCameraLookAtCancellation<'_> {
         PlayerCameraLookAtCancellation {
             motion: &mut self.view.session_view.scripted.motion,
             path_arrived: &mut self.view.session_view.scripted.path_arrived,
@@ -637,7 +639,7 @@ impl GameLogic {
     }
 
     /// Split the receiving world once; the renderer never borrows GameLogic.
-    #[cfg(feature = "game_client")]
+    #[cfg(all(test, feature = "game_client"))]
     pub(crate) fn split_filter_camera_owner(
         &mut self,
     ) -> (

@@ -838,17 +838,7 @@ impl W3DLoader {
         }
 
         if data.len() >= 32 {
-            // Try to extract material name for larger chunks
-            let mut name = String::new();
-            for i in 0..std::cmp::min(32, data.len()) {
-                if data[i] == 0 {
-                    break;
-                }
-                if data[i].is_ascii() && data[i] >= 32 {
-                    name.push(data[i] as char);
-                }
-            }
-            if !name.is_empty() {
+            if let Some(name) = asset_name(&data[..32]) {
                 material.name = name;
             }
         } else if data.len() >= 16 {

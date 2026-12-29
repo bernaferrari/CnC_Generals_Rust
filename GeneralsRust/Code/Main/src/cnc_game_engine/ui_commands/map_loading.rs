@@ -352,7 +352,7 @@ impl CnCGameEngine {
             }
         };
         #[cfg(not(feature = "game_client"))]
-        let pending_audio = native_candidate.install_visuals(&mut self.render_pipeline);
+        let pending_audio = native_candidate.install_visuals(&mut self.render.render_pipeline);
         self.commit_native_world_epoch(epoch);
         if let Err(error) = pending_audio.admit_to_live(
             super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager)

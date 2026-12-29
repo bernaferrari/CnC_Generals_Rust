@@ -1280,6 +1280,7 @@ fn catalog_assign_opt_string(dst: &mut Option<String>, src: Option<&str>) {
 
 /// Mutate one catalog entry field-wise so it equals a full rebuild's output,
 /// allocating only for string/vector fields whose values actually changed.
+#[cfg(feature = "game_client")]
 fn update_catalog_entry_in_place(
     entry: &mut game_client::gui::ingame_ui::PresentationUnitCatalogEntry,
     o: &crate::presentation_frame::RenderableObject,

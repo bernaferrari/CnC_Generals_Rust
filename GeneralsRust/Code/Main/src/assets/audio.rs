@@ -12,7 +12,7 @@ use anyhow::{Result, anyhow};
 use log::{debug, error, info, warn};
 use rodio::mixer::Mixer;
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashSet, VecDeque};
 use std::io::Cursor;
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
@@ -37,24 +37,16 @@ pub enum AudioFormat {
     Unknown,
 }
 
-/// Audio channel information (matches C++ AudioChannel structure)
-struct AudioChannel {
+/// Only direct file playback reaches the fallback mixer. Authored events and
+/// music belong to the receiving world's TheAudio device.
+struct EffectVoice {
     sink: Player,
-    affect_type: AudioAffect,
-    volume: f32,
-    enabled: bool,
-    priority: i32,
+    scale: f32,
 }
 
-impl std::fmt::Debug for AudioChannel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AudioChannel")
-            .field("affect_type", &self.affect_type)
-            .field("volume", &self.volume)
-            .field("enabled", &self.enabled)
-            .field("priority", &self.priority)
-            .field("sink", &"<Player>")
-            .finish()
+impl EffectVoice {
+    fn apply_gain(&self, gain: f32) {
+        self.sink.set_volume((gain * self.scale).clamp(0.0, 1.0));
     }
 }
 
@@ -289,14 +281,8 @@ pub struct AudioManager {
     #[cfg(test)]
     offline_mixer: Option<Mixer>,
 
-    // Multi-channel audio system matching C++ implementation
-    audio_channels: HashMap<AudioAffect, Vec<AudioChannel>>,
-    channel_volumes: HashMap<AudioAffect, f32>,
-    channel_enabled: HashMap<AudioAffect, bool>,
-
-    // Legacy single-channel support for backward compatibility
-    background_music: Option<Player>,
-    sound_effects: Vec<Player>,
+    sound_effects: VecDeque<EffectVoice>,
+    effects_enabled: bool,
 
     // Global audio settings (matching C++ member variables)
     master_volume: f32,
@@ -306,10 +292,6 @@ pub struct AudioManager {
     ui_volume: f32,
     ambient_volume: f32,
 
-    // Audio system state (matching C++ state management)
-    is_music_already_loaded: bool,
-    max_concurrent_sounds: usize,
-    last_update_time: f32,
     cleanup_accumulator: f32,
     /// TheAudio of the engine owning these assets; unbound assets have no
     /// TheAudio to route authored events through.
@@ -328,24 +310,6 @@ impl AudioManager {
 
     /// Initialize AudioManager (matches C++ constructor)
     pub fn new() -> Result<Self> {
-        let mut audio_channels = HashMap::new();
-        let mut channel_volumes = HashMap::new();
-        let mut channel_enabled = HashMap::new();
-
-        // Initialize audio channels matching C++ pattern
-        for affect in [
-            AudioAffect::Music,
-            AudioAffect::Sound,
-            AudioAffect::Sound3D,
-            AudioAffect::Speech,
-            AudioAffect::UI,
-            AudioAffect::Ambient,
-        ] {
-            audio_channels.insert(affect, Vec::new());
-            channel_volumes.insert(affect, 0.7);
-            channel_enabled.insert(affect, true);
-        }
-
         Ok(Self {
             // Keep construction lightweight. The original C++ startup path does not block the
             // shell on immediate device activation, and opening the host audio device here can
@@ -354,20 +318,14 @@ impl AudioManager {
             device: None,
             #[cfg(test)]
             offline_mixer: None,
-            audio_channels,
-            channel_volumes,
-            channel_enabled,
-            background_music: None,
-            sound_effects: Vec::new(),
+            sound_effects: VecDeque::new(),
+            effects_enabled: true,
             master_volume: 1.0,
             music_volume: 0.7,
             sfx_volume: 0.8,
             speech_volume: 0.8,
             ui_volume: 0.9,
             ambient_volume: 0.6,
-            is_music_already_loaded: false,
-            max_concurrent_sounds: 32, // Match typical C++ limits
-            last_update_time: 0.0,
             cleanup_accumulator: 0.0,
             engine_audio: None,
         })
@@ -437,16 +395,12 @@ impl AudioManager {
 
         debug!("Playing sound effect: {}", sound_name);
 
-        // Clean up finished sound effects
-        self.sound_effects.retain(|sink| !sink.empty());
-
-        // Enforce max concurrent sounds limit
-        if self.sound_effects.len() >= self.max_concurrent_sounds {
-            // Remove oldest sound effect
-            if let Some(oldest) = self.sound_effects.first() {
-                oldest.stop();
-            }
-            self.sound_effects.remove(0);
+        self.cleanup_finished_sounds();
+        const MAX_VOICES: usize = 32;
+        if self.sound_effects.len() >= MAX_VOICES
+            && let Some(oldest) = self.sound_effects.pop_front()
+        {
+            oldest.sink.stop();
         }
 
         // Load sound from archive
@@ -464,153 +418,69 @@ impl AudioManager {
         // Create sink and play
         if let Some(mixer) = self.playback_mixer() {
             let sink = Player::connect_new(&mixer);
-            sink.set_volume((self.sfx_volume * self.master_volume * volume_scale).clamp(0.0, 1.0));
-            sink.append(source);
-            self.sound_effects.push(sink);
+            let voice = EffectVoice {
+                sink,
+                scale: volume_scale,
+            };
+            voice.apply_gain(self.effect_gain());
+            voice.sink.append(source);
+            self.sound_effects.push_back(voice);
             debug!("Started playing sound effect: {}", sound_name);
         }
 
         Ok(())
     }
 
-    /// Pause audio (matches C++ pauseAudio)
     pub fn pause_audio(&self, affect: AudioAffect) {
-        match affect {
-            AudioAffect::Music => {
-                if let Some(ref music) = self.background_music {
-                    music.pause();
-                    info!("Music paused");
-                }
-            }
-            AudioAffect::Sound | AudioAffect::Sound3D => {
-                for sink in &self.sound_effects {
-                    sink.pause();
-                }
-                info!("Sound effects paused");
-            }
-            _ => {
-                // For other types, pause all
-                if let Some(ref music) = self.background_music {
-                    music.pause();
-                }
-                for sink in &self.sound_effects {
-                    sink.pause();
-                }
-                info!("All audio paused for affect: {:?}", affect);
+        if affect != AudioAffect::Music {
+            for voice in &self.sound_effects {
+                voice.sink.pause();
             }
         }
     }
 
-    /// Resume audio (matches C++ resumeAudio)
     pub fn resume_audio(&self, affect: AudioAffect) {
-        match affect {
-            AudioAffect::Music => {
-                if let Some(ref music) = self.background_music {
-                    music.play();
-                    info!("Music resumed");
-                }
-            }
-            AudioAffect::Sound | AudioAffect::Sound3D => {
-                for sink in &self.sound_effects {
-                    sink.play();
-                }
-                info!("Sound effects resumed");
-            }
-            _ => {
-                // For other types, resume all
-                if let Some(ref music) = self.background_music {
-                    music.play();
-                }
-                for sink in &self.sound_effects {
-                    sink.play();
-                }
-                info!("All audio resumed for affect: {:?}", affect);
+        if affect != AudioAffect::Music {
+            for voice in &self.sound_effects {
+                voice.sink.play();
             }
         }
     }
 
-    /// Set audio affect on/off (matches C++ AudioManager::setOn)
+    fn effect_gain(&self) -> f32 {
+        if self.effects_enabled {
+            self.sfx_volume * self.master_volume
+        } else {
+            0.0
+        }
+    }
+
+    fn update_effect_gain(&self) {
+        let gain = self.effect_gain();
+        for voice in &self.sound_effects {
+            voice.apply_gain(gain);
+        }
+    }
+
     pub fn set_on(&mut self, enabled: bool, affect: AudioAffect) {
-        self.channel_enabled.insert(affect, enabled);
-
-        // Apply to existing channels
-        if let Some(channels) = self.audio_channels.get_mut(&affect) {
-            for channel in &mut *channels {
-                channel.enabled = enabled;
-                if enabled {
-                    channel.sink.set_volume(channel.volume * self.master_volume);
-                } else {
-                    channel.sink.set_volume(0.0);
-                }
-            }
+        if matches!(affect, AudioAffect::Sound | AudioAffect::Sound3D) {
+            self.effects_enabled = enabled;
+            self.update_effect_gain();
         }
-
-        // Apply to legacy channels as well
-        match affect {
-            AudioAffect::Music => {
-                if let Some(ref music) = self.background_music {
-                    if enabled {
-                        music.set_volume(self.music_volume * self.master_volume);
-                    } else {
-                        music.set_volume(0.0);
-                    }
-                }
-            }
-            AudioAffect::Sound | AudioAffect::Sound3D => {
-                for sink in &self.sound_effects {
-                    if enabled {
-                        sink.set_volume(self.sfx_volume * self.master_volume);
-                    } else {
-                        sink.set_volume(0.0);
-                    }
-                }
-            }
-            _ => {}
-        }
-
-        info!("Audio affect {:?} set to: {}", affect, enabled);
     }
 
-    /// Check if music is already loaded (matches C++ AudioManager::isMusicAlreadyLoaded)
-    pub fn is_music_already_loaded(&self) -> bool {
-        self.is_music_already_loaded
-    }
-
-    /// Set volume for specific audio affect type (matches C++ setVolume)
     pub fn set_volume(&mut self, affect: AudioAffect, volume: f32) {
-        let clamped_volume = volume.clamp(0.0, 1.0);
-        self.channel_volumes.insert(affect, clamped_volume);
-
-        // Update existing channels
-        if let Some(channels) = self.audio_channels.get_mut(&affect) {
-            for channel in &mut *channels {
-                channel.volume = clamped_volume;
-                if channel.enabled {
-                    channel.sink.set_volume(clamped_volume * self.master_volume);
-                }
-            }
-        }
-
-        // Update legacy volume settings
+        let volume = volume.clamp(0.0, 1.0);
         match affect {
-            AudioAffect::Music => {
-                self.music_volume = clamped_volume;
-                if let Some(ref music) = self.background_music {
-                    music.set_volume(clamped_volume * self.master_volume);
-                }
-            }
+            AudioAffect::Music => self.music_volume = volume,
             AudioAffect::Sound | AudioAffect::Sound3D => {
-                self.sfx_volume = clamped_volume;
-                for sink in &self.sound_effects {
-                    sink.set_volume(clamped_volume * self.master_volume);
-                }
+                self.sfx_volume = volume;
+                self.update_effect_gain();
             }
-            AudioAffect::Speech => self.speech_volume = clamped_volume,
-            AudioAffect::UI => self.ui_volume = clamped_volume,
-            AudioAffect::Ambient => self.ambient_volume = clamped_volume,
+            AudioAffect::Speech => self.speech_volume = volume,
+            AudioAffect::UI => self.ui_volume = volume,
+            AudioAffect::Ambient => self.ambient_volume = volume,
         }
-
-        info!("Volume for {:?} set to: {:.2}", affect, clamped_volume);
     }
 
     /// Get volume for specific audio affect type (matches C++ getVolume)
@@ -628,26 +498,7 @@ impl AudioManager {
     pub fn set_master_volume(&mut self, volume: f32) {
         self.master_volume = volume.clamp(0.0, 1.0);
 
-        // Update all active audio with new master volume
-        if let Some(ref music) = self.background_music {
-            music.set_volume(self.music_volume * self.master_volume);
-        }
-
-        for sink in &self.sound_effects {
-            sink.set_volume(self.sfx_volume * self.master_volume);
-        }
-
-        // Update channel audio as well
-        for (affect, channels) in &mut self.audio_channels {
-            let base_volume = self.channel_volumes.get(affect).unwrap_or(&0.7);
-            for channel in &mut *channels {
-                if channel.enabled {
-                    channel.sink.set_volume(base_volume * self.master_volume);
-                }
-            }
-        }
-
-        info!("Master volume set to: {:.2}", self.master_volume);
+        self.update_effect_gain();
     }
 
     /// Get master volume (matches C++ getMasterVolume)
@@ -657,54 +508,13 @@ impl AudioManager {
 
     /// Stop all sounds (matches C++ stopAllSounds)
     pub fn stop_all_sounds(&mut self) {
-        for sink in &self.sound_effects {
-            sink.stop();
-        }
-        self.sound_effects.clear();
-
-        // Stop sound effects in channels
-        for (affect, channels) in &mut self.audio_channels {
-            if *affect == AudioAffect::Sound || *affect == AudioAffect::Sound3D {
-                for channel in &*channels {
-                    channel.sink.stop();
-                }
-                channels.clear();
-            }
-        }
-
-        info!("All sound effects stopped");
-    }
-
-    /// Toggle background music pause/resume (matches C++ toggleBackgroundMusic)
-    pub fn toggle_background_music(&self) {
-        if let Some(ref music) = self.background_music {
-            if music.is_paused() {
-                music.play();
-                info!("Background music resumed");
-            } else {
-                music.pause();
-                info!("Background music paused");
-            }
-        }
-    }
-
-    /// Check if background music is playing (matches C++ isMusicPlaying)
-    pub fn is_music_playing(&self) -> bool {
-        if let Some(ref music) = self.background_music {
-            !music.is_paused() && !music.empty()
-        } else {
-            false
+        for voice in self.sound_effects.drain(..) {
+            voice.sink.stop();
         }
     }
 
     fn cleanup_finished_sounds(&mut self) {
-        // Clean up finished sounds in all channels
-        for channels in self.audio_channels.values_mut() {
-            channels.retain(|channel| !channel.sink.empty());
-        }
-
-        // Clean up legacy sound effects
-        self.sound_effects.retain(|sink| !sink.empty());
+        self.sound_effects.retain(|voice| !voice.sink.empty());
     }
 
     /// Update audio system (matches C++ update) - call every frame
@@ -714,44 +524,17 @@ impl AudioManager {
     }
 
     /// Update the audio system using authoritative timing from the WW3D engine.
-    pub fn update_with_time(&mut self, delta_time: f32, total_time: f32) {
+    pub fn update_with_time(&mut self, delta_time: f32, _total_time: f32) {
         self.cleanup_accumulator += delta_time.max(0.0);
         if self.cleanup_accumulator >= 0.016 {
             self.cleanup_finished_sounds();
             self.cleanup_accumulator = 0.0;
         }
-        self.last_update_time = total_time;
     }
 
-    /// Play boot/menu music through TheAudio authored event (C++ Music.ini `Shell`).
-    ///
-    /// C++ has no random 17-track rodio sink. All music is `TheAudio->addAudioEvent`.
-    /// If TheAudio is missing or Music is off (`-nomusic`), stay silent until a
-    /// script queues a track.
-    pub async fn play_random_cnc_music(
-        &mut self,
-        archive_system: &mut ArchiveFileSystem,
-    ) -> Result<()> {
-        self.play_random_cnc_music_sync(archive_system)
+    pub(super) fn engine_audio(&self) -> Option<&gamelogic::helpers::TheAudio> {
+        self.engine_audio.as_ref()
     }
-
-    /// Synchronous implementation used by effect-system callers. The public
-    /// async wrapper remains while the asset-manager boot boundary is async.
-    pub(crate) fn play_random_cnc_music_sync(
-        &mut self,
-        _archive_system: &mut ArchiveFileSystem,
-    ) -> Result<()> {
-        if let Some(music) = self.background_music.take() {
-            music.stop();
-        }
-        if self.play_through_engine_audio("Shell").is_some() {
-            info!("Playing boot/menu music through TheAudio event Shell");
-        } else {
-            info!("Boot/menu music silent until scripted TheAudio event");
-        }
-        Ok(())
-    }
-
 }
 
 #[cfg(test)]
@@ -774,7 +557,8 @@ mod tests {
 
         let manager = AudioManager::new().expect("AudioManager constructs without a device");
         assert!(manager.device.is_none());
-        assert!(!manager.is_music_playing());
+        assert!(manager.engine_audio().is_none());
+        assert!(manager.sound_effects.is_empty());
         assert_eq!(manager.get_master_volume(), 1.0);
     }
 
@@ -798,6 +582,14 @@ mod tests {
         owner
             .play_sound_effect_scaled_sync(&mut archive, cue.to_str().unwrap(), 0.5)
             .unwrap();
+
+        // Changes to the mixer preserve both mute and per-cue attenuation.
+        owner.set_on(false, AudioAffect::Sound);
+        owner.set_master_volume(0.25);
+        assert_eq!(owner.sound_effects[0].sink.volume(), 0.0);
+        owner.set_on(true, AudioAffect::Sound);
+        assert!((owner.sound_effects[0].sink.volume() - 0.1).abs() < 0.001);
+        owner.set_master_volume(1.0);
 
         // Allow the player's initial silent queue span to drain.
         let peak = output.take(4_096).map(f32::abs).fold(0.0, f32::max);

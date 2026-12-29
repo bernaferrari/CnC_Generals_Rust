@@ -803,7 +803,7 @@ impl RenderPipeline {
             shots: &shots,
             frame: presentation.as_deref(), poses: frame_poses,
             delta_time, trace_id, bypass_fow,
-            enhanced: presentation.as_deref().is_some_and(|f| f.poses.host_physics_visuals.enhanced),
+            enhanced: presentation.as_deref().is_some_and(|f| f.poses.enhanced_physics()),
             bindings: Default::default(), topology: Default::default(),
         };
         let mut collection = UnitCollection {
@@ -967,7 +967,10 @@ impl RenderPipeline {
         let drawable_world_matrix = self.climb(u, drawable_world_matrix);
         #[cfg(feature = "game_client")]
         let specialized_draw = u.specialized_draw.as_deref();
+        #[cfg(feature = "game_client")]
         let enhanced_terrain = u.conditions.enhanced_models && self.native_terrain.is_some();
+        #[cfg(not(feature = "game_client"))]
+        let enhanced_terrain = false;
         let site = self.sites.look(object_id).filter(|_| enhanced_terrain);
         let planned = u.conditions.under_construction
             && u.conditions.enhanced_models && u.conditions.construction_percent <= 0.;
@@ -1799,7 +1802,7 @@ impl RenderPipeline {
         let enhanced_projectile_models = self.forward_pass.field_models.use_replacements(
             self.presentation_frame
                 .as_ref()
-                .is_some_and(|frame| frame.poses.host_physics_visuals.enhanced),
+                .is_some_and(|frame| frame.poses.enhanced_physics()),
         );
         for p in projectiles {
             let model_name = p.model_key.as_str();

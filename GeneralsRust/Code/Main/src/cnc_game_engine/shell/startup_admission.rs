@@ -152,9 +152,16 @@ impl CnCGameEngine {
                 })
             };
             #[cfg(not(feature = "game_client"))]
-            let map_loaded: bool = return Err(anyhow::anyhow!(
-                "startup map admission requires the native GameClient owner"
-            ));
+            let map_loaded = catch_startup_failure(|| {
+                game_logic.load_map_with_progress_and_native_checked(
+                    &map_to_load,
+                    |_, _, progress, phase| {
+                        self.update_shell_loading_progress(progress, Some(phase))
+                    },
+                    None,
+                )
+            })
+            .map_err(anyhow::Error::msg)?;
             #[cfg(feature = "game_client")]
             let map_loaded = match map_loaded {
                 Ok(loaded) => loaded,
@@ -302,7 +309,7 @@ impl CnCGameEngine {
             if key.is_empty() {
                 continue;
             }
-            self.render.graphics_system.cache_model(key, model);
+            self.render.graphics_system.cache_shared_model(key, model);
         }
         info!(
             "Preloaded {found}/{} shell W3Ds into the graphics cache before the menu present",

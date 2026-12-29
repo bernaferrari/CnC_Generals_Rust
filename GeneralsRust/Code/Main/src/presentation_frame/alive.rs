@@ -855,7 +855,7 @@ impl PresentationFrame {
             // The box takes whoever it touches, not only those whose feet it
             // holds. Buildings still go by their middle.
             let (mut body, mut reach) = (screen_position, 0.);
-            if self.poses.host_physics_visuals.enhanced && object.is_mobile {
+            if self.poses.enhanced_physics() && object.is_mobile {
                 let look = |offset: Vec3| project_position_to_screen(
                     view_projection, object.position + offset, viewport_width, viewport_height,
                 );

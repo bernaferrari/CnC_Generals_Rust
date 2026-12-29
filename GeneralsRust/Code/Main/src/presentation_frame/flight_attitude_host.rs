@@ -23,7 +23,7 @@ pub(crate) fn enhanced_flight_body(
     frame: &PresentationFrame,
     object: &FrozenHostPhysicsObject,
 ) -> Option<FlightBody> {
-    if !frame.poses.host_physics_visuals.enhanced
+    if !frame.poses.enhanced_physics()
         || frame.match_info.game_mode == GameMode::Shell
         || !object.facts.aircraft
     {

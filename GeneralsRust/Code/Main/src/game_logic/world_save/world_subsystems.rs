@@ -730,7 +730,10 @@ if let Ok(mut list) = __arc_bind.write() {
         }
         #[cfg(not(feature = "game_client"))]
         {
-            self.terrain.as_ref().and_then(|terrain| terrain.coarse_heights())
+            self.battle
+                .terrain
+                .as_ref()
+                .and_then(|terrain| terrain.coarse_heights())
                 .and_then(|cache| self.cached_pathfind_height(world_pos, cache))
         }
     }

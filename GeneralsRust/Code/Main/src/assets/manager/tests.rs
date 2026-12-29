@@ -186,10 +186,10 @@ fn canonical_mesh_resolver_uses_the_supplied_asset_manager_owner() {
     second.remember_missing_w3d_model("second_owner_missing");
     first
         .model_cache
-        .insert(key.to_ascii_lowercase(), cached_marker("first_owner"));
+        .insert(key.to_ascii_lowercase(), cached_marker("first_owner").into());
     second
         .model_cache
-        .insert(key.to_ascii_lowercase(), cached_marker("second_owner"));
+        .insert(key.to_ascii_lowercase(), cached_marker("second_owner").into());
 
     let first_model =
         crate::assets::mesh_asset_resolve::resolve_mesh_for_model_key(&mut first, key, false);
@@ -339,7 +339,7 @@ End
     // template with that name has no mesh of its own.
     assets.model_cache.insert(
         "genericbridge".to_owned(),
-        W3DModel::new("GenericBridge".to_owned()),
+        W3DModel::new("GenericBridge".to_owned()).into(),
     );
     let stats = assets.prewarm_exact_w3d_models_blocking(["GenericBridge", "genericbridge"]);
     assert_eq!((stats.requested, stats.cache_hits), (1, 1));
@@ -789,4 +789,21 @@ fn archive_fingerprint_matching_is_case_insensitive_and_path_agnostic() {
         "genseczh.big"
     ));
     assert!(!archive_filename_matches(None, "musiczh.big"));
+}
+
+#[test]
+fn filename_alias_and_async_requests_share_the_same_geometry() {
+    let mut assets = AssetManager::new().unwrap();
+    let key = "aliased_geometry";
+    assets
+        .model_cache
+        .insert(key.into(), W3DModel::new(key.into()).into());
+    let by_name = assets.load_w3d_model(key).unwrap();
+    let alias = "Art/W3D/ALIASED_GEOMETRY.w3d";
+    let by_path = futures::executor::block_on(assets.load_w3d_model_async(alias)).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&by_name, &by_path));
+    assert!(std::ptr::eq(
+        by_name.as_ref(),
+        assets.get_cached_model_ref(alias).unwrap()
+    ));
 }

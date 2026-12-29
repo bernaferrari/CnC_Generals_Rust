@@ -107,28 +107,18 @@ impl AssetManager {
         if let Some(model) = self.w3d_render_object_prototypes.builtin_null_model(unit_name) {
             return Ok(model);
         }
-        let unit_key = unit_name.to_lowercase();
-
-        // Return cached model if available
-        if self.model_cache.contains_key(&unit_key) {
-            return Ok(self
-                .model_cache
-                .get(&unit_key)
-                .expect("model_cache key existed but value disappeared"));
-        }
-
-        info!("Loading C&C model: {}", unit_name);
-
-        // Load model using W3D loader
-        let model = self
-            .model_loader
-            .load_model_sync(&mut self.archive_system, unit_name)
-            .map_err(|e| anyhow!("Failed to load model {}: {}", unit_name, e))?;
-
-        self.model_cache.insert(unit_key.clone(), model);
-        self.model_cache
-            .get(&unit_key)
-            .ok_or_else(|| anyhow!("Model cache insert failed for '{}'", unit_name))
+        use std::collections::hash_map::Entry;
+        let model = match self.model_cache.entry(unit_name.to_lowercase()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let model = self
+                    .model_loader
+                    .load_model_sync(&mut self.archive_system, unit_name)
+                    .map_err(|e| anyhow!("Failed to load model {unit_name}: {e}"))?;
+                entry.insert(Arc::new(model))
+            }
+        };
+        Ok(model)
     }
 
     /// Warm exact W3D models named by selected Draw states, without routing a
@@ -260,21 +250,18 @@ impl AssetManager {
     }
 
     pub fn get_cached_model_ref(&self, unit_name: &str) -> Option<&W3DModel> {
-        Self::exact_cached_w3d_model(
-            &self.w3d_render_object_prototypes,
-            &self.model_cache,
-            unit_name,
-        )
+        self.shared_cached_model(unit_name).map(AsRef::as_ref)
     }
 
     fn exact_cached_w3d_model<'a>(
         prototypes: &'a W3dRenderObjectPrototypeRegistry,
-        models: &'a HashMap<String, W3DModel>,
+        models: &'a HashMap<String, Arc<W3DModel>>,
         name: &str,
     ) -> Option<&'a W3DModel> {
         prototypes
             .builtin_null_model(name)
             .or_else(|| models.get(&name.to_lowercase()))
+            .map(AsRef::as_ref)
     }
 
     /// Return an already-prewarmed exact Draw animation binding for this
@@ -390,139 +377,64 @@ impl AssetManager {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "network"))]
     pub(super) fn load_companion_animation_blocking(&mut self, identity: &str) -> Result<W3dAnimation> {
         self.model_loader
             .load_companion_animation_sync(&mut self.archive_system, identity)
     }
 
-    /// Load a model asynchronously by cloning from cache or loading fresh
-    pub async fn load_w3d_model_async(&mut self, model_name: &str) -> Result<W3DModel> {
-        if let Some(model) = self.w3d_render_object_prototypes.builtin_null_model(model_name) {
-            return Ok(model.clone());
-        }
-        let resolved_name = self.resolve_available_model_name(model_name);
-        let model_key = model_name.to_lowercase();
-        let resolved_key = resolved_name.to_lowercase();
+    /// Share immutable geometry across application and render caches. A named
+    /// prototype still belongs to its source registry, independent of aliases.
+    pub(crate) fn shared_cached_model(&self, name: &str) -> Option<&Arc<W3DModel>> {
+        self.w3d_render_object_prototypes
+            .builtin_null_model(name)
+            .or_else(|| self.model_cache.get(&name.to_lowercase()))
+    }
 
-        // Check cache first
-        if let Some(model) = self.model_cache.get(&model_key) {
-            return Ok(model.clone());
+    pub async fn load_w3d_model_async(&mut self, name: &str) -> Result<Arc<W3DModel>> {
+        self.load_w3d_model(name)
+    }
+
+    pub fn load_w3d_model(&mut self, name: &str) -> Result<Arc<W3DModel>> {
+        if let Some(model) = self.shared_cached_model(name) {
+            return Ok(Arc::clone(model));
         }
-        if resolved_key != model_key
-            && let Some(model) = self.model_cache.get(&resolved_key).cloned()
+        let resolved = self.resolve_available_model_name(name);
+        let key = name.to_lowercase();
+        let canonical = resolved.to_lowercase();
+        if canonical != key
+            && let Some(model) = self.model_cache.get(&canonical).cloned()
         {
-            self.model_cache.insert(model_key.clone(), model.clone());
+            self.model_cache.insert(key, Arc::clone(&model));
             return Ok(model);
         }
-
-        if self.missing_model_keys.contains_key(&model_key)
-            || self.missing_model_keys.contains_key(&resolved_key)
+        if self.missing_model_keys.contains_key(&key)
+            || self.missing_model_keys.contains_key(&canonical)
         {
             return Err(anyhow!(
-                "W3D load skipped for known-missing model '{}'",
-                resolved_name
+                "Synchronous W3D load skipped for known-missing model '{resolved}'"
             ));
         }
 
-        info!("Loading W3D model: {}", resolved_name);
-
-        // Use the actual W3D loader to parse the model.
-        let model = match self.model_loader
-            .load_model(&mut self.archive_system, &resolved_name)
-            .await
-        {
-            Ok(model) => model,
-            Err(e) => {
-                self.remember_missing_w3d_request(resolved_key, &resolved_name);
-                self.remember_missing_w3d_request(model_key, &resolved_name);
-                self.mesh_resolve.missing_assets.note_missing_w3d(model_name);
-                warn!("W3D loader failed for '{}': {}", model_name, e);
-                return Err(anyhow!("W3D load failed for '{}': {e}", model_name));
-            }
-        };
-
-        info!(
-            "✅ Successfully loaded W3D model '{}' with {} meshes, {} total vertices",
-            resolved_name,
-            model.meshes.len(),
-            model.meshes.iter().map(|m| m.vertices.len()).sum::<usize>()
-        );
-
-        // Cache the model
-        self.model_cache.insert(resolved_key, model.clone());
-        if resolved_name != model_name {
-            self.model_cache.insert(model_key, model.clone());
-        }
-        self.missing_model_keys.remove(&model_name.to_lowercase());
-        self.missing_model_keys
-            .remove(&resolved_name.to_lowercase());
-        Ok(model)
-    }
-
-    pub fn load_w3d_model_blocking(&mut self, model_name: &str) -> Result<W3DModel> {
-        self.load_w3d_model(model_name)
-    }
-
-    /// Load a model synchronously by cloning from cache or loading through the W3D parser path.
-    pub fn load_w3d_model(&mut self, model_name: &str) -> Result<W3DModel> {
-        if let Some(model) = self.w3d_render_object_prototypes.builtin_null_model(model_name) {
-            return Ok(model.clone());
-        }
-        let resolved_name = self.resolve_available_model_name(model_name);
-        let model_key = model_name.to_lowercase();
-        let resolved_key = resolved_name.to_lowercase();
-
-        // Check cache first
-        if let Some(model) = self.model_cache.get(&model_key) {
-            return Ok(model.clone());
-        }
-        if resolved_key != model_key
-            && let Some(model) = self.model_cache.get(&resolved_key).cloned()
-        {
-            self.model_cache.insert(model_key.clone(), model.clone());
-            return Ok(model);
-        }
-
-        if self.missing_model_keys.contains_key(&model_key)
-            || self.missing_model_keys.contains_key(&resolved_key)
-        {
-            return Err(anyhow!(
-                "Synchronous W3D load skipped for known-missing model '{}'",
-                resolved_name
-            ));
-        }
-
-        let model = self
+        let model = match self
             .model_loader
-            .load_model_sync(&mut self.archive_system, &resolved_name);
-
-        let model = match model {
-            Ok(model) => model,
-            Err(err) => {
-                self.remember_missing_w3d_request(resolved_key, &resolved_name);
-                self.remember_missing_w3d_request(model_key, &resolved_name);
-                self.mesh_resolve.missing_assets.note_missing_w3d(&resolved_name);
-                warn!(
-                    "Synchronous W3D load failed for '{}': {}",
-                    resolved_name, err
-                );
+            .load_model_sync(&mut self.archive_system, &resolved)
+        {
+            Ok(model) => Arc::new(model),
+            Err(error) => {
+                self.remember_missing_w3d_request(canonical, &resolved);
+                self.remember_missing_w3d_request(key, &resolved);
+                self.mesh_resolve.missing_assets.note_missing_w3d(&resolved);
+                warn!("Synchronous W3D load failed for '{resolved}': {error}");
                 return Err(anyhow!(
-                    "Synchronous W3D load failed for '{}': {}",
-                    resolved_name,
-                    err
+                    "Synchronous W3D load failed for '{resolved}': {error}"
                 ));
             }
         };
-
-        // Cache the model
-        self.model_cache.insert(resolved_key, model.clone());
-        if resolved_name != model_name {
-            self.model_cache.insert(model_key, model.clone());
+        if key != canonical {
+            self.model_cache.insert(key, Arc::clone(&model));
         }
-        self.missing_model_keys.remove(&model_name.to_lowercase());
-        self.missing_model_keys
-            .remove(&resolved_name.to_lowercase());
+        self.model_cache.insert(canonical, Arc::clone(&model));
         Ok(model)
     }
 }

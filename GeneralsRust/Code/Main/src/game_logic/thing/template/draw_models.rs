@@ -133,7 +133,6 @@ impl ReceivingDrawModels {
 
     /// The module has a model only in states of being built. Whatever it plays
     /// on the way out of them belongs to the site as well, not to the building.
-    #[cfg(feature = "game_client")]
     pub(crate) fn only_for_construction(&self, module: u32) -> bool {
         self.modules.as_slice().get(module as usize).is_some_and(crate::assets::DrawModuleDefinition::only_for_construction)
     }

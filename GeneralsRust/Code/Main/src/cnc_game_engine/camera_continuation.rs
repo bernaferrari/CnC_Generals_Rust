@@ -259,14 +259,14 @@ impl InputAges {
     }
 }
 
-fn client_frame(engine: &CnCGameEngine) -> u32 {
+pub(super) fn client_frame(engine: &CnCGameEngine) -> u32 {
     #[cfg(feature = "game_client")]
     {
         engine.control.game_client.get_frame()
     }
     #[cfg(not(feature = "game_client"))]
     {
-        engine.host_match_logic_frame.unwrap_or(0)
+        engine.match_view.logic_frame.unwrap_or(0)
     }
 }
 

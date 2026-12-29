@@ -9,6 +9,7 @@ use crate::game_logic::ThingTemplate;
 use crate::release_candidate;
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::path::PathBuf;
 
 /// Sentinel model name for the diagnostic placeholder cube (matches GraphicsSystem).
@@ -211,13 +212,13 @@ pub enum MeshResolveResult {
     /// Real W3D mesh data loaded (CPU-side; GPU upload is separate).
     Loaded {
         model_key: String,
-        model: W3DModel,
+        model: Arc<W3DModel>,
         source_path: Option<PathBuf>,
     },
     /// Honest diagnostic placeholder when asset bytes are missing.
     Placeholder {
         requested_key: String,
-        model: W3DModel,
+        model: Arc<W3DModel>,
         reason: String,
     },
     /// Known miss without placeholder (call site opted out of fallback).
@@ -740,26 +741,6 @@ pub(crate) fn update_model_key_from_template(
     asset_manager: Option<&std::sync::Mutex<crate::assets::AssetManager>>,
     template: &ThingTemplate,
 ) {
-    update_model_key_from_template_with(key, template, |name| {
-        asset_manager.and_then(|manager| manager.lock().ok()?.get_model_for_object(name))
-    });
-}
-
-pub(crate) fn update_model_key_from_catalog(
-    key: &mut String,
-    catalog: Option<&crate::assets::ww3d_asset_manager::ObjectCatalog>,
-    template: &ThingTemplate,
-) {
-    update_model_key_from_template_with(key, template, |name| {
-        catalog?.model_name_for_object(name)
-    });
-}
-
-fn update_model_key_from_template_with<M: AsRef<str>>(
-    key: &mut String,
-    template: &ThingTemplate,
-    map_model: impl FnOnce(&str) -> Option<M>,
-) {
     key.clear();
     if template.has_authored_no_model() {
         return;
@@ -772,7 +753,7 @@ fn update_model_key_from_template_with<M: AsRef<str>>(
     {
         key.push_str(remapped_model_key(model));
     } else {
-        append_drawable_model_key(key, &template.name, map_model);
+        append_drawable_model_key(key, &template.name, asset_manager);
     }
 }
 
@@ -783,16 +764,14 @@ pub fn drawable_w3d_model_key(
     object_or_model_name: &str,
 ) -> String {
     let mut key = String::new();
-    append_drawable_model_key(&mut key, object_or_model_name, |name| {
-        asset_manager.and_then(|manager| manager.lock().ok()?.get_model_for_object(name))
-    });
+    append_drawable_model_key(&mut key, object_or_model_name, asset_manager);
     key
 }
 
-fn append_drawable_model_key<M: AsRef<str>>(
+fn append_drawable_model_key(
     key: &mut String,
     object_or_model_name: &str,
-    map_model: impl FnOnce(&str) -> Option<M>,
+    asset_manager: Option<&std::sync::Mutex<crate::assets::AssetManager>>,
 ) {
     let trimmed = object_or_model_name.trim();
     // Ambient sound objects (`Amb_DesertVillageDayBirds`) have no mesh.
@@ -801,10 +780,10 @@ fn append_drawable_model_key<M: AsRef<str>>(
     {
         return;
     }
-    let mapped = map_model(trimmed);
+    let mapped =
+        asset_manager.and_then(|manager| manager.lock().ok()?.get_model_for_object(trimmed));
     let resolved = mapped
-        .as_ref()
-        .map(AsRef::as_ref)
+        .as_deref()
         .map(str::trim)
         .filter(|model| {
             !model.is_empty()
@@ -1162,11 +1141,11 @@ fn mesh_load_key_candidates(model_key: &str) -> impl Iterator<Item = &str> + Clo
 pub fn try_load_w3d_from_asset_manager(
     manager: &mut crate::assets::AssetManager,
     model_key: &str,
-) -> Option<W3DModel> {
+) -> Option<Arc<W3DModel>> {
     let remapped = remapped_model_key(model_key);
     let cached = |name: &str| {
         manager
-            .get_cached_model_ref(name)
+            .shared_cached_model(name)
             .filter(|model| !model.meshes.is_empty())
             .cloned()
     };
@@ -1202,7 +1181,7 @@ pub fn try_load_w3d_from_asset_manager(
             manager.w3d_asset_source(key)
         {
             match W3DLoader::for_game().load_model_from_path(&path) {
-                Ok(model) if !model.meshes.is_empty() => return Some(model),
+                Ok(model) if !model.meshes.is_empty() => return Some(Arc::new(model)),
                 _ => {
                     // FileSystem selected this local file; C++ does not retry
                     // the same virtual path from a BIG after the W3D parser
@@ -1250,7 +1229,7 @@ pub fn resolve_mesh_for_model_key(
         manager.mesh_resolve.note_placeholder_key(key);
         return MeshResolveResult::Placeholder {
             requested_key: key.to_owned(),
-            model: create_placeholder_mesh_model(),
+            model: Arc::new(create_placeholder_mesh_model()),
             reason: "explicit placeholder key".into(),
         };
     }
@@ -1283,7 +1262,7 @@ fn resolve_mesh_for_model_key_with_resolver(
             resolver.mesh_resolve.note_placeholder_key(key);
             return MeshResolveResult::Placeholder {
                 requested_key: key.to_owned(),
-                model: create_placeholder_mesh_model(),
+                model: Arc::new(create_placeholder_mesh_model()),
                 reason: "explicit placeholder key".into(),
             };
         }
@@ -1293,7 +1272,7 @@ fn resolve_mesh_for_model_key_with_resolver(
         resolver.mesh_resolve.loaded += 1;
         return MeshResolveResult::Loaded {
             model_key: key.to_owned(),
-            model,
+            model: Arc::new(model),
             source_path: Some(path),
         };
     }
@@ -1313,7 +1292,7 @@ fn resolve_mesh_without_asset(
             state.note_placeholder_key("<empty>");
             MeshResolveResult::Placeholder {
                 requested_key: String::new(),
-                model: create_placeholder_mesh_model(),
+                model: Arc::new(create_placeholder_mesh_model()),
                 reason: "empty model key".into(),
             }
         } else {
@@ -1330,7 +1309,7 @@ fn resolve_mesh_without_asset(
         state.note_placeholder_key(key);
         MeshResolveResult::Placeholder {
             requested_key: key.to_string(),
-            model: create_placeholder_mesh_model(),
+            model: Arc::new(create_placeholder_mesh_model()),
             reason: "W3D asset not found".into(),
         }
     } else {

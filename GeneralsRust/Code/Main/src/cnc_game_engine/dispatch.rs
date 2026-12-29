@@ -258,7 +258,7 @@ impl CnCGameEngine {
         }
         #[cfg(not(feature = "game_client"))]
         {
-            &self.host_message_stream
+            &self.control.host_message_stream
         }
     }
 
@@ -269,7 +269,7 @@ impl CnCGameEngine {
         }
         #[cfg(not(feature = "game_client"))]
         {
-            &mut self.host_message_stream
+            &mut self.control.host_message_stream
         }
     }
 

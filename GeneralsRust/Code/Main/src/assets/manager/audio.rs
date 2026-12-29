@@ -6,24 +6,10 @@
 
 //! Audio playback and music controls on `AssetManager`.
 
-use super::{AssetManager, get_asset_manager};
-use crate::lock_or_recover;
+use super::AssetManager;
 use anyhow::{Result, anyhow};
-use log::info;
 
 impl AssetManager {
-    /// Start shell/menu music through TheAudio authored event (C++ Music.ini Shell).
-    pub async fn start_background_music(&mut self) -> Result<()> {
-        if !self.initialized {
-            return Err(anyhow!("AssetManager not initialized"));
-        }
-
-        info!("Starting C&C background music via TheAudio");
-        self.audio_manager
-            .play_random_cnc_music(&mut self.archive_system)
-            .await
-    }
-
     /// Bind the TheAudio of the engine that owns these assets.
     pub fn bind_engine_audio(&mut self, audio: gamelogic::helpers::TheAudio) {
         self.audio_manager.bind_engine_audio(audio);
@@ -54,11 +40,4 @@ impl AssetManager {
         self.audio_manager
             .play_sound_effect_scaled_sync(&mut self.archive_system, sound_name, volume_scale)
     }
-
-    /// Toggle background music
-    pub fn toggle_background_music(&self) {
-        self.audio_manager.toggle_background_music();
-    }
-
 }
-

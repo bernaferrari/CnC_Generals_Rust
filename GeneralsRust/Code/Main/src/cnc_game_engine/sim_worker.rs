@@ -865,6 +865,7 @@ impl SimWorker {
     #[cfg(not(target_arch = "wasm32"))]
     const fn _assert_send<T: Send>() {}
 
+    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn spawn() -> Result<Self, String> {
         #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
         {
@@ -929,7 +930,7 @@ impl SimWorker {
         })
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
     fn start_thread(
         completed: Arc<parking_lot::Mutex<Handoff<Box<SimWorkerOutcome>>>>,
         outcome_tx: mpsc::SyncSender<()>,
@@ -1423,6 +1424,7 @@ impl super::CnCGameEngine {
         if let Some(previous) = predecessor {
             self.render.render_pipeline
                 .install_interpolation_predecessor(&previous, pres);
+            #[cfg(feature = "game_client")]
             if let Some(worker) = &mut self.simulation.sim_worker {
                 worker.catch_up_storage = SnapshotStorage::reclaim(previous);
             }

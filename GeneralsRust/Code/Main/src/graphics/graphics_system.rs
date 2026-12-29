@@ -174,9 +174,14 @@ impl GraphicsSystem {
     }
 
     /// Cache W3D model - equivalent to C++ ModelCache::CacheModel()
-    pub(crate) fn cache_model_aliases(&mut self, resolved: &str, alias: &str, model: &W3DModel) {
+    pub(crate) fn cache_model_aliases(
+        &mut self,
+        resolved: &str,
+        alias: &str,
+        model: &Arc<W3DModel>,
+    ) {
         if !self.loaded_models.contains_key(resolved) {
-            self.cache_model(resolved.to_owned(), model.clone());
+            self.cache_shared_model(resolved.to_owned(), Arc::clone(model));
         }
         if alias != resolved && !self.loaded_models.contains_key(alias) {
             let model = Arc::clone(&self.loaded_models[resolved]);

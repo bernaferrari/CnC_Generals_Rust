@@ -119,7 +119,6 @@ mod squad_care;
 mod clip_file;
 #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
 pub(crate) mod rewind;
-#[cfg(feature = "game_client")]
 mod modern_production;
 mod mouse;
 mod startup_definition_source;

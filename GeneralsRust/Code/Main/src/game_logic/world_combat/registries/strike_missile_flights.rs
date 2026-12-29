@@ -384,7 +384,7 @@ impl GameLogic {
                 }
                 #[cfg(not(feature = "game_client"))]
                 {
-                    self.special_power_strikes.spawn_neutron_slow_death_field(
+                    self.special_ops.special_power_strikes.spawn_neutron_slow_death_field(
                         source, team, pos, frame, 0,
                     )
                 }

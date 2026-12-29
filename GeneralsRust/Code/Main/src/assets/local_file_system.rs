@@ -9,6 +9,12 @@ pub struct LocalFileSystem {
     base_path: PathBuf,
 }
 
+impl Default for LocalFileSystem {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl LocalFileSystem {
     /// Create new local file system
     pub fn new() -> Self {

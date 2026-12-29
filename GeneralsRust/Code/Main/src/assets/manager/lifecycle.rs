@@ -478,6 +478,7 @@ pub(crate) async fn init_asset_manager_with_sources<T>(
 
     let sources = capture(&mut manager)?;
 
+    let menu_audio = manager.audio_manager.engine_audio().cloned();
     let application_assets = Arc::new(Mutex::new(manager));
     {
         let services = crate::main_services::main_services();
@@ -488,13 +489,10 @@ pub(crate) async fn init_asset_manager_with_sources<T>(
         *slot = Some(Arc::clone(&application_assets));
     }
 
-    // Start music on this task (has CommonServices/MainServices TLS). A
-    // spawn_blocking worker has empty TLS and panics inside TheAudio.
-    {
-        let mut manager = lock_or_recover(&application_assets);
-        if let Err(err) = manager.start_background_music().await {
-            warn!("Failed to start background music: {}", err);
-        }
+    // Dispatch after publication, outside both locks. Without a bound audio
+    // owner, the first scripted event is responsible for starting playback.
+    if let Some(audio) = menu_audio {
+        crate::assets::audio::play_sound_through_the_audio(&audio, "Shell");
     }
 
     info!(

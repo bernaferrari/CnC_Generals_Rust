@@ -453,12 +453,6 @@ impl AudioManagerSubsystem {
             }
             let muted = update(device.music_muted_for_instance(&self.audio_instance));
             device.set_music_muted_for_instance(&self.audio_instance, muted);
-        } else if let Some(assets) = &mut self.audio_manager {
-            if update(!assets.is_music_playing()) {
-                assets.pause_audio(crate::assets::AudioAffect::Music);
-            } else {
-                assets.resume_audio(crate::assets::AudioAffect::Music);
-            }
         }
     }
 

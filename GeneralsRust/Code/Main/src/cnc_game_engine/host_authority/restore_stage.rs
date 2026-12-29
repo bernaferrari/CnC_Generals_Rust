@@ -201,8 +201,8 @@ impl CnCGameEngine {
         let epoch = self.next_native_world_epoch();
         #[cfg(not(feature = "game_client"))]
         let pending_map_audio = {
-            self.render_pipeline.invalidate_world_visual_state();
-            native_map.install_visuals(&mut self.render_pipeline)
+            self.render.render_pipeline.invalidate_world_visual_state();
+            native_map.install_visuals(&mut self.render.render_pipeline)
         };
         if logic
             .view.session_view
@@ -379,7 +379,7 @@ impl CnCGameEngine {
             }
         };
         #[cfg(not(feature = "game_client"))]
-        let pending_map_audio = native_map.install_visuals(&mut self.render_pipeline);
+        let pending_map_audio = native_map.install_visuals(&mut self.render.render_pipeline);
 
         #[cfg(feature = "game_client")]
         {

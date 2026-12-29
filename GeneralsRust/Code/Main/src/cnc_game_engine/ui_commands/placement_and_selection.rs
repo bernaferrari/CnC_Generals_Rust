@@ -179,6 +179,13 @@ impl CnCGameEngine {
             .clear_radius_overlay();
     }
 
+    pub(super) fn sync_attack_move_mode(&mut self, enabled: bool) {
+        #[cfg(feature = "game_client")]
+        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
+            ui.set_attack_move_to_mode(enabled);
+        }
+    }
+
     /// C++ `MSG_META_TOGGLE_ATTACKMOVE` (`ControlBarCommandProcessing.cpp:608`,
     /// `CommandXlat.cpp:3178`): toggle attack-move mode on/off and mirror it on
     /// `InGameUISubsystem`. The mode clears once a map command executes
@@ -190,16 +197,12 @@ impl CnCGameEngine {
         ) {
             self.orders.pending_map_command = None;
             self.clear_radius_cursor_overlays();
-            if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-                ui.clear_attack_move_to_mode();
-            }
+            self.sync_attack_move_mode(false);
         } else {
             self.cancel_structure_placement_from_ui();
             self.orders.pending_map_command = Some(PendingMapCommand::AttackMove);
             self.arm_radius_cursor_for_pending("ATTACK_CONTINUE_AREA");
-            if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-                ui.set_attack_move_to_mode(true);
-            }
+            self.sync_attack_move_mode(true);
         }
     }
 
@@ -297,10 +300,7 @@ impl CnCGameEngine {
         self.cancel_structure_placement_from_ui();
         self.orders.pending_map_command = None;
         self.clear_radius_cursor_overlays();
-        #[cfg(feature = "game_client")]
-        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-            ui.clear_attack_move_to_mode();
-        }
+        self.sync_attack_move_mode(false);
         let (facing, footprint) = self.game_logic.placement_preview_facts(template_name);
         self.game_hud_mut()
             .construction_panel

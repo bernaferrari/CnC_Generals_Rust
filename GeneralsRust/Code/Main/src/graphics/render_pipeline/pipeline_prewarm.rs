@@ -347,7 +347,7 @@ impl RenderPipeline {
         let mut textures = Vec::new();
         let mut seen = HashSet::new();
         let mut cache = |name: &str, resolved: &str| {
-            let Some(model) = assets.get_cached_model_ref(resolved) else {
+            let Some(model) = assets.shared_cached_model(resolved) else {
                 return;
             };
             for texture in model.texture_dependencies() {

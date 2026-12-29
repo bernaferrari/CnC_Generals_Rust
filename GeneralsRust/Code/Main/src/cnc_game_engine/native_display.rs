@@ -264,10 +264,7 @@ impl CnCGameEngine {
                 .map_err(|error| error.to_string());
         }
         let tivo = self.replay.fast_forward;
-        #[cfg(feature = "game_client")]
-        let client_frame = self.control.game_client.get_frame();
-        #[cfg(not(feature = "game_client"))]
-        let client_frame = self.host_match_logic_frame.unwrap_or(0);
+        let client_frame = super::camera_continuation::client_frame(self);
         // WGPU owns a valid device from GraphicsSystem construction. Poll is
         // nonblocking and does not acquire/present a surface; headless GPU
         // throttling is independent from this CPU service eligibility check.

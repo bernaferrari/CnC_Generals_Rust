@@ -1084,15 +1084,15 @@ impl CnCGameEngine {
         body(
             &mut self.game_logic,
             &mut crate::game_logic::ScriptPresentationEffects {
-                pristine_bones: Some(self.application_assets.as_ref()),
+                pristine_bones: Some(self.application.application_assets.as_ref()),
                 audio: audio.as_mut().map(|service| service.receiver()),
                 ..Default::default()
             },
             super::mouse::CameraInputLoan::new(
-                &mut self.look_at_modes,
-                &mut self.is_mmb_rotating,
-                &mut self.mmb_anchor,
-                self.frame_counter,
+                &mut self.camera.look_at_modes,
+                &mut self.pointer.is_mmb_rotating,
+                &mut self.pointer.mmb_anchor,
+                self.clock.frame_counter,
             ),
         )
     }

@@ -92,32 +92,44 @@ pub fn w3d_companion_animation_filename(identity: &str) -> Option<String> {
 /// to a different model or scan an archive for similarly named motions.
 pub fn w3d_companion_animation_archive_path_variants(identity: &str) -> Option<Vec<String>> {
     let (_, animation) = split_w3d_draw_animation_identity(identity)?;
-    let mut stems = Vec::new();
-    for stem in [
-        animation.to_string(),
-        animation.to_ascii_lowercase(),
-        animation.to_ascii_uppercase(),
-    ] {
-        if !stems.iter().any(|existing: &String| existing == &stem) {
-            stems.push(stem);
-        }
-    }
+    Some(companion_paths(animation, CompanionKind::Animation))
+}
 
+enum CompanionKind {
+    Animation,
+    Hierarchy,
+}
+
+fn companion_paths(name: &str, kind: CompanionKind) -> Vec<String> {
+    let lower = name.to_ascii_lowercase();
+    let upper = name.to_ascii_uppercase();
     let mut paths = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut push = |path: String| {
-        if seen.insert(path.clone()) {
-            paths.push(path);
+    for stem in [
+        Some(name),
+        (lower != name).then_some(lower.as_str()),
+        (upper != name && upper != lower).then_some(upper.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        // Get_HTree probes the sibling and parent first. Animation lookup
+        // prefers the archive path. Keep that difference for extracted files.
+        match kind {
+            CompanionKind::Animation => {
+                paths.push(format!("art/w3d/{stem}.w3d"));
+                paths.push(format!("{stem}.w3d"));
+            }
+            CompanionKind::Hierarchy => {
+                paths.push(format!("{stem}.w3d"));
+                paths.push(format!("../{stem}.w3d"));
+                paths.push(format!("art/w3d/{stem}.w3d"));
+            }
         }
-    };
-    for stem in stems {
-        push(format!("art/w3d/{stem}.w3d"));
-        push(format!("{stem}.w3d"));
-        push(format!("Art/W3D/{stem}.w3d"));
-        push(format!("Art/W3D/{stem}.W3D"));
-        push(format!("art/w3d/{stem}.W3D"));
+        paths.push(format!("Art/W3D/{stem}.w3d"));
+        paths.push(format!("Art/W3D/{stem}.W3D"));
+        paths.push(format!("art/w3d/{stem}.W3D"));
     }
-    Some(paths)
+    paths
 }
 
 /// C++ `WW3DAssetManager::Get_HTree` load-on-demand filenames.
@@ -130,34 +142,7 @@ pub(super) fn w3d_companion_hierarchy_archive_path_variants(hierarchy_name: &str
     if name.is_empty() {
         return Vec::new();
     }
-    let mut stems = Vec::new();
-    for stem in [
-        name.to_string(),
-        name.to_ascii_lowercase(),
-        name.to_ascii_uppercase(),
-    ] {
-        if !stems.iter().any(|existing: &String| existing == &stem) {
-            stems.push(stem);
-        }
-    }
-
-    let mut paths = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut push = |path: String| {
-        if seen.insert(path.clone()) {
-            paths.push(path);
-        }
-    };
-    for stem in stems {
-        // C++ Get_HTree order first, then extracted-tree storage spellings.
-        push(format!("{stem}.w3d"));
-        push(format!("../{stem}.w3d"));
-        push(format!("art/w3d/{stem}.w3d"));
-        push(format!("Art/W3D/{stem}.w3d"));
-        push(format!("Art/W3D/{stem}.W3D"));
-        push(format!("art/w3d/{stem}.W3D"));
-    }
-    paths
+    companion_paths(name, CompanionKind::Hierarchy)
 }
 
 impl W3DLoader {
@@ -255,10 +240,9 @@ impl W3DLoader {
         archive_system: &mut ArchiveFileSystem,
         identity: &str,
     ) -> Result<W3dAnimation> {
-        let filename = w3d_companion_animation_filename(identity)
+        let (_, animation) = split_w3d_draw_animation_identity(identity)
             .ok_or_else(|| anyhow!("invalid W3D Draw animation identity '{identity}'"))?;
-        let candidates = w3d_companion_animation_archive_path_variants(identity)
-            .expect("validated companion identity must yield paths");
+        let candidates = companion_paths(animation, CompanionKind::Animation);
         let entry = self.packages.entry("clip", identity, || {
             super::packages::origin(archive_system, &candidates)
         });
@@ -270,13 +254,8 @@ impl W3DLoader {
                     Ok(data) => match self.load_companion_animation_from_bytes(&data, identity) {
                         Ok(animation) => return Ok(animation),
                         Err(error) => {
+                            debug!("W3D companion '{identity}' at '{candidate}' did not contain its exact HAnim: {error}");
                             last_error = Some(error);
-                            debug!(
-                                "W3D companion '{}' at '{}' did not contain its exact HAnim: {}",
-                                identity,
-                                candidate,
-                                last_error.as_ref().expect("just assigned error")
-                            );
                         }
                     },
                     Err(error) => last_error = Some(error),
@@ -284,9 +263,7 @@ impl W3DLoader {
             }
 
             Err(anyhow!(
-                "failed to load exact W3D companion '{}' for Draw animation '{}': {}",
-                filename,
-                identity,
+                "failed to load exact W3D companion '{animation}.w3d' for Draw animation '{identity}': {}",
                 last_error.unwrap_or_else(|| anyhow!("file not found"))
             ))
         })
@@ -1320,7 +1297,18 @@ impl W3DLoader {
     pub(super) fn parse_hierarchy_chunk(&self, data: &[u8]) -> Result<W3dHierarchy> {
         let mut name = String::new();
         let mut hierarchy_version = None;
-        let mut num_pivots: u32 = 0;
+        // A header can overstate its record count. Bound allocations by
+        // complete records in each chunk, including headerless hierarchies.
+        let mut limit = usize::MAX;
+        let pivot_name = |bytes: &[u8]| -> String {
+            bytes
+                .iter()
+                .copied()
+                .take(W3D_NAME_LEN)
+                .take_while(|&c| c != 0)
+                .map(char::from)
+                .collect()
+        };
         let mut pivots: Vec<W3dPivot> = Vec::new();
         let mut pivot_fixups: Vec<[[f32; 3]; 4]> = Vec::new();
         for chunk in sub_chunks(data) {
@@ -1338,20 +1326,13 @@ impl W3DLoader {
                         chunk_data[3],
                     ]);
                     hierarchy_version = Some(version);
-                    let mut n = String::new();
-                    for i in 4..4 + W3D_NAME_LEN {
-                        if i >= chunk_data.len() || chunk_data[i] == 0 {
-                            break;
-                        }
-                        n.push(chunk_data[i] as char);
-                    }
-                    name = n;
-                    num_pivots = u32::from_le_bytes([
-                        chunk_data[20],
-                        chunk_data[21],
-                        chunk_data[22],
-                        chunk_data[23],
-                    ]);
+                    name = pivot_name(&chunk_data[4..]);
+                    let num_pivots = u32::from_le_bytes(chunk_data.as_chunks::<4>().0[5]);
+                    limit = if num_pivots == 0 {
+                        usize::MAX
+                    } else {
+                        num_pivots as usize
+                    };
                     debug!(
                         "Hierarchy header: name='{}', version=0x{:08X}, num_pivots={}",
                         name, version, num_pivots
@@ -1360,75 +1341,27 @@ impl W3DLoader {
                 W3D_CHUNK_PIVOTS => {
                     // Each pivot: name[16] + parent_idx(u32) + translation[3] + euler[3] + quat[4]
                     // = 16 + 4 + 12 + 12 + 16 = 60 bytes
-                    pub(super) const PIVOT_SIZE: usize = 60;
-                    let count = if num_pivots > 0 {
-                        num_pivots as usize
-                    } else {
-                        chunk_data.len() / PIVOT_SIZE
-                    };
-                    pivots.reserve(count);
-                    for i in 0..count {
-                        let base = i * PIVOT_SIZE;
-                        if base + PIVOT_SIZE > chunk_data.len() {
-                            break;
+                    const PIVOT_SIZE: usize = 60;
+                    let records = chunk_data.as_chunks::<PIVOT_SIZE>().0;
+                    pivots.extend(records.iter().take(limit).map(|record| {
+                        let words = record.as_chunks::<4>().0;
+                        W3dPivot {
+                            name: pivot_name(record),
+                            parent_idx: u32::from_le_bytes(words[4]),
+                            translation: std::array::from_fn(|i| f32::from_le_bytes(words[5 + i])),
+                            euler_angles: std::array::from_fn(|i| f32::from_le_bytes(words[8 + i])),
+                            rotation: std::array::from_fn(|i| f32::from_le_bytes(words[11 + i])),
                         }
-                        let d = &chunk_data[base..base + PIVOT_SIZE];
-                        let mut pname = String::new();
-                        for j in 0..W3D_NAME_LEN {
-                            if d[j] == 0 {
-                                break;
-                            }
-                            pname.push(d[j] as char);
-                        }
-                        let parent_idx = u32::from_le_bytes([d[16], d[17], d[18], d[19]]);
-                        let tx = f32::from_le_bytes([d[20], d[21], d[22], d[23]]);
-                        let ty = f32::from_le_bytes([d[24], d[25], d[26], d[27]]);
-                        let tz = f32::from_le_bytes([d[28], d[29], d[30], d[31]]);
-                        let ex = f32::from_le_bytes([d[32], d[33], d[34], d[35]]);
-                        let ey = f32::from_le_bytes([d[36], d[37], d[38], d[39]]);
-                        let ez = f32::from_le_bytes([d[40], d[41], d[42], d[43]]);
-                        let qx = f32::from_le_bytes([d[44], d[45], d[46], d[47]]);
-                        let qy = f32::from_le_bytes([d[48], d[49], d[50], d[51]]);
-                        let qz = f32::from_le_bytes([d[52], d[53], d[54], d[55]]);
-                        let qw = f32::from_le_bytes([d[56], d[57], d[58], d[59]]);
-                        pivots.push(W3dPivot {
-                            name: pname,
-                            parent_idx,
-                            translation: [tx, ty, tz],
-                            euler_angles: [ex, ey, ez],
-                            rotation: [qx, qy, qz, qw],
-                        });
-                    }
+                    }));
                 }
                 W3D_CHUNK_PIVOT_FIXUPS => {
-                    // Each fixup: [[f32;3];4] = 48 bytes
-                    pub(super) const FIXUP_SIZE: usize = 48;
-                    let count = if num_pivots > 0 {
-                        num_pivots as usize
-                    } else {
-                        chunk_data.len() / FIXUP_SIZE
-                    };
-                    pivot_fixups.reserve(count);
-                    for i in 0..count {
-                        let base = i * FIXUP_SIZE;
-                        if base + FIXUP_SIZE > chunk_data.len() {
-                            break;
-                        }
-                        let d = &chunk_data[base..base + FIXUP_SIZE];
-                        let mut tm = [[0.0f32; 3]; 4];
-                        for row in 0..4 {
-                            for col in 0..3 {
-                                let off = (row * 3 + col) * 4;
-                                tm[row][col] = f32::from_le_bytes([
-                                    d[off],
-                                    d[off + 1],
-                                    d[off + 2],
-                                    d[off + 3],
-                                ]);
-                            }
-                        }
-                        pivot_fixups.push(tm);
-                    }
+                    let records = chunk_data.as_chunks::<48>().0;
+                    pivot_fixups.extend(records.iter().take(limit).map(|record| {
+                        let words = record.as_chunks::<4>().0;
+                        std::array::from_fn(|row| {
+                            std::array::from_fn(|col| f32::from_le_bytes(words[row * 3 + col]))
+                        })
+                    }));
                 }
                 _ => {}
             }
@@ -1603,6 +1536,29 @@ mod companion_htree_tests {
         out.extend_from_slice(&0.0f32.to_le_bytes());
         out.extend_from_slice(&1.0f32.to_le_bytes());
         out
+    }
+
+    #[test]
+    fn hierarchy_limits_declared_counts_to_complete_records() {
+        let mut header = W3D_CURRENT_HTREE_VERSION.to_le_bytes().to_vec();
+        header.extend(fixed_name("Tank", W3D_NAME_LEN));
+        header.extend(u32::MAX.to_le_bytes());
+        header.extend([0; 12]);
+        let mut pivots = pivot("Turret", 0, [1., 2., 3.]);
+        pivots.extend([0; 59]);
+        let fixups = (0..13).flat_map(|n| (n as f32).to_le_bytes()).collect();
+        let bytes = [
+            chunk(W3D_CHUNK_HIERARCHY_HEADER, header, false),
+            chunk(W3D_CHUNK_PIVOTS, pivots, false),
+            chunk(W3D_CHUNK_PIVOT_FIXUPS, fixups, false),
+        ]
+        .concat();
+        let tree = W3DLoader::new().parse_hierarchy_chunk(&bytes).unwrap();
+        assert_eq!(tree.name, "Tank");
+        assert_eq!(tree.pivots.len(), 1);
+        assert_eq!(tree.pivots[0].translation, [1., 2., 3.]);
+        assert_eq!(tree.pivot_fixups.len(), 1);
+        assert_eq!(tree.pivot_fixups[0][3], [9., 10., 11.]);
     }
 
     fn companion_hierarchy_bytes(name: &str) -> Vec<u8> {

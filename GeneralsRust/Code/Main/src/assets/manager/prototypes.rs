@@ -88,7 +88,7 @@ impl W3dRenderObjectPrototype {
 /// through the exact C++ first-dot filename rule and is immutable after its
 /// source file has registered, matching C++'s first-name-wins collision rule.
 pub(super) struct W3dRenderObjectPrototypeRegistry {
-    builtin_null: (W3dRenderObjectPrototype, W3DModel),
+    builtin_null: (W3dRenderObjectPrototype, std::sync::Arc<W3DModel>),
     prototypes: HashMap<String, W3dRenderObjectPrototype>,
     source_models: HashMap<String, W3DModel>,
 }
@@ -109,7 +109,7 @@ impl Default for W3dRenderObjectPrototypeRegistry {
             kind: W3dRenderObjectPrototypeKind::Null { null_index: 0 },
         };
         Self {
-            builtin_null: (prototype, model),
+            builtin_null: (prototype, model.into()),
             prototypes: HashMap::new(),
             source_models: HashMap::new(),
         }
@@ -136,7 +136,7 @@ impl W3dRenderObjectPrototypeRegistry {
             .flatten()
     }
 
-    pub(super) fn builtin_null_model(&self, name: &str) -> Option<&W3DModel> {
+    pub(super) fn builtin_null_model(&self, name: &str) -> Option<&std::sync::Arc<W3DModel>> {
         name.eq_ignore_ascii_case(&self.builtin_null.0.full_name)
             .then_some(&self.builtin_null.1)
     }

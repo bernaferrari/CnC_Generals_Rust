@@ -164,7 +164,7 @@ impl CnCGameEngine {
             .application.subsystem_manager
             .reset_all_receiving_client(&mut self.control.game_client);
         #[cfg(not(feature = "game_client"))]
-        let reset_result = self.subsystem_manager.reset_all();
+        let reset_result = self.application.subsystem_manager.reset_all();
         if let Err(err) = reset_result {
             warn!("GameEngine::reset TheSubsystemList->resetAll failed: {err}");
         }

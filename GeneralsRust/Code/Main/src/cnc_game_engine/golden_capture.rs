@@ -360,6 +360,7 @@ impl super::CnCGameEngine {
                 Err(error) => log::error!("golden capture: {strike:?} failed: {error}"),
             }
         }
+        #[cfg(feature = "game_client")]
         if fired {
             // Weapons in play land inside a tick. These land between two, so
             // hand their ground contacts over before the next tick clears them.

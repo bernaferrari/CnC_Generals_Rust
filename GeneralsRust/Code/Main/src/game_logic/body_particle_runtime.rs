@@ -93,7 +93,26 @@ pub(crate) struct HeadlessBodyParticleUpdate<'a> {
 }
 
 #[cfg(not(feature = "game_client"))]
-impl HeadlessBodyParticleUpdate<'_> {
+impl<'a> HeadlessBodyParticleUpdate<'a> {
+    /// Keep the particle and audio sinks bound to the receiving world through
+    /// every synchronous damage callback, including callbacks after a yield.
+    pub(super) fn into_receiver(
+        mut self,
+        audio: &'a mut crate::game_logic::SessionAudio,
+        random: &'a game_engine::common::random_value::SessionRandom,
+        damage_fx: &'a game_engine::common::ini::ini_damage_fx::DamageFXStore,
+    ) -> impl FnMut(
+        &mut crate::game_logic::Object,
+        crate::game_logic::object::BodyStateFx,
+        Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
+    ) + 'a {
+        move |object, effect, source| {
+            crate::game_logic::GameLogic::execute_body_state_fx_without_view_with_particles(
+                object, effect, source, audio, random, damage_fx, &mut self,
+            );
+        }
+    }
+
     pub(crate) fn update(
         &mut self,
         object: &crate::game_logic::Object,

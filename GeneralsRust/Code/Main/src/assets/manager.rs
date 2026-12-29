@@ -72,7 +72,7 @@ pub struct AssetManager {
     /// Science identities and effective definitions from this application's archives.
     science_definitions: Option<game_engine::common::rts::science::ScienceStore>,
     /// Cache of loaded models
-    model_cache: HashMap<String, W3DModel>,
+    model_cache: HashMap<String, Arc<W3DModel>>,
     /// C++ `WW3DAssetManager`-style source records for render-object names.
     ///
     /// This deliberately remains separate from `model_cache`: ordinary whole-file

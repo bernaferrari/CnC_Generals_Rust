@@ -404,8 +404,8 @@ impl crate::game_logic::GameLogic {
                 name,
                 DetachedFxSource::Position(position),
                 self.local_player_id(),
-                self.world_services.shroud(),
-                &self.world_services.common().ini.fx_list,
+                self.services.world_services.shroud(),
+                &self.services.world_services.common().ini.fx_list,
                 &mut self.queued_audio_events,
             )
         }
@@ -708,8 +708,8 @@ impl crate::game_logic::GameLogic {
                 name,
                 DetachedFxSource::Object(primary),
                 self.local_player_id(),
-                self.world_services.shroud(),
-                &self.world_services.common().ini.fx_list,
+                self.services.world_services.shroud(),
+                &self.services.world_services.common().ini.fx_list,
                 &mut self.queued_audio_events,
             )
         }

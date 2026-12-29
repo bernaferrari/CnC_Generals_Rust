@@ -40,7 +40,6 @@ mod ghosts;
 mod kind_facts;
 pub(crate) use kind_facts::SnapshotLists;
 mod lasers;
-#[cfg(feature = "game_client")]
 pub(crate) mod waypoint_overlay;
 mod live_draw_source;
 pub(crate) use live_draw_source::{

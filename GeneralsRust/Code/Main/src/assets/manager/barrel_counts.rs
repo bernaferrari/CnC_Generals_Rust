@@ -131,7 +131,9 @@ impl AssetManager {
         let counts = {
             let model_cache = &self.model_cache;
             cached_weapon_barrel_counts_for_draw_models(&draw_models, |model_key| {
-                model_cache.get(&model_key.to_ascii_lowercase())
+                model_cache
+                    .get(&model_key.to_ascii_lowercase())
+                    .map(AsRef::as_ref)
             })
         }?;
         self.weapon_barrel_count_cache.insert(cache_key, counts);

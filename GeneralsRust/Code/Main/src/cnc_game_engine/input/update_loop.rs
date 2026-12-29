@@ -470,17 +470,13 @@ impl CnCGameEngine {
         }
         #[cfg(not(feature = "game_client"))]
         {
-            if let Some(timing) = self.last_frame_timing {
-                if let Err(error) = self
-                    .subsystem_manager
-                    .update_all_with_timing(&timing, &mut self.game_logic.session_view.audio_random)
-                {
-                    error!("Error updating subsystems: {error}");
-                }
-            } else if let Err(error) = self
-                .subsystem_manager
-                .update_all(dt, &mut self.game_logic.session_view.audio_random)
-            {
+            let subsystems = &mut self.application.subsystem_manager;
+            let audio_random = &mut self.game_logic.view.session_view.audio_random;
+            let result = match self.clock.last_frame_timing {
+                Some(timing) => subsystems.update_all_with_timing(&timing, audio_random),
+                None => subsystems.update_all(dt, audio_random),
+            };
+            if let Err(error) = result {
                 error!("Error updating subsystems: {error}");
             }
         }

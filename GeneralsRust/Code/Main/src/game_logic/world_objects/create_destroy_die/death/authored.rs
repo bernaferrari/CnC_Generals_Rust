@@ -651,7 +651,7 @@ impl GameLogic {
                 .objects
                 .get(&id)
                 .and_then(|o| o.owner_player_id)
-                .and_then(|pid| self.players.get(&pid))
+                .and_then(|pid| self.roster.players.get(&pid))
                 .map(|p| p.completed_upgrades.iter().cloned().collect())
                 .unwrap_or_default();
             if let Some(object) = self.objects.get_mut(&id) {
@@ -664,8 +664,8 @@ impl GameLogic {
                         object,
                         at_object,
                         viewer,
-                        self.world_services.shroud(),
-                        &self.world_services.common().ini.fx_list,
+                        self.services.world_services.shroud(),
+                        &self.services.world_services.common().ini.fx_list,
                         &mut self.queued_audio_events,
                     )
                 });
