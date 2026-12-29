@@ -509,36 +509,17 @@ impl GameLogic {
         self.special_ability_play_trigger_sound(object_id, &name);
     }
 
-    /// C++ `startPacking(success)` VoiceCaptureBuildingComplete / VoiceTaskComplete.
-    /// Never queues the slot token; skip when the authored event is empty.
-    fn queue_capture_task_complete_voice(
-        &mut self,
+    /// SpecialAbilityUpdate.cpp:742–764 chooses exactly one completion slot.
+    /// A missing Black Lotus cue never falls back to the ordinary task voice.
+    fn completion_voice(
+        &self,
         object_id: ObjectId,
-        power: crate::game_logic::CapturePowerKind,
-    ) {
-        let Some(object) = self.objects.get(&object_id) else {
-            return;
-        };
-        let event = match power {
-            crate::game_logic::CapturePowerKind::BlackLotus => {
-                crate::game_logic::audio_dispatch_impl::resolve_receiving_per_unit_sound(
-                    object.get_template(),
-                    "VoiceCaptureBuildingComplete",
-                )
-            }
-            _ => crate::game_logic::audio_dispatch_impl::resolve_receiving_unit_voice(
-                object.get_template(),
-                crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::TaskComplete,
-            ),
-        };
-        let Some(event) = event else {
-            return;
-        };
-        self.queue_audio_event(
-            AudioEventRequest::new(&event)
-                .with_object(object_id)
-                .with_priority(150),
-        );
+        slot: crate::game_logic::audio_dispatch_impl::UnitVoiceSlot,
+    ) -> Option<(AudioEventRequest, Vec3)> {
+        let object = self.objects.get(&object_id)?;
+        let event = slot.resolve(object.get_template())?;
+        let request = AudioEventRequest::new(&event).with_object(object_id);
+        Some((request, object.get_position()))
     }
 
     /// C++ `startUnpacking`: UNPACKING + UnpackSound.
@@ -571,7 +552,16 @@ impl GameLogic {
         self.special_ability_set_pack_model(object_id, false, true, false);
         self.queue_capture_pack_unpack_sound(object_id, power, true);
         if success {
-            self.queue_capture_task_complete_voice(object_id, power);
+            use crate::game_logic::audio_dispatch_impl::UnitVoiceSlot;
+            let slot = match power {
+                crate::game_logic::CapturePowerKind::BlackLotus => {
+                    UnitVoiceSlot::CaptureBuildingComplete
+                }
+                _ => UnitVoiceSlot::TaskComplete,
+            };
+            if let Some((request, _)) = self.completion_voice(object_id, slot) {
+                self.queue_audio_event(request.with_priority(150));
+            }
         }
     }
 

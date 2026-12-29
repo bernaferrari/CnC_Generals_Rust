@@ -2,7 +2,10 @@
 //! The application queues explicit accepted requests; it never registers as
 //! a process-global Core GameplayAudioDispatch sink.
 
+use crate::game_logic::{ThingTemplate, thing::ReceivingClientTemplate};
 use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::thing::thing_template::ThingTemplateAudioType as Audio;
+use std::borrow::Cow;
 #[cfg(test)]
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -74,45 +77,98 @@ pub enum UnitVoiceSlot {
     Bombard,
     /// ThingTemplate `VoiceTaskComplete` (SpecialAbilityUpdate pack-complete default).
     TaskComplete,
+    CaptureBuildingComplete,
+    DisableVehicleComplete,
+    StealCashComplete,
+}
+
+/// A fixed array field and a UnitSpecificSounds entry can share a name.
+/// Only the source selected by the original accessor may supply the event.
+enum VoiceSource {
+    Fixed(Audio, &'static str),
+    PerUnit(&'static str),
+    /// A missing cue lets the search continue to a later selected object.
+    ConditionalPerUnit(&'static str),
 }
 
 impl UnitVoiceSlot {
-    /// INI / PerUnitSound key. C++ never concatenates `{template}Voice*`.
-    pub fn ini_key(self) -> &'static str {
+    fn source(self) -> VoiceSource {
+        use VoiceSource::{ConditionalPerUnit, Fixed, PerUnit};
+
         match self {
-            Self::Select => "VoiceSelect",
-            Self::Move => "VoiceMove",
-            Self::Attack => "VoiceAttack",
-            Self::AttackAir => "VoiceAttackAir",
-            Self::Guard => "VoiceGuard",
-            Self::Enter => "VoiceEnter",
-            Self::EnterHostile => "VoiceEnterHostile",
-            Self::Garrison => "VoiceGarrison",
-            Self::GetHealed => "VoiceGetHealed",
-            Self::Unload => "VoiceUnload",
-            Self::Crush => "VoiceCrush",
-            Self::Supply => "VoiceSupply",
-            Self::Repair => "VoiceRepair",
-            Self::BuildResponse => "VoiceBuildResponse",
-            Self::SnipePilot => "VoiceSnipePilot",
-            Self::Created => "VoiceCreated",
-            Self::Create => "VoiceCreate",
-            Self::CombatDrop => "VoiceCombatDrop",
-            Self::HackInternet => "VoiceHackInternet",
-            Self::Salvage => "VoiceSalvage",
-            Self::ClearBuilding => "VoiceClearBuilding",
-            Self::Subdue => "VoiceSubdue",
-            Self::Disarm => "VoiceDisarm",
-            Self::Melee => "VoiceMelee",
-            Self::FlameLocation => "VoiceFlameLocation",
-            Self::PoisonLocation => "VoicePoisonLocation",
-            Self::FireRocketPods => "VoiceFireRocketPods",
-            Self::PrimaryWeaponMode => "VoicePrimaryWeaponMode",
-            Self::SecondaryWeaponMode => "VoiceSecondaryWeaponMode",
-            Self::TertiaryWeaponMode => "VoiceTertiaryWeaponMode",
-            Self::Bombard => "VoiceBombard",
-            Self::TaskComplete => "VoiceTaskComplete",
+            Self::Select => Fixed(Audio::VoiceSelect, "VoiceSelect"),
+            Self::Move => Fixed(Audio::VoiceMove, "VoiceMove"),
+            Self::Attack => Fixed(Audio::VoiceAttack, "VoiceAttack"),
+            Self::AttackAir => Fixed(Audio::VoiceAttackAir, "VoiceAttackAir"),
+            Self::Guard => Fixed(Audio::VoiceGuard, "VoiceGuard"),
+            Self::Enter => PerUnit("VoiceEnter"),
+            Self::EnterHostile => PerUnit("VoiceEnterHostile"),
+            Self::Garrison => PerUnit("VoiceGarrison"),
+            Self::GetHealed => PerUnit("VoiceGetHealed"),
+            Self::Unload => PerUnit("VoiceUnload"),
+            Self::Crush => PerUnit("VoiceCrush"),
+            Self::Supply => PerUnit("VoiceSupply"),
+            Self::Repair => PerUnit("VoiceRepair"),
+            Self::BuildResponse => PerUnit("VoiceBuildResponse"),
+            Self::SnipePilot => ConditionalPerUnit("VoiceSnipePilot"),
+            Self::Created => Fixed(Audio::VoiceCreated, "VoiceCreated"),
+            Self::Create => PerUnit("VoiceCreate"),
+            Self::CombatDrop => PerUnit("VoiceCombatDrop"),
+            Self::HackInternet => PerUnit("VoiceHackInternet"),
+            Self::Salvage => ConditionalPerUnit("VoiceSalvage"),
+            Self::ClearBuilding => ConditionalPerUnit("VoiceClearBuilding"),
+            Self::Subdue => ConditionalPerUnit("VoiceSubdue"),
+            Self::Disarm => ConditionalPerUnit("VoiceDisarm"),
+            Self::Melee => ConditionalPerUnit("VoiceMelee"),
+            Self::FlameLocation => ConditionalPerUnit("VoiceFlameLocation"),
+            Self::PoisonLocation => ConditionalPerUnit("VoicePoisonLocation"),
+            Self::FireRocketPods => ConditionalPerUnit("VoiceFireRocketPods"),
+            Self::PrimaryWeaponMode => PerUnit("VoicePrimaryWeaponMode"),
+            Self::SecondaryWeaponMode => PerUnit("VoiceSecondaryWeaponMode"),
+            Self::TertiaryWeaponMode => PerUnit("VoiceTertiaryWeaponMode"),
+            Self::Bombard => PerUnit("VoiceBombard"),
+            Self::CaptureBuildingComplete => PerUnit("VoiceCaptureBuildingComplete"),
+            Self::DisableVehicleComplete => PerUnit("VoiceDisableVehicleComplete"),
+            Self::StealCashComplete => PerUnit("VoiceStealCashComplete"),
+            Self::TaskComplete => Fixed(Audio::VoiceTaskComplete, "VoiceTaskComplete"),
         }
+    }
+
+    /// INI key used for template-owned variation memory.
+    pub fn ini_key(self) -> &'static str {
+        match self.source() {
+            VoiceSource::Fixed(_, key)
+            | VoiceSource::PerUnit(key)
+            | VoiceSource::ConditionalPerUnit(key) => key,
+        }
+    }
+
+    /// CommandXlat binds skip slots and base voices before checking validity.
+    pub(super) fn accepts_silence(self) -> bool {
+        !matches!(self.source(), VoiceSource::ConditionalPerUnit(_))
+    }
+
+    /// A live object's definition is authoritative even when the cue is silent.
+    pub(super) fn admitted(self, template: &ThingTemplate) -> Option<&str> {
+        let receiving = template.draw.receiving_client_template.as_ref()?;
+        match self.source() {
+            VoiceSource::Fixed(field, _) => {
+                let name = receiving.audio_event(field)?.get_event_name();
+                (!name.is_empty()).then_some(name)
+            }
+            VoiceSource::PerUnit(key) | VoiceSource::ConditionalPerUnit(key) => {
+                per_unit_event(receiving, key)
+            }
+        }
+    }
+
+    /// Only standalone test objects without an admitted definition use fixture names.
+    pub(super) fn resolve(self, template: &ThingTemplate) -> Option<Cow<'_, str>> {
+        #[cfg(test)]
+        if template.draw.receiving_client_template.is_none() {
+            return resolve_unit_voice_event(&template.name, self).map(Cow::Owned);
+        }
+        self.admitted(template).map(Cow::Borrowed)
     }
 }
 
@@ -130,84 +186,29 @@ thread_local! {
     static AUDIO_DISPATCH_OVERRIDES: RefCell<AudioDispatchOverrides> = RefCell::default();
 }
 
-fn nonempty_event_name(event: &game_engine::common::audio::AudioEventRts) -> Option<String> {
-    let name = event.get_event_name();
-    if name.is_empty() {
-        None
-    } else {
-        Some(name.to_string())
-    }
-}
-
-/// Resolve an Object's own immutable UnitSpecificSounds rather than selecting
-/// a process-wide factory by its template name.
-pub(crate) fn resolve_receiving_per_unit_sound(
-    template: &crate::game_logic::ThingTemplate,
-    key: &str,
-) -> Option<String> {
-    if template.draw.receiving_client_template.is_some() {
-        return resolve_admitted_per_unit_sound(template, key);
-    }
-    #[cfg(test)]
-    {
-        return resolve_per_unit_sound(&template.name, key);
-    }
-    #[cfg(not(test))]
-    None
-}
-
-/// Resolve only this Object's immutable, session-admitted UnitSpecificSounds.
-/// Callers that must preserve authored silence should use this instead of the
-/// test-fixture-compatible name resolver above.
-pub(crate) fn resolve_admitted_per_unit_sound(
-    template: &crate::game_logic::ThingTemplate,
-    key: &str,
-) -> Option<String> {
-    template
-        .draw.receiving_client_template
-        .as_ref()?
+fn per_unit_event<'a>(receiving: &'a ReceivingClientTemplate, key: &str) -> Option<&'a str> {
+    receiving
         .per_unit_sound_event(key)
         .filter(|name| !name.is_empty())
-        .map(str::to_owned)
 }
 
-fn fixed_template_audio_type(
-    slot: UnitVoiceSlot,
-) -> Option<game_engine::common::thing::thing_template::ThingTemplateAudioType> {
-    use game_engine::common::thing::thing_template::ThingTemplateAudioType as Audio;
-
-    match slot {
-        UnitVoiceSlot::Select => Some(Audio::VoiceSelect),
-        UnitVoiceSlot::Move => Some(Audio::VoiceMove),
-        UnitVoiceSlot::Attack => Some(Audio::VoiceAttack),
-        UnitVoiceSlot::AttackAir => Some(Audio::VoiceAttackAir),
-        UnitVoiceSlot::Guard => Some(Audio::VoiceGuard),
-        UnitVoiceSlot::Created => Some(Audio::VoiceCreated),
-        UnitVoiceSlot::TaskComplete => Some(Audio::VoiceTaskComplete),
-        _ => None,
-    }
+/// Resolve the object's own UnitSpecificSounds without a name-based fallback.
+pub(super) fn resolve_admitted_per_unit_sound<'a>(
+    template: &'a ThingTemplate,
+    key: &str,
+) -> Option<&'a str> {
+    per_unit_event(template.draw.receiving_client_template.as_ref()?, key)
 }
 
-/// Resolve the exact C++ slot source from this Object's own template. Command
-/// translation reads the fixed ThingTemplate audio array for Select, Move,
-/// Attack, AttackAir, Guard, Created and TaskComplete; every other slot here is
-/// a `UnitSpecificSounds` lookup. There is no cross-fallback between the two.
-pub(crate) fn resolve_receiving_unit_voice(
-    template: &crate::game_logic::ThingTemplate,
-    slot: UnitVoiceSlot,
+pub(crate) fn resolve_receiving_per_unit_sound(
+    template: &ThingTemplate,
+    key: &str,
 ) -> Option<String> {
-    if let Some(receiving) = &template.draw.receiving_client_template {
-        if let Some(field) = fixed_template_audio_type(slot) {
-            return receiving.audio_event(field).and_then(nonempty_event_name);
-        }
-        return resolve_admitted_per_unit_sound(template, slot.ini_key());
-    }
     #[cfg(test)]
-    {
-        return resolve_unit_voice_event(&template.name, slot);
+    if template.draw.receiving_client_template.is_none() {
+        return resolve_per_unit_sound(&template.name, key);
     }
-    #[cfg(not(test))]
-    None
+    resolve_admitted_per_unit_sound(template, key).map(str::to_owned)
 }
 
 /// Test hook: bind a ThingTemplate INI event without loading Object.ini.
@@ -219,14 +220,15 @@ pub fn set_test_template_voice(
 ) {
     let event_name = event_name.into();
     AUDIO_DISPATCH_OVERRIDES.with_borrow_mut(|overrides| {
-        if fixed_template_audio_type(slot).is_some() {
+        if matches!(slot.source(), VoiceSource::Fixed(..)) {
             overrides
                 .template_voice
                 .insert((template_name.to_owned(), slot), event_name);
         } else {
-            overrides
-                .per_unit_sound
-                .insert((template_name.to_owned(), slot.ini_key().to_owned()), event_name);
+            overrides.per_unit_sound.insert(
+                (template_name.to_owned(), slot.ini_key().to_owned()),
+                event_name,
+            );
         }
     });
 }
@@ -254,28 +256,20 @@ pub fn set_test_per_unit_sound(template_name: &str, key: &str, event_name: impl 
 /// C++ `ThingTemplate::getPerUnitSound(key)` — building UnderConstruction, etc.
 #[cfg(test)]
 pub fn resolve_per_unit_sound(template_name: &str, key: &str) -> Option<String> {
-    if let Some(over) = AUDIO_DISPATCH_OVERRIDES.with_borrow(|overrides| {
+    if let Some(event) = AUDIO_DISPATCH_OVERRIDES.with_borrow(|overrides| {
         overrides
             .per_unit_sound
             .get(&(template_name.to_owned(), key.to_owned()))
             .cloned()
     }) {
-        if over.is_empty() {
-            return None;
-        }
-        return Some(over);
+        return (!event.is_empty()).then_some(event);
     }
-    if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
-        if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_effective_template(template_name) {
-                let key = key.to_string();
-                if let Some(name) = tmpl.get_per_unit_sound(&key).and_then(nonempty_event_name) {
-                    return Some(name);
-                }
-            }
-        }
-    }
-    None
+    let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
+    let template = guard.as_ref()?.find_effective_template(template_name)?;
+    let name = template
+        .get_per_unit_sound(&key.to_owned())?
+        .get_event_name();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// Test hook: SpecialPower / SpecialAbility `InitiateSound`.
@@ -305,59 +299,27 @@ pub fn resolve_special_power_initiate_sound(
     (!name.is_empty() && !name.eq_ignore_ascii_case("None")).then(|| name.to_owned())
 }
 
-#[cfg(test)]
-fn named_template_voice(
-    tmpl: &game_engine::common::thing::thing_template::ThingTemplate,
-    slot: UnitVoiceSlot,
-) -> Option<String> {
-    fixed_template_audio_type(slot)
-        .and_then(|field| tmpl.audio_event(field))
-        .and_then(nonempty_event_name)
-}
-
-/// Resolve the authored Voice.ini event for a live host unit.
-///
-/// C++ `ThingTemplate::getVoice*` / `getPerUnitSound` — never `{template}Voice*`
-/// and never invented `UnitVoiceSelect|Move|Attack`.
+/// Resolve the fixture equivalent of the exact C++ template accessor.
 #[cfg(test)]
 pub fn resolve_unit_voice_event(template_name: &str, slot: UnitVoiceSlot) -> Option<String> {
-    let fixed_slot = fixed_template_audio_type(slot).is_some();
-    if fixed_slot {
-        if let Some(over) = AUDIO_DISPATCH_OVERRIDES.with_borrow(|overrides| {
-            overrides
-                .template_voice
-                .get(&(template_name.to_owned(), slot))
-                .cloned()
-        }) {
-            if over.is_empty() {
-                return None;
-            }
-            return Some(over);
+    let field = match slot.source() {
+        VoiceSource::PerUnit(key) | VoiceSource::ConditionalPerUnit(key) => {
+            return resolve_per_unit_sound(template_name, key);
         }
-    } else if let Some(over) = AUDIO_DISPATCH_OVERRIDES.with_borrow(|overrides| {
+        VoiceSource::Fixed(field, _) => field,
+    };
+    if let Some(event) = AUDIO_DISPATCH_OVERRIDES.with_borrow(|overrides| {
         overrides
-            .per_unit_sound
-            .get(&(template_name.to_owned(), slot.ini_key().to_owned()))
+            .template_voice
+            .get(&(template_name.to_owned(), slot))
             .cloned()
     }) {
-        if over.is_empty() {
-            return None;
-        }
-        return Some(over);
+        return (!event.is_empty()).then_some(event);
     }
-
-    if let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() {
-        if let Some(factory) = guard.as_ref() {
-            if let Some(tmpl) = factory.find_effective_template(template_name) {
-                if fixed_slot {
-                    return named_template_voice(tmpl.as_ref(), slot);
-                }
-                let key = slot.ini_key().to_string();
-                return tmpl.get_per_unit_sound(&key).and_then(nonempty_event_name);
-            }
-        }
-    }
-    None
+    let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
+    let template = guard.as_ref()?.find_effective_template(template_name)?;
+    let name = template.audio_event(field)?.get_event_name();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// C++ MSG_ENTER voice upgrade (`CommandXlat.cpp:331-371`).
@@ -384,8 +346,8 @@ pub fn enter_voice_slot(
 
 /// One selected unit's current / commanded weapon for attack-voice upgrade:
 /// the Object's own `Weapon` (`getCurrentWeapon` / `getWeaponInWeaponSlot`).
-pub struct AttackVoiceWeapon {
-    pub name: String,
+pub struct AttackVoiceWeapon<Name = String> {
+    pub name: Name,
     pub damage: crate::game_logic::combat::DamageType,
     pub slot: generals_sim::weapon::WeaponSlotType,
 }
@@ -396,7 +358,7 @@ pub struct AttackVoiceWeapon {
 /// `skip` is C++ `skip=true` (first specialty wins). Location DISARM / FLAME / POISON
 /// keep scanning.
 pub fn specialty_attack_voice_upgrade(
-    weapon: &AttackVoiceWeapon,
+    weapon: &AttackVoiceWeapon<impl AsRef<str>>,
     target_is_structure: bool,
     specialty_weapon: bool,
     at_location: bool,
@@ -408,10 +370,14 @@ pub fn specialty_attack_voice_upgrade(
         return match weapon.damage {
             DamageType::Surrender => None,
             DamageType::Disarm => Some((UnitVoiceSlot::Disarm, false)),
-            DamageType::Flame if weapon.slot != Primary => Some((UnitVoiceSlot::FlameLocation, false)),
-            DamageType::Toxin if weapon.slot != Primary => Some((UnitVoiceSlot::PoisonLocation, false)),
+            DamageType::Flame if weapon.slot != Primary => {
+                Some((UnitVoiceSlot::FlameLocation, false))
+            }
+            DamageType::Toxin if weapon.slot != Primary => {
+                Some((UnitVoiceSlot::PoisonLocation, false))
+            }
             DamageType::Flame | DamageType::Toxin => None,
-            _ if weapon.name == "ComancheRocketPodWeapon" => {
+            _ if weapon.name.as_ref() == "ComancheRocketPodWeapon" => {
                 Some((UnitVoiceSlot::FireRocketPods, true))
             }
             _ => None,
@@ -435,9 +401,9 @@ pub fn specialty_attack_voice_upgrade(
 }
 
 /// Walk selected weapons like `pickAndPlayUnitVoiceResponse` (`CommandXlat.cpp:294-568`).
-pub fn pick_specialty_attack_voice(
+pub fn pick_specialty_attack_voice<Name: AsRef<str>>(
     default: UnitVoiceSlot,
-    weapons: impl IntoIterator<Item = AttackVoiceWeapon>,
+    weapons: impl IntoIterator<Item = AttackVoiceWeapon<Name>>,
     target_is_structure: bool,
     specialty_weapon: bool,
     at_location: bool,
@@ -791,8 +757,15 @@ pub fn terrorist_in_car_voice_event(
     slot: UnitVoiceSlot,
 ) -> Option<String> {
     let token = terrorist_in_car_voice_token(slot)?;
+    car_voice_event(misc, token).map(str::to_owned)
+}
+
+fn car_voice_event<'a>(
+    misc: &'a game_engine::common::ini::ini_misc_audio::MiscAudio,
+    token: &str,
+) -> Option<&'a str> {
     let name = misc.get_audio_event(token)?.playable_event_name();
-    (!name.is_empty()).then(|| name.to_owned())
+    (!name.is_empty()).then_some(name)
 }
 
 /// Fallback INI token when MiscAudio.ini has not been parsed yet.
@@ -802,7 +775,9 @@ pub fn terrorist_in_car_voice_token(slot: UnitVoiceSlot) -> Option<&'static str>
         UnitVoiceSlot::Move | UnitVoiceSlot::Crush | UnitVoiceSlot::Repair => {
             Some("TerroristInCarMoveVoice")
         }
-        UnitVoiceSlot::Attack | UnitVoiceSlot::AttackAir => Some("TerroristInCarAttackVoice"),
+        UnitVoiceSlot::Attack | UnitVoiceSlot::AttackAir | UnitVoiceSlot::Bombard => {
+            Some("TerroristInCarAttackVoice")
+        }
         _ => None,
     }
 }
@@ -811,8 +786,15 @@ pub fn resolve_terrorist_in_car_voice(
     misc: &game_engine::common::ini::ini_misc_audio::MiscAudio,
     slot: UnitVoiceSlot,
 ) -> Option<String> {
-    terrorist_in_car_voice_event(misc, slot)
-        .or_else(|| terrorist_in_car_voice_token(slot).map(str::to_string))
+    car_voice_name(misc, slot).map(str::to_owned)
+}
+
+pub(super) fn car_voice_name(
+    misc: &game_engine::common::ini::ini_misc_audio::MiscAudio,
+    slot: UnitVoiceSlot,
+) -> Option<&str> {
+    let token = terrorist_in_car_voice_token(slot)?;
+    Some(car_voice_event(misc, token).unwrap_or(token))
 }
 
 pub fn owning_player_for_audio_object(
@@ -901,6 +883,69 @@ pub(crate) fn admit_audio_request_with_info_lookup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn admitted_voice_selection_keeps_the_speaker_and_variation_slot() {
+        use crate::game_logic::{GameLogic, GameMode, Team};
+        use glam::Vec3;
+
+        let mut world = GameLogic::new();
+        world
+            .admit_object_ini_sources([(
+                "SelectionVoice.ini".into(),
+                "Object SilentLead
+                  KindOf = VEHICLE SELECTABLE
+                  VoiceAttack = OrdinaryAttack
+                  UnitSpecificSounds
+                    VoiceMove = WrongMoveSource
+                  End
+                  Body = ActiveBody Body
+                    MaxHealth = 100
+                    InitialHealth = 100
+                  End
+                End
+                Object Support
+                  KindOf = VEHICLE SELECTABLE
+                  VoiceMove = SupportMove
+                  UnitSpecificSounds
+                    VoiceSalvage = SupportSalvage
+                    VoiceBombard = SupportBombard
+                  End
+                  Body = ActiveBody Body
+                    MaxHealth = 100
+                    InitialHealth = 100
+                  End
+                End"
+                .into(),
+            )])
+            .unwrap();
+        world.start_new_game(GameMode::SinglePlayer).unwrap();
+        let lead = world
+            .create_object("SilentLead", Team::USA, Vec3::ZERO)
+            .unwrap();
+        let support = world.create_object("Support", Team::USA, Vec3::X).unwrap();
+
+        // A fixed, silent move binds the first unit. An eligible salvage cue
+        // can override that pick, carrying the second unit's variation memory.
+        world.queue_input_move_voice(&[lead, support], false, None, false);
+        assert!(world.queued_audio_events.is_empty());
+        // An absent Bombard must neither play OrdinaryAttack nor try Support.
+        world.queue_input_force_attack_ground_voice(&[lead, support]);
+        assert!(world.queued_audio_events.is_empty());
+        world.queue_input_move_voice(&[lead, support], false, None, true);
+        world.queue_input_force_attack_ground_voice(&[support, lead]);
+        let requests = world.queued_audio_events.drain_requests();
+        assert_eq!(requests.len(), 2);
+        for (request, event, key) in [
+            (&requests[0], "SupportSalvage", "Support\x1fVoiceSalvage"),
+            (&requests[1], "SupportBombard", "Support\x1fVoiceBombard"),
+        ] {
+            assert_eq!(request.event_type, event);
+            assert_eq!(request.object_id, Some(support));
+            assert_eq!(request.variation_memory_key.as_deref(), Some(key));
+            assert!(request.unit_response);
+        }
+    }
 
     #[test]
     fn resolve_uses_thing_template_ini_not_concatenated_or_unit_voice() {

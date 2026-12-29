@@ -1,8 +1,8 @@
 //! Selection and order acknowledgement, including weapon-specific voices.
 use super::*;
 use crate::game_logic::audio_dispatch_impl::{
-    AttackVoiceWeapon, UnitVoiceSlot, pick_specialty_attack_voice, resolve_admitted_per_unit_sound,
-    resolve_receiving_unit_voice, resolve_terrorist_in_car_voice,
+    AttackVoiceWeapon, UnitVoiceSlot, car_voice_name, pick_specialty_attack_voice,
+    resolve_admitted_per_unit_sound,
 };
 
 fn voice_request(
@@ -16,6 +16,67 @@ fn voice_request(
         .with_position(position)
         .with_unit_response(slot)
         .with_priority(100)
+}
+
+/// Keep the selected speaker even when its primary cue is silent. The car
+/// response follows the primary submission and uses the same object and slot.
+struct PickedVoice {
+    id: ObjectId,
+    position: Vec3,
+    slot: UnitVoiceSlot,
+    primary: Option<AudioEventRequest>,
+    carbomb: bool,
+}
+
+impl PickedVoice {
+    fn new(object: &Object, slot: UnitVoiceSlot, event: Option<&str>) -> Self {
+        let id = object.id;
+        let position = object.get_position();
+        let primary = event.map(|name| {
+            // CommandXlat.cpp:687–688 writes variation memory back to the template slot.
+            voice_request(name, id, position, slot)
+                .with_variation_memory(&object.get_template().name, slot.ini_key())
+        });
+        Self {
+            id,
+            position,
+            slot,
+            primary,
+            carbomb: object.status.is_carbomb,
+        }
+    }
+
+    fn resolve(object: &Object, slot: UnitVoiceSlot) -> Self {
+        let event = slot.resolve(object.get_template());
+        Self::new(object, slot, event.as_deref())
+    }
+
+    fn queue(self, world: &mut GameLogic) {
+        if let Some(primary) = self.primary {
+            world.queue_audio_event(primary);
+        }
+        if self.carbomb {
+            let extra = {
+                let assets = world.services.world_services.common().ini.asset_defs.read();
+                car_voice_name(&assets.misc_audio, self.slot)
+                    .map(|name| voice_request(name, self.id, self.position, self.slot))
+            };
+            if let Some(request) = extra {
+                world.queue_audio_event(request);
+            }
+        }
+    }
+}
+
+/// Worker shoes consume the move response even if the authored cue is absent.
+fn worker_move_request(object: &Object) -> Option<AudioEventRequest> {
+    use crate::game_logic::host_gla_worker::WORKER_VOICE_MOVE_UPGRADED;
+    let template = object.get_template();
+    let event = resolve_admitted_per_unit_sound(template, WORKER_VOICE_MOVE_UPGRADED)?;
+    Some(
+        voice_request(event, object.id, object.get_position(), UnitVoiceSlot::Move)
+            .with_variation_memory(&template.name, WORKER_VOICE_MOVE_UPGRADED),
+    )
 }
 
 impl GameLogic {
@@ -40,24 +101,25 @@ impl GameLogic {
         } else {
             UnitVoiceSlot::Attack
         };
-        let weapons = unit_ids
-            .iter()
-            .filter_map(|&id| {
-                let obj = self.objects.get(&id)?;
-                if obj.is_kind_of(KindOf::IgnoredInGui) {
-                    return None;
-                }
-                let slot = forced_slot.or_else(|| {
-                    let ordinal = obj.armament.selected_slot().unwrap_or(obj.armament.firing.active_weapon_slot);
-                    generals_sim::weapon::WeaponSlotType::from_u32(u32::from(ordinal))
-                })?;
-                let weapon = obj.borrow_selected_native_weapon_rule(slot as u8)?;
-                Some(AttackVoiceWeapon {
-                    name: weapon.name.clone(),
-                    damage: crate::game_logic::combat::DamageType::from_store(weapon.damage_type),
-                    slot,
-                })
-            });
+        let weapons = unit_ids.iter().filter_map(|&id| {
+            let obj = self.objects.get(&id)?;
+            if obj.is_kind_of(KindOf::IgnoredInGui) {
+                return None;
+            }
+            let slot = forced_slot.or_else(|| {
+                let ordinal = obj
+                    .armament
+                    .selected_slot()
+                    .unwrap_or(obj.armament.firing.active_weapon_slot);
+                generals_sim::weapon::WeaponSlotType::from_u32(u32::from(ordinal))
+            })?;
+            let weapon = obj.borrow_selected_native_weapon_rule(slot as u8)?;
+            Some(AttackVoiceWeapon {
+                name: weapon.name.as_str(),
+                damage: crate::game_logic::combat::DamageType::from_store(weapon.damage_type),
+                slot,
+            })
+        });
         pick_specialty_attack_voice(default, weapons, structure, specialty_weapon, at_location)
     }
 
@@ -76,87 +138,58 @@ impl GameLogic {
         force_move_destination: Option<Vec3>,
         salvage: bool,
     ) {
-        let waypoint_units;
-        let units = if waypoint_mode {
-            waypoint_units = unit_ids
-                .iter()
-                .copied()
-                .filter(|&id| {
-                    self.objects
-                        .get(&id)
-                        .is_some_and(|object| !object.is_effectively_moving())
-                })
-                .collect::<Vec<_>>();
-            &waypoint_units
-        } else {
-            unit_ids
-        };
-        if units.is_empty() {
+        use game_engine::common::game_common::Relationship;
+
+        if unit_ids.is_empty() {
             return;
         }
-        // C++ `CommandXlat.cpp:403-440` — ONE pass over the selection in
-        // iteration order. Within each object the crush, salvage and
-        // worker-shoes checks run sequentially, each overwriting the previous
-        // candidate; the first object with any applicable upgrade owns the
-        // voice and ends the scan (`skip = true`). There is no global
-        // cross-selection priority between the three upgrades.
-        let crush_target =
-            force_move_destination.and_then(|dest| self.input_dest_drawable_at(dest));
-        for &id in units {
-            let Some(obj) = self.objects.get(&id) else {
+        let crush_target = force_move_destination
+            .and_then(|dest| self.input_dest_drawable_at(dest))
+            .and_then(|id| self.objects.get(&id));
+        let mut first = None;
+        for id in unit_ids {
+            let Some(obj) = self.objects.get(id) else {
                 continue;
             };
-            if obj.is_kind_of(KindOf::IgnoredInGui) {
+            if obj.is_kind_of(KindOf::IgnoredInGui)
+                || (waypoint_mode && obj.is_effectively_moving())
+            {
                 continue;
             }
-            let mut crush = false;
-            if let Some(target_id) = crush_target {
-                if id != target_id {
-                    if let Some(target) = self.objects.get(&target_id) {
-                        use game_engine::common::game_common::Relationship;
-                        let ally =
-                            self.object_relationship(obj, target) == Relationship::Allies;
-                        crush = obj.can_crush_or_squish(target, ally);
-                    }
+            first.get_or_insert(obj);
+
+            // CommandXlat.cpp:403-440 evaluates upgrades in this order, with
+            // later checks overriding earlier ones on the same object only.
+            let crush = crush_target.is_some_and(|target| {
+                obj.id != target.id
+                    && obj.can_crush_or_squish(
+                        target,
+                        self.object_relationship(obj, target) == Relationship::Allies,
+                    )
+            });
+            let salvage_event = if salvage {
+                UnitVoiceSlot::Salvage.resolve(obj.get_template())
+            } else {
+                None
+            };
+            if self.worker_shoes_voice_applies(obj) {
+                if let Some(request) = worker_move_request(obj) {
+                    self.queue_audio_event(request);
                 }
+                return;
             }
-            // C++ checks the authored VoiceSalvage cue before skipping.
-            let salvage_valid = salvage
-                && resolve_receiving_unit_voice(obj.get_template(), UnitVoiceSlot::Salvage)
-                    .is_some();
-            let shoes = self.worker_shoes_voice_applies(obj);
-            enum InputMoveUpgrade {
-                Crush,
-                Salvage,
-                MoveUpgraded,
+            if let Some(event) = salvage_event {
+                PickedVoice::new(obj, UnitVoiceSlot::Salvage, Some(&event)).queue(self);
+                return;
             }
-            let mut upgrade = None;
             if crush {
-                upgrade = Some(InputMoveUpgrade::Crush);
-            }
-            if salvage_valid {
-                upgrade = Some(InputMoveUpgrade::Salvage);
-            }
-            if shoes {
-                upgrade = Some(InputMoveUpgrade::MoveUpgraded);
-            }
-            match upgrade {
-                Some(InputMoveUpgrade::Crush) => {
-                    self.queue_picked_unit_voice(&[id], UnitVoiceSlot::Crush);
-                    return;
-                }
-                Some(InputMoveUpgrade::Salvage) => {
-                    self.queue_picked_unit_voice(&[id], UnitVoiceSlot::Salvage);
-                    return;
-                }
-                Some(InputMoveUpgrade::MoveUpgraded) => {
-                    self.queue_worker_move_upgraded_voice(id);
-                    return;
-                }
-                None => {}
+                PickedVoice::resolve(obj, UnitVoiceSlot::Crush).queue(self);
+                return;
             }
         }
-        self.queue_picked_unit_voice(units, UnitVoiceSlot::Move);
+        if let Some(obj) = first {
+            PickedVoice::resolve(obj, UnitVoiceSlot::Move).queue(self);
+        }
     }
 
     /// Input-translation object-attack feedback. `forced` intentionally has
@@ -169,40 +202,15 @@ impl GameLogic {
         target_id: ObjectId,
         forced: bool,
     ) {
-        let voice = self.attack_voice_slot(
-            unit_ids,
-            (!forced).then_some(target_id),
-            false,
-            false,
-            None,
-        );
+        let voice =
+            self.attack_voice_slot(unit_ids, (!forced).then_some(target_id), false, false, None);
         self.queue_picked_unit_voice(unit_ids, voice);
     }
 
-    /// Input-translation force-attack-ground feedback (`CommandXlat.cpp:460-508`).
-    /// The first non-ignored object tries VoiceBombard; if that cue is invalid,
-    /// the same first-object pick falls back to fixed VoiceAttack rather than
-    /// scanning later objects for Bombard.
+    /// CommandXlat.cpp:460–488, 1370–1374. A missing Bombard falls through
+    /// to switch-weapons with no weapon info, so the first unit stays silent.
     pub fn queue_input_force_attack_ground_voice(&mut self, unit_ids: &[ObjectId]) {
-        let first = unit_ids.iter().copied().find(|&id| {
-            self.objects
-                .get(&id)
-                .is_some_and(|object| !object.is_kind_of(KindOf::IgnoredInGui))
-        });
-        let bombard = first.is_some_and(|id| {
-            self.objects.get(&id).is_some_and(|object| {
-                resolve_receiving_unit_voice(object.get_template(), UnitVoiceSlot::Bombard)
-                    .is_some()
-            })
-        });
-        self.queue_picked_unit_voice(
-            unit_ids,
-            if bombard {
-                UnitVoiceSlot::Bombard
-            } else {
-                UnitVoiceSlot::Attack
-            },
-        );
+        self.queue_picked_unit_voice(unit_ids, UnitVoiceSlot::Bombard);
     }
 
     /// Input-translation guard feedback (`CommandXlat.cpp:630-635`).
@@ -235,10 +243,7 @@ impl GameLogic {
     /// C++ MSG_DO_MOVETO / ATTACKMOVETO / GET_REPAIRED / GET_HEALED (`CommandXlat.cpp:384-443`).
     /// Worker Shoes complete + infantry/dozer/harvester → PerUnitSound VoiceMoveUpgraded (skip).
     pub fn queue_picked_move_voice(&mut self, unit_ids: &[ObjectId]) {
-        if self.try_queue_picked_voice_move_upgraded(unit_ids) {
-            return;
-        }
-        self.queue_picked_unit_voice(unit_ids, UnitVoiceSlot::Move);
+        self.queue_input_move_voice(unit_ids, false, None, false);
     }
 
     /// C++ `CommandXlat.cpp:433-443` — first matching worker wins (`skip=true`).
@@ -251,7 +256,9 @@ impl GameLogic {
             if !self.worker_shoes_voice_applies(obj) {
                 continue;
             }
-            self.queue_worker_move_upgraded_voice(id);
+            if let Some(request) = worker_move_request(obj) {
+                self.queue_audio_event(request);
+            }
             // C++ sets `skip = true` for the upgraded worker even when the
             // per-unit cue is absent; the final null-sound check is silent and
             // suppresses the ordinary VoiceMove fallback.
@@ -283,22 +290,6 @@ impl GameLogic {
             .unwrap_or(false)
     }
 
-    /// Queue one object's VoiceMoveUpgraded; authored silence stays silent
-    /// while still owning the response (C++ `skip = true`).
-    fn queue_worker_move_upgraded_voice(&mut self, id: ObjectId) {
-        use crate::game_logic::host_gla_worker::WORKER_VOICE_MOVE_UPGRADED;
-        let Some(obj) = self.objects.get(&id) else {
-            return;
-        };
-        if let Some(event) =
-            resolve_admitted_per_unit_sound(obj.get_template(), WORKER_VOICE_MOVE_UPGRADED)
-        {
-            let request = voice_request(&event, id, obj.get_position(), UnitVoiceSlot::Move)
-                .with_variation_memory(&obj.get_template().name, WORKER_VOICE_MOVE_UPGRADED);
-            self.queue_audio_event(request);
-        }
-    }
-
     /// C++ `pickAndPlayUnitVoiceResponse` — authored Voice.ini plus carbomb extra.
     pub fn queue_picked_unit_voice(&mut self, unit_ids: &[ObjectId], slot: UnitVoiceSlot) {
         // C++ assigns skip-slot voices before testing whether the authored
@@ -307,7 +298,7 @@ impl GameLogic {
         // therefore owns the slot even when it is silent; scanning must not
         // continue to a later voiced unit. Conditional weapon/salvage upgrades
         // are the only callers that still search for an authored event here.
-        let first_unit_wins = first_unit_voice_slot_even_when_silent(slot);
+        let first_unit_wins = slot.accepts_silence();
         for &id in unit_ids {
             let Some(obj) = self.objects.get(&id) else {
                 continue;
@@ -315,65 +306,19 @@ impl GameLogic {
             if obj.is_kind_of(KindOf::IgnoredInGui) {
                 continue;
             }
-            let template = obj.get_template();
-            let event = resolve_receiving_unit_voice(template, slot);
-            if event.is_none() && !first_unit_wins {
-                continue;
-            }
-
-            let position = obj.get_position();
-            let carbomb = obj.status.is_carbomb;
-            if let Some(event) = event {
-                // CommandXlat.cpp:687–688 keeps variation memory on the template slot.
-                let request = voice_request(&event, id, position, slot)
-                    .with_variation_memory(&template.name, slot.ini_key());
-                self.queue_audio_event(request);
-            }
-            if carbomb {
-                let extra = resolve_terrorist_in_car_voice(
-                    &self.services.world_services.common().ini.asset_defs.read().misc_audio,
-                    slot,
-                );
-                if let Some(extra) = extra {
-                    self.queue_audio_event(voice_request(&extra, id, position, slot));
+            let voice = PickedVoice::resolve(obj, slot);
+            if voice.primary.is_none() {
+                if !first_unit_wins {
+                    continue;
+                }
+                // An invalid Bombard clears the event pointer. CommandXlat.cpp:675
+                // returns before the extra terrorist-in-car response in this case.
+                if slot == UnitVoiceSlot::Bombard {
+                    return;
                 }
             }
+            voice.queue(self);
             break;
         }
     }
-}
-
-/// CommandXlat skip slots and fixed low-priority base voices bind their Object
-/// before audio validity is known. Conditional attack/salvage upgrades are
-/// excluded because their C++ guard is the weapon/damage or explicit validity
-/// test, not mere membership in the selection.
-fn first_unit_voice_slot_even_when_silent(slot: UnitVoiceSlot) -> bool {
-    use UnitVoiceSlot as Slot;
-
-    matches!(
-        slot,
-        Slot::Select
-            | Slot::Move
-            | Slot::Attack
-            | Slot::AttackAir
-            | Slot::Guard
-            | Slot::Enter
-            | Slot::EnterHostile
-            | Slot::Garrison
-            | Slot::GetHealed
-            | Slot::Unload
-            | Slot::Crush
-            | Slot::Supply
-            | Slot::Repair
-            | Slot::BuildResponse
-            | Slot::Created
-            | Slot::Create
-            | Slot::CombatDrop
-            | Slot::HackInternet
-            | Slot::PrimaryWeaponMode
-            | Slot::SecondaryWeaponMode
-            | Slot::TertiaryWeaponMode
-            | Slot::Bombard
-            | Slot::TaskComplete
-    )
 }

@@ -374,43 +374,17 @@ impl GameLogic {
         }
         self.special_ability_set_pack_model(object_id, false, true, false);
         self.special_ability_queue_pack_unpack_sound(object_id, kind, true);
-        // C++ SpecialAbilityUpdate.cpp:742-764 — startPacking(success) plays
-        // the task-complete voice family as the unit begins packing away:
-        // per-unit VoiceStealCashComplete / VoiceDisableVehicleComplete, else
-        // the template VoiceTaskComplete slot. No local gate (device filters).
-        if let Some(obj) = self.objects.get(&object_id) {
-            let per_unit_key = match kind {
-                crate::game_logic::host_hero_abilities::SpecialAbilityKind::StealCash => {
-                    Some("VoiceStealCashComplete")
-                }
-                crate::game_logic::host_hero_abilities::SpecialAbilityKind::DisableVehicle => {
-                    Some("VoiceDisableVehicleComplete")
-                }
-                crate::game_logic::host_hero_abilities::SpecialAbilityKind::PlantTimed
-                | crate::game_logic::host_hero_abilities::SpecialAbilityKind::PlantRemote
-                | crate::game_logic::host_hero_abilities::SpecialAbilityKind::LaserGuided => None,
-            };
-            let complete_event = per_unit_key
-                .and_then(|key| {
-                    crate::game_logic::audio_dispatch_impl::resolve_receiving_per_unit_sound(
-                        obj.get_template(),
-                        key,
-                    )
-                })
-                .or_else(|| {
-                    crate::game_logic::audio_dispatch_impl::resolve_receiving_unit_voice(
-                        obj.get_template(),
-                        crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::TaskComplete,
-                    )
-                });
-            if let Some(event) = complete_event {
-                let pos = obj.get_position();
-                self.queue_audio_event(
-                    crate::game_logic::game_logic::AudioEventRequest::new(&event)
-                        .with_object(object_id)
-                        .with_position(pos),
-                );
-            }
+        use crate::game_logic::audio_dispatch_impl::UnitVoiceSlot;
+        use crate::game_logic::host_hero_abilities::SpecialAbilityKind;
+        let slot = match kind {
+            SpecialAbilityKind::StealCash => UnitVoiceSlot::StealCashComplete,
+            SpecialAbilityKind::DisableVehicle => UnitVoiceSlot::DisableVehicleComplete,
+            SpecialAbilityKind::PlantTimed
+            | SpecialAbilityKind::PlantRemote
+            | SpecialAbilityKind::LaserGuided => UnitVoiceSlot::TaskComplete,
+        };
+        if let Some((request, position)) = self.completion_voice(object_id, slot) {
+            self.queue_audio_event(request.with_position(position));
         }
         self.special_ops.unit_abilities.hero_abilities.set_ability_channel(
             object_id,
@@ -418,4 +392,67 @@ impl GameLogic {
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn packing_voice_uses_only_the_authored_ability_slot() {
+    use crate::game_logic::host_hero_abilities::SpecialAbilityKind;
+    use crate::game_logic::{CapturePowerKind, GameMode, ScriptPresentationEffects, Team};
+
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([(
+            "PackingVoice.ini".into(),
+            "Object Agent
+              KindOf = INFANTRY SELECTABLE
+              VoiceTaskComplete = Ordinary
+              UnitSpecificSounds
+                VoiceStealCashComplete = Cash
+                VoiceCaptureBuildingComplete = Building
+              End
+              Body = ActiveBody Body
+                MaxHealth = 100
+                InitialHealth = 100
+              End
+            End"
+                .into(),
+        )])
+        .unwrap();
+    world.start_new_game(GameMode::SinglePlayer).unwrap();
+    let agent = world.create_object("Agent", Team::USA, Vec3::X).unwrap();
+    let target = world.create_object("Agent", Team::USA, Vec3::Y).unwrap();
+    world.queued_audio_events.drain_requests();
+
+    for kind in [
+        SpecialAbilityKind::DisableVehicle,
+        SpecialAbilityKind::StealCash,
+        SpecialAbilityKind::PlantRemote,
+    ] {
+        world
+            .begin_packing_with_effects(
+                agent,
+                target,
+                kind,
+                500,
+                &mut ScriptPresentationEffects::default(),
+            )
+            .unwrap();
+    }
+    world.begin_capture_packing_pose(agent, CapturePowerKind::BlackLotus, false);
+    world.begin_capture_packing_pose(agent, CapturePowerKind::BlackLotus, true);
+    world.begin_capture_packing_pose(agent, CapturePowerKind::Ranger, true);
+
+    // Packing also stops the prep loop and plays the non-voice pack effect.
+    let requests: Vec<_> = world
+        .queued_audio_events
+        .drain_requests()
+        .into_iter()
+        .filter(|r| !r.stop && r.event_type != "BlackLotusPack")
+        .collect();
+    let names: Vec<_> = requests.iter().map(|r| r.event_type.as_str()).collect();
+    assert_eq!(names, ["Cash", "Ordinary", "Building", "Ordinary"]);
+    assert!(requests.iter().all(|r| r.object_id == Some(agent)));
+    assert_eq!(requests[0].position, Some(Vec3::X));
+    assert_eq!(requests[2].priority, 150);
 }

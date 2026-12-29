@@ -2,6 +2,7 @@
 #![allow(unused_imports, non_snake_case)]
 use generals_game_domain::math::PortableMath as _;
 use super::super::*;
+use crate::game_logic::audio_dispatch_impl::UnitVoiceSlot;
 #[path = "production/construction_action.rs"]
 mod construction_action;
 
@@ -1471,23 +1472,16 @@ impl GameLogic {
             )?;
             // C++ ProductionUpdate.cpp:827-832: first unit of a QuantityModifier
             // batch also plays per-unit VoiceCreate (before oneProductionSuccessful).
-            if voice_create_played.insert(producer_id) {
-                if let Some(unit) = self.objects.get(&new_id) {
-                    if let Some(event) =
-                        crate::game_logic::audio_dispatch_impl::resolve_receiving_unit_voice(
-                            unit.get_template(),
-                            crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Create,
-                        )
-                    {
-                        let pos = unit.get_position();
-                        self.queue_audio_event(
-                            crate::game_logic::game_logic::AudioEventRequest::new(&event)
-                                .with_object(new_id)
-                                .with_position(pos)
-                                .with_priority(141),
-                        );
-                    }
-                }
+            if voice_create_played.insert(producer_id)
+                && let Some(unit) = self.objects.get(&new_id)
+                && let Some(event) = UnitVoiceSlot::Create.resolve(unit.get_template())
+            {
+                self.queue_audio_event(
+                    crate::game_logic::game_logic::AudioEventRequest::new(&event)
+                        .with_object(new_id)
+                        .with_position(unit.get_position())
+                        .with_priority(141),
+                );
             }
             n = n.saturating_add(1);
         }

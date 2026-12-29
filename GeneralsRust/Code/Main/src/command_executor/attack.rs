@@ -431,7 +431,7 @@ impl<'a> CommandExecutor<'a> {
         let any = self.order_group_attack_position(units, location, max_shots, false)?;
 
         Ok(if any {
-            // VoiceBombard/VoiceAttack is input-translation feedback
+            // VoiceBombard is input-translation feedback
             // (`CommandXlat.cpp:1370-1374`); admission emits it.
             CommandResult::Success
         } else {

@@ -3,24 +3,10 @@
 //! unit training / demo suicide / radar messages / EVA / sell / overcharge
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
+use crate::game_logic::audio_dispatch_impl::UnitVoiceSlot;
 
 #[path = "production_refunds.rs"]
 mod production_refunds;
-
-/// C++ `DozerAIUpdate.cpp:615` reads the fixed VoiceTaskComplete slot from
-/// this live Dozer's ThingTemplate (not the same-named global factory entry).
-fn resolve_dozer_voice_task_complete(
-    template: &crate::game_logic::ThingTemplate,
-) -> Option<String> {
-    use game_engine::common::thing::thing_template::ThingTemplateAudioType as Audio;
-
-    let event = template
-        .draw.receiving_client_template
-        .as_ref()?
-        .audio_event(Audio::VoiceTaskComplete)?;
-    let name = event.get_event_name();
-    (!name.is_empty()).then(|| name.to_string())
-}
 
 impl GameLogic {
     /// Host SCIENCE unit-training registry.
@@ -1261,25 +1247,15 @@ impl GameLogic {
         let Some(unit) = self.objects.get(&unit_id) else {
             return;
         };
-        let team = unit.team;
-        let pos = unit.get_position();
-        let local = self
-            .local_player_id()
-            .and_then(|id| self.roster.players.get(&id))
-            .is_some_and(|p| p.is_alive && p.team == team);
-        // C++ getVoiceCreated() — authored Voice.ini name, not the slot token.
-        if let Some(event) = crate::game_logic::audio_dispatch_impl::resolve_receiving_unit_voice(
-            unit.get_template(),
-            crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Created,
-        ) {
+        // ProductionUpdate.cpp:810 reads fixed VoiceCreated for this object.
+        if let Some(event) = UnitVoiceSlot::Created.resolve(unit.get_template()) {
             self.queue_audio_event(
                 AudioEventRequest::new(&event)
                     .with_object(unit_id)
-                    .with_position(pos)
+                    .with_position(unit.get_position())
                     .with_priority(140),
             );
         }
-        let _ = local;
     }
 
     /// C++ DozerAIUpdate / ProductionUpdate ACTIVELY_CONSTRUCTING.
@@ -1751,19 +1727,17 @@ impl GameLogic {
             pos,
             radar_notifications::RadarKind::Generic,
         );
-        // CPP607 VoiceTaskComplete belongs to this exact builder, never a proximity scan.
-        if let Some((did, _)) = builder.as_ref() {
-            if let Some(object) = self.objects.get(did) {
-                let pos = object.get_position();
-                if let Some(event) = resolve_dozer_voice_task_complete(object.get_template()) {
-                    self.queue_audio_event(
-                        AudioEventRequest::new(&event)
-                            .with_object(*did)
-                            .with_position(pos)
-                            .with_priority(155),
-                    );
-                }
-            }
+        // DozerAIUpdate.cpp:615 reads the exact local builder's fixed slot.
+        if let Some((id, _)) = builder.as_ref()
+            && let Some(dozer) = self.objects.get(id)
+            && let Some(event) = UnitVoiceSlot::TaskComplete.admitted(dozer.get_template())
+        {
+            self.queue_audio_event(
+                AudioEventRequest::new(event)
+                    .with_object(*id)
+                    .with_position(dozer.get_position())
+                    .with_priority(155),
+            );
         }
         self.host_create_radar_event(
             pos,
