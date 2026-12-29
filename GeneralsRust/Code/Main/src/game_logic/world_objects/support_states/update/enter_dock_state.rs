@@ -35,7 +35,403 @@ enum TransportRole {
     Ordinary,
 }
 
+type CaveCapture = (i32, generals_sim::cave::CaveCaptureEvent);
+
+enum Reservation {
+    Refused,
+    TrackerFull,
+    Accepted(Option<CaveCapture>),
+}
+
+impl SeatPool {
+    fn of(carrier: &Object) -> Self {
+        if carrier.is_tunnel_network_style_container() {
+            Self::Tunnel(carrier.tunnel_system_key())
+        } else if carrier.is_cave_style_container() {
+            Self::Cave(carrier.transit.passengers.cave_index)
+        } else {
+            Self::Local
+        }
+    }
+
+    fn shared(self) -> bool {
+        !matches!(self, Self::Local)
+    }
+
+    fn has_space(self, world: &GameLogic) -> bool {
+        match self {
+            Self::Tunnel(player) => world
+                .economy
+                .infrastructure
+                .tunnel_network
+                .has_capacity(player),
+            Self::Cave(index) => world.economy.infrastructure.cave_system.has_capacity(index),
+            Self::Local => true,
+        }
+    }
+
+    /// Reserve both rosters before changing world membership, selection or sound.
+    /// The tracker can refuse a stale duplicate even when it has room.
+    fn reserve(
+        self,
+        world: &mut GameLogic,
+        carrier: ObjectId,
+        rider: ObjectId,
+        already_aboard: bool,
+    ) -> Reservation {
+        let Some(team) = world.objects.get(&rider).map(|r| r.team) else {
+            return Reservation::Refused;
+        };
+        let Some(hull) = world.objects.get_mut(&carrier) else {
+            return Reservation::Refused;
+        };
+        if !already_aboard {
+            let added = if self.shared() {
+                hull.add_shared_tracker_occupant(rider)
+            } else {
+                hull.add_occupant(rider)
+            };
+            if !added {
+                return Reservation::Refused;
+            }
+        }
+        let infrastructure = &mut world.economy.infrastructure;
+        let (accepted, capture) = match self {
+            Self::Local => return Reservation::Accepted(None),
+            Self::Tunnel(key) => (
+                infrastructure
+                    .tunnel_network
+                    .record_enter(key, rider, carrier),
+                None,
+            ),
+            Self::Cave(index) => {
+                let (ok, event) = infrastructure
+                    .cave_system
+                    .record_enter(index, rider, carrier, team);
+                (ok, Some((index, event)))
+            }
+        };
+        if accepted {
+            Reservation::Accepted(capture)
+        } else {
+            hull.remove_occupant_with_partition_owner(
+                rider,
+                &mut world.events.ownership_events,
+                &mut world.partition_manager,
+            );
+            Reservation::TrackerFull
+        }
+    }
+
+    fn passenger_state(self, carrier: &Object) -> AIState {
+        if !self.shared()
+            && carrier.is_kind_of(KindOf::Structure)
+            && !carrier
+                .thing()
+                .template
+                .transport
+                .contain_module
+                .kind
+                .is_heal_contain()
+        {
+            AIState::Garrisoned
+        } else {
+            AIState::Docked
+        }
+    }
+}
+
+/// An ordered arrival retains the original selection owner, including
+/// neutral riders. Collision entry reads the owner after onContaining.
+enum SelectionOwner {
+    AtArrival(Option<u32>),
+    AfterCallback,
+}
+
+/// Freeze the module rules before ejecting occupants. Capacity and rider
+/// eligibility must be read afterwards, from the surviving actors.
+struct ContactPolicy {
+    pool: SeatPool,
+    garrison: bool,
+    transport: bool,
+    rail: bool,
+}
+
+impl ContactPolicy {
+    fn of(hull: &Object) -> Self {
+        let pool = SeatPool::of(hull);
+        let kind = hull.thing().template.transport.contain_module.kind;
+        Self {
+            pool,
+            garrison: !pool.shared() && hull.is_garrison_contain(),
+            transport: hull.normal_enter_uses_transport_slots()
+                && matches!(
+                    kind,
+                    ContainModuleKind::Transport | ContainModuleKind::RailedTransport
+                ),
+            rail: kind == ContainModuleKind::RailedTransport,
+        }
+    }
+
+    fn accepts(&self, world: &GameLogic, unit: &Object, hull: &Object) -> bool {
+        if self.pool.shared() {
+            return !unit.is_kind_of(KindOf::Aircraft) && self.pool.has_space(world);
+        }
+        if self.garrison {
+            let module = &hull.thing().template.transport.contain_module;
+            return hull.garrison_container_accepts_entry()
+                && !unit.is_kind_of(KindOf::NoGarrison)
+                && module.kind_masks_admit(unit.kind_of_cpp_mask())
+                && hull.allows_normal_enter_for_relationship(
+                    world.normal_enter_relationship(unit, hull),
+                )
+                && hull.has_capacity_for(1);
+        }
+        !self.transport
+            || world
+                .transport_entry_slots(unit, hull)
+                .is_some_and(|slots| {
+                    world
+                        .normal_enter_available_capacity_for(unit.id, hull.id)
+                        .is_some_and(|free| free >= slots)
+                })
+    }
+
+    fn reserve(
+        &self,
+        world: &mut GameLogic,
+        pair: &BoardingPair,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<Reservation> {
+        let (carrier, rider) = (pair.carrier.id(), pair.rider.id());
+        if self.garrison || self.transport {
+            world
+                .kick_other_controller_occupants_for_enter_with_effects(carrier, rider, effects)?;
+        }
+        if !pair
+            .actors(world)
+            .is_some_and(|(unit, hull)| self.accepts(world, unit, hull))
+        {
+            return Ok(Reservation::Refused);
+        }
+        // The rail module handles its own trap before redeployment.
+        if !self.rail
+            && (self.garrison || self.transport || self.pool.shared())
+            && world
+                .should_cancel_containment_after_booby_trap_with_effects(carrier, rider, effects)?
+        {
+            return Ok(Reservation::Refused);
+        }
+        if !pair
+            .actors(world)
+            .is_some_and(|(unit, _)| unit.transit.contained_by.is_none())
+        {
+            return Ok(Reservation::Refused);
+        }
+        if self.garrison {
+            world.validate_garrison_owner_team_transfer(carrier, rider)?;
+        }
+        if self.rail {
+            return Ok(if pair.board_rail(world, effects)? {
+                Reservation::Accepted(None)
+            } else {
+                Reservation::Refused
+            });
+        }
+
+        let reservation = self.pool.reserve(world, carrier, rider, false);
+        if matches!(reservation, Reservation::Accepted(_)) {
+            if self.pool.shared() {
+                world.stamp_contained_by_frame(rider, world.timing.frame);
+            }
+            world.stamp_player_who_entered(carrier, rider);
+        }
+        Ok(reservation)
+    }
+}
+
+/// Both sides must survive callbacks. A visual generation is not the
+/// lifetime of an actor, especially across replacement in the same frame.
+struct BoardingPair {
+    rider: crate::game_logic::ActorHandle,
+    carrier: crate::game_logic::ActorHandle,
+}
+
+impl BoardingPair {
+    fn new(world: &GameLogic, rider: ObjectId, carrier: ObjectId) -> Option<Self> {
+        Some(Self {
+            rider: world.objects.handle(rider)?,
+            carrier: world.objects.handle(carrier)?,
+        })
+    }
+
+    fn actors<'a>(&self, world: &'a GameLogic) -> Option<(&'a Object, &'a Object)> {
+        world
+            .objects
+            .resolve(&self.rider)
+            .zip(world.objects.resolve(&self.carrier))
+    }
+
+    /// Redeployment may consume the contact without actually retaining
+    /// the rider. Only finish an order once the rail module publishes it.
+    fn board_rail(
+        &self,
+        world: &mut GameLogic,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
+        let carrier = self.carrier.id();
+        let entered = world
+            .railed_add_contained_with_effects(carrier, self.rider.id(), effects)
+            .map_err(generals_sim::GameLogicError::Configuration)?;
+        Ok(entered
+            && self
+                .actors(world)
+                .is_some_and(|(unit, _)| unit.transit.contained_by == Some(carrier)))
+    }
+
+    fn stop_at_carrier(&self, world: &mut GameLogic) {
+        if let Some(unit) = world.objects.resolve_mut(&self.rider) {
+            unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
+                &mut world.queued_audio_events,
+            ));
+            unit.set_status_attacking(false);
+            unit.targeting.target_location = None;
+            unit.set_status_force_attack(false);
+            unit.targeting.target = Some(self.carrier.id());
+        }
+    }
+
+    /// OpenContain::addToContain moves the actor first, runs onContaining,
+    /// then publishes the rider's onContainedBy reference.
+    fn publish(
+        &self,
+        world: &mut GameLogic,
+        pool: SeatPool,
+        capture: Option<CaveCapture>,
+        enclosing: bool,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
+        let (carrier, rider) = (self.carrier.id(), self.rider.id());
+        if self.actors(world).is_none() {
+            return Ok(false);
+        }
+        let admitted = if pool.shared() {
+            world.apply_shared_contain_on_enter(carrier, rider, capture, effects)?
+        } else {
+            world.apply_owned_transport_contain_on_enter(carrier, rider, effects)
+        };
+        if !admitted || world.objects.resolve(&self.carrier).is_none() {
+            return Ok(false);
+        }
+        let Some(unit) = world.objects.resolve_mut(&self.rider) else {
+            return Ok(false);
+        };
+        unit.finish_containment_reference_with_partition_owner(
+            Some(carrier),
+            enclosing,
+            &mut world.partition_manager,
+        );
+        Ok(true)
+    }
+}
+
 impl GameLogic {
+    /// OpenContain::onCollide has already reached the door. A refused seat
+    /// leaves the rest of the collide walk intact. Lost actors stop the walk.
+    pub(in crate::game_logic) fn board_on_contact(
+        &mut self,
+        rider: ObjectId,
+        carrier: ObjectId,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
+        let Some(pair) = BoardingPair::new(self, rider, carrier) else {
+            return Ok(false);
+        };
+        let Some(hull) = self.objects.resolve(&pair.carrier) else {
+            return Ok(false);
+        };
+        let policy = ContactPolicy::of(hull);
+        let Reservation::Accepted(capture) = policy.reserve(self, &pair, effects)? else {
+            return Ok(pair.actors(self).is_some());
+        };
+        let pool = policy.pool;
+        let Some((unit, hull)) = pair.actors(self) else {
+            return Ok(false);
+        };
+        let state = pool.passenger_state(hull);
+        let enclosing = hull.is_enclosing_container_for(unit);
+        if pool.shared() {
+            let position = hull.get_position();
+            if enclosing {
+                self.change_owned_containment_world_membership_with_track_effects(
+                    rider, false, effects,
+                );
+                if !self.set_owned_object_position_with_effects(
+                    rider,
+                    position,
+                    self.timing.frame,
+                    effects,
+                ) {
+                    return Ok(false);
+                }
+            }
+            if !pair.publish(self, pool, capture, enclosing, effects)? {
+                return Ok(false);
+            }
+            self.play_container_load_sound(carrier, effects);
+        } else if !policy.rail {
+            Self::set_owned_containment_in_parts(
+                &mut self.objects,
+                &mut self.partition_manager,
+                &mut self.roster.ai_groups,
+                &mut self.pathfinding_system,
+                rider,
+                Some(carrier),
+                enclosing,
+            );
+        }
+        let Some(unit) = self.objects.resolve_mut(&pair.rider) else {
+            return Ok(false);
+        };
+        unit.set_ai_state(
+            state,
+            self.timing.frame,
+            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+        );
+        unit.status.moving = false;
+        if !self.apply_owned_transport_contain_on_enter(carrier, rider, effects) {
+            return Ok(false);
+        }
+        self.admit_object_drawable_deselection(rider);
+        if policy.garrison {
+            self.notify_garrison_entry(carrier, rider, SelectionOwner::AfterCallback, effects)?;
+            self.play_container_enter_sound(carrier, effects);
+        }
+        Ok(pair.actors(self).is_some())
+    }
+
+    fn notify_garrison_entry(
+        &mut self,
+        carrier: ObjectId,
+        rider: ObjectId,
+        selection: SelectionOwner,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<()> {
+        self.record_garrison_enter();
+        self.apply_garrison_contain_on_enter_with_effects(carrier, rider, effects)?;
+        let owner = match selection {
+            SelectionOwner::AtArrival(owner) => owner,
+            SelectionOwner::AfterCallback => {
+                self.objects.get(&rider).and_then(|r| r.owner_player_id)
+            }
+        };
+        if let Some(player) = owner.and_then(|id| self.roster.players.get_mut(&id)) {
+            player.selected_objects.retain(|id| *id != rider);
+        }
+        self.admit_local_drawable_deselected(rider);
+        Ok(())
+    }
+
     pub(super) fn tick_entering_docking_support_state(
         &mut self,
         object_id: ObjectId,
@@ -62,10 +458,9 @@ impl GameLogic {
             return self.enter_unmanned_vehicle(object_id, container_id, effects);
         }
         if !normal_enter
-            && self
-                .objects
-                .get(&container_id)
-                .is_some_and(|dock| dock.thing().template.docking.dock_kind == DockKind::RailedTransport)
+            && self.objects.get(&container_id).is_some_and(|dock| {
+                dock.thing().template.docking.dock_kind == DockKind::RailedTransport
+            })
         {
             return self.approach_rail_dock(object_id, container_id, can_move, effects);
         }
@@ -132,28 +527,34 @@ impl GameLogic {
             // AIEnterState inherits AIInternalMoveToState's pending
             // request and only recomputes a usable path when blocked
             // or when the goal moved beyond the source tolerance.
-            let should_repath = self.objects.lookup(&object_id).is_some_and(|pilot| {
-                if pilot.motion.blocking.ignored_obstacle_id != Some(container_id) {
-                    return true;
-                }
-                if pilot.motion.navigation.waiting_for_path {
-                    return false;
-                }
-                const MIN_REPATH_FRAMES: u32 = 10;
-                let goal_moved = self.timing.frame.saturating_sub(pilot.motion.navigation.path_timestamp)
-                    > MIN_REPATH_FRAMES
-                    && pilot.motion.navigation.requested_destination.is_none_or(|previous| {
-                        !crate::game_logic::is_same_position_residual(
-                            pilot_pos,
-                            previous,
-                            vehicle_pos,
-                        )
-                    });
-                pilot.movement.path.is_empty()
-                    || pilot.motion.blocking.is_blocked_and_stuck
-                    || pilot.motion.blocking.num_frames_blocked > 2 * LOGIC_HZ
-                    || goal_moved
-            });
+            let should_repath =
+                self.objects.lookup(&object_id).is_some_and(|pilot| {
+                    if pilot.motion.blocking.ignored_obstacle_id != Some(container_id) {
+                        return true;
+                    }
+                    if pilot.motion.navigation.waiting_for_path {
+                        return false;
+                    }
+                    const MIN_REPATH_FRAMES: u32 = 10;
+                    let goal_moved =
+                        self.timing
+                            .frame
+                            .saturating_sub(pilot.motion.navigation.path_timestamp)
+                            > MIN_REPATH_FRAMES
+                            && pilot.motion.navigation.requested_destination.is_none_or(
+                                |previous| {
+                                    !crate::game_logic::is_same_position_residual(
+                                        pilot_pos,
+                                        previous,
+                                        vehicle_pos,
+                                    )
+                                },
+                            );
+                    pilot.movement.path.is_empty()
+                        || pilot.motion.blocking.is_blocked_and_stuck
+                        || pilot.motion.blocking.num_frames_blocked > 2 * LOGIC_HZ
+                        || goal_moved
+                });
             if should_repath {
                 self.path_approach_with_state_ignoring(
                     object_id,
@@ -169,8 +570,11 @@ impl GameLogic {
             self.complete_pilot_promotion(object_id, container_id, effects)?;
             return Ok(true);
         }
-        let (pilot_team, pilot_owner_player_id, pilot_level) =
-            (pilot.team, pilot.owner_player_id, pilot.veterancy.experience.level);
+        let (pilot_team, pilot_owner_player_id, pilot_level) = (
+            pilot.team,
+            pilot.owner_player_id,
+            pilot.veterancy.experience.level,
+        );
         let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
         let transferred = self
             .with_object_recrew_inputs(
@@ -190,7 +594,10 @@ impl GameLogic {
                 },
             )
             .unwrap_or(false);
-        self.special_ops.unit_abilities.usa_pilot.record_recrew(transferred);
+        self.special_ops
+            .unit_abilities
+            .usa_pilot
+            .record_recrew(transferred);
         self.queue_audio_event(
             AudioEventRequest::new(crate::game_logic::host_usa_pilot::PILOT_RECREW_AUDIO)
                 .with_object(container_id)
@@ -247,10 +654,9 @@ impl GameLogic {
         };
         if dock.transit.railed_dock.docking.is_some_and(|reference| {
             reference.id == object_id
-                && self
-                    .objects
-                    .get(&object_id)
-                    .is_some_and(|rider| rider.display.visual_object_generation == reference.generation)
+                && self.objects.get(&object_id).is_some_and(|rider| {
+                    rider.display.visual_object_generation == reference.generation
+                })
         }) {
             return Ok(());
         }
@@ -305,8 +711,18 @@ impl GameLogic {
                 .objects
                 .get(&object_id)
                 .is_some_and(|rider| rider.transit.contained_by.is_some())
-                || self.economy.infrastructure.tunnel_network.player_holding_unit(object_id).is_some()
-                || self.economy.infrastructure.cave_system.index_holding_unit(object_id).is_some())
+                || self
+                    .economy
+                    .infrastructure
+                    .tunnel_network
+                    .player_holding_unit(object_id)
+                    .is_some()
+                || self
+                    .economy
+                    .infrastructure
+                    .cave_system
+                    .index_holding_unit(object_id)
+                    .is_some())
         {
             return Ok(None);
         }
@@ -343,16 +759,7 @@ impl GameLogic {
             self.stop_entry(object_id);
             return Ok(None);
         }
-        let pool = if carrier.is_tunnel_network_style_container() {
-            SeatPool::Tunnel(crate::game_logic::host_tunnel_network::tunnel_system_key(
-                carrier.owner_player_id,
-                carrier.team,
-            ))
-        } else if carrier.is_cave_style_container() {
-            SeatPool::Cave(carrier.transit.passengers.cave_index)
-        } else {
-            SeatPool::Local
-        };
+        let pool = SeatPool::of(carrier);
         let space = if normal_enter {
             self.normal_enter_available_capacity_for(object_id, container_id)
                 .is_some_and(|n| n > 0)
@@ -373,7 +780,8 @@ impl GameLogic {
 
     fn transport_role(&self, carrier: &crate::game_logic::Object) -> TransportRole {
         if carrier
-            .transit.contained_by
+            .transit
+            .contained_by
             .is_some_and(|outer| self.redirected_containment_owner(outer) == carrier.id)
         {
             TransportRole::Bunker
@@ -438,22 +846,19 @@ impl GameLogic {
         entry: Boarding,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<bool> {
-        Ok(match entry.pool {
-            SeatPool::Tunnel(player) => self.economy.infrastructure.tunnel_network.has_capacity(player),
-            SeatPool::Cave(index) => self.economy.infrastructure.cave_system.has_capacity(index),
-            SeatPool::Local => {
-                self.kick_other_controller_occupants_for_enter_with_effects(
-                    entry.carrier,
-                    entry.rider,
-                    effects,
-                )?;
-                entry.already_aboard
-                    || entry.space
-                    || self.objects.get(&entry.carrier).is_some_and(|c| {
-                        c.has_capacity_for(1) || c.contained_unit_ids().contains(&entry.rider)
-                    })
-            }
-        })
+        if entry.pool.shared() {
+            return Ok(entry.pool.has_space(self));
+        }
+        self.kick_other_controller_occupants_for_enter_with_effects(
+            entry.carrier,
+            entry.rider,
+            effects,
+        )?;
+        Ok(entry.already_aboard
+            || entry.space
+            || self.objects.get(&entry.carrier).is_some_and(|c| {
+                c.has_capacity_for(1) || c.contained_unit_ids().contains(&entry.rider)
+            }))
     }
 
     fn board_at_arrival(
@@ -516,36 +921,20 @@ impl GameLogic {
                     == crate::game_logic::ContainModuleKind::RailedTransport
             })
         {
-            let birth = self
-                .objects
-                .get(&object_id)
-                .map(|object| object.display.visual_object_generation);
-            let entered = if container_has_unit {
-                true
-            } else {
-                self.railed_add_contained_with_effects(container_id, object_id, effects)
-                    .map_err(generals_sim::GameLogicError::Configuration)?
+            let Some(pair) = BoardingPair::new(self, object_id, container_id) else {
+                return Ok(());
             };
-            if entered {
-                if let Some(object) = self
-                    .objects
-                    .get_mut(&object_id)
-                    .filter(|object| Some(object.display.visual_object_generation) == birth)
-                {
-                    object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                        &mut self.queued_audio_events,
-                    ));
-                    object.set_status_attacking(false);
-                    object.targeting.target_location = None;
-                    object.set_status_force_attack(false);
-                    object.targeting.target = Some(container_id);
-                    object.set_ai_state(
-                        AIState::Docked,
-                        self.timing.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
-                    object.set_status_moving(false);
-                }
+            if !container_has_unit && !pair.board_rail(self, effects)? {
+                return Ok(());
+            }
+            pair.stop_at_carrier(self);
+            if let Some(object) = self.objects.resolve_mut(&pair.rider) {
+                object.set_ai_state(
+                    AIState::Docked,
+                    self.timing.frame,
+                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+                );
+                object.set_status_moving(false);
             }
             return Ok(());
         }
@@ -576,10 +965,6 @@ impl GameLogic {
             already_aboard: container_has_unit,
             ..
         } = entry;
-        let Some(team) = self.objects.get(&object_id).map(|o| o.team) else {
-            return Ok(());
-        };
-        let shared = !matches!(entry.pool, SeatPool::Local);
         // GarrisonContain's later onContaining callback changes
         // the building to the first rider's receiving default
         // Team. Validate that required destination before the
@@ -588,59 +973,23 @@ impl GameLogic {
             self.validate_garrison_owner_team_transfer(container_id, object_id)?;
         }
 
-        let entered = if container_has_unit {
-            true
-        } else {
-            self.objects
-                .get_mut(&container_id)
-                .map(|container| {
-                    if shared {
-                        container.add_shared_tracker_occupant(object_id)
-                    } else {
-                        container.add_occupant(object_id)
-                    }
-                })
-                .unwrap_or(false)
-        };
-        if !entered {
-            return Ok(());
-        }
-
-        // Reserve the shared seat before making any world-membership or
-        // presentation changes. Undo local admission on either refusal.
-        let (accepted, capture) = match entry.pool {
-            SeatPool::Local => (true, None),
-            SeatPool::Tunnel(player) => (
-                self.economy.infrastructure.tunnel_network
-                    .record_enter(player, object_id, container_id),
-                None,
-            ),
-            SeatPool::Cave(idx) => {
-                let (ok, ev) = self
-                    .economy.infrastructure.cave_system
-                    .record_enter(idx, object_id, container_id, team);
-                (ok, Some((idx, ev)))
+        match entry
+            .pool
+            .reserve(self, container_id, object_id, container_has_unit)
+        {
+            Reservation::Accepted(capture) => self.finish_boarding(entry, capture, effects),
+            Reservation::TrackerFull => {
+                self.stop_entry(object_id);
+                Ok(())
             }
-        };
-        if !accepted {
-            if let Some(container) = self.objects.get_mut(&container_id) {
-                container.remove_occupant_with_partition_owner(
-                    object_id,
-                    &mut self.events.ownership_events,
-                    &mut self.partition_manager,
-                );
-            }
-
-            self.stop_entry(object_id);
-            return Ok(());
+            Reservation::Refused => Ok(()),
         }
-        self.finish_boarding(entry, capture, effects)
     }
 
     fn finish_boarding(
         &mut self,
         entry: Boarding,
-        cave_capture: Option<(i32, generals_sim::cave::CaveCaptureEvent)>,
+        cave_capture: Option<CaveCapture>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         let Boarding {
@@ -650,128 +999,75 @@ impl GameLogic {
             is_structure: container_is_structure,
             ..
         } = entry;
-        let shared = !matches!(entry.pool, SeatPool::Local);
-        let tree_move_frame = self.timing.frame;
+        let shared = entry.pool.shared();
+        let Some(pair) = BoardingPair::new(self, object_id, container_id) else {
+            return Ok(());
+        };
         self.stamp_player_who_entered(container_id, object_id);
         if !shared {
             self.play_container_enter_sound(container_id, effects);
         }
 
-        let container_is_heal_contain = self
-            .objects
-            .get(&container_id)
-            .is_some_and(|c| c.thing().template.transport.contain_module.kind.is_heal_contain());
-        self.economy.infrastructure.tunnel_network
-            .stamp_contained_by_frame(object_id, self.timing.frame);
-
-        let enclosing_garrison = self
-            .objects
-            .get(&container_id)
-            .map(|c| c.is_enclosing_garrison_container())
-            .unwrap_or(true);
+        let Some((rider, carrier)) = pair.actors(self) else {
+            return Ok(());
+        };
+        let container_is_heal_contain = carrier
+            .thing()
+            .template
+            .transport
+            .contain_module
+            .kind
+            .is_heal_contain();
+        let enclosing_garrison = carrier.is_enclosing_garrison_container();
+        let next_state = entry.pool.passenger_state(carrier);
+        let occupant_owner = rider.owner_player_id;
         let transport_callback = self.uses_owned_transport_contain_callback(container_id);
-        let container_birth = (transport_callback || shared)
-            .then(|| {
-                self.objects
-                    .get(&container_id)
-                    .map(|c| c.display.visual_object_generation)
-            })
-            .flatten();
-        if (transport_callback || shared) && container_birth.is_none() {
+        let needs_callback =
+            (transport_callback || shared) && rider.transit.contained_by != Some(container_id);
+        self.stamp_contained_by_frame(object_id, self.timing.frame);
+        pair.stop_at_carrier(self);
+        if needs_callback {
+            if enclosing_garrison {
+                self.change_owned_containment_world_membership_with_track_effects(
+                    object_id, false, effects,
+                );
+            }
+        } else {
+            self.set_owned_containment_with_track_effects(
+                object_id,
+                container_id,
+                enclosing_garrison,
+                effects,
+            );
+        }
+        // Non-enclosing Fire Base occupants stay at stations.
+        if (enclosing_garrison || !container_is_structure)
+            && !self.set_owned_object_position_with_effects(
+                object_id,
+                container_pos,
+                self.timing.frame,
+                effects,
+            )
+        {
             return Ok(());
         }
-        let epoch = self.view.visual_world_epoch;
-        let occupant_owner = self.objects.get(&object_id).and_then(|o| o.owner_player_id);
-        if let Some(obj) = self.objects.get_mut(&object_id) {
-            obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                &mut self.queued_audio_events,
-            ));
-            obj.set_status_attacking(false);
-            obj.targeting.target_location = None;
-            obj.set_status_force_attack(false);
-            obj.targeting.target = Some(container_id);
-            let containment_actor_id = obj.id;
-            let callback_birth = container_birth.filter(|_| obj.transit.contained_by != Some(container_id));
-            if callback_birth.is_some() {
-                if enclosing_garrison {
-                    self.change_owned_containment_world_membership_with_track_effects(
-                        containment_actor_id,
-                        false,
-                        effects,
-                    );
-                }
-            } else {
-                self.set_owned_containment_with_track_effects(
-                    containment_actor_id,
-                    container_id,
-                    enclosing_garrison,
-                    effects,
-                );
-            }
-            // C++ onContaining snaps enclosing occupants to the building
-            // origin. Fire Base (IsEnclosingContainer=No) stays at stations.
-            if enclosing_garrison || !container_is_structure {
-                if !self.set_owned_object_position_with_effects(
-                    containment_actor_id,
-                    container_pos,
-                    tree_move_frame,
-                    effects,
-                ) {
-                    return Ok(());
-                }
-            }
-            if let Some(container_birth) = callback_birth {
-                // OpenContain redeploys before the module's onContaining.
-                // Object::onContainedBy publishes the reference afterwards.
-                if !self.spawn_identity_matches(container_id, container_birth, epoch) {
-                    return Ok(());
-                }
-                let admitted = if shared {
-                    self.apply_shared_contain_on_enter(
-                        container_id,
-                        object_id,
-                        cave_capture,
-                        effects,
-                    )?
-                } else {
-                    self.apply_owned_transport_contain_on_enter(container_id, object_id, effects)
-                };
-                if !admitted {
-                    return Ok(());
-                }
-                let Some(object) = self.objects.get_mut(&object_id) else {
-                    return Ok(());
-                };
-                object.finish_containment_reference_with_partition_owner(
-                    Some(container_id),
-                    enclosing_garrison,
-                    &mut self.partition_manager,
-                );
-            }
-            let Some(obj) = self.objects.get_mut(&containment_actor_id) else {
-                return Ok(());
-            };
-            let next_state = if container_is_heal_contain || shared {
-                // C++ HealContain / TunnelContain::isGarrisonable is FALSE.
-                // Tunnel occupants are DISABLED_HELD and never shoot out
-                // of an entrance (OpenContain PassengersAllowedToFire default).
-                AIState::Docked
-            } else if container_is_structure {
-                AIState::Garrisoned
-            } else {
-                AIState::Docked
-            };
-            {}
-            obj.set_ai_state(
-                next_state,
-                self.timing.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
-            obj.set_status_moving(false);
-            // C++ GarrisonContain::onContaining TheInGameUI->deselectDrawable.
-            if container_is_structure {
-                obj.deselect();
-            }
+        if needs_callback
+            && !pair.publish(self, entry.pool, cave_capture, enclosing_garrison, effects)?
+        {
+            return Ok(());
+        }
+        let Some(obj) = self.objects.resolve_mut(&pair.rider) else {
+            return Ok(());
+        };
+        obj.set_ai_state(
+            next_state,
+            self.timing.frame,
+            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+        );
+        obj.set_status_moving(false);
+        // C++ GarrisonContain::onContaining TheInGameUI->deselectDrawable.
+        if container_is_structure {
+            obj.deselect();
         }
         if shared {
             self.play_container_load_sound(container_id, effects);
@@ -800,14 +1096,12 @@ impl GameLogic {
             ..
         } = entry;
         if entry.is_structure {
-            self.record_garrison_enter();
-            self.apply_garrison_contain_on_enter_with_effects(container_id, object_id, effects)?;
-            if let Some(pid) = occupant_owner {
-                if let Some(player) = self.roster.players.get_mut(&pid) {
-                    player.selected_objects.retain(|id| *id != object_id);
-                }
-            }
-            self.admit_local_drawable_deselected(object_id);
+            self.notify_garrison_entry(
+                container_id,
+                object_id,
+                SelectionOwner::AtArrival(occupant_owner),
+                effects,
+            )?;
         } else {
             match entry.role {
                 TransportRole::Bunker => self.record_overlord_bunker_enter(),
