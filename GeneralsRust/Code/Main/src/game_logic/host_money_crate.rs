@@ -2,100 +2,96 @@
 
 pub use generals_sim::money_crate::*;
 
-pub(crate) fn crate_collision_gates(template_name: &str) -> CrateCollisionGates {
-    CrateCollisionGates {
-        human_only: crate_object_human_only(template_name),
-        forbid_owner_player: crate_object_forbid_owner(template_name),
-        required_kind_of: crate_object_required_kindof(template_name),
-        forbidden_kind_of: crate_object_forbidden_kindof(template_name),
-        pickup_science: crate_object_pickup_science(template_name),
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game_logic) enum SalvageReward {
+    Armor,
+    Weapon,
+    Promotion,
+    Cash(u32),
+}
+
+impl crate::game_logic::GameLogic {
+    /// Resolve legacy gates once on admission. The registered entry travels
+    /// with a save, so a later contact never consults another world's assets.
+    pub(in crate::game_logic) fn admit_crate_gates(&mut self, id: crate::game_logic::ObjectId) {
+        let Some(object) = self.objects.get(&id) else {
+            return;
+        };
+        let Some(assets) = self.application_assets() else {
+            return;
+        };
+        let gates = {
+            let Ok(assets) = assets.lock() else { return };
+            let Some(definition) = assets.get_object_definition(&object.identity.template_name)
+            else {
+                return;
+            };
+            crate_collision_gates(definition)
+        };
+        self.economy
+            .income
+            .host_money_crates
+            .apply_crate_collide_gates(id, gates);
     }
 }
 
-/// C++ CrateCollide `PickupScience` on the crate object's collide module.
-pub fn crate_object_pickup_science(template_name: &str) -> Option<String> {
-    let raw = crate_collide_module_attr(template_name, "PickupScience")?;
-    let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.eq_ignore_ascii_case("NONE")
-        || trimmed.eq_ignore_ascii_case("SCIENCE_INVALID")
-    {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
-}
-
-/// C++ CrateCollide `HumanOnly` on the crate object's collide module.
-pub fn crate_object_human_only(template_name: &str) -> bool {
-    crate_collide_module_bool(template_name, "HumanOnly")
-}
-
-/// C++ CrateCollide `ForbidOwnerPlayer` on the crate object's collide module.
-pub fn crate_object_forbid_owner(template_name: &str) -> bool {
-    crate_collide_module_bool(template_name, "ForbidOwnerPlayer")
-}
-
-/// C++ `RequiredKindOf` mask from the crate object's CrateCollide module.
-pub fn crate_object_required_kindof(template_name: &str) -> Option<u128> {
-    crate_collide_module_kindof(template_name, "RequiredKindOf")
-}
-
-/// C++ `ForbiddenKindOf` mask from the crate object's CrateCollide module.
-pub fn crate_object_forbidden_kindof(template_name: &str) -> Option<u128> {
-    crate_collide_module_kindof(template_name, "ForbiddenKindOf")
-}
-
-fn crate_collide_module_attr(template_name: &str, key: &str) -> Option<String> {
-    let manager = crate::assets::get_asset_manager()?;
-    let guard = manager.lock().ok()?;
-    let definition = guard.get_object_definition(template_name)?;
-    definition.behavior_modules.iter().find_map(|module| {
-        if !module
-            .class_name
-            .to_ascii_lowercase()
-            .contains("cratecollide")
-        {
-            return None;
-        }
+fn crate_collision_gates(definition: &crate::assets::ObjectDefinition) -> CrateCollisionGates {
+    use game_engine::common::system::kind_of::KindOfMask;
+    let modules = definition.behavior_modules.iter().filter(|module| {
         module
-            .attributes
-            .iter()
-            .find(|(attr, _)| attr.eq_ignore_ascii_case(key))
-            .map(|(_, value)| value.clone())
-    })
-}
-
-fn crate_collide_module_bool(template_name: &str, key: &str) -> bool {
-    crate_collide_module_attr(template_name, key).is_some_and(|value| {
-        matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "yes" | "true" | "1" | "on"
-        )
-    })
-}
-
-fn crate_collide_module_kindof(template_name: &str, key: &str) -> Option<u128> {
-    let raw = crate_collide_module_attr(template_name, key)?;
-    game_engine::common::system::kind_of::KindOfMask::parse_ini(
-        game_engine::common::system::kind_of::KindOfMask::empty(),
-        &raw,
-    )
-    .ok()
-    .map(|mask| mask.bits())
+            .class_name
+            .as_bytes()
+            .windows(b"cratecollide".len())
+            .any(|name| name.eq_ignore_ascii_case(b"cratecollide"))
+    });
+    let attr = |key: &str| {
+        modules.clone().find_map(|module| {
+            module
+                .attributes
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(key))
+                .map(|(_, value)| value.as_str())
+        })
+    };
+    let flag = |key| {
+        attr(key).is_some_and(|raw| {
+            matches!(
+                raw.trim().to_ascii_lowercase().as_str(),
+                "yes" | "true" | "1" | "on"
+            )
+        })
+    };
+    let kinds = |key| {
+        KindOfMask::parse_ini(KindOfMask::empty(), attr(key)?)
+            .ok()
+            .map(|mask| mask.bits())
+    };
+    CrateCollisionGates {
+        human_only: flag("HumanOnly"),
+        forbid_owner_player: flag("ForbidOwnerPlayer"),
+        required_kind_of: kinds("RequiredKindOf"),
+        forbidden_kind_of: kinds("ForbiddenKindOf"),
+        pickup_science: attr("PickupScience")
+            .map(str::trim)
+            .filter(|name| {
+                !name.is_empty()
+                    && !name.eq_ignore_ascii_case("NONE")
+                    && !name.eq_ignore_ascii_case("SCIENCE_INVALID")
+            })
+            .map(str::to_owned),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::{ObjectId, Team};
+    use crate::game_logic::ObjectId;
     use glam::Vec3;
 
     #[test]
     fn supply_drop_crate_money_constants() {
         assert_eq!(SUPPLY_DROP_CRATE_MONEY_PROVIDED, 250);
         assert_eq!(SUPPLY_DROP_CRATE_SUPPLY_LINES_BOOST, 25);
-        assert!(MONEY_CRATE_BUILDING_PICKUP_RADIUS >= 50.0);
     }
 
     #[test]
@@ -129,38 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn legal_picker_gates() {
-        // Alive non-neutral unit on ground.
-        assert!(HostMoneyCrateRegistry::is_legal_unit_picker(
-            true, false, false, false, false, false, true
-        ));
-        // Neutral rejected.
-        assert!(!HostMoneyCrateRegistry::is_legal_unit_picker(
-            true, true, false, false, false, false, true
-        ));
-        // Structure is not a unit picker.
-        assert!(!HostMoneyCrateRegistry::is_legal_unit_picker(
-            true, false, true, false, false, false, true
-        ));
-        // ForbiddenKindOf PROJECTILE.
-        assert!(!HostMoneyCrateRegistry::is_legal_unit_picker(
-            true, false, false, true, false, false, true
-        ));
-        // Parachute picker.
-        assert!(!HostMoneyCrateRegistry::is_legal_unit_picker(
-            true, false, false, false, true, false, true
-        ));
-        // Above-terrain residual blocks unit path.
-        assert!(!HostMoneyCrateRegistry::is_legal_unit_picker(
-            true, false, false, false, false, true, true
-        ));
-        // C++ getAIUpdateInterface()==NULL (mines / no-AI pickers).
-        assert!(!HostMoneyCrateRegistry::is_legal_unit_picker(
-            true, false, false, false, false, false, false
-        ));
-        assert!(!HostMoneyCrateRegistry::picker_has_ai_update(
-            false, true, false, false
-        ));
+    fn crate_picker_kind_gates() {
         let projectile = game_engine::common::system::kind_of::KindOfMask::PROJECTILE.bits();
         assert!(HostMoneyCrateRegistry::picker_matches_kindof(
             0, 0, projectile
@@ -175,12 +140,10 @@ mod tests {
         assert!(!HostMoneyCrateRegistry::picker_matches_kindof(
             0, vehicle, 0
         ));
-        assert!(HostMoneyCrateRegistry::is_legal_building_picker(
-            true, false, true, true, true
-        ));
-        assert!(!HostMoneyCrateRegistry::is_legal_building_picker(
-            true, false, true, true, false
-        ));
+    }
+
+    #[test]
+    fn crate_presentation_parameters() {
         let anim = HostMoneyCrateRegistry::money_pickup_anim(
             ObjectId(1),
             ObjectId(2),
@@ -214,8 +177,6 @@ mod tests {
         assert_eq!(salvage_ft.text_key, "GUI:AddCash");
         assert!((salvage_ft.position.y - 10.0).abs() < 0.01);
         assert_eq!(salvage_ft.color_rgba, (67, 104, 254, 230));
-
-        let _ = Team::USA;
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! World-owned money crate registration, pickup, and save continuation.
 
 use game_engine::common::system::kind_of::KindOfMask;
-use generals_game_domain::{ObjectId, Team};
+use generals_game_domain::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -11,10 +11,6 @@ pub const SUPPLY_DROP_CRATE_MONEY_PROVIDED: u32 = 250;
 
 /// Retail UpgradedBoost for Upgrade_AmericaSupplyLines.
 pub const SUPPLY_DROP_CRATE_SUPPLY_LINES_BOOST: u32 = 25;
-
-/// Residual BuildingPickup radius (zone / structure collect residual).
-/// Large enough to cover supply-drop line formation (±50 at spacing 20).
-pub const MONEY_CRATE_BUILDING_PICKUP_RADIUS: f32 = 80.0;
 
 /// Audio residual when money crate is collected.
 pub const MONEY_CRATE_PICKUP_AUDIO: &str = "CrateMoney";
@@ -80,16 +76,16 @@ pub const SUPERWEAPON_CRATE_DROP_SPACING: f32 = 18.0;
 /// Retail MoneyProvided residual for a known money-crate object name.
 pub fn money_provided_for_crate_object(name: &str) -> Option<u32> {
     match name {
-        "SupplyDropZoneCrate" | "TestSupplyDropZoneCrate" => Some(SUPPLY_DROP_CRATE_MONEY_PROVIDED),
-        "1000DollarCrate" => Some(DOLLAR_CRATE_1000_MONEY),
-        "2500DollarCrate" => Some(DOLLAR_CRATE_2500_MONEY),
+        SUPPLY_DROP_ZONE_CRATE_OBJECT => Some(SUPPLY_DROP_CRATE_MONEY_PROVIDED),
+        DOLLAR_CRATE_1000_OBJECT => Some(DOLLAR_CRATE_1000_MONEY),
+        DOLLAR_CRATE_2500_OBJECT => Some(DOLLAR_CRATE_2500_MONEY),
         _ => None,
     }
 }
 
 /// True when residual BuildingPickup is enabled for the named crate object.
 pub fn building_pickup_for_crate_object(name: &str) -> bool {
-    matches!(name, "SupplyDropZoneCrate" | "TestSupplyDropZoneCrate")
+    name == SUPPLY_DROP_ZONE_CRATE_OBJECT
 }
 
 /// One residual money crate registered after DeliverPayload spawn / test seed.
@@ -132,6 +128,31 @@ pub struct HostMoneyCrateEntry {
     /// C++ `m_pickupScience` — controlling player must have this science to collect.
     #[serde(default)]
     pub pickup_science: Option<String>,
+}
+
+impl Default for HostMoneyCrateEntry {
+    fn default() -> Self {
+        Self {
+            money_provided: 0,
+            building_pickup: false,
+            supply_lines_boost: 0,
+            building_pickup_residual_paid: false,
+            is_salvage: false,
+            is_veterancy: false,
+            veterancy_effect_range: 0.0,
+            veterancy_levels: 1,
+            is_unit_crate: false,
+            unit_crate_type: String::new(),
+            unit_crate_count: 0,
+            is_heal_crate: false,
+            is_shroud_crate: false,
+            human_only: false,
+            forbid_owner_player: false,
+            required_kind_of: 0,
+            forbidden_kind_of: default_forbidden_kind_of(),
+            pickup_science: None,
+        }
+    }
 }
 
 fn default_forbidden_kind_of() -> u128 {
@@ -245,30 +266,13 @@ impl HostMoneyCrateRegistry {
         );
     }
 
-    /// C++ UnitCrateCollide residual registration.
     /// C++ ShroudCrateCollide residual registration.
     pub fn register_shroud_crate(&mut self, object_id: ObjectId) {
         self.crates.insert(
             object_id,
             HostMoneyCrateEntry {
-                money_provided: 0,
-                building_pickup: false,
-                supply_lines_boost: 0,
-                building_pickup_residual_paid: false,
-                is_salvage: false,
-                is_veterancy: false,
-                veterancy_effect_range: 0.0,
-                veterancy_levels: 1,
-                is_unit_crate: false,
-                unit_crate_type: String::new(),
-                unit_crate_count: 0,
-                is_heal_crate: false,
                 is_shroud_crate: true,
-                human_only: false,
-                forbid_owner_player: false,
-                required_kind_of: 0,
-                forbidden_kind_of: default_forbidden_kind_of(),
-                pickup_science: None,
+                ..HostMoneyCrateEntry::default()
             },
         );
     }
@@ -277,24 +281,10 @@ impl HostMoneyCrateRegistry {
         self.crates.insert(
             object_id,
             HostMoneyCrateEntry {
-                money_provided: 0,
-                building_pickup: false,
-                supply_lines_boost: 0,
-                building_pickup_residual_paid: false,
-                is_salvage: false,
-                is_veterancy: false,
-                veterancy_effect_range: 0.0,
-                veterancy_levels: 1,
                 is_unit_crate: true,
                 unit_crate_type: unit_type.to_string(),
                 unit_crate_count: unit_count,
-                is_heal_crate: false,
-                is_shroud_crate: false,
-                human_only: false,
-                forbid_owner_player: false,
-                required_kind_of: 0,
-                forbidden_kind_of: default_forbidden_kind_of(),
-                pickup_science: None,
+                ..HostMoneyCrateEntry::default()
             },
         );
     }
@@ -304,24 +294,8 @@ impl HostMoneyCrateRegistry {
         self.crates.insert(
             object_id,
             HostMoneyCrateEntry {
-                money_provided: 0,
-                building_pickup: false,
-                supply_lines_boost: 0,
-                building_pickup_residual_paid: false,
-                is_salvage: false,
-                is_veterancy: false,
-                veterancy_effect_range: 0.0,
-                veterancy_levels: 1,
-                is_unit_crate: false,
-                unit_crate_type: String::new(),
-                unit_crate_count: 0,
                 is_heal_crate: true,
-                is_shroud_crate: false,
-                human_only: false,
-                forbid_owner_player: false,
-                required_kind_of: 0,
-                forbidden_kind_of: default_forbidden_kind_of(),
-                pickup_science: None,
+                ..HostMoneyCrateEntry::default()
             },
         );
     }
@@ -332,24 +306,10 @@ impl HostMoneyCrateRegistry {
         self.crates.insert(
             object_id,
             HostMoneyCrateEntry {
-                money_provided: 0,
-                building_pickup: false,
-                supply_lines_boost: 0,
-                building_pickup_residual_paid: false,
-                is_salvage: false,
                 is_veterancy: true,
                 veterancy_effect_range: effect_range.max(0.0),
                 veterancy_levels: levels,
-                is_unit_crate: false,
-                unit_crate_type: String::new(),
-                unit_crate_count: 0,
-                is_heal_crate: false,
-                is_shroud_crate: false,
-                human_only: false,
-                forbid_owner_player: false,
-                required_kind_of: 0,
-                forbidden_kind_of: default_forbidden_kind_of(),
-                pickup_science: None,
+                ..HostMoneyCrateEntry::default()
             },
         );
     }
@@ -360,23 +320,9 @@ impl HostMoneyCrateRegistry {
             object_id,
             HostMoneyCrateEntry {
                 money_provided,
-                building_pickup: false,
-                supply_lines_boost: 0,
-                building_pickup_residual_paid: false,
                 is_salvage: true,
-                is_veterancy: false,
-                veterancy_effect_range: 0.0,
-                veterancy_levels: 1,
-                is_unit_crate: false,
-                unit_crate_type: String::new(),
-                unit_crate_count: 0,
-                is_heal_crate: false,
-                is_shroud_crate: false,
-                human_only: false,
-                forbid_owner_player: false,
-                required_kind_of: 0,
-                forbidden_kind_of: default_forbidden_kind_of(),
                 pickup_science: Some("SCIENCE_GLA".to_string()),
+                ..HostMoneyCrateEntry::default()
             },
         );
     }
@@ -394,21 +340,7 @@ impl HostMoneyCrateRegistry {
                 money_provided,
                 building_pickup,
                 supply_lines_boost,
-                building_pickup_residual_paid: false,
-                is_salvage: false,
-                is_veterancy: false,
-                veterancy_effect_range: 0.0,
-                veterancy_levels: 1,
-                is_unit_crate: false,
-                unit_crate_type: String::new(),
-                unit_crate_count: 0,
-                is_heal_crate: false,
-                is_shroud_crate: false,
-                human_only: false,
-                forbid_owner_player: false,
-                required_kind_of: 0,
-                forbidden_kind_of: default_forbidden_kind_of(),
-                pickup_science: None,
+                ..HostMoneyCrateEntry::default()
             },
         );
     }
@@ -427,13 +359,6 @@ impl HostMoneyCrateRegistry {
             if let Some(science) = gates.pickup_science {
                 entry.pickup_science = Some(science);
             }
-        }
-    }
-
-    /// Stamp PickupScience on a registered crate (tests + INI override).
-    pub fn set_pickup_science(&mut self, object_id: ObjectId, science: Option<String>) {
-        if let Some(entry) = self.crates.get_mut(&object_id) {
-            entry.pickup_science = science;
         }
     }
 
@@ -471,53 +396,6 @@ impl HostMoneyCrateRegistry {
         let dx = a.x - b.x;
         let dz = a.z - b.z;
         (dx * dx + dz * dz).sqrt()
-    }
-
-    /// Whether residual unit collider may pick up (CrateCollide isValidToExecute subset).
-    ///
-    /// C++ requires `getAIUpdateInterface()` unless BuildingPickup. ForbiddenKindOf
-    /// is applied via [`Self::picker_matches_kindof`]. C++ also rejects
-    /// `isKindOf(KINDOF_PARACHUTE)`. Above-terrain crates are not unit-pickable.
-    pub fn is_legal_unit_picker(
-        is_alive: bool,
-        is_neutral: bool,
-        is_structure: bool,
-        is_projectile: bool,
-        is_parachute_picker: bool,
-        crate_above_terrain: bool,
-        has_ai: bool,
-    ) -> bool {
-        is_alive
-            && !is_neutral
-            && !is_structure
-            && has_ai
-            && !is_projectile
-            && !is_parachute_picker
-            && !crate_above_terrain
-    }
-
-    /// C++ `getAIUpdateInterface() != NULL`. Mines, demo traps, projectiles,
-    /// crates, and structures have no AIUpdate (buildings use BuildingPickup).
-    pub fn picker_has_ai_update(
-        is_structure: bool,
-        is_mine: bool,
-        is_projectile: bool,
-        is_crate: bool,
-    ) -> bool {
-        !is_structure && !is_mine && !is_projectile && !is_crate
-    }
-
-    /// Whether residual structure collider may pick up (BuildingPickup).
-    ///
-    /// BuildingPickup may claim crates while airborne (C++ validBuildingAttempt).
-    pub fn is_legal_building_picker(
-        is_alive: bool,
-        is_neutral: bool,
-        is_structure: bool,
-        is_constructed: bool,
-        building_pickup: bool,
-    ) -> bool {
-        building_pickup && is_alive && !is_neutral && is_structure && is_constructed
     }
 
     /// C++ `Object::isKindOfMulti(m_kindof, m_kindofnot)`.
@@ -610,9 +488,8 @@ impl HostMoneyCrateRegistry {
         supply_lines_boost: u32,
         via_building_pickup: bool,
     ) -> bool {
-        if amount == 0 {
-            return false;
-        }
+        // Unit, heal, promotion and equipment rewards consume a crate without
+        // awarding money. The registry entry, not its cash value, is the receipt.
         if self.crates.remove(&crate_id).is_none() {
             return false;
         }

@@ -277,73 +277,6 @@ impl GameLogic {
         }
         n
     }
-    pub fn execute_salvage_crate_behavior(
-        &mut self,
-        picker_id: ObjectId,
-        money_provided: u32,
-    ) -> (&'static str, u32) {
-        use crate::game_logic::VeterancyLevel;
-        use crate::game_logic::host_gamedata_lobby::{
-            SALVAGE_LEVEL_CHANCE, SALVAGE_WEAPON_CHANCE,
-        };
-
-        let Some(picker) = self.objects.get_mut(&picker_id) else {
-            return ("none", 0);
-        };
-        // Armor salvager path (no percent).
-        if picker.is_kind_of(KindOf::ArmorSalvager) && picker.armament.upgrades.armor_crate_upgrade < 2 {
-            picker.apply_salvage_armor_upgrade();
-            return ("armor", 0);
-        }
-        // Weapon salvager path. C++ testWeaponChance: a 100% chance passes
-        // WITHOUT consuming a draw ("don't waste a random number for a 100%").
-        if picker.is_kind_of(KindOf::WeaponSalvager) && picker.weapon_crate_upgrade() < 2 {
-            let passed = if SALVAGE_WEAPON_CHANCE >= 1.0 - f32::EPSILON {
-                true
-            } else {
-                self.timing.logic_random.next_real(0.0, 1.0) < SALVAGE_WEAPON_CHANCE
-            };
-            if passed {
-                picker.apply_salvage_weapon_upgrade(self.timing.frame);
-                return ("weapon", 0);
-            }
-        }
-        // C++ SalvageCrateCollide::eligibleForLevel: not HEROIC and isTrainable.
-        // Untrainable pickers fall through to doMoney instead of burning the crate.
-        let can_level =
-            picker.is_trainable() && !matches!(picker.veterancy.experience.level, VeterancyLevel::Heroic);
-        if can_level {
-            // C++ testLevelChance: same 100% no-draw rule.
-            let passed = if SALVAGE_LEVEL_CHANCE >= 1.0 - f32::EPSILON {
-                true
-            } else {
-                self.timing.logic_random.next_real(0.0, 1.0) < SALVAGE_LEVEL_CHANCE
-            };
-            if passed {
-                let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
-                self.with_object_veterancy_feedback_and_locomotors(
-                    picker_id,
-                    |picker, audio, feedback, locomotors| {
-                        picker.apply_salvage_level_gain_in(
-                            audio,
-                            feedback,
-                            Some(&health_bonus),
-                            locomotors,
-                        )
-                    },
-                );
-                return ("level", 0);
-            }
-        }
-        // Money fallback. C++ doMoney rolls GameLogicRandomValue(min, max) at
-        // pickup time; a fixed registered amount (dollar crates) is not a roll.
-        let money = if money_provided > 0 {
-            money_provided
-        } else {
-            crate::game_logic::host_create_crate_die::salvage_money_draw(&self.timing.logic_random)
-        };
-        ("money", money)
-    }
     pub fn try_create_crates_on_die(
         &mut self,
         victim_id: ObjectId,
@@ -509,9 +442,7 @@ impl GameLogic {
                     if req.building_pickup { 25 } else { 0 },
                 );
             }
-            let gates =
-                crate::game_logic::host_money_crate::crate_collision_gates(&req.object_name);
-            self.economy.income.host_money_crates.apply_crate_collide_gates(crate_id, gates);
+            self.admit_crate_gates(crate_id);
             if let Some(kid) = killer_id {
                 let _ = self.notify_computer_killer_of_crate(kid, crate_id);
             }

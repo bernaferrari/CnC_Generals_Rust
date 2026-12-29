@@ -337,6 +337,65 @@ fn hunt_and_guard_pick_up_created_crates() {
 }
 
 #[test]
+fn registered_crate_rejects_ineligible_contacts_then_pays_once() {
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    logic.add_player(Player::new(1, Team::USA, "Ally", true));
+    logic.add_player(Player::new(2, Team::USA, "CPU", false));
+    assert!(!logic.is_local_player(1));
+    let crate_id = ObjectId(3000);
+    let mut prize = ThingTemplate::new("Cash");
+    prize.add_kind_of(KindOf::Crate);
+    logic
+        .objects
+        .insert(crate_id, Object::new(prize, crate_id, Team::Neutral));
+    logic
+        .economy
+        .income
+        .host_money_crates
+        .register(crate_id, 250, false, 0);
+    logic.economy.income.host_money_crates.apply_crate_collide_gates(
+        crate_id,
+        generals_sim::money_crate::CrateCollisionGates {
+            human_only: true,
+            ..Default::default()
+        },
+    );
+    let cash = logic.roster.players[&1].resources.supplies;
+    for (index, (kind, team, owner)) in [
+        (KindOf::Infantry, Team::Neutral, None),
+        (KindOf::Structure, Team::USA, Some(0)),
+        (KindOf::Parachute, Team::USA, Some(0)),
+        (KindOf::Projectile, Team::USA, Some(0)),
+        (KindOf::DemoTrap, Team::USA, Some(0)),
+        (KindOf::Infantry, Team::USA, Some(2)),
+        (KindOf::Infantry, Team::USA, Some(1)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = ObjectId(3001 + index as u32);
+        let mut template = ThingTemplate::new("Picker");
+        template.add_kind_of(kind);
+        let mut picker = Object::new(template, id, team);
+        picker.owner_player_id = owner;
+        logic.objects.insert(id, picker);
+        let collected = logic
+            .try_crate_contact_with_effects(crate_id, id, &mut Default::default())
+            .unwrap();
+        assert_eq!(
+            collected,
+            owner == Some(1),
+            "{kind:?} {team:?} {owner:?}"
+        );
+    }
+    assert_eq!(logic.roster.players[&1].resources.supplies, cash + 250);
+    assert_eq!(logic.economy.income.host_money_crates.unit_pickups, 1);
+    assert!(!logic.economy.income.host_money_crates.contains(crate_id));
+}
+
+#[test]
 fn crate_pickup_uses_geometry_overlap_not_fixed_radius() {
     use crate::game_logic::thing::{HostGeometryInfo, HostGeometryType};
     use crate::game_logic::{KindOf, ObjectId, Player, Team, ThingTemplate};
@@ -470,7 +529,12 @@ fn unit_crate_missing_template_does_not_consume_and_zero_count_consumes() {
         .economy.income.host_money_crates
         .register_unit_crate(zero_cid, "AmericaTestRanger", 0);
     let before_count = logic.objects.registered_values().count();
+    let registry = &logic.economy.income.host_money_crates;
+    let (pickups, cash) = (registry.pickups, registry.cash_total);
     logic.update_money_crate_collides();
+    let registry = &logic.economy.income.host_money_crates;
+    assert_eq!(registry.pickups, pickups + 1);
+    assert_eq!(registry.cash_total, cash, "unit rewards cannot mint cash");
     assert!(
         !logic.economy.income.host_money_crates.contains(zero_cid),
         "unit crate with valid template and count == 0 must still be consumed"
@@ -532,9 +596,23 @@ fn non_salvage_crate_enforces_pickup_science() {
         )
         .expect("crate");
     logic.economy.income.host_money_crates.register_heal_crate(cid);
-    logic
-        .economy.income.host_money_crates
-        .set_pickup_science(cid, Some("SCIENCE_RequiredForHeal".into()));
+    // A restored world can borrow assets without publishing them. Gate the
+    // crate on that catalog at admission, then change the mounted catalog.
+    let assets = |science: &str| {
+        use crate::assets::{AssetManager, BehaviorModuleDefinition, ObjectDefinition};
+        let mut definition = ObjectDefinition::new("ScienceGatedHealCrate".into());
+        definition.behavior_modules.push(BehaviorModuleDefinition {
+            class_name: "HealCrateCollide".into(),
+            module_tag: None,
+            attributes: [("PickupScience".into(), science.into())].into(),
+        });
+        let mut assets = AssetManager::new().unwrap();
+        assets.admit_test_object_definition(definition);
+        std::sync::Arc::new(std::sync::Mutex::new(assets))
+    };
+    logic.lend_application_assets_for_restore(assets("SCIENCE_RequiredForHeal"));
+    logic.admit_crate_gates(cid);
+    logic.lend_application_assets_for_restore(assets("SCIENCE_Replacement"));
 
     // Without the science, pickup must be rejected.
     logic.update_money_crate_collides();

@@ -1,8 +1,167 @@
 //! Host objects `impl GameLogic` — `crates_radar_power`.
 //! crates, parachute, radar, power. Child of `world_objects` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
-use generals_game_domain::math::PortableMath as _;
 use super::super::*;
+use generals_game_domain::math::PortableMath as _;
+
+use crate::game_logic::{
+    ActorHandle, Player, ScriptPresentationEffects,
+    host_money_crate::{
+        HostMoneyCrateEntry, HostMoneyCrateRegistry, MONEY_CRATE_PICKUP_AUDIO, SalvageReward,
+    },
+    host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES,
+};
+use generals_sim::GameLogicResult;
+
+enum CrateReward {
+    Shroud,
+    Heal,
+    Unit { template: String, count: u32 },
+    Veterancy { range: f32, levels: u8 },
+    Salvage { money: u32 },
+    Cash { amount: u32, boost: u32 },
+}
+
+/// The registry retains the original save layout. Decode its flags once, in
+/// collision order, and own only the fields needed across callbacks.
+impl CrateReward {
+    fn from_entry(entry: &HostMoneyCrateEntry, supply_lines: bool) -> Option<Self> {
+        Some(if entry.is_shroud_crate {
+            Self::Shroud
+        } else if entry.is_heal_crate {
+            Self::Heal
+        } else if entry.is_unit_crate {
+            Self::Unit {
+                template: entry.unit_crate_type.clone(),
+                count: entry.unit_crate_count,
+            }
+        } else if entry.is_veterancy {
+            Self::Veterancy {
+                range: entry.veterancy_effect_range,
+                levels: entry.veterancy_levels,
+            }
+        } else if entry.is_salvage {
+            Self::Salvage {
+                money: entry.money_provided,
+            }
+        } else {
+            let (amount, boost) = HostMoneyCrateRegistry::cash_for_pickup(entry, supply_lines);
+            if amount == 0 {
+                return None;
+            }
+            Self::Cash { amount, boost }
+        })
+    }
+}
+
+struct CratePickup {
+    prize: ActorHandle,
+    picker: ActorHandle,
+    player: Option<u32>,
+    building: bool,
+    reward: CrateReward,
+}
+
+impl CratePickup {
+    fn execute(
+        &self,
+        world: &mut GameLogic,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> Option<CrateReceipt> {
+        let id = self.picker.id();
+        let receipt = match &self.reward {
+            CrateReward::Shroud => {
+                world.execute_shroud_crate_behavior(id);
+                CrateReceipt::Sound("CrateShroud")
+            }
+            CrateReward::Heal => {
+                world.execute_heal_crate_behavior(id);
+                CrateReceipt::Sound("CrateHeal")
+            }
+            CrateReward::Unit { template, count } => {
+                // A missing template leaves the crate. A valid zero-count order consumes it.
+                world.execute_unit_crate_behavior_with_effects(id, template, *count, effects)?;
+                CrateReceipt::Sound("CrateFreeUnit")
+            }
+            CrateReward::Veterancy { range, levels } => {
+                if !world.veterancy_crate_is_valid_to_execute(id, *levels)
+                    || !world.veterancy_crate_ai_goal_matches(self.prize.id(), id)
+                {
+                    return None;
+                }
+                world.execute_veterancy_crate_behavior(self.prize.id(), id, *range, *levels);
+                CrateReceipt::Sound("CratePromote")
+            }
+            CrateReward::Salvage { money } => {
+                CrateReceipt::Salvage(world.execute_salvage_crate_behavior(id, *money)?)
+            }
+            CrateReward::Cash { amount, boost } => CrateReceipt::Money {
+                amount: *amount,
+                boost: *boost,
+            },
+        };
+        Some(receipt)
+    }
+}
+
+enum CrateReceipt {
+    Sound(&'static str),
+    Money { amount: u32, boost: u32 },
+    Salvage(SalvageReward),
+}
+
+impl CrateReceipt {
+    fn payment(&self) -> (u32, u32) {
+        match self {
+            Self::Money { amount, boost } => (*amount, *boost),
+            Self::Salvage(SalvageReward::Cash(amount)) => (*amount, 0),
+            _ => (0, 0),
+        }
+    }
+
+    fn present(self, world: &mut GameLogic, pickup: &CratePickup, position: Vec3) {
+        let crate_id = pickup.prize.id();
+        let picker = pickup.picker.id();
+        let sound = match self {
+            Self::Sound(sound) => sound,
+            Self::Money { .. } => {
+                let anim = HostMoneyCrateRegistry::money_pickup_anim(
+                    crate_id,
+                    picker,
+                    position,
+                    world.timing.frame,
+                );
+                world.admit_money_pickup_animation(anim);
+                MONEY_CRATE_PICKUP_AUDIO
+            }
+            Self::Salvage(SalvageReward::Cash(amount)) => {
+                if amount > 0 {
+                    world.show_salvage_money(crate_id, picker, pickup.player, amount);
+                }
+                MONEY_CRATE_PICKUP_AUDIO
+            }
+            Self::Salvage(SalvageReward::Armor | SalvageReward::Weapon) => "CrateSalvage",
+            Self::Salvage(SalvageReward::Promotion) => return, // Promotion owns its audio.
+        };
+        if world.objects.resolve(&pickup.picker).is_some() {
+            world.queue_audio_event(
+                AudioEventRequest::new(sound)
+                    .with_object(picker)
+                    .with_position(position)
+                    .with_priority(110),
+            );
+        }
+    }
+}
+
+fn overlaps_horizontally(prize: &Object, picker: &Object) -> bool {
+    let radius = |object: &Object| {
+        let shape = host_object_footprint(object);
+        shape.major_radius.max(shape.minor_radius)
+    };
+    HostMoneyCrateRegistry::horizontal_distance(prize.get_position(), picker.get_position())
+        <= radius(prize) + radius(picker)
+}
 
 impl GameLogic {
     /// Cargo, parachutists and empty hulls cannot collect or contest prizes.
@@ -69,9 +228,6 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        use crate::game_logic::host_money_crate::HostMoneyCrateRegistry;
-        use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
-
         self.economy.income.host_deliver_payloads.clear_frame_events();
         // C++ death interaction: the payload is inside (or visibly racked on)
         // the delivery aircraft until its individual drop tick. If that aircraft
@@ -179,10 +335,7 @@ impl GameLogic {
                 } else {
                     self.economy.income.host_money_crates.register_supply_drop_crate(id);
                 }
-                if let Some(name) = self.objects.get(&id).map(|o| o.identity.template_name.clone()) {
-                    let gates = crate::game_logic::host_money_crate::crate_collision_gates(&name);
-                    self.economy.income.host_money_crates.apply_crate_collide_gates(id, gates);
-                }
+                self.admit_crate_gates(id);
                 // AmericaCrateParachute residual: freefall → OpenDist → open → land.
                 if let Some(obj) = self.objects.get_mut(&id) {
                     obj.apply_crate_parachuting();
@@ -270,471 +423,200 @@ impl GameLogic {
         }
     }
 
-    /// Residual MoneyCrateCollide: unit + BuildingPickup cash collect.
-    ///
-    /// Supply Drop Zone cargo crates that already received bulk BuildingPickup
-    /// residual cash are marked paid (no double-credit). Standalone residual
-    /// crates (tests / future map crates) credit MoneyProvided on proximity.
-    ///
-    /// Residual gates (C++ CrateCollide::isValidToExecute subset):
-    /// - RequiredKindOf / ForbiddenKindOf via isKindOfMulti
-    /// - AIUpdateInterface required unless BuildingPickup (mines cannot scoop)
-    /// - KINDOF_PARACHUTE pickers rejected
-    /// - Above-terrain crates block unit path (BuildingPickup still allowed)
-    ///
-    /// Fail-closed: not full CollideModule partition pairs / Anim2D GPU / EVA text.
-
     #[cfg(test)]
     pub fn update_money_crate_collides(&mut self) {
         self.update_money_crate_collides_with_effects(&mut Default::default())
+            .unwrap();
     }
 
-    /// Attempt a single C++ `CrateCollide::onCollide` contact between a residual
-    /// crate and a specific colliding picker. Uses real 3D geometry overlap
-    /// (`host_geom_collides`) rather than fixed unit/building search radii.
-    pub(crate) fn try_crate_contact_with_effects(
-        &mut self,
-        crate_id: ObjectId,
-        picker_id: ObjectId,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    fn permits_crate_reward(
+        entry: &HostMoneyCrateEntry,
+        prize: &Object,
+        picker: &Object,
+        building: bool,
+        player: Option<&Player>,
     ) -> bool {
-        use crate::game_logic::host_money_crate::{HostMoneyCrateRegistry, MONEY_CRATE_PICKUP_AUDIO};
-        use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
-
-        if crate_id == picker_id || self.logistics.field_operations.air_drops.guards(crate_id) {
-            return false;
-        }
-        let Some(entry) = self.economy.income.host_money_crates.get(crate_id).cloned() else {
-            return false;
-        };
-        if entry.building_pickup_residual_paid {
-            return false;
-        }
-        if entry.money_provided == 0
-            && !entry.is_salvage
-            && !entry.is_veterancy
-            && !entry.is_unit_crate
-            && !entry.is_heal_crate
-            && !entry.is_shroud_crate
+        if entry.is_salvage
+            && (building
+                || !(picker.is_kind_of(KindOf::Salvager)
+                    || picker.is_kind_of(KindOf::WeaponSalvager)
+                    || picker.is_kind_of(KindOf::ArmorSalvager)))
         {
             return false;
         }
+        if let Some(required) = entry.pickup_science.as_deref()
+            && !player.is_some_and(|player| {
+                crate::game_logic::host_supply_gather::player_has_science(
+                    player.unlocked_sciences.iter().map(String::as_str),
+                    required,
+                )
+            })
+        {
+            return false;
+        }
+        if entry.forbid_owner_player
+            && prize.owner_player_id.is_some()
+            && prize.owner_player_id == picker.owner_player_id
+        {
+            return false;
+        }
+        // CrateCollide.cpp:158 checks the controller, even for a nonlocal human.
+        !entry.human_only || player.is_some_and(|player| player.is_human)
+    }
 
-        let (
-            crate_owner,
-            crate_human_only,
-            crate_forbid_owner,
-            required_science,
-            above_terrain,
-            team,
-            picker_owner,
-            is_structure,
-            constructed,
-            is_projectile,
-            is_parachute_picker,
-            is_salvager,
-            has_ai,
-            kind_mask,
-            geom_overlaps,
-            horiz_overlaps,
-        ) = {
-            let Some(crate_obj) = self.objects.get(&crate_id) else {
-                self.economy.income.host_money_crates.forget(crate_id);
-                return false;
-            };
-            if crate_obj.authored_crate_collides().is_some() {
-                return false;
-            }
-            if !crate_obj.is_alive() || crate_obj.status.destroyed || crate_obj.status.no_collisions
-            {
-                if !crate_obj.is_alive() {
-                    self.economy.income.host_money_crates.forget(crate_id);
-                }
-                return false;
-            }
-            let Some(picker_obj) = self.objects.get(&picker_id) else {
-                return false;
-            };
-            if !self.can_collect_ground_prize(picker_obj) {
-                return false;
-            }
-
-            let crate_pos = crate_obj.get_position();
-            let picker_pos = picker_obj.get_position();
-            let above = self.crate_is_in_flight(crate_obj);
-            let template = crate_obj.identity.template_name.as_str();
-            let crate_owner = crate_obj.owner_player_id;
-            let human = entry.human_only
-                || crate::game_logic::host_money_crate::crate_object_human_only(template);
-            let forbid = entry.forbid_owner_player
-                || crate::game_logic::host_money_crate::crate_object_forbid_owner(template);
-            let required_science = entry.pickup_science.clone().or_else(|| {
-                crate::game_logic::host_money_crate::crate_object_pickup_science(template)
-            });
-
-            let is_projectile = picker_obj.is_kind_of(KindOf::Projectile);
-            // C++ rejects `other->isKindOf(KINDOF_PARACHUTE)`, not OBJECT_STATUS_PARACHUTING.
-            let is_parachute_picker = picker_obj.is_kind_of(KindOf::Parachute);
-            let is_structure = picker_obj.is_kind_of(KindOf::Structure)
-                || picker_obj.identity.object_type == ObjectType::Building;
-            let constructed =
-                picker_obj.is_constructed() && !picker_obj.status.under_construction;
-            let is_salvager = picker_obj.is_kind_of(KindOf::Salvager)
-                || picker_obj.is_kind_of(KindOf::WeaponSalvager)
-                || picker_obj.is_kind_of(KindOf::ArmorSalvager);
-            let is_mine = picker_obj.is_kind_of(KindOf::Mine)
-                || picker_obj.is_kind_of(KindOf::DemoTrap)
-                || picker_obj.effects.mine_data.is_some();
-            let is_crate = picker_obj.is_kind_of(KindOf::Crate);
-            let has_ai = HostMoneyCrateRegistry::picker_has_ai_update(
-                is_structure,
-                is_mine,
-                is_projectile,
-                is_crate,
-            );
-            let geom_overlaps = host_geom_collides(crate_obj, picker_obj).is_some();
-            let horiz_overlaps = if geom_overlaps {
-                true
-            } else {
-                let crate_fp = host_object_footprint(crate_obj);
-                let picker_fp = host_object_footprint(picker_obj);
-                let reach = crate_fp.major_radius.max(crate_fp.minor_radius)
-                    + picker_fp.major_radius.max(picker_fp.minor_radius);
-                HostMoneyCrateRegistry::horizontal_distance(crate_pos, picker_pos) <= reach
-            };
-
-            (
-                crate_owner,
-                human,
-                forbid,
-                required_science,
-                above,
-                picker_obj.team,
-                picker_obj.owner_player_id,
-                is_structure,
-                constructed,
-                is_projectile,
-                is_parachute_picker,
-                is_salvager,
-                has_ai,
-                picker_obj.kind_of_cpp_mask(),
-                geom_overlaps,
-                horiz_overlaps,
-            )
+    /// CrateCollide.cpp:92–168. Only the registered fallback path uses this
+    /// admission. Authored modules run in partition order at actual contact.
+    fn admit_registered_crate(
+        &mut self,
+        crate_id: ObjectId,
+        picker_id: ObjectId,
+    ) -> Option<CratePickup> {
+        if crate_id == picker_id || self.logistics.field_operations.air_drops.guards(crate_id) {
+            return None;
+        }
+        let registry = &self.economy.income.host_money_crates;
+        let entry = registry.get(crate_id)?;
+        if entry.building_pickup_residual_paid {
+            return None;
+        }
+        let Some(prize) = self.objects.get(&crate_id) else {
+            self.economy.income.host_money_crates.forget(crate_id);
+            return None;
         };
-
-        // C++ CrateCollide::isValidToExecute: isNeutralControlled rejects.
-        let picker_is_neutral = team == Team::Neutral
-            || picker_owner
-                .and_then(|pid| self.roster.players.get(&pid))
-                .is_some_and(|player| player.team == Team::Neutral);
-        if picker_is_neutral {
-            return false;
+        if prize.authored_crate_collides().is_some() {
+            return None;
         }
-
-        if !geom_overlaps {
-            // Preserve airborne-unit rejection telemetry when a unit stands
-            // beneath a descending crate.
-            if above_terrain && !is_structure && horiz_overlaps {
-                self.economy.income.host_money_crates.record_above_terrain_unit_reject();
+        if !prize.is_alive() {
+            self.economy.income.host_money_crates.forget(crate_id);
+            return None;
+        }
+        let picker = self.objects.get(&picker_id)?;
+        if prize.status.destroyed
+            || prize.status.no_collisions
+            || !self.can_collect_ground_prize(picker)
+            || picker.team == Team::Neutral
+        {
+            return None;
+        }
+        let player_id = self.player_owner_for_host_object(picker);
+        let player = player_id.and_then(|id| self.roster.players.get(&id));
+        if player.is_some_and(|p| p.team == Team::Neutral) {
+            return None;
+        }
+        let building = picker.is_kind_of(KindOf::Structure)
+            || picker.identity.object_type == ObjectType::Building;
+        let above = !building && self.crate_is_in_flight(prize);
+        if host_geom_collides(prize, picker).is_none() {
+            if above && overlaps_horizontally(prize, picker) {
+                self.economy
+                    .income
+                    .host_money_crates
+                    .record_above_terrain_unit_reject();
             }
-            return false;
+            return None;
         }
-
-        // C++ SalvageCrateCollide::isValidToExecute — only SALVAGER units, never buildings.
-        if entry.is_salvage && (!is_salvager || is_structure) {
-            return false;
+        if !Self::permits_crate_reward(entry, prize, picker, building, player) {
+            return None;
         }
-        // C++ CrateCollide::isValidToExecute (CrateCollide.cpp:161-162):
-        // enforce m_pickupScience for every crate type, not just Salvage.
-        if let Some(required_science) = required_science.as_deref() {
-            let picker_player = self.player_owner_for_event(picker_owner);
-            let has_science = picker_player
-                .and_then(|pid| self.roster.players.get(&pid))
-                .is_some_and(|player| {
-                    crate::game_logic::host_supply_gather::player_has_science(
-                        player.unlocked_sciences.iter().map(|s| s.as_str()),
-                        required_science,
-                    )
-                });
-            if !has_science {
-                return false;
-            }
-        }
-        // C++ CrateCollide::isValidToExecute ForbidOwnerPlayer / HumanOnly.
-        if crate_forbid_owner && crate_owner.is_some() && crate_owner == picker_owner {
-            return false;
-        }
-        if crate_human_only {
-            let picker_human = picker_owner.is_some_and(|pid| self.is_local_player(pid));
-            if !picker_human {
-                return false;
-            }
-        }
-        // C++ isKindOfMulti(m_kindof, m_kindofnot) + KINDOF_PARACHUTE veto.
-        if is_parachute_picker
+        if picker.is_kind_of(KindOf::Parachute)
             || !HostMoneyCrateRegistry::picker_matches_kindof(
-                kind_mask,
+                picker.kind_of_cpp_mask(),
                 entry.required_kind_of,
                 entry.forbidden_kind_of,
             )
         {
-            self.economy.income.host_money_crates.record_forbidden_kindof_reject();
-            return false;
+            self.economy
+                .income
+                .host_money_crates
+                .record_forbidden_kindof_reject();
+            return None;
         }
-        if is_structure {
-            if !HostMoneyCrateRegistry::is_legal_building_picker(
-                true,
-                picker_is_neutral,
-                true,
-                constructed,
-                entry.building_pickup,
-            ) {
-                return false;
-            }
-        } else {
-            if above_terrain {
-                self.economy.income.host_money_crates.record_above_terrain_unit_reject();
-                return false;
-            }
-            if !HostMoneyCrateRegistry::is_legal_unit_picker(
-                true,
-                picker_is_neutral,
-                false,
-                is_projectile,
-                is_parachute_picker,
-                above_terrain,
-                has_ai,
-            ) {
-                return false;
-            }
+        if above {
+            self.economy
+                .income
+                .host_money_crates
+                .record_above_terrain_unit_reject();
+            return None;
         }
-
-        let owner_player_id = self.player_owner_for_event(picker_owner);
-        let has_supply_lines = owner_player_id
-            .and_then(|player_id| self.roster.players.get(&player_id))
-            .is_some_and(|player| player.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES));
-
-        // C++ ShroudCrateCollide residual path.
-        if entry.is_shroud_crate {
-            let _ = self.execute_shroud_crate_behavior(picker_id);
-            if !self
-                .economy.income.host_money_crates
-                .record_pickup(crate_id, 1, 0, is_structure)
+        if building {
+            if !entry.building_pickup
+                || !picker.is_constructed()
+                || picker.status.under_construction
             {
-                return false;
+                return None;
             }
-            let pos = self
-                .host_object(crate_id)
-                .map(|o| o.get_position())
-                .or_else(|| self.host_object(picker_id).map(|o| o.get_position()))
-                .unwrap_or(glam::Vec3::ZERO);
-            self.queue_audio_event(
-                AudioEventRequest::new("CrateShroud")
-                    .with_object(picker_id)
-                    .with_position(pos)
-                    .with_priority(110),
-            );
-            let _ = self.destroy_object_with_effects(crate_id, effects);
-            return true;
-        }
-        // C++ HealCrateCollide residual path.
-        if entry.is_heal_crate {
-            let _ = self.execute_heal_crate_behavior(picker_id);
-            if !self
-                .economy.income.host_money_crates
-                .record_pickup(crate_id, 1, 0, is_structure)
-            {
-                return false;
-            }
-            let pos = self
-                .host_object(crate_id)
-                .map(|o| o.get_position())
-                .or_else(|| self.host_object(picker_id).map(|o| o.get_position()))
-                .unwrap_or(glam::Vec3::ZERO);
-            self.queue_audio_event(
-                AudioEventRequest::new("CrateHeal")
-                    .with_object(picker_id)
-                    .with_position(pos)
-                    .with_priority(110),
-            );
-            let _ = self.destroy_object_with_effects(crate_id, effects);
-            return true;
-        }
-        // C++ UnitCrateCollide residual path.
-        // UnitCrateCollide.cpp:35-40 returns FALSE on missing ThingTemplate so
-        // CrateCollide::onCollide leaves the crate intact (count == 0 with a
-        // valid template still returns TRUE and consumes the crate).
-        if entry.is_unit_crate {
-            let Some(_spawned) = self.execute_unit_crate_behavior_with_effects(
-                picker_id,
-                &entry.unit_crate_type,
-                entry.unit_crate_count,
-                effects,
-            ) else {
-                return false;
-            };
-            if !self
-                .economy.income.host_money_crates
-                .record_pickup(crate_id, 1, 0, is_structure)
-            {
-                return false;
-            }
-            let pos = self
-                .host_object(crate_id)
-                .map(|o| o.get_position())
-                .or_else(|| self.host_object(picker_id).map(|o| o.get_position()))
-                .unwrap_or(glam::Vec3::ZERO);
-            self.queue_audio_event(
-                AudioEventRequest::new("CrateFreeUnit")
-                    .with_object(picker_id)
-                    .with_position(pos)
-                    .with_priority(110),
-            );
-            let _ = self.destroy_object_with_effects(crate_id, effects);
-            return true;
-        }
-        // C++ VeterancyCrateCollide residual path.
-        if entry.is_veterancy {
-            // C++ onCollide: isValidToExecute false leaves the crate.
-            if !self.veterancy_crate_is_valid_to_execute(picker_id, entry.veterancy_levels) {
-                return false;
-            }
-            // C++ executeCrateBehavior: crate AI goal must be the picker.
-            if !self.veterancy_crate_ai_goal_matches(crate_id, picker_id) {
-                return false;
-            }
-            let _ = self.execute_veterancy_crate_behavior(
-                crate_id,
-                picker_id,
-                entry.veterancy_effect_range,
-                entry.veterancy_levels,
-            );
-
-            if !self
-                .economy.income.host_money_crates
-                .record_pickup(crate_id, 1, 0, is_structure)
-            {
-                return false;
-            }
-            let pos = self
-                .host_object(crate_id)
-                .map(|o| o.get_position())
-                .or_else(|| self.host_object(picker_id).map(|o| o.get_position()))
-                .unwrap_or(glam::Vec3::ZERO);
-            self.queue_audio_event(
-                AudioEventRequest::new("CratePromote")
-                    .with_object(picker_id)
-                    .with_position(pos)
-                    .with_priority(110),
-            );
-            let _ = self.destroy_object_with_effects(crate_id, effects);
-            return true;
-        }
-        // C++ SalvageCrateCollide / MoneyCrateCollide residual path.
-        let (amount, boost, salvage_kind) = if entry.is_salvage {
-            let (kind, money) =
-                self.execute_salvage_crate_behavior(picker_id, entry.money_provided);
-            (money, 0u32, Some(kind))
-        } else {
-            let (cash, extra) = HostMoneyCrateRegistry::cash_for_pickup(&entry, has_supply_lines);
-            (cash, extra, None)
-        };
-        // Salvage may grant upgrade with 0 money — still consume crate.
-        if amount == 0 && !entry.is_salvage {
-            return false;
-        }
-        if !self
-            .economy.income.host_money_crates
-            .record_pickup(crate_id, amount.max(1), boost, is_structure)
+        } else if picker.effects.mine_data.is_some()
+            || [
+                KindOf::Mine,
+                KindOf::DemoTrap,
+                KindOf::Projectile,
+                KindOf::Crate,
+            ]
+            .into_iter()
+            .any(|kind| picker.is_kind_of(kind))
         {
-            return false;
+            return None;
         }
-        if amount > 0 {
-            if let Some(player_id) = owner_player_id {
-                if let Some((player, economy_events)) =
-                    self.player_and_economy_events_mut(player_id)
-                {
-                    player.credit_supplies(amount, economy_events);
-                    // C++ ScoreKeeper::addMoneyEarned — crate cash is earned.
-                    player.add_money_earned(amount);
-                }
-            }
-        }
-        if boost > 0 {
-            #[cfg(test)] {
-            self.observations.support.supply_lines_bonus_cash_total =
-                self.observations.support.supply_lines_bonus_cash_total.saturating_add(boost);
-            }
-        }
-        let pos = self
-            .host_object(crate_id)
-            .map(|o| o.get_position())
-            .or_else(|| self.host_object(picker_id).map(|o| o.get_position()))
-            .unwrap_or(Vec3::ZERO);
-        // C++ SalvageCrateCollide::doMoney emits GUI:AddCash in player color.
-        // C++ MoneyCrateCollide never addFloatingText (audio + optional INI anim).
-        let salvage_upgrade = matches!(salvage_kind, Some("armor" | "weapon"));
-        let salvage_money = matches!(salvage_kind, Some("money"));
-        let money_crate = salvage_kind.is_none();
-        if money_crate {
-            // ExecuteAnimation MoneyPickUp (INI-authored money crates).
-            let anim =
-                HostMoneyCrateRegistry::money_pickup_anim(crate_id, picker_id, pos, self.timing.frame);
-            self.admit_money_pickup_animation(anim);
-        }
-        if salvage_money && amount > 0 {
-            let player_color = owner_player_id
-                .and_then(|player_id| self.roster.players.get(&player_id))
-                .map(|player| player.color_rgb)
-                .unwrap_or((200, 200, 200));
-            let floating = HostMoneyCrateRegistry::salvage_money_floating_text(
-                crate_id,
-                picker_id,
-                pos,
-                amount,
-                self.timing.frame,
-                player_color,
-            );
-            self.economy.income.host_money_crates.record_money_floating_text(floating);
-        }
-        let money_feedback = money_crate || salvage_money;
+        let supply_lines =
+            player.is_some_and(|p| p.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES));
+        Some(CratePickup {
+            reward: CrateReward::from_entry(entry, supply_lines)?,
+            player: player_id,
+            building,
+            prize: self.objects.handle(crate_id)?,
+            picker: self.objects.handle(picker_id)?,
+        })
+    }
 
-        let audio_name = if salvage_upgrade {
-            "CrateSalvage"
-        } else if money_feedback {
-            MONEY_CRATE_PICKUP_AUDIO
-        } else {
-            // Level: C++ promotion audio is owned by gainExpForLevel.
-            ""
+    pub(crate) fn try_crate_contact_with_effects(
+        &mut self,
+        crate_id: ObjectId,
+        picker_id: ObjectId,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> GameLogicResult<bool> {
+        let Some(pickup) = self.admit_registered_crate(crate_id, picker_id) else {
+            return Ok(false);
         };
-        if !audio_name.is_empty() {
-            self.queue_audio_event(
-                AudioEventRequest::new(audio_name)
-                    .with_object(picker_id)
-                    .with_position(pos)
-                    .with_priority(110),
-            );
-        }
-        let _ = self.destroy_object_with_effects(crate_id, effects);
-        log::info!(
-            "Host MoneyCrateCollide residual: crate {:?} → picker {:?} team={:?} amount={} building={}",
+        let Some(receipt) = pickup.execute(self, effects) else {
+            return Ok(false);
+        };
+        // A unit spawn may re-enter the world. Never consume a replacement
+        // crate, credit a second reward, or attach sound to a reused picker.
+        let Some(prize) = self.objects.resolve(&pickup.prize) else {
+            return Ok(true);
+        };
+        let position = prize.get_position();
+        let (amount, boost) = receipt.payment();
+        if !self.economy.income.host_money_crates.record_pickup(
             crate_id,
-            picker_id,
-            team,
             amount,
-            is_structure
-        );
-        true
+            boost,
+            pickup.building,
+        ) {
+            return Ok(false);
+        }
+        if amount > 0
+            && let Some(player) = pickup.player
+        {
+            self.credit_crate_cash(player, amount);
+        }
+        #[cfg(test)]
+        {
+            let total = &mut self.observations.support.supply_lines_bonus_cash_total;
+            *total = total.saturating_add(boost);
+        }
+        receipt.present(self, &pickup, position);
+        self.destroy_object_with_effects(crate_id, effects)?;
+        Ok(true)
     }
 
     pub(crate) fn update_money_crate_collides_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> GameLogicResult<()> {
         let mut crate_ids = self.economy.income.host_money_crates.ids();
         if crate_ids.is_empty() {
-            return;
+            return Ok(());
         }
         crate_ids.sort_by_key(|id| id.0);
 
@@ -783,11 +665,12 @@ impl GameLogic {
             };
 
             for picker_id in candidates {
-                if self.try_crate_contact_with_effects(crate_id, picker_id, effects) {
+                if self.try_crate_contact_with_effects(crate_id, picker_id, effects)? {
                     break;
                 }
             }
         }
+        Ok(())
     }
 
     #[cfg(test)]

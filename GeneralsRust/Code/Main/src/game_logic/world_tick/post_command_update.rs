@@ -641,9 +641,7 @@ impl GameLogic {
         }
 
         // Host MoneyCrateCollide: unit + BuildingPickup cash collect.
-        {
-            self.update_money_crate_collides_with_effects(ui);
-        }
+        self.update_money_crate_collides_with_effects(ui)?;
 
         // Host GLA Rebel Ambush residual: leftover OCLSpecialPower CreateObject
         // (science UpgradeOCL) plus FadeIn/DiesOnBadLand after the fire-frame spawn.

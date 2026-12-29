@@ -1,7 +1,8 @@
 //! Authored MoneyCrateCollide and SalvageCrateCollide at the receiving partition contact.
 use crate::game_logic::{
     AudioEventRequest, GameLogic, ObjectId, ScriptPresentationEffects, VeterancyLevel,
-    host_money_crate::HostMoneyCrateRegistry, host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES,
+    host_money_crate::{HostMoneyCrateRegistry, SalvageReward},
+    host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES,
 };
 use game_engine::common::rts::science::SCIENCE_INVALID;
 use game_engine::common::system::kind_of::KindOfMask;
@@ -182,10 +183,7 @@ impl GameLogic {
             // MoneyCrateCollide.cpp:32-37 adds an Int to UnsignedInt.
             data.money_provided.wrapping_add_signed(boost)
         };
-        if let Some((player, economy)) = self.player_and_economy_events_mut(player_id) {
-            player.credit_supplies(amount, economy);
-            player.add_money_earned(amount);
-        }
+        self.credit_crate_cash(player_id, amount);
         self.economy.income.host_money_crates.record_authored_money_pickup(
             crate_id,
             amount,
@@ -208,25 +206,93 @@ impl GameLogic {
         player_id: u32,
         kinds: u128,
     ) {
-        let picker = &self.objects[&picker_id];
-        let position = self.objects[&crate_id].get_position();
-        let can_upgrade_armor =
-            kinds & KindOfMask::ARMOR_SALVAGER.bits() != 0 && picker.armament.upgrades.armor_crate_upgrade < 2;
-        let can_upgrade_weapon =
-            kinds & KindOfMask::WEAPON_SALVAGER.bits() != 0 && picker.weapon_crate_upgrade() < 2;
-        let can_gain_level =
-            picker.is_trainable() && picker.veterancy.experience.level != VeterancyLevel::Heroic;
-        let play_sound = if can_upgrade_armor {
-            if let Some(picker) = self.objects.get_mut(&picker_id) {
-                picker.apply_salvage_armor_upgrade();
+        let reward = self.apply_salvage(
+            picker_id,
+            kinds & KindOfMask::ARMOR_SALVAGER.bits() != 0,
+            kinds & KindOfMask::WEAPON_SALVAGER.bits() != 0,
+            data.weapon_chance,
+            data.level_chance,
+            |random| {
+                // SalvageCrateCollide.cpp:212–235. MoneyChance is not rolled.
+                let amount = if data.minimum_money == data.maximum_money {
+                    data.minimum_money
+                } else {
+                    random.next_int(data.minimum_money, data.maximum_money)
+                };
+                amount.max(0) as u32
+            },
+        );
+        match reward {
+            Some(SalvageReward::Cash(amount)) => {
+                if amount > 0 {
+                    self.credit_crate_cash(player_id, amount);
+                    self.show_salvage_money(crate_id, picker_id, Some(player_id), amount);
+                }
+                self.queue_authored_crate_sound(picker_id, false);
             }
-            Some(true)
-        } else if can_upgrade_weapon && self.test_authored_salvage_chance(data.weapon_chance) {
-            if let Some(picker) = self.objects.get_mut(&picker_id) {
-                picker.apply_salvage_weapon_upgrade(self.timing.frame);
+            Some(SalvageReward::Weapon | SalvageReward::Armor) => {
+                self.queue_authored_crate_sound(picker_id, true)
             }
-            Some(true)
-        } else if can_gain_level && self.test_authored_salvage_chance(data.level_chance) {
+            Some(SalvageReward::Promotion) => {} // Promotion supplies its own audio.
+            None => return,
+        }
+        if let Some(player) = self.roster.players.get_mut(&player_id) {
+            player.academy_stats.record_salvage_collected();
+        }
+    }
+
+    pub(in crate::game_logic) fn execute_salvage_crate_behavior(
+        &mut self,
+        picker_id: ObjectId,
+        money_provided: u32,
+    ) -> Option<SalvageReward> {
+        use crate::game_logic::{
+            KindOf,
+            host_gamedata_lobby::{SALVAGE_LEVEL_CHANCE, SALVAGE_WEAPON_CHANCE},
+        };
+        let picker = self.objects.get(&picker_id)?;
+        self.apply_salvage(
+            picker_id,
+            picker.is_kind_of(KindOf::ArmorSalvager),
+            picker.is_kind_of(KindOf::WeaponSalvager),
+            SALVAGE_WEAPON_CHANCE,
+            SALVAGE_LEVEL_CHANCE,
+            |random| {
+                if money_provided > 0 {
+                    money_provided
+                } else {
+                    crate::game_logic::host_create_crate_die::salvage_money_draw(random)
+                }
+            },
+        )
+    }
+
+    // SalvageCrateCollide.cpp:50–96,146–171. Try upgrades in order and
+    // draw only for eligible choices. Guaranteed rewards consume no draw.
+    fn apply_salvage(
+        &mut self,
+        picker_id: ObjectId,
+        armor: bool,
+        weapon: bool,
+        weapon_chance: f32,
+        level_chance: f32,
+        cash: impl FnOnce(&game_engine::common::random_value::SessionRandom) -> u32,
+    ) -> Option<SalvageReward> {
+        let random = &self.timing.logic_random;
+        let passes = |chance| chance == 1. || random.next_real(0., 1.) < chance;
+        let picker = self.objects.get_mut(&picker_id)?;
+        if armor && picker.armament.upgrades.armor_crate_upgrade < 2 {
+            picker.apply_salvage_armor_upgrade();
+            return Some(SalvageReward::Armor);
+        }
+        if weapon && picker.weapon_crate_upgrade() < 2 && passes(weapon_chance) {
+            picker.apply_salvage_weapon_upgrade(self.timing.frame);
+            return Some(SalvageReward::Weapon);
+        }
+        if picker.is_trainable()
+            && picker.veterancy.experience.level != VeterancyLevel::Heroic
+            && passes(level_chance)
+        {
             let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
             self.with_object_veterancy_feedback_and_locomotors(
                 picker_id,
@@ -239,54 +305,42 @@ impl GameLogic {
                     );
                 },
             );
-            // Promotion supplies its own audio.
-            None
-        } else {
-            self.pay_authored_salvage_cash(data, crate_id, picker_id, player_id, position);
-            Some(false)
-        };
-        if let Some(upgrade) = play_sound {
-            self.queue_authored_crate_sound(picker_id, upgrade);
+            return Some(SalvageReward::Promotion);
         }
-        if let Some(player) = self.roster.players.get_mut(&player_id) {
-            player.academy_stats.record_salvage_collected();
-        }
+        Some(SalvageReward::Cash(cash(random)))
     }
 
-    fn test_authored_salvage_chance(&self, chance: f32) -> bool {
-        // SalvageCrateCollide.cpp:146–171. 100% consumes no stream draw.
-        chance == 1. || self.timing.logic_random.next_real(0., 1.) < chance
-    }
-
-    fn pay_authored_salvage_cash(
-        &mut self,
-        data: &SalvageCrateCollideModuleData,
-        crate_id: ObjectId,
-        picker_id: ObjectId,
-        player_id: u32,
-        position: glam::Vec3,
-    ) {
-        // SalvageCrateCollide.cpp:85–91,212–235. MoneyChance is parsed, but
-        // this last branch is unconditional and a constant range draws nothing.
-        let amount = if data.minimum_money == data.maximum_money {
-            data.minimum_money
-        } else {
-            self.timing.logic_random
-                .next_int(data.minimum_money, data.maximum_money)
-        };
-        if amount <= 0 {
-            return;
-        }
-        let amount = amount as u32;
+    pub(in crate::game_logic) fn credit_crate_cash(&mut self, player_id: u32, amount: u32) {
         if let Some((player, economy)) = self.player_and_economy_events_mut(player_id) {
             player.credit_supplies(amount, economy);
             player.add_money_earned(amount);
-            let color = player.color_rgb;
-            self.economy.income.host_money_crates.record_money_floating_text(
-                HostMoneyCrateRegistry::salvage_money_floating_text(
-                    crate_id, picker_id, position, amount, self.timing.frame, color,
-                ),
-            );
         }
+    }
+
+    pub(in crate::game_logic) fn show_salvage_money(
+        &mut self,
+        crate_id: ObjectId,
+        picker_id: ObjectId,
+        player_id: Option<u32>,
+        amount: u32,
+    ) {
+        let color = player_id
+            .and_then(|id| self.roster.players.get(&id))
+            .map_or((200, 200, 200), |player| player.color_rgb);
+        let Some(prize) = self.objects.get(&crate_id) else {
+            return;
+        };
+        let position = prize.get_position();
+        self.economy
+            .income
+            .host_money_crates
+            .record_money_floating_text(HostMoneyCrateRegistry::salvage_money_floating_text(
+                crate_id,
+                picker_id,
+                position,
+                amount,
+                self.timing.frame,
+                color,
+            ));
     }
 }

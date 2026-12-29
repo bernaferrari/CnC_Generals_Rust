@@ -72,7 +72,7 @@ impl super::super::GameLogic {
             return Ok(());
         }
         if self.economy.income.host_money_crates.contains(self_id)
-            && self.try_crate_contact_with_effects(self_id, other_id, effects)
+            && self.try_crate_contact_with_effects(self_id, other_id, effects)?
         {
             return Ok(());
         }
@@ -154,7 +154,7 @@ impl super::super::GameLogic {
                         let checked_id = if rider.thing().template.transport.contain_module.kind
                             == crate::game_logic::ContainModuleKind::Parachute
                         {
-                            rider.contained_units().first().copied().unwrap_or(self_id)
+                            rider.contained_unit_ids().first().copied().unwrap_or(self_id)
                         } else {
                             self_id
                         };
@@ -343,7 +343,7 @@ impl super::super::GameLogic {
             }
         }
         if crate_other && self.economy.income.host_money_crates.contains(other_id) {
-            let _ = self.try_crate_contact_with_effects(other_id, self_id, effects);
+            self.try_crate_contact_with_effects(other_id, self_id, effects)?;
         }
         if let Some(point) = contact_point {
             self.dispatch_railroad_contact(self_id, other_id, point, effects)?;
