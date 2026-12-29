@@ -607,7 +607,7 @@ pub fn aurora_bomb_weapon(kind: HostAuroraBombKind) -> super::Weapon {
         can_target_air: false,
         can_target_ground: true,
         projectile_speed: AURORA_BOMB_WEAPON_SPEED,
-        ..Weapon::default()
+        ..super::Weapon::default()
     }
 }
 

@@ -279,12 +279,12 @@ fn frame_keeps_the_weapon_bonus_values_present_at_publication() {
     let current = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     for frame in [&initial, &current] {
         let row = &frame.objects[0];
-        assert!(row.bonuses.frenzy);
-        assert_eq!(row.bonuses.frenzy_level, 2);
-        assert!(row.bonuses.horde && row.bonuses.nationalism);
+        assert!(row.weapon_bonus_frenzy);
+        assert_eq!(row.weapon_bonus_frenzy_level, 2);
+        assert!(row.weapon_bonus_horde && row.weapon_bonus_nationalism);
     }
-    assert_eq!(initial.objects[0].bonuses.frenzy_until_frame, 999);
-    assert_eq!(current.objects[0].bonuses.frenzy_until_frame, 777);
+    assert_eq!(initial.objects[0].weapon_bonus_frenzy_until_frame, 999);
+    assert_eq!(current.objects[0].weapon_bonus_frenzy_until_frame, 777);
     assert_eq!(initial.objects[0].battle_plan_sight_scalar_applied, 1.25);
     assert_eq!(current.objects[0].battle_plan_sight_scalar_applied, 1.5);
 }

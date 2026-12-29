@@ -519,7 +519,7 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     {
         let o = logic.host_object_mut(id).expect("tank obj");
         o.subdual_damage = 0.0;
-        o.weapon_bonus_frenzy = true;
+        o.bonuses.frenzy = true;
     }
     let frenzy = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
         .unwrap()
