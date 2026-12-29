@@ -529,31 +529,44 @@ fn capture_world_runtime_impl(
             .view.draw_effects.drawable_tint_envelopes
             .capture(id.0)
             .unwrap_or_default();
+        let saved = &object.display.appearance.saved_drawable;
         let mut explicit_opacity = object.display.appearance.drawable_explicit_opacity;
         let mut stealth_opacity = object.display.appearance.camo_friendly_opacity;
-        let mut effective_stealth_opacity = object.display.appearance.camo_friendly_opacity;
+        // A headless restore has no client to retain the pulse. Once logic
+        // changes the base opacity the previous pulse no longer applies.
+        let mut effective_stealth_opacity = saved
+            .restored_stealth_opacities
+            .filter(|(base, _)| *base == stealth_opacity)
+            .map_or(stealth_opacity, |(_, effective)| effective);
         let instance_scale = object.display.appearance.drawable_instance_scale;
         let mut heat_vision_opacity = object.pending_second_material_pass().unwrap_or(0.0);
         let mut tint_status = object.display.appearance.drawable_tint_status;
-        let mut prev_tint_status = object.display.appearance.saved_drawable.prev_tint_status;
+        let mut prev_tint_status = saved.prev_tint_status;
         let mut hidden = object.display.appearance.drawable_hidden;
         let mut hidden_by_stealth = object.display.appearance.camo_stealth_look == 5;
-        let mut expiration_date = object.display.appearance.saved_drawable.expiration_date;
-        let mut has_loco_info = object.display.appearance.saved_drawable.loco_pitch != 0.0
-            || object.display.appearance.saved_drawable.loco_roll != 0.0
-            || object.display.appearance.saved_drawable.loco_yaw != 0.0
-            || object.display.appearance.saved_drawable.loco_pitch_rate != 0.0
-            || object.display.appearance.saved_drawable.loco_roll_rate != 0.0;
-        let mut loco_pitch = object.display.appearance.saved_drawable.loco_pitch;
-        let mut loco_pitch_rate = object.display.appearance.saved_drawable.loco_pitch_rate;
-        let mut loco_roll = object.display.appearance.saved_drawable.loco_roll;
-        let mut loco_roll_rate = object.display.appearance.saved_drawable.loco_roll_rate;
-        let mut loco_yaw = object.display.appearance.saved_drawable.loco_yaw;
-        let mut loco_accel_pitch = object.display.appearance.saved_drawable.loco_accel_pitch;
-        let mut loco_accel_pitch_rate = object.display.appearance.saved_drawable.loco_accel_pitch_rate;
-        let mut loco_accel_roll = object.display.appearance.saved_drawable.loco_accel_roll;
-        let mut loco_accel_roll_rate = object.display.appearance.saved_drawable.loco_accel_roll_rate;
-        let mut overlay_icons = object.display.appearance.saved_drawable.overlay_icons.clone();
+        let mut expiration_date = saved.expiration_date;
+        // Drawable.cpp:5076-5108 transfers the entire motion block even at
+        // zero pitch and roll. A live client supplies the allocation flag.
+        let mut has_loco_info = saved.has_loco_info
+            || saved.loco_pitch != 0.0
+            || saved.loco_pitch_rate != 0.0
+            || saved.loco_roll != 0.0
+            || saved.loco_roll_rate != 0.0
+            || saved.loco_yaw != 0.0
+            || saved.loco_accel_pitch != 0.0
+            || saved.loco_accel_pitch_rate != 0.0
+            || saved.loco_accel_roll != 0.0
+            || saved.loco_accel_roll_rate != 0.0;
+        let mut loco_pitch = saved.loco_pitch;
+        let mut loco_pitch_rate = saved.loco_pitch_rate;
+        let mut loco_roll = saved.loco_roll;
+        let mut loco_roll_rate = saved.loco_roll_rate;
+        let mut loco_yaw = saved.loco_yaw;
+        let mut loco_accel_pitch = saved.loco_accel_pitch;
+        let mut loco_accel_pitch_rate = saved.loco_accel_pitch_rate;
+        let mut loco_accel_roll = saved.loco_accel_roll;
+        let mut loco_accel_roll_rate = saved.loco_accel_roll_rate;
+        let mut overlay_icons = saved.overlay_icons.clone();
         #[cfg(feature = "game_client")]
         if let Some(left) = client.and_then(|client| client.capture_drawable_xfer_visuals(id.0)) {
             explicit_opacity = left.explicit_opacity;
@@ -577,20 +590,25 @@ fn capture_world_runtime_impl(
             loco_accel_pitch_rate = left.loco_accel_pitch_rate;
             loco_accel_roll = left.loco_accel_roll;
             loco_accel_roll_rate = left.loco_accel_roll_rate;
-            if !left.overlay_icons.is_empty() {
-                overlay_icons = left
-                    .overlay_icons
-                    .into_iter()
-                    .map(|(name, keep_till_frame, template_name, anim_frame)| {
-                        crate::game_logic::DrawableOverlayIcon {
-                            name,
-                            keep_till_frame,
-                            template_name,
-                            anim_frame,
-                        }
-                    })
-                    .collect();
-            }
+            // An empty client list means the last icon has disappeared.
+            // Drawable.cpp:5190-5234 writes occupied slots in enum order.
+            overlay_icons = left
+                .overlay_icons
+                .into_iter()
+                .map(|(name, keep_till_frame, template_name, anim_frame)| {
+                    crate::game_logic::DrawableOverlayIcon {
+                        name,
+                        keep_till_frame,
+                        template_name,
+                        anim_frame,
+                    }
+                })
+                .collect();
+            overlay_icons.sort_by_key(|icon| {
+                generals_presentation::drawable_archive::IconType::XFER_ORDER
+                    .iter()
+                    .position(|kind| kind.name() == icon.name)
+            });
         }
         // A direct logical write waiting for admission is newer than the
         // receiving Drawable snapshot, including save-before-first-Draw.
@@ -614,9 +632,8 @@ fn capture_world_runtime_impl(
             || expiration_date != 0
             || heat_vision_opacity > 0.0
             || (stealth_opacity - 1.0).abs() > f32::EPSILON
-            || loco_pitch != 0.0
-            || loco_roll != 0.0
-            || loco_yaw != 0.0
+            || (effective_stealth_opacity - 1.0).abs() > f32::EPSILON
+            || has_loco_info
             || !overlay_icons.is_empty()
             || tint_envelope.seen;
         if !has_visuals {
@@ -636,8 +653,10 @@ fn capture_world_runtime_impl(
             tint_status,
             prev_tint_status,
             fade_mode: object.display.appearance.drawable_fade_mode,
-            time_elapsed_fade: object
-                .display.appearance.drawable_fade_start_frame
+            // Drawable.cpp:5068-5074 archives progress in logic frames.
+            time_elapsed_fade: game_logic
+                .get_frame()
+                .saturating_sub(object.display.appearance.drawable_fade_start_frame)
                 .min(object.display.appearance.drawable_fade_frames),
             time_to_fade: object.display.appearance.drawable_fade_frames,
             has_loco_info,
@@ -863,6 +882,7 @@ pub(super) fn apply_world_runtime(
         );
     }
 
+    let frame = game_logic.get_frame();
     for entry in &persist.drawable_xfer {
         let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
             continue;
@@ -877,13 +897,20 @@ pub(super) fn apply_world_runtime(
         object.display.appearance.drawable_hidden = entry.hidden || entry.drawable_status != 0;
         object.display.appearance.drawable_fade_mode = entry.fade_mode;
         object.display.appearance.drawable_fade_frames = entry.time_to_fade;
-        object.display.appearance.drawable_fade_start_frame = entry.time_elapsed_fade;
+        object.display.appearance.drawable_fade_start_frame = if entry.fade_mode == 0 {
+            0
+        } else {
+            frame.saturating_sub(entry.time_elapsed_fade)
+        };
         object.display.appearance.drawable_explicit_opacity = entry.explicit_opacity;
         object.display.appearance.drawable_instance_scale = entry.instance_scale;
         object.display.appearance.drawable_tint_status = entry.tint_status;
         object.display.appearance.saved_drawable = crate::game_logic::object::SavedDrawableState {
             prev_tint_status: entry.prev_tint_status,
             expiration_date: entry.expiration_date,
+            restored_stealth_opacities: (entry.stealth_opacity != entry.effective_stealth_opacity)
+                .then_some((entry.stealth_opacity, entry.effective_stealth_opacity)),
+            has_loco_info: entry.has_loco_info,
             loco_pitch: entry.loco_pitch,
             loco_pitch_rate: entry.loco_pitch_rate,
             loco_roll: entry.loco_roll,
@@ -1167,3 +1194,6 @@ mod camera_ownership_tests;
 #[cfg(test)]
 #[path = "world_runtime_persist/absolute_scale_tests.rs"]
 mod absolute_scale_tests;
+
+#[cfg(test)]
+mod drawable_continuation_tests;

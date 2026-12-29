@@ -273,6 +273,14 @@ rare_state! {
         pub prev_tint_status: u32 = 0,
         /// C++ `Drawable::m_expirationDate` (0 = never).
         pub expiration_date: u32 = 0,
+        /// Base and pulsed opacity when they differ. DrawableXferPersist
+        /// carries both values on the wire, including through a headless load.
+        #[serde(skip)]
+        pub restored_stealth_opacities: Option<(f32, f32)> = None,
+        /// The client can allocate a motion block with all values still zero.
+        /// Its wire flag belongs to DrawableXferPersist.
+        #[serde(skip)]
+        pub has_loco_info: bool = false,
         /// C++ `DrawableLocoInfo` pitch/roll/yaw.
         pub loco_pitch: f32 = 0.0,
         pub loco_pitch_rate: f32 = 0.0,

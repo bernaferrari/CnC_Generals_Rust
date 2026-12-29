@@ -1,0 +1,157 @@
+use super::*;
+use crate::game_logic::{KindOf, Object, Team, ThingTemplate};
+use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
+
+const ID: ObjectId = ObjectId(8101);
+
+fn world() -> GameLogic {
+    let mut world = GameLogic::new();
+    let mut template = ThingTemplate::new("DrawableActor");
+    template.add_kind_of(KindOf::Immobile);
+    world.add_object(Object::new(template, ID, Team::USA));
+    world
+}
+
+fn round_trip(world: &mut GameLogic) -> WorldSnapshot {
+    let builder = SnapshotBuilder::default();
+    let snapshot = builder.create_world_snapshot(world).unwrap();
+    let decoded = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
+    builder.restore_from_snapshot(&decoded, world).unwrap();
+    decoded
+}
+
+#[test]
+fn late_fades_resume_at_the_same_opacity_and_finish_on_the_same_frame() {
+    for fade_in in [true, false] {
+        let mut world = world();
+        world.set_current_frame(1000);
+        let actor = world.host_object_mut(ID).unwrap();
+        if fade_in {
+            actor.start_drawable_fade_in(30, 1000);
+        } else {
+            actor.start_drawable_fade_out(30, 1000);
+        }
+        world.set_current_frame(1010);
+        let samples = |world: &GameLogic| {
+            let actor = world.host_object(ID).unwrap();
+            [1010, 1011, 1029, 1030, 1031].map(|frame| actor.drawable_fade_opacity(frame))
+        };
+        let expected = samples(&world);
+        let saved = round_trip(&mut world);
+        assert_eq!(saved.world_runtime.drawable_xfer[0].time_elapsed_fade, 10);
+        assert_eq!(world.get_frame(), 1010);
+        assert_eq!(samples(&world), expected);
+    }
+}
+
+#[test]
+fn rate_only_drawables_keep_their_motion_block_without_a_client() {
+    for acceleration in [false, true] {
+        let mut world = world();
+        let state = &mut world
+            .host_object_mut(ID)
+            .unwrap()
+            .display
+            .appearance
+            .saved_drawable;
+        if acceleration {
+            state.loco_accel_roll_rate = -0.5;
+        } else {
+            state.loco_pitch_rate = 0.25;
+        }
+        let mut expected = state.clone();
+        expected.has_loco_info = true;
+        let saved = round_trip(&mut world);
+        assert!(saved.world_runtime.drawable_xfer[0].has_loco_info);
+        assert_eq!(
+            world
+                .host_object(ID)
+                .unwrap()
+                .display
+                .appearance
+                .saved_drawable,
+            expected
+        );
+    }
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn client_preserves_allocated_zero_motion_and_effective_stealth_independently() {
+    use game_client::core::game_client::{DrawableId, GameClient};
+    use game_client::drawable::BasicDrawable;
+
+    for (has_loco, effective_opacity) in [(true, 1.0), (false, 0.75)] {
+        let mut client = GameClient::new().unwrap();
+        let mut drawable = BasicDrawable::new(DrawableId(0));
+        let mut visuals = drawable.capture_xfer_visuals();
+        visuals.has_loco = has_loco;
+        visuals.effective_stealth_opacity = effective_opacity;
+        drawable.apply_xfer_visuals(&visuals);
+        let id = client.register_drawable(Box::new(drawable)).unwrap();
+        client.bind_drawable_to_object(id, ID.0).unwrap();
+        let saved = capture_world_runtime_with_client(&world(), &client);
+        let row = &saved.drawable_xfer[0];
+        assert_eq!(row.has_loco_info, has_loco);
+        assert_eq!(row.effective_stealth_opacity, effective_opacity);
+
+        let mut headless = world();
+        restore_world_runtime(&saved, &mut headless).unwrap();
+        let resaved = round_trip(&mut headless);
+        let row = &resaved.world_runtime.drawable_xfer[0];
+        assert_eq!(row.has_loco_info, has_loco);
+        assert_eq!(row.stealth_opacity, 1.0);
+        assert_eq!(row.effective_stealth_opacity, effective_opacity);
+        headless
+            .host_object_mut(ID)
+            .unwrap()
+            .display
+            .appearance
+            .camo_friendly_opacity = 0.25;
+        assert_eq!(
+            capture_world_runtime(&headless).drawable_xfer[0].effective_stealth_opacity,
+            0.25
+        );
+    }
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn live_client_replaces_saved_icon_deadlines_even_when_the_last_icon_expires() {
+    use game_client::core::game_client::{DrawableId, GameClient};
+    use game_client::drawable::BasicDrawable;
+
+    let mut world = world();
+    let mut client = GameClient::new().unwrap();
+    let mut drawable = BasicDrawable::new(DrawableId(0));
+    let mut visuals = drawable.capture_xfer_visuals();
+    visuals.overlay_icons = vec![
+        ("CarBomb".into(), 150, "CarBomb".into(), 0),
+        ("DefaultHeal".into(), 125, "DefaultHeal".into(), 0),
+    ];
+    drawable.apply_xfer_visuals(&visuals);
+    let id = client.register_drawable(Box::new(drawable)).unwrap();
+    client.bind_drawable_to_object(id, ID.0).unwrap();
+    let saved = capture_world_runtime_with_client(&world, &client);
+    let icons = &saved.drawable_xfer[0].overlay_icons;
+    assert_eq!(icons[0].name, "DefaultHeal");
+    assert_eq!(icons[1].name, "CarBomb");
+    restore_world_runtime(&saved, &mut world).unwrap();
+    assert_eq!(
+        &capture_world_runtime(&world).drawable_xfer[0].overlay_icons,
+        icons
+    );
+
+    let mut cleared = GameClient::new().unwrap();
+    let id = cleared
+        .register_drawable(Box::new(BasicDrawable::new(DrawableId(0))))
+        .unwrap();
+    cleared.bind_drawable_to_object(id, ID.0).unwrap();
+    let resaved = capture_world_runtime_with_client(&world, &cleared);
+    assert!(
+        resaved
+            .drawable_xfer
+            .iter()
+            .all(|row| row.overlay_icons.is_empty())
+    );
+}
