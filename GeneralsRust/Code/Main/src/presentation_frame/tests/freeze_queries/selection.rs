@@ -938,3 +938,45 @@ fn selection_consumers_preserve_player_order_and_fall_back_to_usable_rows() {
     frame.objects[1].construction.sold = true;
     assert_eq!(frame.selection_ids_for_consumers(), [id]);
 }
+
+#[test]
+fn command_strip_uses_first_eligible_context_and_last_selected_display_row() {
+    use crate::game_logic::{Object, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    let mut template = ThingTemplate::new("First");
+    template.set_health(100.0);
+    let id = ObjectId(42);
+    logic.add_object(Object::new(template, id, Team::USA));
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let mut first = frame.objects[0].clone();
+    first.owner_player_id = Some(0);
+    first.selection.unselectable = false;
+    first.construction.under_construction = true;
+    let mut last = first.clone();
+    last.template_name = "Last".into();
+    last.construction.under_construction = false;
+    frame.objects = vec![first, last].into();
+    frame.selected = vec![id];
+
+    // Cold single lookup, then repeated IDs with the same warmed index.
+    assert_eq!(frame.selected_unit_display_infos()[0].name, "Last");
+    assert_eq!(
+        frame.unit_command_buttons()[0].command_name,
+        "Command_CancelConstruction"
+    );
+    frame.selected.push(id);
+    let infos = frame.selected_unit_display_infos();
+    assert_eq!(infos.len(), 2);
+    assert!(infos.iter().all(|info| info.name == "Last"));
+
+    // A masked last row invalidates the listed ID. Only an explicitly
+    // selected fallback can bring the first row back into the strip.
+    frame.objects[1].stealth.masked = true;
+    assert!(frame.unit_command_buttons().is_empty());
+    frame.objects[0].selected = true;
+    assert_eq!(
+        frame.unit_command_buttons()[0].command_name,
+        "Command_CancelConstruction"
+    );
+}

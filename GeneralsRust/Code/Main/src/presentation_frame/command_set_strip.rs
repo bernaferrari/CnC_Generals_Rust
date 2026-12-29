@@ -38,73 +38,33 @@ impl PresentationFrame {
 
     /// Live GameHUD / unit-command-panel strip. Context first, then CommandSet.
     pub fn populate_command_set_strip(&self) -> Vec<UnitCommandButton> {
-        let panel = self.control_bar_selection_panel();
-        let Some(id) = panel.primary_object_id else {
+        let mut selected: Vec<&RenderableObject> = Vec::with_capacity(self.selected.len());
+        selected.extend(self.objects.selected_for_ui(&self.selected));
+        let Some(&primary) = selected.first() else {
             return Vec::new();
         };
+        // Match the control bar: the selected display row supplies the ID,
+        // while commands use the first eligible row of that ID.
         let Some(ro) = self
             .objects
-            .iter()
-            .find(|o| o.id == id && !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.stealth.masked)
+            .matching(primary.id, RenderableObject::eligible_for_selection_ui)
         else {
             return Vec::new();
         };
-        if !self.is_owned_by_local(ro) {
-            let mut cmds = Vec::new();
-            // C++ ControlBar.cpp:1736-1741: the beacon context is for the
-            // Object whose template is its controller's authored BeaconName.
-            if ro.indicators.is_beacon {
-                cmds.push(UnitCommandButton {
-                    command_name: "Command_BeaconDelete".into(),
-                    enabled: true,
-                    ..Default::default()
-                });
-                return cmds;
-            }
-            if ro.team == crate::game_logic::Team::Neutral && ro.occupants.max_garrison > 0 {
-                return self.populate_structure_inventory_strip(ro);
-            }
-            return Vec::new();
-        }
-
-        if ro.construction.under_construction {
-            // C++ populateUnderConstruction — Cancel stays; script-disabled
-            // wipe is for CommandSet context only (apply_host_disabled).
-            return vec![UnitCommandButton {
-                command_name: "Command_CancelConstruction".into(),
-                enabled: true,
-                ..Default::default()
-            }];
-        }
-
-        // C++ ControlBar.cpp:1830-1871 — after UC, OCLUpdate replaces the 14
-        // ButtonCommand slots with OCLTimerWindow (countdown + Sell/Rally).
-        if ro.indicators.ocl_timer_seconds > 0 {
-            return self.populate_ocl_timer_strip(ro);
-        }
-
-        // C++ ControlBar.cpp:1850-1865 — garrisonable + empty CommandSet
-        // rebuilds StructureInventory (not a blank strip).
-        let set_name = ro.commands.effective_set_name();
-        if ro.occupants.max_garrison > 0 && set_name.is_empty() {
-            let selected = self.command_strip_selected_objects();
-            if selected.len() <= 1 {
-                return self.populate_structure_inventory_strip(ro);
-            }
-        }
-
-        let selected = self.command_strip_selected_objects();
         let multi = selected.len() > 1;
+        if let Some(strip) = self.context_command_strip(ro, multi) {
+            return strip;
+        }
         let slots = if multi {
             intersect_command_set_slots(
                 self.hud.command_definitions.as_ref(),
-                &self.selected_command_set_names(),
+                self.selected_command_sets(),
                 &self.hud.control_bar_overrides,
             )
         } else {
             command_set_slots_for(
                 self.hud.command_definitions.as_ref(),
-                set_name,
+                ro.commands.effective_set_name(),
                 &self.hud.control_bar_overrides,
             )
             .unwrap_or_default()
@@ -113,31 +73,40 @@ impl PresentationFrame {
             return Vec::new();
         }
 
-        let mut cmds = Vec::with_capacity(slots.len());
-        for slot in &slots {
-            match slot {
-                Some(command_name) => {
-                    let enabled = self.command_set_slot_enabled(ro, command_name);
-                    cmds.push(UnitCommandButton {
-                        command_name: command_name.clone(),
-                        enabled,
-                        ..Default::default()
-                    });
+        // Keep authored holes, including powers with unowned science.
+        let mut cmds: Vec<_> = slots
+            .into_iter()
+            .map(|slot| {
+                let Some(command_name) = slot.filter(|name| {
+                    name.is_empty() || self.host_need_special_power_science_owned(name)
+                }) else {
+                    return UnitCommandButton::default();
+                };
+                UnitCommandButton {
+                    enabled: self.command_set_slot_enabled(ro, &command_name),
+                    command_name,
+                    ..Default::default()
                 }
-                None => cmds.push(UnitCommandButton::default()),
-            }
-        }
-
-        // NEED_SPECIAL_POWER_SCIENCE hides in place (C++ populateCommand).
-        for cmd in cmds.iter_mut() {
-            if !cmd.command_name.is_empty()
-                && !self.host_need_special_power_science_owned(&cmd.command_name)
-            {
-                *cmd = UnitCommandButton::default();
-            }
-        }
+            })
+            .collect();
         self.overlay_command_set_occupants(&mut cmds, ro);
-        self.apply_command_set_upgrade_restrictions(&mut cmds, ro, &panel);
+        // On imported duplicate IDs, the panel uses the selected row's
+        // production name when present and the command row's upgrade flag.
+        let research = ro
+            .production
+            .queue
+            .first()
+            .filter(|item| item.is_upgrade)
+            .map(|item| {
+                primary
+                    .production
+                    .queue
+                    .first()
+                    .unwrap_or(item)
+                    .template_name
+                    .as_str()
+            });
+        self.apply_command_set_upgrade_restrictions(&mut cmds, ro, research);
         self.apply_command_set_can_make(&mut cmds, ro);
         self.apply_host_disabled_command_strip(&mut cmds, ro);
         let evaluated = if multi {
@@ -149,32 +118,50 @@ impl PresentationFrame {
         cmds
     }
 
-    pub(super) fn command_strip_selected_objects(&self) -> Vec<&RenderableObject> {
-        let usable =
-            |o: &&RenderableObject| !o.destroyed && !o.construction.sold && !o.selection.unselectable && !o.stealth.masked;
-        let mut selected = Vec::with_capacity(self.selected.len());
-        match self.selected.as_slice() {
-            [] => {}
-            [id] => selected.extend(
-                self.objects
-                    .iter()
-                    .rev()
-                    .find(|o| o.id == *id)
-                    .filter(usable),
-            ),
-            ids => {
-                let by_id: game_engine::common::fast_hash::FxHashMap<_, _> =
-                    self.objects.iter().map(|o| (o.id, o)).collect();
-                selected.extend(
-                    ids.iter()
-                        .filter_map(|id| by_id.get(id).copied().filter(usable)),
-                );
+    /// A context can replace the authored command set, including with an empty strip.
+    fn context_command_strip(
+        &self,
+        ro: &RenderableObject,
+        multi: bool,
+    ) -> Option<Vec<UnitCommandButton>> {
+        if !self.is_owned_by_local(ro) {
+            // C++ ControlBar.cpp:1736-1741: the beacon context is for the
+            // Object whose template is its controller's authored BeaconName.
+            if ro.indicators.is_beacon {
+                return Some(vec![UnitCommandButton {
+                    command_name: "Command_BeaconDelete".into(),
+                    enabled: true,
+                    ..Default::default()
+                }]);
             }
+            if ro.team == crate::game_logic::Team::Neutral && ro.occupants.max_garrison > 0 {
+                return Some(self.populate_structure_inventory_strip(ro));
+            }
+            return Some(Vec::new());
         }
-        if selected.is_empty() {
-            selected.extend(self.objects.iter().filter(|o| o.selected && usable(o)));
+
+        if ro.construction.under_construction {
+            // C++ populateUnderConstruction — Cancel stays; script-disabled
+            // wipe is for CommandSet context only (apply_host_disabled).
+            return Some(vec![UnitCommandButton {
+                command_name: "Command_CancelConstruction".into(),
+                enabled: true,
+                ..Default::default()
+            }]);
         }
-        selected
+
+        // C++ ControlBar.cpp:1830-1871 — after UC, OCLUpdate replaces the 14
+        // ButtonCommand slots with OCLTimerWindow (countdown + Sell/Rally).
+        if ro.indicators.ocl_timer_seconds > 0 {
+            return Some(self.populate_ocl_timer_strip(ro));
+        }
+
+        // C++ ControlBar.cpp:1850-1865 — garrisonable + empty CommandSet
+        // rebuilds StructureInventory (not a blank strip).
+        if !multi && ro.occupants.max_garrison > 0 && ro.commands.effective_set_name().is_empty() {
+            return Some(self.populate_structure_inventory_strip(ro));
+        }
+        None
     }
 
     /// ControlBarMultiSelect.cpp hides a slot if any selected object hides it
@@ -501,7 +488,7 @@ impl PresentationFrame {
         &self,
         cmds: &mut [UnitCommandButton],
         ro: &RenderableObject,
-        panel: &crate::ui::ControlBarSelectionPanelState,
+        research: Option<&str>,
     ) {
         let queued = &self.local.queued_upgrades;
         let unlocked = &self.local.unlocked_sciences;
@@ -518,22 +505,13 @@ impl PresentationFrame {
             if !cn.contains("upgrade") {
                 continue;
             }
-            let owned = unlocked.iter().any(|x| {
-                let u = norm(x);
-                cn.contains(&u) || u.contains(&cn)
-            });
-            let researching = queued.iter().any(|x| {
-                let u = norm(x);
-                cn.contains(&u) || u.contains(&cn)
-            }) || (panel.production_is_upgrade
-                && panel
-                    .production_template
-                    .as_ref()
-                    .map(|t| {
-                        let u = norm(t);
-                        cn.contains(&u) || u.contains(&cn)
-                    })
-                    .unwrap_or(false));
+            let matches = |name: &str| {
+                let upgrade = norm(name);
+                cn.contains(&upgrade) || upgrade.contains(&cn)
+            };
+            let owned = unlocked.iter().any(|name| matches(name));
+            let researching =
+                queued.iter().any(|name| matches(name)) || research.is_some_and(matches);
             if owned || researching || queue_full {
                 cmd.enabled = false;
             }
@@ -807,63 +785,62 @@ fn command_set_slots_from_ini(defs: Defs<'_>, set_name: &str) -> Option<Vec<Opti
 }
 
 /// C++ `ControlBar::addCommonCommands` — slot intersection, OK_FOR_MULTI_SELECT only.
-fn intersect_command_set_slots(
+fn intersect_command_set_slots<'a>(
     defs: Defs<'_>,
-    set_names: &[String],
+    set_names: impl Iterator<Item = &'a str>,
     overrides: &generals_sim::command::ControlBarOverrides,
 ) -> Vec<Option<String>> {
+    let mut names = set_names.map(str::trim);
+    let Some(mut last_set) = names.next() else {
+        return Vec::new();
+    };
     let mut common = vec![None; 14];
-    let mut saw_first = false;
-    for name in set_names {
-        let name = name.trim();
-        if name.is_empty() {
-            return vec![None; 14];
-        }
-        let Some(slots) = command_set_slots_for(defs, name, overrides) else {
-            // C++ clears the shared set when a selected object has no CommandSet.
-            return vec![None; 14];
-        };
-        if !saw_first {
-            for i in 0..14 {
-                if let Some(cmd) = slots.get(i).and_then(|s| s.as_deref()) {
-                    if command_ok_for_multi_select(defs, cmd) {
-                        common[i] = Some(cmd.to_string());
-                    }
-                }
-            }
-            saw_first = true;
-            continue;
-        }
-        for i in 0..14 {
-            let incoming = slots.get(i).and_then(|s| s.as_deref());
-            let existing = common[i].as_deref();
-            let attack = incoming.is_some_and(command_is_attack_move)
-                || existing.is_some_and(command_is_attack_move);
-            if attack && common[i].is_none() {
-                common[i] = incoming.map(str::to_string);
-                continue;
-            }
-            if attack {
-                continue;
-            }
-            let matches = match (incoming, existing) {
-                (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
-                (None, None) => true,
-                _ => false,
-            };
-            if !matches {
-                common[i] = None;
-            }
+    let Some(mut slots) = command_set_slots_for(defs, last_set, overrides) else {
+        return common;
+    };
+    for (output, input) in common.iter_mut().zip(&slots) {
+        if let Some(cmd) = input
+            && command_ok_for_multi_select(defs, cmd)
+        {
+            *output = Some(cmd.clone());
         }
     }
-    if !saw_first {
-        return Vec::new();
+
+    for name in names {
+        // Squads often repeat one set. Reuse its resolved overrides but still
+        // run the intersection for each member, including AttackMove handling.
+        if name != last_set {
+            let Some(resolved) = command_set_slots_for(defs, name, overrides) else {
+                return vec![None; 14];
+            };
+            slots = resolved;
+            last_set = name;
+        }
+        for (output, input) in common.iter_mut().zip(&slots) {
+            let incoming = input.as_deref();
+            let existing = output.as_deref();
+            if incoming.is_some_and(command_is_attack_move)
+                || existing.is_some_and(command_is_attack_move)
+            {
+                if existing.is_none() {
+                    output.clone_from(input);
+                }
+            } else if !existing
+                .zip(incoming)
+                .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+            {
+                *output = None;
+            }
+        }
     }
     common
 }
 
 fn command_is_attack_move(name: &str) -> bool {
-    name.to_ascii_lowercase().contains("attackmove")
+    const NEEDLE: &[u8] = b"attackmove";
+    name.as_bytes()
+        .windows(NEEDLE.len())
+        .any(|part| part.eq_ignore_ascii_case(NEEDLE))
 }
 
 fn command_ok_for_multi_select(defs: Defs<'_>, name: &str) -> bool {

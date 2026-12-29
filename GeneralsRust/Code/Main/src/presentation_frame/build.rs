@@ -1024,7 +1024,7 @@ impl PresentationFrame {
     pub fn try_build_from_logic(logic: &mut GameLogic, local_player_id: u32) -> Result<Self, String> {
         let camera_fade = super::camera_fade::freeze_camera_fade(logic)?;
         let mut frame = Self::freeze_world(logic, local_player_id, None, Vec::new(), camera_fade, Default::default(), None);
-        frame.freeze_drawable_status_tints_from_logic(logic);
+        frame.finish_selection_and_tints(logic, None);
         Ok(frame)
     }
 
@@ -1063,11 +1063,18 @@ impl PresentationFrame {
         if let Some(victory) = victory {
             frame.freeze_victory(logic, victory);
         }
-        frame.freeze_drawable_status_tints_from_logic(logic);
-        if let Some(previous) = previous {
-            frame.objects.inherit_index(&previous.objects);
-        }
+        frame.finish_selection_and_tints(logic, previous);
         Ok(frame)
+    }
+
+    fn finish_selection_and_tints(&mut self, logic: &mut GameLogic, previous: Option<&Self>) {
+        // Mutable tint sampling invalidates derived indexes. Reuse the prior
+        // roster after the last write, before resolving selected restrictions.
+        self.freeze_drawable_status_tints_from_logic(logic);
+        if let Some(previous) = previous {
+            self.objects.inherit_index(&previous.objects);
+        }
+        self.stamp_restrict_a(logic);
     }
 
     pub(super) fn inventory_occupants_for(
@@ -1313,7 +1320,6 @@ impl PresentationFrame {
         {
             frame.poses.surface_motion = frame.freeze_surface_motion(previous);
         }
-        frame.stamp_restrict_a(logic);
         // Named damage/death/bone FX residual → particle observe list.
         let _ = frame.append_object_fx_particles();
         frame

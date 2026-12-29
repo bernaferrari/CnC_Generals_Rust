@@ -654,20 +654,31 @@ impl PresentationFrame {
     /// A missing set must clear the multi-selection intersection.
     pub fn selected_command_set_names(&self) -> Vec<String> {
         let mut names = Vec::with_capacity(self.selected.len());
-        let mut append = |id| {
-            let Some(ro) = self.objects.matching(id, RenderableObject::eligible_for_selection_ui) else {
-                return;
-            };
-            names.push(ro.commands.effective_set_name().to_owned());
-        };
-        if self.selected.is_empty() {
-            for row in self.objects.iter().filter(|o| o.selected && o.eligible_for_selection_ui()) {
-                append(row.id);
-            }
-        } else {
-            self.selected.iter().copied().for_each(append);
-        }
+        names.extend(self.selected_command_sets().map(str::to_owned));
         names
+    }
+
+    pub(super) fn selected_command_sets(&self) -> impl Iterator<Item = &str> {
+        // Unlike display rows, the intersection uses the first eligible
+        // duplicate. Selection flags only substitute for an empty player list.
+        let rows = if self.selected.is_empty() {
+            self.objects.as_slice()
+        } else {
+            &[]
+        };
+        let flagged = rows
+            .iter()
+            .filter(|o| o.selected && o.eligible_for_selection_ui())
+            .map(|o| o.id);
+        self.selected
+            .iter()
+            .copied()
+            .chain(flagged)
+            .filter_map(|id| {
+                self.objects
+                    .matching(id, RenderableObject::eligible_for_selection_ui)
+                    .map(|row| row.commands.effective_set_name())
+            })
     }
 
     pub fn detector_object_count(&self) -> usize {

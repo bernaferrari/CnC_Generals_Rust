@@ -55,7 +55,7 @@ impl PresentationRestrictA {
 
 impl PresentationFrame {
     pub(crate) fn stamp_restrict_a(&mut self, logic: &GameLogic) {
-        let selected = self.command_strip_selected_objects();
+        let mut selected = self.objects.selected_for_ui(&self.selected);
         let facts = |object: &RenderableObject| {
             PresentationRestrictA::from_logic_object(
                 logic,
@@ -64,14 +64,8 @@ impl PresentationFrame {
                 object.kind_of.iter(),
             )
         };
-        let primary = selected
-            .first()
-            .map_or_else(PresentationRestrictA::default, |o| facts(o));
-        let others = selected
-            .into_iter()
-            .skip(1)
-            .map(|object| (object.id, facts(object)))
-            .collect();
+        let primary = selected.next().map(facts).unwrap_or_default();
+        let others = selected.map(|object| (object.id, facts(object))).collect();
         self.commands.restrict_a = primary;
         self.commands.selected_restrict_a = others;
     }

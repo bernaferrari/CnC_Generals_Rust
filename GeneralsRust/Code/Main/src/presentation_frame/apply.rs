@@ -75,24 +75,13 @@ impl PresentationFrame {
     /// when the player list is empty (common right after click-select before player list
     /// is mirrored).
     pub fn selected_unit_display_infos(&self) -> Vec<crate::ui::UnitDisplayInfo> {
-        use crate::ui::UnitDisplayInfo;
-
-        // Selection display residual fail-closed on sold/unselectable/
-        // masked (not only destroyed). C++ ControlBarCommand.cpp:1048-1078 still
-        // shows a disabled completed structure so Sell/Stop/Rally stay reachable.
-        // Under-construction is combat-disabled but must keep CancelConstruction.
-        let mut selected_infos = Vec::with_capacity(self.selected.len());
-        for &id in &self.selected {
-            if let Some(ro) = self.objects.last_by_id(id).filter(|o| o.eligible_for_selection_ui()) {
-                selected_infos.push(Self::unit_display_info_from_renderable(ro));
-            }
-        }
-        if selected_infos.is_empty() {
-            for ro in self.objects.iter().filter(|o| o.selected && o.eligible_for_selection_ui()) {
-                selected_infos.push(Self::unit_display_info_from_renderable(ro));
-            }
-        }
-        selected_infos
+        let mut infos = Vec::with_capacity(self.selected.len());
+        infos.extend(
+            self.objects
+                .selected_for_ui(&self.selected)
+                .map(Self::unit_display_info_from_renderable),
+        );
+        infos
     }
 
     fn unit_display_info_from_renderable(ro: &RenderableObject) -> crate::ui::UnitDisplayInfo {

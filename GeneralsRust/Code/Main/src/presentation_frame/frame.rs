@@ -161,6 +161,39 @@ impl FrameObjects {
         self.index_by_id().get(&id).map(|&(_, last)| &self[last])
     }
 
+    /// Selection lists retain player order and repetitions. Imported duplicate
+    /// IDs resolve to the last row *before* eligibility is checked. Only when
+    /// no listed row qualifies do the individual selection flags take over.
+    pub(super) fn selected_for_ui<'a>(
+        &'a self,
+        ids: &'a [ObjectId],
+    ) -> impl Iterator<Item = &'a RenderableObject> {
+        // Restriction snapshots often see just one unit on a cold frame.
+        // Avoid building a full roster index for that single lookup.
+        let scan_once = ids.len() == 1 && self.0.index.get().is_none();
+        let mut listed = ids
+            .iter()
+            .filter_map(move |&id| {
+                let row = if scan_once {
+                    self.iter().rfind(|row| row.id == id)
+                } else {
+                    self.last_by_id(id)
+                }?;
+                row.eligible_for_selection_ui().then_some(row)
+            })
+            .peekable();
+        let fallback = if listed.peek().is_none() {
+            self.as_slice()
+        } else {
+            &[]
+        };
+        listed.chain(
+            fallback
+                .iter()
+                .filter(|o| o.selected && o.eligible_for_selection_ui()),
+        )
+    }
+
     pub(crate) fn matching(&self, id: ObjectId, mut accept: impl FnMut(&RenderableObject) -> bool) -> Option<&RenderableObject> {
         let &(first, last) = self.index_by_id().get(&id)?;
         self[first..=last].iter().find(|o| o.id == id && accept(o))
