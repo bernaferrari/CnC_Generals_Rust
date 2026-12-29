@@ -161,18 +161,6 @@ pub fn seed_microwave_subdual_if_unauthored(
     }
 }
 
-/// Whether residual microwave should cook this structure target (attacking + range).
-pub fn should_microwave_disable(
-    is_microwave: bool,
-    microwave_alive: bool,
-    microwave_attacking: bool,
-    has_target: bool,
-    in_range: bool,
-    legal_target: bool,
-) -> bool {
-    is_microwave && microwave_alive && microwave_attacking && has_target && in_range && legal_target
-}
-
 /// Whether residual garrison clearer is in range of structure.
 #[cfg(test)]
 pub fn should_microwave_clear_garrison(
@@ -301,13 +289,6 @@ mod tests {
         assert!(HOST_MICROWAVE_DISABLE_RANGE > HOST_MICROWAVE_CLEAR_RANGE);
         assert!(in_microwave_range_2d((0.0, 0.0), (150.0, 0.0), 200.0));
         assert!(!in_microwave_range_2d((0.0, 0.0), (250.0, 0.0), 200.0));
-        assert!(should_microwave_disable(true, true, true, true, true, true));
-        assert!(!should_microwave_disable(
-            true, true, false, true, true, true
-        ));
-        assert!(!should_microwave_disable(
-            false, true, true, true, true, true
-        ));
     }
 
     #[test]

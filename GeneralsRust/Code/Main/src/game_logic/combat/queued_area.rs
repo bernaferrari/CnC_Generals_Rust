@@ -18,46 +18,6 @@ fn swap_height(v: Vec3) -> Vec3 {
 }
 
 #[derive(Clone, Copy)]
-struct Affiliation<'a> {
-    owner: Option<u32>,
-    team: Option<u32>,
-    name: &'a str,
-    defector: bool,
-}
-
-impl<'a> From<&'a Object> for Affiliation<'a> {
-    fn from(actor: &'a Object) -> Self {
-        Self {
-            owner: actor.owner_player_id,
-            team: actor.identity.team_instance_id,
-            name: &actor.identity.team_instance_name,
-            defector: actor.is_undetected_defector(),
-        }
-    }
-}
-
-impl Affiliation<'_> {
-    fn towards(self, world: &GameLogic, other: Self) -> SplashRelationship {
-        if self.defector {
-            SplashRelationship::Neutral
-        } else if other.defector {
-            SplashRelationship::Allies
-        } else {
-            GameLogic::object_relationship_from_identities(
-                &world.team_factory,
-                world.get_players(),
-                self.owner,
-                self.team,
-                self.name,
-                other.owner,
-                other.team,
-                other.name,
-            )
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
 enum RelationQuery {
     Similarity,
     DamageMask,

@@ -767,18 +767,15 @@ impl CombatSystem {
                         // Standalone fixtures may omit the team factory. They
                         // still use the same weapon gates, cone and shock math.
                         let relationship = || match (players, team_factory) {
-                            (Some(map), Some(factory)) => {
-                                GameLogic::object_relationship_from_identities(
-                                    factory,
-                                    map,
-                                    obj.owner_player_id,
-                                    obj.identity.team_instance_id,
-                                    &obj.identity.team_instance_name,
+                            (Some(map), Some(factory)) => Affiliation::team_of(obj).towards_in(
+                                factory,
+                                map,
+                                Affiliation::team(
                                     *shooter_owner_player_id,
                                     *radius_source_team_id,
                                     shooter_team_instance_name,
-                                )
-                            }
+                                ),
+                            ),
                             _ if obj.team == *shooter_team
                                 || (players.is_some()
                                     && obj.owner_player_id == *shooter_owner_player_id) =>

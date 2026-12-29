@@ -31,6 +31,7 @@ mod native_lifecycle_owner_tests;
 mod native_money_crate_tests;
 mod object_ai_combat;
 mod object_queries;
+pub(in crate::game_logic) use object_queries::Affiliation;
 mod object_upgrade_callbacks;
 mod overlord_addon_damage;
 mod physical_retirement;

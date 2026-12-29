@@ -15,6 +15,112 @@ fn matching_rider_change_row<'a, 'b>(
         .filter(|row| row.physical_enter_supported && row.active_locomotor_name.is_some())
 }
 
+/// Borrowed team identity for live objects and frozen weapon sources. Only
+/// object-level queries include the transient undetected-defector override.
+#[derive(Clone, Copy)]
+pub(in crate::game_logic) struct Affiliation<'a> {
+    pub(in crate::game_logic) owner: Option<u32>,
+    pub(in crate::game_logic) team: Option<u32>,
+    pub(in crate::game_logic) name: &'a str,
+    pub(in crate::game_logic) defector: bool,
+}
+
+impl<'a> Affiliation<'a> {
+    pub(in crate::game_logic) fn team(owner: Option<u32>, team: Option<u32>, name: &'a str) -> Self {
+        Self {
+            owner,
+            team,
+            name,
+            defector: false,
+        }
+    }
+
+    pub(in crate::game_logic) fn team_of(actor: &'a Object) -> Self {
+        Self::team(
+            actor.owner_player_id,
+            actor.identity.team_instance_id,
+            &actor.identity.team_instance_name,
+        )
+    }
+}
+
+impl<'a> From<&'a Object> for Affiliation<'a> {
+    fn from(actor: &'a Object) -> Self {
+        Self {
+            defector: actor.is_undetected_defector(),
+            ..Self::team_of(actor)
+        }
+    }
+}
+
+impl Affiliation<'_> {
+    fn defector_override(
+        self,
+        other: Self,
+    ) -> Option<game_engine::common::game_common::Relationship> {
+        use game_engine::common::game_common::Relationship;
+        if self.defector {
+            Some(Relationship::Neutral)
+        } else if other.defector {
+            Some(Relationship::Allies)
+        } else {
+            None
+        }
+    }
+
+    pub(in crate::game_logic) fn towards(
+        self,
+        world: &GameLogic,
+        other: Self,
+    ) -> game_engine::common::game_common::Relationship {
+        self.towards_in(&world.team_factory, world.get_players(), other)
+    }
+
+    /// Splash resolution borrows the object store mutably, so the roster
+    /// and team factory must also be usable without borrowing the world.
+    pub(in crate::game_logic) fn towards_in(
+        self,
+        team_factory: &gamelogic::team::TeamFactoryHandle,
+        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
+        other: Self,
+    ) -> game_engine::common::game_common::Relationship {
+        use game_engine::common::game_common::Relationship;
+        if let Some(rel) = self.defector_override(other) {
+            return rel;
+        }
+        if (self.team.is_some() || !self.name.is_empty())
+            && let Some(rel) = owned_source_team_override(
+                team_factory,
+                self.team,
+                self.name,
+                other.team,
+                other.name,
+                other.owner,
+            )
+        {
+            return rel;
+        }
+        let Some(source) = self.owner else {
+            return Relationship::Neutral;
+        };
+        let Some(player) = players.get(&source) else {
+            return Relationship::Neutral;
+        };
+        if let Some(rel) = GameLogic::team_id_for_relationship(team_factory, other.team, other.name)
+            .and_then(|id| player.team_relationship_override(id))
+        {
+            return rel;
+        }
+        let Some(target) = other.owner else {
+            return Relationship::Neutral;
+        };
+        let Some(recipient) = players.get(&target) else {
+            return Relationship::Neutral;
+        };
+        GameLogic::relationship_between_admitted_players(player, recipient, source, target)
+    }
+}
+
 impl GameLogic {
     /// RiderChangeContain compares the authored roster template with the
     /// rider's actual template, including reskins and build variations.
@@ -149,23 +255,7 @@ impl GameLogic {
         source: &Object,
         target: &Object,
     ) -> game_engine::common::game_common::Relationship {
-        use game_engine::common::game_common::Relationship;
-        if source.is_undetected_defector() {
-            return Relationship::Neutral;
-        }
-        if target.is_undetected_defector() {
-            return Relationship::Allies;
-        }
-        Self::object_relationship_from_identities(
-            team_factory,
-            players,
-            source.owner_player_id,
-            source.identity.team_instance_id,
-            &source.identity.team_instance_name,
-            target.owner_player_id,
-            target.identity.team_instance_id,
-            &target.identity.team_instance_name,
-        )
+        Affiliation::from(source).towards_in(team_factory, players, Affiliation::from(target))
     }
 
     /// CPP ScriptConditions1029 -> Object1548 -> Team1447 -> Player542.
@@ -177,11 +267,8 @@ impl GameLogic {
         target: &Object,
     ) -> game_engine::common::game_common::Relationship {
         use game_engine::common::game_common::Relationship;
-        if source.is_undetected_defector() {
-            return Relationship::Neutral;
-        }
-        if target.is_undetected_defector() {
-            return Relationship::Allies;
+        if let Some(rel) = Affiliation::from(source).defector_override(Affiliation::from(target)) {
+            return rel;
         }
         // CPP Player763 defaults to "team" + authored playerName. Display
         // labels are not team identities when map metadata supplies a name.
@@ -238,15 +325,10 @@ impl GameLogic {
         target_owner: Option<u32>,
         target_team_instance: &str,
     ) -> game_engine::common::game_common::Relationship {
-        Self::object_relationship_from_identities(
+        Affiliation::team(source_owner, None, source_team_instance).towards_in(
             team_factory,
             players,
-            source_owner,
-            None,
-            source_team_instance,
-            target_owner,
-            None,
-            target_team_instance,
+            Affiliation::team(target_owner, None, target_team_instance),
         )
     }
 
@@ -261,15 +343,10 @@ impl GameLogic {
         target_team_id: Option<u32>,
         target_team_instance: &str,
     ) -> game_engine::common::game_common::Relationship {
-        Self::object_relationship_from_identities(
+        Affiliation::team(source_owner, None, "").towards_in(
             team_factory,
             players,
-            source_owner,
-            None,
-            "",
-            target_owner,
-            target_team_id,
-            target_team_instance,
+            Affiliation::team(target_owner, target_team_id, target_team_instance),
         )
     }
 
@@ -293,49 +370,6 @@ impl GameLogic {
             observer_team_id,
             "",
         )
-    }
-
-    pub(crate) fn object_relationship_from_identities(
-        team_factory: &gamelogic::team::TeamFactoryHandle,
-        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
-        source_owner: Option<u32>,
-        source_team_id: Option<u32>,
-        source_team_instance: &str,
-        target_owner: Option<u32>,
-        target_team_id: Option<u32>,
-        target_team_instance: &str,
-    ) -> game_engine::common::game_common::Relationship {
-        if source_team_id.is_some() || !source_team_instance.is_empty() {
-            if let Some(rel) = owned_source_team_override(
-                team_factory,
-                source_team_id,
-                source_team_instance,
-                target_team_id,
-                target_team_instance,
-                target_owner,
-            ) {
-                return rel;
-            }
-        }
-
-        use game_engine::common::game_common::Relationship;
-
-        if let Some(rel) = source_owner
-            .and_then(|id| players.get(&id))
-            .and_then(|player| {
-                Self::team_id_for_relationship(team_factory, target_team_id, target_team_instance)
-                    .and_then(|id| player.team_relationship_override(id))
-            })
-        {
-            return rel;
-        }
-
-        match (source_owner, target_owner) {
-            (Some(source_player_id), Some(target_player_id)) => {
-                Self::player_relationship_from_map(players, source_player_id, target_player_id)
-            }
-            _ => Relationship::Neutral,
-        }
     }
 
     /// Stamp pathfinder occupancy ALLIES bits from Player relationships.
@@ -751,7 +785,6 @@ impl GameLogic {
 
     /// C++ `ContainModuleInterface::getStealthUnitsContained` recount:
     /// occupants with `KINDOF_STEALTH_GARRISON` vs everyone else.
-
     pub fn stealth_garrison_occupant_counts(&self, target: &Object) -> (usize, usize) {
         if target.is_cave_style_container() {
             // CaveContain stores the roster in its tracker; it never calls
@@ -767,6 +800,31 @@ impl GameLogic {
             })
             .count();
         (stealth, occupants.len().saturating_sub(stealth))
+    }
+
+    /// TransportContain::isValidContainerFor checks the first passenger
+    /// of a parachute, although the wrapper itself is added to the roster.
+    /// The caller owns the capacity policy for the requested door.
+    pub(in crate::game_logic) fn transport_entry_slots(
+        &self, rider: &Object, carrier: &Object,
+    ) -> Option<usize> {
+        let module = &carrier.thing().template.transport.contain_module;
+        let checked = if rider.thing().template.transport.contain_module.kind
+            == crate::game_logic::ContainModuleKind::Parachute
+            && let Some(&child) = rider.contained_unit_ids().first()
+        {
+            self.host_object(child)?
+        } else {
+            rider
+        };
+        if !module.kind_masks_admit(checked.kind_of_cpp_mask())
+            || !carrier.allows_normal_enter_for_relationship(self.normal_enter_relationship(checked, carrier))
+            || (carrier.normal_enter_requires_exact_controller()
+                && !self.normal_enter_controller_matches(checked, carrier))
+        {
+            return None;
+        }
+        self.effective_transport_slot_count(checked.id).filter(|&slots| slots > 0)
     }
 
     /// C++ Object::getTransportSlotCount resolves special zero-slot

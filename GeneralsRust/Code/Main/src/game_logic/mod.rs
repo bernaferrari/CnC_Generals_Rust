@@ -215,6 +215,7 @@ pub use combat_particles::{
 };
 pub(crate) use game_logic::LogicCameraContinuation;
 pub use game_logic::*;
+use game_logic::world_objects::Affiliation;
 pub(crate) use game_logic::{
     NativeCommandAction, NativeCommandCompletion, NativeTickContinuation, NativeTickProgress,
 };

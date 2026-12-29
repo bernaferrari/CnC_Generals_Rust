@@ -491,6 +491,7 @@ impl GameLogic {
 mod ability_approach;
 mod player_registry_and_frames;
 mod relationship_and_enter_queries;
+pub(in crate::game_logic) use relationship_and_enter_queries::Affiliation;
 mod special_power_and_capture_queries;
 
 #[cfg(test)]

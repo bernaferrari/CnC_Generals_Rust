@@ -1342,15 +1342,19 @@ fn microwave_disable_spawns_laser_stream() {
             glam::Vec3::new(50.0, 0.0, 0.0),
         )
         .expect("bldg");
-    {
-        let o = logic.host_object_mut(mw).unwrap();
+    // A valid link to this building must not admit a distant tank's beam.
+    let distant = logic
+        .create_object("AmericaTankMicrowave", Team::USA, glam::Vec3::X * 1000.)
+        .unwrap();
+    for id in [mw, distant] {
+        let o = logic.host_object_mut(id).unwrap();
         o.status.attacking = true;
         o.targeting.target = Some(bldg);
     }
     logic.timing.frame = 0;
     logic.update_microwave_disable().unwrap();
     // Laser attaches while cooking; disable waits for subdual >= maxHealth.
-    assert!(logic.microwave_registry().laser_beams_spawned >= 1);
+    assert_eq!(logic.microwave_registry().laser_beams_spawned, 1);
     let beams = logic
         .objects
         .laser_beams()

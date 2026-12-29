@@ -608,15 +608,9 @@ impl GameLogic {
         } else {
             return false;
         };
-        Self::object_relationship_from_identities(
-            &self.team_factory,
-            &self.roster.players,
-            Some(observer),
-            source.identity.team_instance_id,
-            "",
-            Some(apparent),
-            apparent_player.default_team_id,
-            "",
+        Affiliation::team(Some(observer), source.identity.team_instance_id, "").towards(
+            self,
+            Affiliation::team(Some(apparent), apparent_player.default_team_id, ""),
         ) == Relationship::Enemies
     }
 
