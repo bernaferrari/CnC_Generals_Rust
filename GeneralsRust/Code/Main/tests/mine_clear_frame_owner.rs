@@ -32,6 +32,8 @@ fn world(
         .unwrap();
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(path.to_str().unwrap()));
+    // The heightmap installs default controllers. This fixture supplies both sides.
+    world.clear_all_players();
     world.add_player(Player::new(1, Team::China, "Dozer", true));
     world.add_player(Player::new(2, Team::USA, "Mine", true));
     let dozer = world
