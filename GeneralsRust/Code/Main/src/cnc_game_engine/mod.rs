@@ -17,7 +17,7 @@ use crate::platform::{WindowMessageProcessor, create_platform_message_handler};
 use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
 use crate::subsystem_manager::{AudioManagerSubsystem, NetworkSubsystem, SubsystemInterface};
 use crate::ui::{
-    DiagnosticsOverlayStats, GameHUD, GameUIState, MinimapActionKind, MinimapInteraction, Screen,
+    GameHUD, GameUIState, MinimapActionKind, MinimapInteraction, Screen,
     UIEvent, UIManager,
 };
 use crate::util::profiler::InitTimer;

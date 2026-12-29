@@ -1,5 +1,3 @@
-use std::collections::VecDeque;
-
 use glam::Vec3;
 
 #[derive(Debug, Clone)]
@@ -23,29 +21,22 @@ pub enum RadarKind {
 
 /// Pending UI notifications owned by one match. Producers and the UI drain
 /// borrow that match mutably; presentation only reads a completed snapshot.
+#[derive(Default)]
 pub struct RadarNotifications {
-    queue: VecDeque<RadarEntry>,
-}
-
-impl Default for RadarNotifications {
-    fn default() -> Self {
-        Self::new()
-    }
+    queue: Vec<RadarEntry>,
 }
 
 impl RadarNotifications {
     pub fn new() -> Self {
-        Self {
-            queue: VecDeque::new(),
-        }
+        Self::default()
     }
 
     pub fn push(&mut self, entry: RadarEntry) {
-        self.queue.push_back(entry);
+        self.queue.push(entry);
     }
 
     pub fn drain(&mut self) -> Vec<RadarEntry> {
-        self.queue.drain(..).collect()
+        std::mem::take(&mut self.queue)
     }
 
     pub fn clear(&mut self) {
@@ -54,6 +45,6 @@ impl RadarNotifications {
 
     /// Non-destructive copy for presentation freeze (UI drain remains authoritative).
     pub fn snapshot(&self) -> Vec<RadarEntry> {
-        self.queue.iter().cloned().collect()
+        self.queue.clone()
     }
 }

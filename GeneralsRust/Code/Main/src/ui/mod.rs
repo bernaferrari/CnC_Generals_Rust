@@ -61,7 +61,7 @@ pub use diplomacy_panel::{
 pub use events::{InputEvent, KeyEvent, MouseEvent, UIEventHandler};
 pub use faction_selection::{Faction, FactionSelectionScreen};
 pub use hud::{ConstructionTab, GameHUD, MiniMap, ResourceDisplay};
-pub use hud_state::{color_for_player, default_minimap_view_box, default_minimap_viewport, normalized_minimap_rect, BuildQueueEntry, CanMakeCameoUi, ControlBarSelectionPanelState, DiagnosticsOverlayStats, GameUIState, MinimapActionKind, MinimapDot, MinimapInteraction, RadarMessageEntry, RadarPing, RadarPingKind, UiColor, UiPos2, UiRect, UiTextureId, UiVec2, UnitDisplayInfo};
+pub use hud_state::{color_for_player, default_minimap_view_box, default_minimap_viewport, normalized_minimap_rect, BuildQueueEntry, CanMakeCameoUi, ControlBarSelectionPanelState, GameUIState, MinimapActionKind, MinimapDot, MinimapInteraction, RadarMessageEntry, RadarPing, RadarPingKind, UiColor, UiPos2, UiRect, UiTextureId, UiVec2, UnitDisplayInfo};
 pub use loading_screen::LoadingScreen;
 pub use main_menu::{MainMenu, MainMenuState};
 pub use minimap_panel::{BeaconDot, MinimapUIState};

@@ -52,6 +52,26 @@ fn radar_force_keeps_ui_radar_visible_until_reverted() {
 }
 
 #[test]
+fn hud_drains_radar_in_order_and_keeps_the_last_ally_on_a_tie() {
+    use crate::game_logic::radar_notifications::RadarKind;
+    let mut logic = GameLogic::new();
+    logic.queue_radar_message_at("first", Vec3::ZERO, RadarKind::Ally);
+    logic.queue_radar_message_at("second", Vec3::X, RadarKind::Ally);
+    logic.queue_radar_attack_at("attack", Vec3::Y);
+    logic.queue_radar_message_at("generic", Vec3::Z, RadarKind::Generic);
+
+    let ui = logic.update_ui_state(0);
+    assert_eq!(ui.radar_messages, ["first", "second", "attack", "generic"]);
+    assert_eq!(ui.radar_pings.len(), 4);
+    assert_eq!(ui.last_radar_ping, Some(Vec3::X));
+
+    let next = logic.update_ui_state(0);
+    assert!(next.radar_events.is_empty());
+    assert!(next.radar_pings.is_empty());
+    assert_eq!(next.last_radar_ping, Some(Vec3::X));
+}
+
+#[test]
 fn script_radar_event_reaches_ui_ping() {
     use game_engine::common::system::radar::{Coord3D, RadarEventType, get_radar_system};
 

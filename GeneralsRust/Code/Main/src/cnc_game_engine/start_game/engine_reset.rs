@@ -282,7 +282,6 @@ impl CnCGameEngine {
         self.pause.game_paused = false;
         self.outcome.victory_summary = None;
         self.control.ui_manager.clear_victory_screen();
-        self.overlays.diagnostics_overlay = None;
 
         self.clock.frame_counter = 0;
         self.clock.fps = 0.0;

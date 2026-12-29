@@ -64,7 +64,6 @@ impl CnCGameEngine {
         info!("🎮 Initializing Command & Conquer Generals Zero Hour Game Engine");
         info!("📋 Starting subsystem initialization sequence...");
 
-        let debug_overlay = command_line.wants_debug_overlay();
         let no_audio_command_line = command_line.no_audio && Self::allow_debug_startup_flags();
         if no_audio_command_line {
             info!("🔇 Audio disabled via -noaudio");
@@ -424,14 +423,12 @@ impl CnCGameEngine {
             current_player_id: 0,
             pause: Default::default(),
             overlays: crate::cnc_game_engine::types::OverlayOptions {
-                show_debug_info: debug_overlay,
                 show_health_bars: true,
                 show_fps: false,
                 // Ctrl+F3 is the all-unit diagnostic. Normal movement uses
                 // the selected unit's remaining route in modern_order_paths.
                 show_move_lines: false,
                 show_attack_lines: false,
-                diagnostics_overlay: None,
             },
             host: crate::cnc_game_engine::types::InteractiveHost {
                 headless: runtime_host_headless,

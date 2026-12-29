@@ -153,15 +153,8 @@ pub struct GameUIState {
     pub is_game_paused: bool,
     pub current_game_time: f32,
     pub fps: f32,
-    pub frame_time_ms: f32,
-    pub performance_score: f32,
-    pub asset_memory_mb: f32,
-    pub asset_cache_usage: f32,
-    pub assets_loaded: u64,
-    pub show_debug_overlay: bool,
     /// FPS counter.
     pub show_fps: bool,
-    pub diagnostics: Option<DiagnosticsOverlayStats>,
     pub match_over: bool,
     pub player_outcome: Option<PlayerOutcome>,
     pub victory_summary: Option<VictorySummary>,
@@ -265,14 +258,7 @@ impl Default for GameUIState {
             is_game_paused: false,
             current_game_time: 0.0,
             fps: 60.0,
-            frame_time_ms: 16.6,
-            performance_score: 1.0,
-            asset_memory_mb: 0.0,
-            asset_cache_usage: 0.0,
-            assets_loaded: 0,
-            show_debug_overlay: false,
             show_fps: false,
-            diagnostics: None,
             match_over: false,
             player_outcome: None,
             victory_summary: None,
@@ -347,37 +333,6 @@ pub enum RadarPingKind {
     Generic,
     Attack,
     Ally,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct DiagnosticsOverlayStats {
-    pub health_score: f32,
-    pub engine: f32,
-    pub graphics: f32,
-    pub audio: f32,
-    pub network: f32,
-    pub logic: f32,
-    pub warnings: u32,
-    pub errors: u32,
-    pub critical_errors: u32,
-}
-
-impl DiagnosticsOverlayStats {
-    pub fn from_overall(health_percent: f32) -> Self {
-        let clamped = health_percent.clamp(0.0, 150.0);
-        Self {
-            health_score: clamped,
-            engine: clamped,
-            graphics: clamped,
-            audio: clamped,
-            network: clamped,
-            logic: clamped,
-            warnings: 0,
-            errors: 0,
-            critical_errors: 0,
-        }
-    }
-
 }
 
 #[derive(Debug, Clone, PartialEq)]

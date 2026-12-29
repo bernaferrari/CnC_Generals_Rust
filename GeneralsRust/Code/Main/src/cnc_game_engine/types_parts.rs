@@ -466,7 +466,6 @@ pub(crate) struct PauseState {
 
 pub(crate) struct OverlayOptions {
     // UI state
-    pub(crate) show_debug_info: bool,
     pub(crate) show_health_bars: bool,
     /// FPS counter (options game.show_fps).
     pub(crate) show_fps: bool,
@@ -474,7 +473,6 @@ pub(crate) struct OverlayOptions {
     pub(crate) show_move_lines: bool,
     /// Draw attack-order lines.
     pub(crate) show_attack_lines: bool,
-    pub(crate) diagnostics_overlay: Option<DiagnosticsOverlayStats>,
 }
 
 pub(crate) struct InteractiveHost {

@@ -54,26 +54,6 @@ impl CnCGameEngine {
         // Via presentation_or_boot_total_play_time helper.
         ui_state.current_game_time = self.presentation_or_boot_total_play_time();
         ui_state.fps = self.clock.fps;
-        ui_state.frame_time_ms = if self.clock.fps > 0.0 {
-            1000.0 / self.clock.fps
-        } else {
-            0.0
-        };
-        ui_state.performance_score = (ui_state.fps / 60.0).clamp(0.0, 1.5);
-        if let Some(diag) = &self.overlays.diagnostics_overlay {
-            ui_state.diagnostics = Some(diag.clone());
-        } else {
-            ui_state.diagnostics = Some(DiagnosticsOverlayStats::from_overall(
-                ui_state.performance_score * 100.0,
-            ));
-        }
-        ui_state.show_debug_overlay = self.overlays.show_debug_info;
-        if let Ok(manager) = self.application.application_assets.lock() {
-            let stats = manager.get_statistics();
-            ui_state.assets_loaded = stats.archive_stats.total_files as u64;
-            ui_state.asset_memory_mb = 0.0;
-            ui_state.asset_cache_usage = 0.0;
-        }
     }
 
     pub(in crate::cnc_game_engine) fn host_build_render_ui_state_from_presentation(
