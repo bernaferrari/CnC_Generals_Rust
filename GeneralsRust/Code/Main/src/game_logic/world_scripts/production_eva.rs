@@ -916,13 +916,14 @@ impl GameLogic {
             structure_id,
             &mut Default::default(),
         )
+        .expect("fixture research callbacks")
     }
 
     pub(crate) fn apply_researched_player_upgrades_to_object_with_effects(
         &mut self,
         structure_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> generals_sim::GameLogicResult<()> {
         self.apply_researched_player_upgrades_to_object_with_interpreter(
             structure_id,
             None,
@@ -934,23 +935,21 @@ impl GameLogic {
         structure_id: ObjectId,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> generals_sim::GameLogicResult<()> {
         let Some(birth) = self.objects.get(&structure_id)
             .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
         else {
-            return;
+            return Ok(());
         };
         self.apply_researched_player_upgrade_to_object_with_interpreter(
             structure_id, interpreter, effects,
-        );
+        )?;
         // C++ traverses once with the combined mask. It also admits grants
         // deferred by UNDER_CONSTRUCTION now that the Object can run them.
         if self.object_birth_matches(structure_id, &birth) {
-            self.update_authored_upgrade_modules_with_effects(
-                structure_id, interpreter, effects,
-            )
-            .expect("owned upgrade completion callback must complete");
+            self.update_authored_upgrade_modules_with_effects(structure_id, interpreter, effects)?;
         }
+        Ok(())
     }
 
     pub(crate) fn apply_researched_player_upgrade_to_object_with_interpreter(
@@ -958,18 +957,18 @@ impl GameLogic {
         structure_id: ObjectId,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> generals_sim::GameLogicResult<()> {
         let Some(obj) = self.objects.get(&structure_id) else {
-            return;
+            return Ok(());
         };
         let structure_birth = std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token);
         // Object::updateUpgradeModules never runs for construction or an
         // object already marked destroyed, even if it is still in a Team.
         if obj.under_construction_status() || obj.status.destroyed {
-            return;
+            return Ok(());
         }
         let Some(player_id) = self.player_owner_for_host_object(obj) else {
-            return;
+            return Ok(());
         };
         let upgrades: Vec<String> = self
             .roster.players
@@ -991,7 +990,7 @@ impl GameLogic {
             .unwrap_or_default();
         for name in upgrades {
             if !self.object_birth_matches(structure_id, &structure_birth) {
-                return;
+                return Ok(());
             }
             if self.is_object_scoped_upgrade(&name) {
                 continue;
@@ -1001,9 +1000,9 @@ impl GameLogic {
                 &name,
                 interpreter,
                 effects,
-            )
-            .expect("owned upgrade callback admission must complete");
+            )?;
         }
+        Ok(())
     }
 
     pub fn notify_structure_construction_complete(
@@ -1592,7 +1591,7 @@ impl GameLogic {
             structure_id,
             interpreter,
             ui,
-        );
+        )?;
         stable(self)?;
         let object = self
             .objects

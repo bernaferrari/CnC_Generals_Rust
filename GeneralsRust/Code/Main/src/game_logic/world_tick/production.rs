@@ -6,12 +6,6 @@ use crate::game_logic::audio_dispatch_impl::UnitVoiceSlot;
 #[path = "production/construction_action.rs"]
 mod construction_action;
 
-/// The two original callback points cannot be interchanged by exit helpers.
-struct RetainedUpgradeEntry {
-    entry_identity: u64,
-    producer_identity: std::sync::Arc<()>,
-}
-
 impl GameLogic {
     /// C++ DozerActionDoActionState BUILD (DozerAIUpdate.cpp:482-526):
     /// progress only after idle at ACTION dock (`DOZER_DO_BUILD_AT_DOCK`).
@@ -410,10 +404,7 @@ impl GameLogic {
                     let head_exit_available = !head_is_unit || head_exit_available;
                     if head_ready && !head_is_unit {
                         if let Some((name, entry_identity)) = building.ready_upgrade_entry(pf) {
-                            ready_research = Some((obj.team, name, RetainedUpgradeEntry {
-                                entry_identity,
-                                producer_identity: std::sync::Arc::clone(&obj.display.visual_draw_identity_token),
-                            }));
+                            ready_research = Some((obj.team, name, entry_identity));
                         }
                         None
                     } else if head_ready
@@ -532,7 +523,7 @@ impl GameLogic {
                     id,
                     Some(retained),
                     effects,
-                );
+                )?;
             }
         }
 
@@ -604,7 +595,8 @@ impl GameLogic {
                 producer,
                 None,
                 effects,
-            );
+            )
+            .unwrap();
         }
     }
 
@@ -614,9 +606,9 @@ impl GameLogic {
         team: Team,
         upgrade_name: String,
         producer_id: ObjectId,
-        retained: Option<RetainedUpgradeEntry>,
+        retained: Option<u64>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> generals_sim::GameLogicResult<()> {
         self.complete_upgrade_on_owner_with_observer(
             interpreter,
             team,
@@ -625,7 +617,7 @@ impl GameLogic {
             retained,
             effects,
             |_| {},
-        );
+        )
     }
 
     /// One synchronous transaction. Its observer is also used by lifetime witnesses.
@@ -635,10 +627,10 @@ impl GameLogic {
         team: Team,
         upgrade_name: String,
         producer_id: ObjectId,
-        retained: Option<RetainedUpgradeEntry>,
+        retained: Option<u64>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         mut observe_before_retirement: impl FnMut(&mut GameLogic),
-    ) {
+    ) -> generals_sim::GameLogicResult<()> {
         // Production completion carries its producer ObjectId, which in
         // turn carries the authoritative PlayerId.  Resolve it before the
         // mutable producer borrow; never credit the first same-faction
@@ -652,76 +644,103 @@ impl GameLogic {
                     .get(player_id)
                     .is_some_and(|player| player.team == team)
             });
-        // `ProductionUpdate::update` handles PRODUCTION_UPGRADE directly:
-        // unlike a unit it does not reserve an exit, open a factory door,
-        // or set MODELCONDITION_CONSTRUCTION_COMPLETE.  Keep the producer
-        // ID below solely for the authoritative research completion event.
-
-        // Unlock via player queue drain + host apply path.
-        if let Some(pid) = producer_owner_player_id {
-            let upgrade_type = self.upgrade_type(&upgrade_name);
-            let definition = self.upgrade_template(&upgrade_name);
-            // CPP ProductionUpdate.cpp878: score before script notification.
-            if let (Some(player), Some(definition)) =
-                (self.roster.players.get_mut(&pid), definition.as_deref())
-            {
+        let queued = retained.and_then(|entry| {
+            self.objects
+                .handle(producer_id)
+                .map(|producer| (producer, entry))
+        });
+        let result = if let Some(pid) = producer_owner_player_id {
+            let grant = self.upgrade_grant(team, pid, &upgrade_name, Some(producer_id));
+            // Validate the driver before any spending or queue retirement.
+            // Borrow only scripting so ScoreKeeper can run before notification.
+            let driver = interpreter
+                .map(crate::game_logic::ScriptExecution::interpreter)
+                .or_else(|| {
+                    self.scenario
+                        .scripting
+                        .session_scripts
+                        .as_deref()
+                        .map(|scripts| scripts.interpreter())
+                })
+                .ok_or_else(|| {
+                    generals_sim::GameLogicError::Configuration(
+                        "research completion requires its driving interpreter".into(),
+                    )
+                })?;
+            if let (Some(player), Some(definition)) = (
+                self.roster.players.get_mut(&pid),
+                grant.definition.as_deref(),
+            ) {
                 player.record_upgrade_production_spending(definition);
             }
-            // CPP ProductionUpdate.cpp879-925: edge precedes addUpgrade /
-            // giveUpgrade, including an already-recorded completion.
-            interpreter
-                .map(crate::game_logic::ScriptExecution::interpreter)
-                .or_else(|| self.script_interpreter())
-                .expect("research completion requires its driving interpreter")
-                .events()
-                .record_player_event(
-                    generals_sim::scripting::events::PlayerEventKind::UpgradeCompleted,
-                    pid as usize,
-                    &upgrade_name,
-                    producer_id.0,
-                );
-            if definition
-                .as_ref()
-                .is_some_and(|template| !template.get_display_name().is_empty())
-            {
-                self.present_host_upgrade_completion(team, pid, &upgrade_name, Some(producer_id));
-            }
-            if let Some(player) = self.roster.players.get_mut(&pid) {
-                player.complete_researched_upgrade(&upgrade_name, upgrade_type);
-            }
-            let affected = self
-                .apply_host_upgrade_modules_from_source_with_interpreter_and_effects(
-                    team,
-                    pid,
-                    &upgrade_name,
-                    Some(producer_id),
-                    interpreter,
-                    effects,
-                );
-            // Player.cpp3035–3045: addUpgrade(COMPLETE) dirties local UI
-            // after module callbacks, before ProductionUpdate records Academy.
-            // OBJECT giveUpgrade does not execute this Player-specific edge.
-            if upgrade_type == game_engine::common::system::upgrade::UpgradeType::Player
-                && self.is_local_player(pid)
-                && let Some(ui) = effects.ui.as_deref_mut()
+            // ProductionUpdate.cpp878-925: spending, event, grant, Academy.
+            driver.events().record_player_event(
+                generals_sim::scripting::events::PlayerEventKind::UpgradeCompleted,
+                pid as usize,
+                &upgrade_name,
+                producer_id.0,
+            );
+            self.grant_produced_upgrade(&grant, interpreter, effects)
+        } else {
+            Ok(())
+        };
+        if result.is_ok() {
+            if let Some(ui) = effects.ui.as_deref_mut()
+                && self.selection_shows_upgrade(&upgrade_name)
             {
                 ui.mark_control_bar_dirty();
             }
-            self.record_host_upgrade_completion(
-                team,
-                pid,
-                &upgrade_name,
-                Some(producer_id),
-                affected,
-            );
-            if let (Some(player), Some(definition)) =
-                (self.roster.players.get_mut(&pid), definition.as_deref())
-            {
-                player.record_upgrade_production_academy(definition, self.timing.frame);
-            }
+            observe_before_retirement(self);
         }
-        let selected_has_cameo = self
-            .local_player_id()
+        // A module can fail after spending and granting the upgrade. Retire
+        // this exact entry even on failure so another tick cannot pay twice.
+        if let Some((producer, entry)) = queued
+            && let Some(object) = self.objects.resolve_mut(&producer)
+            && let Some(building) = object.work.building_data.as_mut()
+        {
+            building.retire_upgrade_entry(entry);
+        }
+        result?;
+        self.events
+            .production_events
+            .record_complete(producer_id, upgrade_name, ObjectId(0));
+        Ok(())
+    }
+
+    fn grant_produced_upgrade(
+        &mut self,
+        grant: &crate::game_logic::host_upgrade_rules::UpgradeGrant<'_>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let pid = grant.player_id;
+        let definition = grant.definition.as_deref();
+        let upgrade_type = grant.scope();
+        if definition.is_some_and(|template| !template.get_display_name().is_empty()) {
+            self.present_host_upgrade_completion(grant);
+        }
+        if let Some(player) = self.roster.players.get_mut(&pid) {
+            player.complete_researched_upgrade(grant.upgrade_name, upgrade_type);
+        }
+        let affected = self.apply_upgrade_modules(grant, interpreter, effects)?;
+        // Player.cpp3035–3045: addUpgrade(COMPLETE) dirties local UI
+        // after module callbacks, before ProductionUpdate records Academy.
+        // OBJECT giveUpgrade does not execute this Player-specific edge.
+        if upgrade_type == game_engine::common::system::upgrade::UpgradeType::Player
+            && self.is_local_player(pid)
+            && let Some(ui) = effects.ui.as_deref_mut()
+        {
+            ui.mark_control_bar_dirty();
+        }
+        self.record_host_upgrade_completion(grant, affected);
+        if let (Some(player), Some(definition)) = (self.roster.players.get_mut(&pid), definition) {
+            player.record_upgrade_production_academy(definition, self.timing.frame);
+        }
+        Ok(())
+    }
+
+    fn selection_shows_upgrade(&self, upgrade_name: &str) -> bool {
+        self.local_player_id()
             .and_then(|id| self.roster.players.get(&id))
             .and_then(|player| player.selected_objects.first())
             .and_then(|id| self.objects.get(id))
@@ -731,25 +750,8 @@ impl GameLogic {
                     .template
                     .construction.upgrade_cameo_names
                     .iter()
-                    .any(|name| name.eq_ignore_ascii_case(&upgrade_name))
-            });
-        if selected_has_cameo && let Some(ui) = effects.ui.as_deref_mut() {
-            ui.mark_control_bar_dirty();
-        }
-        observe_before_retirement(self);
-        if let Some(retained) = retained
-            && let Some(producer) = self.objects.get_mut(&producer_id).filter(|producer| {
-                std::sync::Arc::ptr_eq(
-                    &producer.display.visual_draw_identity_token,
-                    &retained.producer_identity,
-                )
+                    .any(|name| name.eq_ignore_ascii_case(upgrade_name))
             })
-            && let Some(building) = producer.work.building_data.as_mut()
-        {
-            building.retire_upgrade_entry(retained.entry_identity);
-        }
-        self.events.production_events
-            .record_complete(producer_id, upgrade_name, ObjectId(0));
     }
 
     pub(in super::super) fn host_spawn_rebuild_object_with_effects(
@@ -1661,7 +1663,11 @@ impl GameLogic {
                 self.notify_script_object_count_changed(effects.script_interpreter())?;
             }
             self.admit_completed_structure_power(yard_id);
-            self.notify_owned_ai_structure_produced_with_effects(yard_id, None, effects);
+            let Some(yard_id) =
+                self.notify_owned_ai_structure_produced_with_effects(yard_id, None, effects)?
+            else {
+                continue;
+            };
 
             // C++ uses conYard->getGeometryInfo().getBoundingSphereRadius().
             let building_radius = self

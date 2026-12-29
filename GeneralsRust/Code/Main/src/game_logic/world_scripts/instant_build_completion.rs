@@ -146,8 +146,11 @@ impl GameLogic {
         self.admit_completed_structure_power(structure);
         // The AI owner callback follows power admission; CreateModules are
         // invoked by BuildAssistant only after this entire Player callback.
-        self.notify_owned_ai_structure_produced_with_effects(structure, interpreter, ui);
-        self.try_eva_superweapon_detected_for_source(structure);
+        if let Some(completed) =
+            self.notify_owned_ai_structure_produced_with_effects(structure, interpreter, ui)?
+        {
+            self.try_eva_superweapon_detected_for_source(completed);
+        }
         Ok(())
     }
 

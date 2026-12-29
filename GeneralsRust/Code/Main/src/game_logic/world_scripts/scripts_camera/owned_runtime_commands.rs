@@ -381,7 +381,7 @@ impl GameLogic {
                     id,
                     interpreter,
                     effects,
-                );
+                )?;
             }
         }
         Ok(())

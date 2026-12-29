@@ -14,10 +14,12 @@ impl<'a> HostScriptExecutionDriver<'a> {
         else {
             return Some(Ok(()));
         };
-        let interpreter = self
-            .interpreter
-            .expect("live priority action retains its interpreter")
-            .interpreter();
+        let Some(execution) = self.interpreter else {
+            return Some(Err(generals_sim::GameLogicError::Configuration(
+                "named attack priority requires the receiving script interpreter".into(),
+            )));
+        };
+        let interpreter = execution.interpreter();
         let info = interpreter.attack_priorities().get(set).cloned();
         let resolved = info
             .as_ref()
@@ -160,10 +162,13 @@ impl<'a> HostScriptExecutionDriver<'a> {
                             .as_ref()
                             .is_some_and(|birth| self.world.object_birth_matches(id, birth))
                     {
-                        self.world.apply_researched_player_upgrades_to_object_with_interpreter(
-                            id,
-                            self.interpreter,
-                            &mut self.ui,
+                        return Some(
+                            self.world
+                                .apply_researched_player_upgrades_to_object_with_interpreter(
+                                    id,
+                                    self.interpreter,
+                                    &mut self.ui,
+                                ),
                         );
                     }
                 }

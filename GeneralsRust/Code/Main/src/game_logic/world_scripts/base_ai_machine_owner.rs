@@ -318,15 +318,11 @@ impl GameLogic {
         Ok(true)
     }
     fn commit_base_ai_idle_entry_owned(&mut self, id: ObjectId) -> bool {
-        if !self.objects.contains_key(&id) {
+        let Some(unit) = self.objects.get_mut(&id) else {
             return false;
-        }
+        };
         let offset = self.timing.logic_random.next_int(0, 60) as u16;
         let mood_delay = self.definitions.map_definitions.ai_definitions.data().force_idle_frames_count;
-        let unit = self
-            .objects
-            .get_mut(&id)
-            .expect("no callbacks during Idle entry");
         unit.enter_base_ai_idle_control(self.timing.frame, offset);
         unit.orders.next_mood_check_time = self.timing.frame.wrapping_add(mood_delay);
         unit.orders.randomly_offset_mood_check = true;
@@ -481,10 +477,8 @@ impl GameLogic {
         };
         // Failed resolution already clears a missing PP; a full live PP
         // retains its producer exactly as ReturningForLanding::onEnter.
-        unit.capture_jet_producer_location(None);
-        let goal = unit
-            .jet_producer_location_vec()
-            .expect("producer location captured above");
+        let goal = unit.get_position();
+        unit.capture_jet_producer_location(Some(goal));
         unit.enter_jet_return_control(
             true,
             Some(goal),

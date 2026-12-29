@@ -51,10 +51,9 @@ impl GameLogic {
         else {
             return Ok(None);
         };
-        let Some(placed) = self.host_object(id) else {
+        let Some(actor) = self.objects.handle(id) else {
             return Ok(None);
         };
-        let birth = std::sync::Arc::downgrade(&placed.display.visual_draw_identity_token);
 
         // AIPlayer.cpp:434–465. The Player's construction callback and
         // CreateModule::onBuildComplete precede these authored properties.
@@ -70,7 +69,7 @@ impl GameLogic {
         properties.set_bool(key_object_unsellable(), completion.unsellable);
         self.apply_update_obj_values_from_map_properties_with_effects(id, &properties, effects)
             .map_err(generals_sim::GameLogicError::Configuration)?;
-        if !self.object_birth_matches(id, &birth) {
+        if self.objects.resolve(&actor).is_none() {
             return Ok(None);
         }
         if epoch != self.view.visual_world_epoch {
@@ -92,25 +91,7 @@ impl GameLogic {
             ordinary.under_construction = false;
         }
 
-        self.set_object_under_construction_with_effects(id, false, effects);
-        if !self.object_birth_matches(id, &birth) {
-            return Ok(None);
-        }
-        self.host_object_mut(id)
-            .expect("current campaign structure")
-            .status
-            .reconstructing = false;
-        self.apply_researched_player_upgrades_to_object_with_effects(id, effects);
-        if !self.object_birth_matches(id, &birth) {
-            return Ok(None);
-        }
-        self.add_receiving_named_script_object(id);
-        self.run_owned_object_script_with_effects(&completion.script, id, effects);
-        if !self.object_birth_matches(id, &birth) {
-            return Ok(None);
-        }
-        self.check_owned_ai_completed_supply_structure(player, id);
-        Ok(Some(id))
+        self.finish_authored_ai_structure(player, &actor, &completion.script, None, effects)
     }
 }
 

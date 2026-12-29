@@ -3,6 +3,7 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
 use super::weapon_upgrades::UpgradeRecipients;
+use crate::game_logic::host_upgrade_rules::UpgradeGrant;
 
 use crate::{lock_factory, read_or_recover};
 
@@ -10,12 +11,13 @@ impl GameLogic {
     #[cfg(test)]
     pub(in super::super) fn update_player_upgrades(&mut self) {
         self.update_player_upgrades_with_effects(&mut Default::default())
+            .expect("valid player upgrade fixture")
     }
 
     pub(in super::super) fn update_player_upgrades_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> generals_sim::GameLogicResult<()> {
         // Residual: complete research when residual frames elapse for entries
         // that are NOT still advancing on a building PRODUCTION_UPGRADE queue.
         // Building-path completions are applied in `update_production`.
@@ -26,7 +28,7 @@ impl GameLogic {
         use crate::game_logic::host_upgrades::HostUpgradePhase;
 
         if !self.behavior.upgrade_effects.host_upgrades.has_queued() {
-            return;
+            return Ok(());
         }
 
         // Upgrades currently researching on a producer building.
@@ -152,7 +154,7 @@ impl GameLogic {
                 player.complete_researched_upgrade(&name, upgrade_type);
             }
             if !already {
-                self.apply_host_upgrade_complete_with_effects(team, player_id, &name, effects);
+                self.apply_host_upgrade_complete_with_effects(team, player_id, &name, effects)?;
             }
             if let (Some(player), Some(definition)) =
                 (self.roster.players.get_mut(&player_id), definition.as_deref())
@@ -160,6 +162,7 @@ impl GameLogic {
                 player.record_upgrade_production_academy(definition, self.timing.frame);
             }
         }
+        Ok(())
     }
 
     pub fn record_host_upgrade_queued(
@@ -314,77 +317,53 @@ impl GameLogic {
             upgrade_name,
             &mut Default::default(),
         )
+        .expect("valid upgrade completion fixture")
     }
 
-    pub(crate) fn apply_host_upgrade_complete_with_effects(
+    fn apply_host_upgrade_complete_with_effects(
         &mut self,
         team: Team,
         player_id: u32,
         upgrade_name: &str,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        self.apply_host_upgrade_complete_with_interpreter_and_effects(
-            team,
-            player_id,
-            upgrade_name,
-            None,
-            effects,
-        );
+    ) -> generals_sim::GameLogicResult<()> {
+        let source = self
+            .behavior
+            .upgrade_effects
+            .host_upgrades
+            .last_source_object_for(player_id, upgrade_name);
+        let grant = self.upgrade_grant(team, player_id, upgrade_name, source);
+        let affected = self.apply_upgrade_modules(&grant, None, effects)?;
+        self.record_host_upgrade_completion(&grant, affected);
+        self.present_host_upgrade_completion(&grant);
+        Ok(())
     }
 
-    pub(crate) fn apply_host_upgrade_complete_with_interpreter_and_effects(
+    pub(in crate::game_logic) fn apply_upgrade_modules(
         &mut self,
-        team: Team,
-        player_id: u32,
-        upgrade_name: &str,
+        grant: &UpgradeGrant<'_>,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        let source = self
-            .behavior.upgrade_effects.host_upgrades
-            .last_source_object_for(player_id, upgrade_name);
-        let affected = self.apply_host_upgrade_modules_from_source_with_interpreter_and_effects(
+    ) -> generals_sim::GameLogicResult<u32> {
+        let UpgradeGrant {
             team,
             player_id,
             upgrade_name,
             source,
-            interpreter,
-            effects,
-        );
-        self.record_host_upgrade_completion(team, player_id, upgrade_name, source, affected);
-        self.present_host_upgrade_completion(team, player_id, upgrade_name, source);
-    }
-
-    pub(crate) fn apply_host_upgrade_modules_from_source_with_interpreter_and_effects(
-        &mut self,
-        team: Team,
-        player_id: u32,
-        upgrade_name: &str,
-        source: Option<ObjectId>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> u32 {
-        use crate::game_logic::host_upgrades::HostUpgradeKind;
-
-        let kind = HostUpgradeKind::from_name(upgrade_name);
-        let object_scoped = self.is_object_scoped_upgrade(upgrade_name);
+            ..
+        } = *grant;
+        let object_scoped =
+            grant.scope() == game_engine::common::system::upgrade::UpgradeType::Object;
 
         // C++ ProductionUpdate: PLAYER upgrades update the player mask then
         // every object `updateUpgradeModules`. OBJECT upgrades `giveUpgrade`
         // only on the producer.
         // Canonical ledger aliases are applied once; object callbacks run only
         // on the exact receiving Team prototype/instance/member traversal below.
-        let ledger = UpgradeRecipients::PlayerLedger { team, player_id };
-        if !object_scoped {
-            let _ = self.apply_player_unlock_upgrade(ledger, upgrade_name, upgrade_name);
-        }
-        if !object_scoped {
-            self.update_projectile_weapon_bonus_upgrades(Some(player_id));
-        }
-        let mut units_affected = 0u32;
         if object_scoped {
-            if let Some(id) = source {
-                units_affected += self.apply_upgrade_to_exact_recipient(
+            let Some(id) = source else { return Ok(0) };
+            return self
+                .apply_upgrade_to_exact_recipient(
                     team,
                     player_id,
                     id,
@@ -392,40 +371,42 @@ impl GameLogic {
                     true,
                     interpreter,
                     effects,
-                ) as u32;
-            }
-        } else {
-            let teams = lock_factory(&self.team_factory)
-                .owned_team_instances_for_controller(player_id);
-            for owned_team in teams {
-                // Snapshot each current Team immediately before visiting it, so
-                // synchronous changes to later Teams are visible at their turn.
-                let (team_id, members) = {
-                    let team = read_or_recover(&owned_team);
-                    (team.get_id(), team.get_members().to_vec())
-                };
-                for raw in members {
-                    let id = ObjectId(raw);
-                    if !self.objects.get(&id).is_some_and(|object| {
-                        object.owner_player_id == Some(player_id)
-                            && object.identity.team_instance_id == Some(team_id)
-                    }) {
-                        continue;
-                    }
-                    units_affected += self.apply_upgrade_to_exact_recipient(
-                        team,
-                        player_id,
-                        id,
-                        upgrade_name,
-                        false,
-                        interpreter,
-                        effects,
-                    ) as u32;
-                }
-            }
+                )
+                .map(u32::from);
         }
 
-        units_affected
+        let ledger = UpgradeRecipients::PlayerLedger { team, player_id };
+        let _ = self.apply_player_unlock_upgrade(ledger, upgrade_name, upgrade_name);
+        self.update_projectile_weapon_bonus_upgrades(Some(player_id));
+        let mut units_affected = 0u32;
+        let teams = lock_factory(&self.team_factory).owned_team_instances_for_controller(player_id);
+        for owned_team in teams {
+            // Snapshot each current Team immediately before visiting it, so
+            // synchronous changes to later Teams are visible at their turn.
+            let (team_id, members) = {
+                let team = read_or_recover(&owned_team);
+                (team.get_id(), team.get_members().to_vec())
+            };
+            for raw in members {
+                let id = ObjectId(raw);
+                if !self.objects.get(&id).is_some_and(|object| {
+                    object.owner_player_id == Some(player_id)
+                        && object.identity.team_instance_id == Some(team_id)
+                }) {
+                    continue;
+                }
+                units_affected += self.apply_upgrade_to_exact_recipient(
+                    team,
+                    player_id,
+                    id,
+                    upgrade_name,
+                    false,
+                    interpreter,
+                    effects,
+                )? as u32;
+            }
+        }
+        Ok(units_affected)
     }
 
     /// Run the projectile's authored WeaponBonusUpgrade against its own
@@ -478,13 +459,13 @@ impl GameLogic {
         object_scoped: bool,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> bool {
+    ) -> generals_sim::GameLogicResult<bool> {
         let Some(object) = self.objects.get(&id).filter(|object| {
             object.owner_player_id == Some(player_id)
                 && !object.status.under_construction
                 && !object.status.destroyed
         }) else {
-            return false;
+            return Ok(false);
         };
         let identity = std::sync::Arc::clone(&object.display.visual_draw_identity_token);
         let recipient = UpgradeRecipients::Object {
@@ -506,28 +487,31 @@ impl GameLogic {
                 interpreter,
                 effects,
             )
-        }
-        .expect("owned upgrade callback admission must complete");
+        }?;
         if !self.objects.get(&id).is_some_and(|object| {
             std::sync::Arc::ptr_eq(&object.display.visual_draw_identity_token, &identity)
         }) {
-            return false;
+            return Ok(false);
         }
         if !object_scoped {
             self.apply_passengers_fire_upgrade_to_team(recipient, upgrade_name);
             self.apply_active_shroud_upgrade_to_team(recipient, upgrade_name);
         }
-        true
+        Ok(true)
     }
 
-    pub(crate) fn record_host_upgrade_completion(
+    pub(in crate::game_logic) fn record_host_upgrade_completion(
         &mut self,
-        team: Team,
-        player_id: u32,
-        upgrade_name: &str,
-        source: Option<ObjectId>,
+        grant: &UpgradeGrant<'_>,
         units_affected: u32,
     ) {
+        let UpgradeGrant {
+            team,
+            player_id,
+            upgrade_name,
+            source,
+            ..
+        } = *grant;
         use crate::game_logic::host_upgrades::HostUpgradeKind;
         let kind = HostUpgradeKind::from_name(upgrade_name);
         // Ensure registry has a queue entry even if command path skipped record
@@ -573,13 +557,17 @@ impl GameLogic {
         ids
     }
 
-    pub(crate) fn present_host_upgrade_completion(
+    pub(in crate::game_logic) fn present_host_upgrade_completion(
         &mut self,
-        team: Team,
-        player_id: u32,
-        upgrade_name: &str,
-        source: Option<ObjectId>,
+        grant: &UpgradeGrant<'_>,
     ) {
+        let UpgradeGrant {
+            team,
+            player_id,
+            upgrade_name,
+            source,
+            ..
+        } = *grant;
         // CPP local message/radar precede either completion sound branch.
         self.try_radar_upgrade_complete(player_id, team, upgrade_name, source);
         // C++ ProductionUpdate.cpp:888-917: only the local producer presents
@@ -587,8 +575,9 @@ impl GameLogic {
         // that producer and replaces EVA; UnitSpecificSound is independent
         // and is submitted after either branch.
         if self.is_local_player(player_id) {
-            let completion_sounds = self
-                .upgrade_template(upgrade_name)
+            let completion_sounds = grant
+                .definition
+                .as_ref()
                 .filter(|template| !template.get_display_name().is_empty())
                 .map(|template| {
                     let research = template.get_research_sound();

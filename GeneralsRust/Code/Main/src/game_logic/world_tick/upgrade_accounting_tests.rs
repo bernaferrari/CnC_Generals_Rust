@@ -340,6 +340,50 @@ fn actual_producer_tick_completes_receiving_research_and_retires_only_its_queue(
 }
 
 #[test]
+fn research_without_its_borrowed_driver_leaves_spending_and_queue_untouched() {
+    use crate::game_logic::buildings::{BuildingData, BuildingType};
+    let (mut owner, producer) = world(800, "PLAYER");
+    let name = "Upgrade_OwnedProductionAccounting";
+    let mut building = BuildingData::new(BuildingType::WarFactory);
+    assert!(building.add_upgrade_to_queue(
+        name.into(),
+        0.0,
+        Resources {
+            supplies: 800,
+            power: 0
+        }
+    ));
+    let (_, entry) = building.ready_upgrade_entry(1.0).unwrap();
+    owner.host_object_mut(producer).unwrap().work.building_data = Some(Box::new(building));
+
+    owner
+        .with_script_execution(|_, world| {
+            let result = world.complete_upgrade_on_owner_with_effects(
+                None,
+                Team::USA,
+                name.into(),
+                producer,
+                Some(entry),
+                &mut Default::default(),
+            );
+            assert!(matches!(
+                result,
+                Err(generals_sim::GameLogicError::Configuration(_))
+            ));
+        })
+        .unwrap();
+    assert_eq!(owner.get_player(0).unwrap().statistics.resources_spent(), 0);
+    let building = owner
+        .host_object(producer)
+        .unwrap()
+        .work
+        .building_data
+        .as_ref()
+        .unwrap();
+    assert_eq!(building.production_queue[0].runtime_entry_identity, entry);
+}
+
+#[test]
 fn actual_completion_transaction_keeps_entry_through_callbacks_and_preserves_callback_requeue() {
     use crate::game_logic::buildings::{BuildingData, BuildingType};
     let (mut owner, producer) = world(800, "PLAYER");
@@ -358,55 +402,49 @@ fn actual_completion_transaction_keeps_entry_through_callbacks_and_preserves_cal
     assert!(building.add_upgrade_to_queue(name.into(), 0.0, cost));
     let (_, entry_identity) = building.ready_upgrade_entry(1.0).unwrap();
     owner.host_object_mut(producer).unwrap().work.building_data = Some(Box::new(building));
-    let retained = RetainedUpgradeEntry {
-        entry_identity,
-        producer_identity: std::sync::Arc::clone(
-            &owner
-                .host_object(producer)
-                .unwrap()
-                .display.visual_draw_identity_token,
-        ),
-    };
     let mut observed = false;
-    owner.complete_upgrade_on_owner_with_observer(
-        None,
-        Team::USA,
-        name.into(),
-        producer,
-        Some(retained),
-        &mut Default::default(),
-        |world| {
-            let player = world.get_player(0).unwrap();
-            assert_eq!(player.statistics.resources_spent(), 800);
-            assert_eq!(player.academy_stats.get_upgrades_purchased(), 1);
-            assert!(player.has_unlocked_upgrade(name));
-            let building = world
-                .host_object_mut(producer)
-                .unwrap()
-                .work.building_data
-                .as_mut()
-                .unwrap();
-            assert_eq!(
-                building.production_queue.len(),
-                1,
-                "CPP retains entry through module/Academy/UI callbacks"
-            );
-            assert_eq!(building.production_queue[0].quantity_produced, 0);
-            assert_eq!(
-                building
-                    .cancel_production(0)
+    owner
+        .complete_upgrade_on_owner_with_observer(
+            None,
+            Team::USA,
+            name.into(),
+            producer,
+            Some(entry_identity),
+            &mut Default::default(),
+            |world| {
+                let player = world.get_player(0).unwrap();
+                assert_eq!(player.statistics.resources_spent(), 800);
+                assert_eq!(player.academy_stats.get_upgrades_purchased(), 1);
+                assert!(player.has_unlocked_upgrade(name));
+                let building = world
+                    .host_object_mut(producer)
                     .unwrap()
-                    .runtime_entry_identity,
-                entry_identity
-            );
-            assert!(building.add_upgrade_to_queue(name.into(), 0.0, cost));
-            assert_ne!(
-                building.production_queue[0].runtime_entry_identity,
-                entry_identity
-            );
-            observed = true;
-        },
-    );
+                    .work
+                    .building_data
+                    .as_mut()
+                    .unwrap();
+                assert_eq!(
+                    building.production_queue.len(),
+                    1,
+                    "CPP retains entry through module/Academy/UI callbacks"
+                );
+                assert_eq!(building.production_queue[0].quantity_produced, 0);
+                assert_eq!(
+                    building
+                        .cancel_production(0)
+                        .unwrap()
+                        .runtime_entry_identity,
+                    entry_identity
+                );
+                assert!(building.add_upgrade_to_queue(name.into(), 0.0, cost));
+                assert_ne!(
+                    building.production_queue[0].runtime_entry_identity,
+                    entry_identity
+                );
+                observed = true;
+            },
+        )
+        .unwrap();
     assert!(observed);
     let queue = &owner
         .host_object(producer)

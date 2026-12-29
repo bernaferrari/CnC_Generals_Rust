@@ -99,15 +99,17 @@ impl GameLogic {
             return self.tick_attack_move_blocked_progress(object_id, frame);
         }
 
-        if self.tick_persisted_face_with_effects(object_id, target_id, dt, frame, effects) {
-            if matches!(ai_state, AIState::FacingObject | AIState::FacingPosition) {
-                // C++ AIFaceState SUCCESS → AI_IDLE. Entry owns the immediate
-                // Idle onEnter effects at this same transition point.
-                self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)
-                    .expect("Face completion retains its driving actor");
-                return None;
+        let face_complete =
+            self.tick_persisted_face_with_effects(object_id, target_id, dt, frame, effects);
+        if matches!(ai_state, AIState::FacingObject | AIState::FacingPosition) {
+            // AIFaceState SUCCESS enters Idle synchronously. A failed entry
+            // must not continue into another decision on this tick.
+            if face_complete
+                && let Err(error) =
+                    self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)
+            {
+                log::error!("Face completion for {object_id:?} could not enter idle: {error}");
             }
-        } else if matches!(ai_state, AIState::FacingObject | AIState::FacingPosition) {
             return None;
         }
 
@@ -674,31 +676,23 @@ impl GameLogic {
             );
         }
 
-        let mut destroyed = false;
-        let mut kill_xp = 0.0;
-        if let Some(target) = self.objects.get_mut(&target_id) {
-            // Source-attributed residual: BodyModule last_damage_source + damage log.
-            let receiving_damage_id = target.id;
-            destroyed = self.apply_settled_damage_owned_with_effects(
-                receiving_damage_id,
-                damage,
-                Some(attacker_id),
-                crate::game_logic::combat::DamageType::Unresistable,
-                crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
-                    crate::game_logic::combat::DamageType::Unresistable,
-                ),
-                None,
-                effects,
-            )?;
-            let target = self
-                .objects
-                .get_mut(&receiving_damage_id)
-                .expect("bounded residual victim remains installed");
-            if destroyed {
-                kill_xp = target.kill_experience_value();
-            }
-        }
-        Ok((destroyed, kill_xp))
+        let Some(target) = self.objects.get(&target_id) else {
+            return Ok((false, 0.0));
+        };
+        // Damage callbacks can retire or replace the victim. Only the original
+        // birth can supply kill credit, even when it leaves the world here.
+        let kill_xp = target.kill_experience_value();
+        let damage_type = crate::game_logic::combat::DamageType::Unresistable;
+        let destroyed = self.apply_settled_damage_owned_with_effects(
+            target.id,
+            damage,
+            Some(attacker_id),
+            damage_type,
+            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(damage_type),
+            None,
+            effects,
+        )?;
+        Ok((destroyed, if destroyed { kill_xp } else { 0.0 }))
     }
 
     #[cfg(test)]

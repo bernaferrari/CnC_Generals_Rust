@@ -630,11 +630,13 @@ fn construction_gate_keeps_upgrade_tag_and_replays_module_after_completion() {
         .unwrap()
         .status
         .under_construction = false;
-    world.apply_researched_player_upgrades_to_object_with_interpreter(
-        source,
-        None,
-        &mut crate::game_logic::ScriptPresentationEffects::default(),
-    );
+    world
+        .apply_researched_player_upgrades_to_object_with_interpreter(
+            source,
+            None,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .unwrap();
     assert!(
         world
             .host_object(source)

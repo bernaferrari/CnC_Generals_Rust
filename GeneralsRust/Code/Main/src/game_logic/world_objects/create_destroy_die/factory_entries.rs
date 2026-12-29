@@ -200,7 +200,10 @@ impl GameLogic {
             return None;
         }
         self.host_object_mut(id)?.status.reconstructing = false;
-        self.apply_researched_player_upgrades_to_object_with_effects(id, ui);
+        if let Err(error) = self.apply_researched_player_upgrades_to_object_with_effects(id, ui) {
+            log::error!("Initial structure {id:?} could not receive player upgrades: {error}");
+            return None;
+        }
         if !self.object_birth_matches(id, &birth) {
             return None;
         }

@@ -8,21 +8,22 @@ impl GameLogic {
     /// ParkingPlace runs separately after the selling object enters AI idle.
     pub fn on_selling_container(&mut self, structure_id: ObjectId) {
         self.on_selling_container_with_effects(structure_id, &mut Default::default())
+            .expect("fixture container sale")
     }
 
     pub(crate) fn on_selling_container_with_effects(
         &mut self,
         structure_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> generals_sim::GameLogicResult<()> {
         let tree_move_frame = self.timing.frame;
         let Some(container) = self.objects.get(&structure_id) else {
-            return;
+            return Ok(());
         };
         // ParkingPlace's docked roster has a host containment projection, but
         // that does not install C++ OpenContain::onSelling on the airfield.
         if container.thing().template.transport.contain_module.kind == ContainModuleKind::None {
-            return;
+            return Ok(());
         }
         if container.is_cave_style_container() {
             // CaveContain inherits OpenContain::onSelling, whose virtual
@@ -34,7 +35,7 @@ impl GameLogic {
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
                 effects,
             );
-            return;
+            return Ok(());
         }
         let pos = container.get_position();
         let occupants = container.contained_units();
@@ -51,13 +52,12 @@ impl GameLogic {
                     && let Some(config) = self.railed_dock_config(structure_id)
                 {
                     self.railed_dock_unload(structure_id, config, false, effects)
-                        .expect("rail selling exit requires its receiving services");
+                        .map_err(generals_sim::GameLogicError::Configuration)?;
                 }
-                #[cfg(test)] { self.observations.construction.sell_passengers_ejected = self.observations.construction.sell_passengers_ejected.saturating_add(1); }
-                continue;
+            } else {
+                self.remove_owned_occupant_with_bonus_callback(structure_id, uid, effects);
+                self.finish_passenger_ejection(uid, i, pos, tree_move_frame, effects);
             }
-            self.remove_owned_occupant_with_bonus_callback(structure_id, uid, effects);
-            self.finish_passenger_ejection(uid, i, pos, tree_move_frame, effects);
             #[cfg(test)] { self.observations.construction.sell_passengers_ejected = self.observations.construction.sell_passengers_ejected.saturating_add(1); }
         }
 
@@ -140,6 +140,7 @@ impl GameLogic {
                 }
             }
         }
+        Ok(())
     }
 
     #[cfg(test)]
@@ -190,7 +191,7 @@ impl GameLogic {
         #[cfg(test)] { self.observations.construction.sell_process_starts = self.observations.construction.sell_process_starts.saturating_add(1); }
         // BuildAssistant.cpp: callbacks observe the installed SOLD/list state.
         self.cancel_all_production(object_id);
-        self.on_selling_container_with_effects(object_id, effects);
+        self.on_selling_container_with_effects(object_id, effects)?;
         self.apply_owned_idle(
             object_id,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,

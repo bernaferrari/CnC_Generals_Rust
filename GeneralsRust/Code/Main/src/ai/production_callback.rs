@@ -68,20 +68,12 @@ impl GameLogic {
     /// operation, not a later economic poll or a Core registry notification.
     #[cfg(test)]
     pub(crate) fn notify_owned_ai_structure_produced(&mut self, structure: ObjectId) {
-        self.notify_owned_ai_structure_produced_with_engine(structure, None);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn notify_owned_ai_structure_produced_with_engine(
-        &mut self,
-        structure: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-    ) {
         self.notify_owned_ai_structure_produced_with_effects(
             structure,
-            interpreter,
+            None,
             &mut Default::default(),
-        );
+        )
+        .unwrap();
     }
 
     pub(crate) fn notify_owned_ai_structure_produced_with_effects(
@@ -89,12 +81,12 @@ impl GameLogic {
         structure: ObjectId,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         let Some(object) = self.host_object(structure) else {
-            return;
+            return Ok(None);
         };
         let Some(owner) = self.player_owner_for_host_object(object) else {
-            return;
+            return Ok(Some(structure));
         };
         // CPP AIPlayer.cpp128-157: an unmatched completion may be the exact
         // successor of a pad-bound rebuild hole. Resolve identity before the
@@ -115,7 +107,7 @@ impl GameLogic {
         });
         let completion = {
             let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&owner) else {
-                return;
+                return Ok(Some(structure));
             };
             ai.wake_team_queue();
             if let Some(timing) = ai.ordinary_timing.as_mut() {
@@ -136,7 +128,7 @@ impl GameLogic {
                 }
                 // Original rebound branch does not replay map properties,
                 // attached scripts, upgrades, or supply bookkeeping.
-                return;
+                return Ok(Some(structure));
             };
             building.is_built = true;
             if let Some(ordinary) = &mut building.ordinary {
@@ -144,27 +136,54 @@ impl GameLogic {
             }
             building.completion.clone()
         };
-        if let Some(completion) = completion {
-            if let Some(object) = self.host_object_mut(structure) {
-                object.identity.name = completion.name;
-                object.set_initial_health_percent(completion.health_percent);
-                object.set_script_unsellable(completion.unsellable);
-            }
-            self.set_object_under_construction_with_effects(structure, false, ui);
-            if let Some(object) = self.host_object_mut(structure) {
-                object.status.reconstructing = false;
-            }
-            self.apply_researched_player_upgrades_to_object_with_effects(structure, ui);
-            // CPP AIPlayer.cpp117/465: cache admission follows upgrade recheck
-            // and precedes the attached immediate object script.
-            self.add_receiving_named_script_object(structure);
-            if let Some(engine) = interpreter {
-                self.run_object_script_with_effects(engine, &completion.script, structure, ui);
-            } else {
-                self.run_owned_object_script_with_effects(&completion.script, structure, ui);
-            }
+        let Some(completion) = completion else {
+            self.check_owned_ai_completed_supply_structure(owner, structure);
+            return Ok(Some(structure));
+        };
+        let Some(actor) = self.objects.handle(structure) else {
+            return Ok(None);
+        };
+        let Some(object) = self.objects.resolve_mut(&actor) else {
+            return Ok(None);
+        };
+        object.identity.name = completion.name;
+        object.set_initial_health_percent(completion.health_percent);
+        object.set_script_unsellable(completion.unsellable);
+        self.finish_authored_ai_structure(owner, &actor, &completion.script, interpreter, ui)
+    }
+
+    /// AIPlayer::onStructureProduced and buildStructureNow share this tail.
+    /// Each callback may destroy the structure and reuse its numeric ID.
+    pub(crate) fn finish_authored_ai_structure(
+        &mut self,
+        owner: u32,
+        actor: &generals_sim::object::ActorHandle,
+        script: &str,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
+        let id = actor.id();
+        self.set_object_under_construction_with_effects(id, false, effects);
+        let Some(object) = self.objects.resolve_mut(actor) else {
+            return Ok(None);
+        };
+        object.status.reconstructing = false;
+        self.apply_researched_player_upgrades_to_object_with_interpreter(id, interpreter, effects)?;
+        if self.objects.resolve(actor).is_none() {
+            return Ok(None);
         }
-        self.check_owned_ai_completed_supply_structure(owner, structure);
+        // AIPlayer.cpp117/465: admit the name after upgrades, before the script.
+        self.add_receiving_named_script_object(id);
+        if let Some(engine) = interpreter {
+            self.run_object_script_with_effects(engine, script, id, effects);
+        } else {
+            self.run_owned_object_script_with_effects(script, id, effects);
+        }
+        if self.objects.resolve(actor).is_none() {
+            return Ok(None);
+        }
+        self.check_owned_ai_completed_supply_structure(owner, id);
+        Ok(Some(id))
     }
 
     /// C++ AIPlayer::checkForSupplyCenter runs after the attached script.
@@ -256,13 +275,14 @@ impl GameLogic {
         let Some(owner) = self.player_owner_for_host_object(factory) else {
             return Ok(());
         };
-        let Some(unit) = self.host_object(unit_id) else {
+        let Some(unit) = self.objects.lookup(&unit_id) else {
             return Ok(());
         };
         if self.player_owner_for_host_object(unit) != Some(owner) {
             return Ok(());
         }
-        let Some(ai) = self.behavior.ai_manager.ai_players.get(&owner) else {
+        let now = self.get_frame() as f32 / LOGIC_FRAMES_PER_SECOND;
+        let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&owner) else {
             return Ok(());
         };
         let templates = &self.definitions.templates;
@@ -277,15 +297,7 @@ impl GameLogic {
         let collector = unit.is_resource_collector();
         let unit_position = unit.get_position();
         let exit_goal = unit.movement.target_position.unwrap_or(unit_position);
-        let now = self.get_frame() as f32 / LOGIC_FRAMES_PER_SECOND;
 
-        // Mutate only this player's owned queue, then release the borrow before
-        // issuing synchronous host effects. No polling or object removal.
-        let ai = self
-            .behavior.ai_manager
-            .ai_players
-            .get_mut(&owner)
-            .expect("resolved owned AI");
         if let Some(delivery) = &delivery {
             let team = &mut ai.team_queue[delivery.queue];
             let order = &mut team.work_orders[delivery.order];
@@ -316,13 +328,7 @@ impl GameLogic {
         if let Some(delivery) = delivery {
             if let Some(team_id) = delivery.team_id {
                 {
-                    let team_factory = &self
-                        .behavior.ai_manager
-                        .ai_players
-                        .get(&owner)
-                        .expect("owned AI remains installed during production callback")
-                        .team_factory;
-                    let factory = lock_factory(team_factory);
+                    let factory = lock_factory(&ai.team_factory);
                     for team in factory.instances().snapshot() {
                         let mut team = write_or_recover(&team);
                         if team.get_id() == team_id {

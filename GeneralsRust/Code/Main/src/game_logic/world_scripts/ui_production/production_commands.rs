@@ -552,7 +552,8 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         use crate::game_logic::host_production_buildable_command_residual::{
-            CANMAKE_NO_MONEY, CANMAKE_OK,
+            CANMAKE_MAXED_OUT_FOR_PLAYER, CANMAKE_NO_MONEY, CANMAKE_NO_PREREQ, CANMAKE_OK,
+            CANMAKE_PARKING_PLACES_FULL, CANMAKE_QUEUE_FULL,
         };
         use crate::game_logic::host_stealth_fighter::requires_stealth_fighter_science;
 
@@ -565,56 +566,34 @@ impl GameLogic {
             return false;
         };
         let science_gated = requires_stealth_fighter_science(&template_name);
-        // C++ BuildAssistant::canMakeUnit residual gate (before charging).
+        let owner = match producer.owner_player_id {
+            Some(id) => self.get_player(id),
+            None => self.get_player_by_team(producer.team),
+        }
+        .map(|player| player.id);
         let can_make = self.can_make_unit(producer_id, &template_name);
         if can_make != CANMAKE_OK {
-            if can_make == CANMAKE_NO_MONEY {
-                if let Some(producer) = self.objects.get(&producer_id) {
-                    let owner = match producer.owner_player_id {
-                        Some(player_id) => self.get_player(player_id),
-                        None => self.get_player_by_team(producer.team),
-                    };
-                    if let Some(p) = owner {
-                        let pid = p.id;
-                        let is_local = self.is_local_player(pid);
-                        self.try_eva_insufficient_funds(pid);
-                        // C++ ControlBarCommandProcessing.cpp:388-389 — every
-                        if is_local
-                            && let Some(ui) = effects.ui.as_deref_mut() { ui.hud_message("GUI:NotEnoughMoneyToBuild", self.get_frame()); }
-                    }
-                }
-            } else if can_make
-                == crate::game_logic::host_production_buildable_command_residual::CANMAKE_QUEUE_FULL
-            {
-                // C++ ControlBarCommandProcessing.cpp:392-395 — queue-full text.
-                if let Some(ui) = effects.ui.as_deref_mut() { ui.hud_message("GUI:ProductionQueueFull", self.get_frame()); }
-            } else if can_make
-                == crate::game_logic::host_production_buildable_command_residual::CANMAKE_PARKING_PLACES_FULL
-            {
-                // C++ ControlBarCommandProcessing.cpp:397-400.
-                if let Some(ui) = effects.ui.as_deref_mut() { ui.hud_message("GUI:ParkingPlacesFull", self.get_frame()); }
-            } else if can_make
-                == crate::game_logic::host_production_buildable_command_residual::CANMAKE_MAXED_OUT_FOR_PLAYER
-            {
-                // C++ ControlBarCommandProcessing.cpp:402-405.
-                if let Some(ui) = effects.ui.as_deref_mut() { ui.hud_message("GUI:UnitMaxedOut", self.get_frame()); }
+            // ControlBarCommandProcessing.cpp:388-405, only money feedback is local.
+            let message = match can_make {
+                CANMAKE_NO_MONEY => owner.and_then(|id| {
+                    self.try_eva_insufficient_funds(id);
+                    self.is_local_player(id)
+                        .then_some("GUI:NotEnoughMoneyToBuild")
+                }),
+                CANMAKE_QUEUE_FULL => Some("GUI:ProductionQueueFull"),
+                CANMAKE_PARKING_PLACES_FULL => Some("GUI:ParkingPlacesFull"),
+                CANMAKE_MAXED_OUT_FOR_PLAYER => Some("GUI:UnitMaxedOut"),
+                _ => None,
+            };
+            if let (Some(ui), Some(message)) = (effects.ui.as_deref_mut(), message) {
+                ui.hud_message(message, self.get_frame());
             }
-            if science_gated
-                && can_make
-                    == crate::game_logic::host_production_buildable_command_residual::CANMAKE_NO_PREREQ
-            {
+            if science_gated && can_make == CANMAKE_NO_PREREQ {
                 self.behavior.upgrade_effects.stealth_fighter_science.record_production_denied();
             }
             return false;
         }
-        // C++ ThingTemplate::calcCostToBuild / calcTimeToBuild are evaluated
-        // for the actual controlling Player.  Resolve that identity before a
-        // mutable player borrow so the queue charge uses the same exact
-        // General name-key modifiers as C++.
-        let Some(player_id) = producer.owner_player_id.or_else(|| {
-            self.get_player_by_team(producer.team)
-                .map(|player| player.id)
-        }) else {
+        let Some(player_id) = owner else {
             return false;
         };
         let mut charged_cost = template.construction.build_cost;
@@ -638,32 +617,29 @@ impl GameLogic {
                 None
             };
 
-        let Some((player, economy_events)) = self.player_and_economy_events_mut(player_id) else {
-            if let Some(door) = reserved_exit_door {
-                self.unreserve_airfield_door_for_exit(producer_id, door);
-            }
-            return false;
-        };
-        if !player.spend_resources(&charged_cost, economy_events) {
-            // Race residual: money spent between can_make and charge.
-            if let Some(door) = reserved_exit_door {
-                self.unreserve_airfield_door_for_exit(producer_id, door);
-            }
-            self.try_eva_insufficient_funds(player_id);
-            return false;
-        }
-
-        // Door reservation and the money debit leave the validated queue in place.
-        self
+        // Hold the receiving queue through the debit. A missing queue cannot
+        // strand a charge, and every rejection releases the same reservation.
+        let queue = self
             .objects
             .get_mut(&producer_id)
-            .and_then(|producer| producer.work.building_data.as_mut())
-            .expect("validated production queue")
-            .push_authorized_unit(template_name, quantity, total_time, charged_cost);
-        if science_gated {
-            self.behavior.upgrade_effects.stealth_fighter_science.record_production_enqueue();
+            .and_then(|producer| producer.work.building_data.as_mut());
+        if let Some((queue, player)) = queue.zip(self.roster.players.get_mut(&player_id)) {
+            if player.spend_resources(&charged_cost, &mut self.events.economy_events) {
+                queue.push_authorized_unit(template_name, quantity, total_time, charged_cost);
+                if science_gated {
+                    self.behavior
+                        .upgrade_effects
+                        .stealth_fighter_science
+                        .record_production_enqueue();
+                }
+                return true;
+            }
+            self.try_eva_insufficient_funds(player_id);
         }
-        true
+        if let Some(door) = reserved_exit_door {
+            self.unreserve_airfield_door_for_exit(producer_id, door);
+        }
+        false
     }
 
     #[cfg(test)]

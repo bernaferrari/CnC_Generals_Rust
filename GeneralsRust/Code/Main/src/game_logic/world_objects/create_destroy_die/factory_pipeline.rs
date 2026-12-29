@@ -177,7 +177,7 @@ impl GameLogic {
             id,
             interpreter,
             ui,
-        );
+        )?;
         self.verify_factory_birth(id, birth)?;
 
         if !actor.starts_under_construction && !self.has_admitted_upgrade_roster(id) {
@@ -203,7 +203,7 @@ impl GameLogic {
             }
         }
 
-        self.apply_difficulty_bonuses_for_object_with_effects(id, ui);
+        self.apply_difficulty_bonuses_for_object_with_effects(id, ui)?;
         self.verify_factory_birth(id, birth)?;
         // C++ Object::initObject (Object.cpp:516-529): after difficulty
         // bonus admission, a controller with active battle plans applies

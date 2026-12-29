@@ -234,7 +234,11 @@ impl GameLogic {
                         ui,
                     )
                 })
-                .expect("installed interpreter taken synchronously");
+                .ok_or_else(|| {
+                    generals_sim::GameLogicError::Configuration(
+                        "team merge requires the driving interpreter".into(),
+                    )
+                })?;
         }
         // ScriptActions.cpp3137 resolves both operands before its null check.
         // A missing source must not suppress destination creation callbacks;
@@ -353,7 +357,7 @@ impl GameLogic {
                     id,
                     interpreter,
                     ui,
-                );
+                )?;
             }
         }
         let source_is_same = read_factory_without_flushing(&self.team_factory, |factory| {

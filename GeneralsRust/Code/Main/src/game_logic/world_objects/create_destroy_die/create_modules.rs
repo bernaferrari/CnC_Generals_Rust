@@ -175,16 +175,21 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
+    ) -> generals_sim::GameLogicResult<()> {
         let enabled = effects
             .script_interpreter()
             .or_else(|| self.script_interpreter())
-            .expect("object creation requires the receiving script interpreter")
+            .ok_or_else(|| {
+                generals_sim::GameLogicError::Configuration(
+                    "object creation requires the receiving script interpreter".into(),
+                )
+            })?
             .frame()
             .objects_should_receive_difficulty_bonus;
         if enabled {
             self.apply_or_strip_difficulty_bonuses_for_object(object_id, true, effects);
         }
+        Ok(())
     }
 
     #[cfg(test)]

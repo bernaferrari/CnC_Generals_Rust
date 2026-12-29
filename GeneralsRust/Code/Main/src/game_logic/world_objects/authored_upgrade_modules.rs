@@ -628,10 +628,22 @@ mod tests {
         world.apply_upgrade_to_object(id, "Upgrade_TestPlating");
         assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 200.0);
         world.host_object_mut(id).unwrap().status.under_construction = false;
-        world.apply_researched_player_upgrades_to_object_with_interpreter(
-            id, None, &mut Default::default(),
+        world
+            .apply_researched_player_upgrades_to_object_with_interpreter(
+                id,
+                None,
+                &mut Default::default(),
+            )
+            .unwrap();
+        assert_eq!(
+            world
+                .host_object(id)
+                .unwrap()
+                .active_body_ledger
+                .health
+                .maximum,
+            300.0
         );
-        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 300.0);
         world.remove_object_upgrade_with_receiving_rules(id, "Upgrade_TestPlating");
         world.host_object_mut(id).unwrap().status.destroyed = true;
         world.apply_upgrade_to_object(id, "Upgrade_TestPlating");

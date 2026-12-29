@@ -62,7 +62,7 @@ impl GameLogic {
                             &grant.upgrade_name,
                             interpreter,
                             effects,
-                        );
+                        )?;
                     }
                 }
                 Some(UpgradeType::Object) => {

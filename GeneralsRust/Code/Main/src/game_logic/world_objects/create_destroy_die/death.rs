@@ -498,18 +498,20 @@ impl GameLogic {
         // PropagandaTowerBehavior::onDie releases recipients before any
         // deferred death; onDelete subsequently finds an empty inside list.
         self.remove_propaganda_tower_influence(id);
-        if input.is_some()
-            && self
-                .objects
-                .get(&id)
-                .is_some_and(|object| {
-                    object.thing().template.modules.native_die_declarations.is_some()
-                })
+        if let Some(incoming) = input
+            && self.objects.get(&id).is_some_and(|object| {
+                object
+                    .thing()
+                    .template
+                    .modules
+                    .native_die_declarations
+                    .is_some()
+            })
         {
             self.run_authored_die_modules_with_effects(
                 id,
                 killer,
-                input.expect("checked incoming death"),
+                incoming,
                 topple_interpreter,
                 presentation_effects,
             )?;

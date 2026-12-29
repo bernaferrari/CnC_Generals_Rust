@@ -2,11 +2,53 @@
 //!
 //! C++ UpgradeCenter::findUpgrade supplies one immutable template to production.
 //! Keep that identity while avoiding active-world discovery in host operations.
-use super::GameLogic;
+use super::{GameLogic, ObjectId, Team};
 use game_engine::common::system::upgrade::{UpgradeTemplate, UpgradeType};
 use std::sync::Arc;
 
+/// The receiving player, producer and definition for one upgrade notification.
+/// Keep the same template through presentation, module callbacks and accounting.
+pub(super) struct UpgradeGrant<'a> {
+    pub team: Team,
+    pub player_id: u32,
+    pub upgrade_name: &'a str,
+    pub source: Option<ObjectId>,
+    pub definition: Option<Arc<UpgradeTemplate>>,
+}
+
+impl UpgradeGrant<'_> {
+    pub fn scope(&self) -> UpgradeType {
+        upgrade_scope(self.upgrade_name, self.definition.as_deref())
+    }
+}
+
+fn upgrade_scope(name: &str, definition: Option<&UpgradeTemplate>) -> UpgradeType {
+    match definition {
+        Some(template) => template.get_upgrade_type(),
+        None if super::host_upgrades::is_object_scoped_upgrade_residual(name) => {
+            UpgradeType::Object
+        }
+        None => UpgradeType::Player,
+    }
+}
+
 impl GameLogic {
+    pub(super) fn upgrade_grant<'a>(
+        &self,
+        team: Team,
+        player_id: u32,
+        upgrade_name: &'a str,
+        source: Option<ObjectId>,
+    ) -> UpgradeGrant<'a> {
+        UpgradeGrant {
+            team,
+            player_id,
+            upgrade_name,
+            source,
+            definition: self.upgrade_template(upgrade_name),
+        }
+    }
+
     /// Freeze only presentation facts at this input operation's original phase.
     /// The lookup retains the same receiving catalog handle, never a selector.
     pub(crate) fn receiving_upgrade_tooltip_observer(
@@ -89,6 +131,7 @@ impl GameLogic {
         self.add_completed_player_upgrade_with_interpreter_and_effects(
             player_id, name, None, effects,
         )
+        .unwrap()
     }
     pub(crate) fn add_completed_player_upgrade_with_interpreter_and_effects(
         &mut self,
@@ -96,27 +139,21 @@ impl GameLogic {
         name: &str,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        if let Some(player) = self.get_player_mut(player_id) {
-            player.add_completed_upgrade(name);
-        }
-        let Some(team) = self.get_player(player_id).map(|player| player.team) else {
-            return;
+    ) -> generals_sim::GameLogicResult<()> {
+        let Some(player) = self.get_player_mut(player_id) else {
+            return Ok(());
         };
-        self.apply_host_upgrade_modules_from_source_with_interpreter_and_effects(
-            team,
-            player_id,
-            name,
-            None,
-            interpreter,
-            effects,
-        );
+        player.add_completed_upgrade(name);
+        let team = player.team;
+        let grant = self.upgrade_grant(team, player_id, name, None);
+        self.apply_upgrade_modules(&grant, interpreter, effects)?;
         // Same Player::addUpgrade completion edge for free/script grants.
         if self.is_local_player(player_id)
             && let Some(ui) = effects.ui.as_deref_mut()
         {
             ui.mark_control_bar_dirty();
         }
+        Ok(())
     }
 
     /// Snapshot masks are restored before resumed gameplay; do not replay modules/accounting.
@@ -135,15 +172,7 @@ impl GameLogic {
     }
 
     pub(crate) fn upgrade_type(&self, name: &str) -> UpgradeType {
-        self.upgrade_template(name)
-            .map(|template| template.get_upgrade_type())
-            .unwrap_or_else(|| {
-                if super::host_upgrades::is_object_scoped_upgrade_residual(name) {
-                    UpgradeType::Object
-                } else {
-                    UpgradeType::Player
-                }
-            })
+        upgrade_scope(name, self.upgrade_template(name).as_deref())
     }
 
     /// Authored seconds; conversion to logic frames stays with production.

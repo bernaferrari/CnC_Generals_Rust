@@ -1458,9 +1458,7 @@ impl GameLogic {
         self.behavior.upgrade_effects.host_upgrades.clear_frame_events();
         let done = self.update_production_with_effects(dt, ui);
         self.carry_on("update_production_with_effects", done)?;
-        {
-            self.update_player_upgrades_with_effects(ui);
-        }
+        self.update_player_upgrades_with_effects(ui)?;
         self.update_generated_minefields_with_effects(ui);
         Ok(())
     }
