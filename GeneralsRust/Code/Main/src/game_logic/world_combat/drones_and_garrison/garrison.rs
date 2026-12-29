@@ -2,6 +2,14 @@ use generals_game_domain::math::PortableMath as _;
 use super::super::super::*;
 use super::firepoints::*;
 
+/// The roster that owns the passenger when a door exit starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExitRoster {
+    Container,
+    Cave,
+    Tunnel,
+}
+
 impl GameLogic {
     pub(in crate::game_logic) fn set_owned_garrison_bonus(&mut self, id: ObjectId, enabled: bool) {
         let Some(object) = self.objects.get_mut(&id) else { return };
@@ -1114,370 +1122,346 @@ impl GameLogic {
         &mut self,
         unit_id: ObjectId,
         container_id: ObjectId,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let container_id = self.redirected_containment_owner(container_id);
-        let Some(container_id_birth) = self
-            .objects
-            .get(&container_id)
-            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
-        else {
-            return;
-        };
-
-        let unit_pos = self.objects.get(&unit_id).map(|u| u.get_position());
         let Some(container) = self.objects.get(&container_id) else {
             return;
         };
+        let birth = std::sync::Arc::downgrade(&container.display.visual_draw_identity_token);
         let go_aggressive = container.transport_go_aggressive_on_exit();
         let airborne = container.is_above_terrain_for_exit();
-        let keep_velocity = container.transport_keep_container_velocity_on_exit();
-        let hull_vel = keep_velocity.then_some(container.movement.velocity);
+        let hull_vel = container
+            .transport_keep_container_velocity_on_exit()
+            .then_some(container.movement.velocity);
         let yaw = container.get_orientation();
         // OpenContain::exitObjectViaDoor reads its own rally state, even
         // when another behavior wins Object::getObjectExitInterface.
         let rally = container.transit.passengers.open_contain_rally_point;
         let is_garrison = container.is_garrison_contain();
-        let is_cave = container.is_cave_style_container();
-        let is_tunnel = container.is_tunnel_network_style_container();
+        let roster = if container.is_cave_style_container() {
+            ExitRoster::Cave
+        } else if container.is_tunnel_network_style_container() {
+            ExitRoster::Tunnel
+        } else {
+            ExitRoster::Container
+        };
         let is_helix = container.transit.passengers.is_helix_transport;
         let container_layer = container.motion.pathfind_layer;
-        let door_open_time = container.thing().template.transport.contain_module.door_open_time;
-        let mut exit_count = 1i32;
-        let snap_garrison_to_ground = is_garrison && container.is_enclosing_garrison_container();
-        let (mut start, end, next) = if is_garrison {
-            let origin = container.get_position();
-            let enclosing = container.is_enclosing_garrison_container();
-            let disposition = container.garrison_evac_disposition();
-            let (sin, cos) = yaw.p_sin_cos();
-            if disposition == 1 || disposition == 2 {
-                let geom = (*container.geometry_info());
-                let half_length = if geom.authored {
-                    geom.major_radius
-                } else {
-                    20.0
-                };
-                let half_width = if geom.authored {
-                    geom.minor_radius
-                } else {
-                    10.0
-                };
-                let (door, walk) = generals_sim::garrison::side_evacuation_offsets(
-                    half_length,
-                    half_width,
-                    disposition == 1,
-                    |lo, hi| self.timing.logic_random.next_real(lo, hi),
-                );
-                let to_world = |local: glam::Vec2| {
-                    glam::Vec3::new(
-                        origin.x + local.x * cos - local.y * sin,
-                        origin.y,
-                        origin.z + local.x * sin + local.y * cos,
-                    )
-                };
-                (to_world(door), to_world(walk), container.transit.passengers.exit_path_cursor)
-            } else {
-                let start = if enclosing {
-                    origin
-                } else {
-                    unit_pos.unwrap_or(origin)
-                };
-                (start, origin, container.transit.passengers.exit_path_cursor)
-            }
+        let door_open_time = container
+            .thing()
+            .template
+            .transport
+            .contain_module
+            .door_open_time;
+
+        let (start, mut end, next, follow) = if is_garrison {
+            let (start, end) = self.garrison_walk_points(container, unit_id);
+            (start, end, None, true)
         } else {
-            let number_exits = container.transport_number_of_exit_paths();
-            exit_count = number_exits;
-            self.open_contain_exit_path(
-                container, container.transit.passengers.exit_path_cursor, number_exits, presentation_effects.pristine_bones,
-            )
+            let count = container.transport_number_of_exit_paths();
+            let (start, end, next) = self.open_contain_exit_path(
+                container,
+                container.transit.passengers.exit_path_cursor,
+                count,
+                effects.pristine_bones,
+            );
+            (start, end, (count > 1).then_some(next), count > 0)
         };
-        if snap_garrison_to_ground {
-            let side_dump = self.objects.get(&container_id).is_some_and(|c| {
-                let disposition = c.garrison_evac_disposition();
-                disposition == 1 || disposition == 2
-            });
-            if !side_dump {
-                if let Some(height) = self.terrain_height_at(start) {
-                    start.y = height;
-                }
-            }
+
+        if !self.detach_door_passenger(roster, container_id, unit_id, effects) {
+            return;
         }
-        if is_cave {
-            if self.economy.infrastructure.cave_system.index_holding_unit(unit_id).is_some() {
-                match self.exit_cave_unit_with_effects(unit_id, container_id, presentation_effects) {
-                    Ok(true) => {}
-                    Ok(false) => return,
-                    Err(error) => {
-                        log::error!("Cave removal failed: {error}");
-                        return;
-                    }
-                }
-            }
-        } else if is_tunnel {
-            if self.economy.infrastructure.tunnel_network.player_holding_unit(unit_id).is_some()
-                && !self.exit_tunnel_network_unit_with_effects(unit_id, container_id, presentation_effects)
-            {
-                return;
-            }
-        } else {
-            self.remove_owned_occupant_with_bonus_callback(container_id, unit_id, presentation_effects);
-        }
-        // TransportContain::onRemoving wakes only an idle rider, before
-        // OpenContain::exitObjectViaDoor issues its follow-path command.
+        // Wake an idle rider before issuing the path. Helix handles its own removal.
         if !is_helix {
             self.reset_rider_mood_check_on_exit(container_id, unit_id);
         }
-        // C++ exitPath = [adjusted end, adjusted end, rally?]. Rally is not snapped.
-        let mut door_end = end;
-        if exit_count > 1 {
-            if let Some(c) = self.objects.get_mut(&container_id) {
-                c.transit.passengers.exit_path_cursor = next;
-            }
+        if let Some(next) = next
+            && let Some(container) = self.objects.get_mut(&container_id)
+        {
+            container.transit.passengers.exit_path_cursor = next;
         }
-        if is_garrison || exit_count > 0 {
-            if let Some(unit) = self.objects.get_mut(&unit_id) {
-                let containment_actor_id = unit.id;
-                if !is_cave && !is_tunnel {
-                    self.release_enclosed_object(containment_actor_id);
-                }
-                let mut unit = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
-                unit.targeting.target = None;
-                let _ = unit;
-                if !self.set_owned_object_position_with_effects(
-                    containment_actor_id,
-                    start,
-                    self.timing.frame,
-                    presentation_effects,
-                ) {
-                    return;
-                }
-                if !self.objects.get(&container_id).is_some_and(|object| {
-                    container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.display.visual_draw_identity_token,
-                    ))
-                }) {
-                    return;
-                }
-                unit = match self.objects.get_mut(&containment_actor_id) {
-                    Some(object) => object,
-                    None => return,
-                };
-                unit.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-                if !is_garrison {
-                    let _ = unit;
-                    self.set_owned_pathfinder_layer(containment_actor_id, container_layer);
-                }
+
+        // Position callbacks run both before goal adjustment and before the
+        // movement order. Either can retire the passenger or replace the hull.
+        let mut place = |world: &mut Self, release: bool| {
+            let Some(id) = world.objects.get_mut(&unit_id).map(|unit| unit.id) else {
+                return true;
+            };
+            if release {
+                world.release_enclosed_object(id);
             }
-        }
-        let skip_follow = !is_garrison && exit_count <= 0;
-        // OpenContain::exitObjectViaDoor re-registers an idle vehicle's own
-        // footprint and goal before asking where the passenger can exit.
-        let refresh_container = !is_garrison
-            && !skip_follow
-            && self
-                .objects
-                .get(&unit_id)
-                .is_some_and(|unit| unit.has_ai_update_interface())
-            && self.objects.get(&container_id).is_some_and(|container| {
-                container.is_kind_of(KindOf::Vehicle)
-                    && !container.is_kind_of(KindOf::Immobile)
-                    && container.has_ai_update_interface()
-                    && container.ai_state() == AIState::Idle
-            });
-        if refresh_container {
-            if let Some(container) = self.objects.get_mut(&container_id) {
-                let radius = container.geometry_info().bounding_circle_radius();
-                if self.pathfinding_system.map_ready {
-                    self.pathfinding_system.grid.clear_path_position_square(
-                        container_id.0,
-                        radius,
-                        container.motion.navigation.pathfind_cur_cell,
-                        container.motion.pathfind_layer,
-                    );
-                    container.motion.navigation.pathfind_cur_cell = (-1, -1);
-                }
-                self.pathfinding_system.grid.clear_path_goal_square(
-                    container_id.0,
-                    radius,
-                    container.motion.navigation.pathfind_goal_cell,
-                    container.motion.navigation.pathfind_goal_layer,
-                );
-                container.motion.navigation.pathfind_goal_cell = (-1, -1);
-            }
-            self.update_owned_pathfinder_position(container_id);
-            if let Some(position) = self
-                .objects
-                .get(&container_id)
-                .map(|container| container.get_position())
-            {
-                self.register_path_goal(container_id, position);
-            }
-        }
-        if !is_garrison && !skip_follow {
-            if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.motion.blocking.ignored_obstacle_id = None;
-                unit.motion.collision.collision_interaction.ignore_collisions_with = None;
-                unit.motion.collision.ignore_collisions_until_frame = self.timing.frame.saturating_add(30);
-            }
-        }
-        if is_garrison || !skip_follow {
-            let _ = self.adjust_to_possible_destination(unit_id, &mut door_end);
-        }
-        let dest = door_end;
-        if let Some(unit) = self.objects.get_mut(&unit_id) {
-            let containment_actor_id = unit.id;
-            if !is_cave {
-                self.release_enclosed_object(containment_actor_id);
-            }
-            let mut unit = self
-                .objects
-                .get_mut(&containment_actor_id)
-                .expect("containment operation preserves this birth");
+            let Some(unit) = world.objects.get_mut(&id) else {
+                return false;
+            };
             unit.targeting.target = None;
-            if !skip_follow {
-                let _ = unit;
-                if !self.set_owned_object_position_with_effects(
-                    containment_actor_id,
-                    start,
-                    self.timing.frame,
-                    presentation_effects,
-                ) {
-                    return;
-                }
-                if !self.objects.get(&container_id).is_some_and(|object| {
-                    container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.display.visual_draw_identity_token,
-                    ))
-                }) {
-                    return;
-                }
-                unit = match self.objects.get_mut(&containment_actor_id) {
-                    Some(object) => object,
-                    None => return,
-                };
-                unit.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-                if !is_garrison {
-                    let _ = unit;
-                    self.set_owned_pathfinder_layer(containment_actor_id, container_layer);
-                    unit = match self.objects.get_mut(&containment_actor_id) {
-                        Some(object) => object,
-                        None => return,
-                    };
+            if !follow {
+                return true;
+            }
+            if !world.set_owned_object_position_with_effects(id, start, world.timing.frame, effects)
+                || !world.object_birth_matches(container_id, &birth)
+            {
+                return false;
+            }
+            let Some(unit) = world.objects.get_mut(&id) else {
+                return false;
+            };
+            unit.set_orientation_with_partition_owner(yaw, &mut world.partition_manager);
+            if !is_garrison {
+                world.set_owned_pathfinder_layer(id, container_layer);
+            }
+            true
+        };
+        if follow {
+            if !place(self, roster == ExitRoster::Container) {
+                return;
+            }
+            if !is_garrison {
+                self.refresh_idle_exit_vehicle(container_id, unit_id);
+                if let Some(unit) = self.objects.get_mut(&unit_id) {
+                    Self::allow_transport_exit_clearance(unit, self.timing.frame);
                 }
             }
-            if !skip_follow {
-                if !is_garrison {
-                    let previous_allow_to_fall = unit.motion.physics_motion.allow_to_fall;
-                    unit.motion.physics_motion.allow_to_fall = false;
-                    unit.set_destination_with_operation(
-                        dest,
-                        &mut self.feedback.movement_events.writer(self.timing.frame),
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                        self.timing.frame,
-                        &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                    );
-                    unit.motion.physics_motion.allow_to_fall = previous_allow_to_fall;
-                    let mut path = vec![start, door_end, door_end];
-                    if let Some(rally_point) = rally {
-                        path.push(rally_point);
-                    }
-                    unit.movement.set_path_coords(path);
-                    unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-                    unit.movement.target_position = Some(door_end);
-                } else {
-                    unit.set_destination_with_operation(
-                        dest,
-                        &mut self.feedback.movement_events.writer(self.timing.frame),
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                        self.timing.frame,
-                        &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                    );
-                    unit.movement.set_path_coords(vec![start, door_end]);
-                    unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-                    unit.movement.target_position = Some(door_end);
-                }
-                unit.set_ai_state(
-                    AIState::Moving,
-                    self.timing.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-                unit.orders.last_command_source =
-                    crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
-                unit.status.moving = true;
-            }
+            let _ = self.adjust_to_possible_destination(unit_id, &mut end);
+        }
+        if !place(self, roster != ExitRoster::Cave) {
+            return;
+        }
+        if follow {
+            self.follow_containment_exit(unit_id, start, end, is_garrison, rally, effects);
+        }
+        if let Some(unit) = self.objects.get_mut(&unit_id) {
             if is_garrison {
                 unit.stamp_safe_occlusion_frame(self.timing.frame);
-            }
-            // OpenContain only. GarrisonContain::exitObjectViaDoor does not
-            // call ignoreObstacle or setIgnoreCollisionTime.
-            if !is_garrison && skip_follow {
-                unit.motion.blocking.ignored_obstacle_id = None;
-                unit.motion.collision.collision_interaction.ignore_collisions_with = None;
-                unit.motion.collision.ignore_collisions_until_frame = self.timing.frame.saturating_add(30);
-            }
-            if go_aggressive && !is_garrison && !is_helix {
-                unit.set_ai_attitude(
-                    crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive,
-                );
+            } else if !follow {
+                Self::allow_transport_exit_clearance(unit, self.timing.frame);
             }
             if !is_garrison && !is_helix {
-                if let Some(hull_vel) = hull_vel {
-                    // TransportContain::onRemoving KeepContainerVelocityOnExit.
-                    let mass = unit.physics_get_mass();
-                    unit.apply_motive_force(hull_vel * mass, self.timing.frame);
+                if go_aggressive {
+                    unit.set_ai_attitude(
+                        crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive,
+                    );
+                }
+                if let Some(velocity) = hull_vel {
+                    unit.apply_motive_force(velocity * unit.physics_get_mass(), self.timing.frame);
                 }
                 if airborne {
-                    // TransportContain::onRemoving isAboveTerrain → setAllowToFall.
                     unit.motion.physics_motion.allow_to_fall = true;
                 }
             }
         }
         self.resolve_installed_path_layers(unit_id);
-        // C++ updateGoal is inside the numberExits > 0 path (OpenContain.cpp:1016).
-        if !skip_follow {
-            self.register_path_goal(unit_id, door_end);
+        if follow {
+            self.register_path_goal(unit_id, end);
         }
-        // C++ TransportContain::onRemoving ResetMoodCheckTimeOnExit + OpenContain
-        // template SoundExit / SoundFallingFromPlane.
-        let transport_mood = self.objects.get(&container_id).is_some_and(|c| {
+        if !is_helix {
+            self.finish_transport_removal(container_id);
+            if !is_garrison && roster == ExitRoster::Container {
+                self.play_container_removing_template_sounds(container_id, unit_id, effects);
+            }
+        }
+        if !is_garrison && let Some(container) = self.objects.get_mut(&container_id) {
+            container.arm_containment_door(door_open_time);
+        }
+    }
+
+    fn detach_door_passenger(
+        &mut self,
+        roster: ExitRoster,
+        container_id: ObjectId,
+        unit_id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> bool {
+        // A caller may already have removed the rider from its shared pool.
+        let pools = &self.economy.infrastructure;
+        match roster {
+            ExitRoster::Cave => {
+                pools.cave_system.index_holding_unit(unit_id).is_none()
+                    || self
+                        .exit_cave_unit_with_effects(unit_id, container_id, effects)
+                        .unwrap_or_else(|error| {
+                            log::error!("Cave removal failed: {error}");
+                            false
+                        })
+            }
+            ExitRoster::Tunnel => {
+                pools.tunnel_network.player_holding_unit(unit_id).is_none()
+                    || self.exit_tunnel_network_unit_with_effects(unit_id, container_id, effects)
+            }
+            ExitRoster::Container => {
+                self.remove_owned_occupant_with_bonus_callback(container_id, unit_id, effects);
+                true
+            }
+        }
+    }
+
+    fn garrison_walk_points(&self, container: &Object, unit_id: ObjectId) -> (Vec3, Vec3) {
+        let origin = container.get_position();
+        let disposition = container.garrison_evac_disposition();
+        if !matches!(disposition, 1 | 2) {
+            let start = if container.is_enclosing_garrison_container() {
+                self.terrain_height_at(origin)
+                    .map_or(origin, |height| origin.with_y(height))
+            } else {
+                self.objects
+                    .get(&unit_id)
+                    .map_or(origin, |unit| unit.get_position())
+            };
+            return (start, origin);
+        }
+
+        let geom = container.geometry_info();
+        let (length, width) = if geom.authored {
+            (geom.major_radius, geom.minor_radius)
+        } else {
+            (20.0, 10.0)
+        };
+        let (sin, cos) = container.get_orientation().p_sin_cos();
+        let (door, walk) = generals_sim::garrison::side_evacuation_offsets(
+            length,
+            width,
+            disposition == 1,
+            |lo, hi| self.timing.logic_random.next_real(lo, hi),
+        );
+        let to_world = |local: glam::Vec2| {
+            Vec3::new(
+                origin.x + local.x * cos - local.y * sin,
+                origin.y,
+                origin.z + local.x * sin + local.y * cos,
+            )
+        };
+        (to_world(door), to_world(walk))
+    }
+
+    // OpenContain::exitObjectViaDoor refreshes the idle vehicle's footprint
+    // and goal before the passenger looks for a reachable destination.
+    fn refresh_idle_exit_vehicle(&mut self, container_id: ObjectId, unit_id: ObjectId) {
+        if !self
+            .objects
+            .get(&unit_id)
+            .is_some_and(|unit| unit.has_ai_update_interface())
+        {
+            return;
+        }
+        let Some(container) = self.objects.get(&container_id) else {
+            return;
+        };
+        if !container.is_kind_of(KindOf::Vehicle)
+            || container.is_kind_of(KindOf::Immobile)
+            || !container.has_ai_update_interface()
+            || container.ai_state() != AIState::Idle
+        {
+            return;
+        }
+        if let Some(container) = self.objects.get_mut(&container_id) {
+            let radius = container.geometry_info().bounding_circle_radius();
+            if self.pathfinding_system.map_ready {
+                self.pathfinding_system.grid.clear_path_position_square(
+                    container_id.0,
+                    radius,
+                    container.motion.navigation.pathfind_cur_cell,
+                    container.motion.pathfind_layer,
+                );
+                container.motion.navigation.pathfind_cur_cell = (-1, -1);
+            }
+            self.pathfinding_system.grid.clear_path_goal_square(
+                container_id.0,
+                radius,
+                container.motion.navigation.pathfind_goal_cell,
+                container.motion.navigation.pathfind_goal_layer,
+            );
+            container.motion.navigation.pathfind_goal_cell = (-1, -1);
+        }
+        self.update_owned_pathfinder_position(container_id);
+        if let Some(position) = self
+            .objects
+            .get(&container_id)
+            .map(|container| container.get_position())
+        {
+            self.register_path_goal(container_id, position);
+        }
+    }
+
+    fn allow_transport_exit_clearance(unit: &mut Object, frame: u32) {
+        unit.motion.blocking.ignored_obstacle_id = None;
+        unit.set_ignore_collisions_with(None);
+        unit.motion.collision.ignore_collisions_until_frame = frame.saturating_add(30);
+    }
+
+    fn follow_containment_exit(
+        &mut self,
+        unit_id: ObjectId,
+        start: Vec3,
+        end: Vec3,
+        is_garrison: bool,
+        rally: Option<Vec3>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        let Some(unit) = self.objects.get_mut(&unit_id) else {
+            return;
+        };
+        let allow_fall = unit.motion.physics_motion.allow_to_fall;
+        if !is_garrison {
+            unit.motion.physics_motion.allow_to_fall = false;
+        }
+        unit.set_destination_with_operation(
+            end,
+            &mut self.feedback.movement_events.writer(self.timing.frame),
+            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            self.timing.frame,
+            &mut effects.reborrow_for_world(
+                &mut self.partition_manager,
+                &self.host_trigger_world,
+                &self.team_factory,
+            ),
+        );
+        // OpenContain repeats the adjusted exit end, then uses the original
+        // rally point. GarrisonContain stops at the single exit segment.
+        let path = if is_garrison {
+            vec![start, end]
+        } else {
+            unit.motion.physics_motion.allow_to_fall = allow_fall;
+            match rally {
+                Some(point) => vec![start, end, end, point],
+                None => vec![start, end, end],
+            }
+        };
+        unit.movement.set_path_coords(path);
+        unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
+        unit.movement.target_position = Some(end);
+        unit.set_ai_state(
+            AIState::Moving,
+            self.timing.frame,
+            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+        );
+        unit.orders.last_command_source =
+            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+        unit.status.moving = true;
+    }
+
+    fn finish_transport_removal(&mut self, container_id: ObjectId) {
+        let transport_mood = self.objects.get(&container_id).is_some_and(|container| {
             matches!(
-                c.thing().template.transport.contain_module.kind,
-                crate::game_logic::ContainModuleKind::Transport
-                    | crate::game_logic::ContainModuleKind::RiderChange
-                    | crate::game_logic::ContainModuleKind::RailedTransport
-                    | crate::game_logic::ContainModuleKind::InternetHack
+                container.thing().template.transport.contain_module.kind,
+                ContainModuleKind::Transport
+                    | ContainModuleKind::RiderChange
+                    | ContainModuleKind::RailedTransport
+                    | ContainModuleKind::InternetHack
             )
         });
-        if transport_mood && !is_helix {
-            if let Some(container) = self.objects.get_mut(&container_id) {
-                if container.uses_transport_contain_exit_busy() {
-                    let delay = container.transport_exit_delay_frames();
-                    container.transit.passengers.frame_exit_not_busy = self.timing.frame.saturating_add(delay);
-                }
-                if container.contained_units().is_empty() {
-                    let bit = crate::game_logic::host_enum_table_residual::loaded_model_bit();
-                    container.model_condition_bits &= !(1u128 << bit);
-                }
+        if transport_mood && let Some(container) = self.objects.get_mut(&container_id) {
+            if container.uses_transport_contain_exit_busy() {
+                let delay = container.transport_exit_delay_frames();
+                container.transit.passengers.frame_exit_not_busy =
+                    self.timing.frame.saturating_add(delay);
+            }
+            if container.contained_unit_ids().is_empty() {
+                let bit = crate::game_logic::host_enum_table_residual::loaded_model_bit();
+                container.model_condition_bits &= !(1u128 << bit);
             }
         }
-        // The passenger roster drives this condition independently of the
-        // exit mood module. Fallback transports also update it on entry.
-        if !is_helix {
-            self.refresh_battle_bus_armed_riders_weapon_set(container_id);
-        }
-        if !is_garrison && !is_helix && !is_cave && !is_tunnel {
-            self.play_container_removing_template_sounds(container_id, unit_id, presentation_effects);
-        }
-        // C++ OpenContain::exitObjectViaDoor door countdown + DOOR_1_OPENING.
-        // GarrisonContain overrides and never diddles the door.
-        if !is_garrison {
-            if let Some(container) = self.objects.get_mut(&container_id) {
-                container.arm_containment_door(door_open_time);
-            }
-        }
+        // Fallback transports update this independently of the mood module.
+        self.refresh_battle_bus_armed_riders_weapon_set(container_id);
     }
 
     fn ensure_garrison_gun_effect_with_effects(

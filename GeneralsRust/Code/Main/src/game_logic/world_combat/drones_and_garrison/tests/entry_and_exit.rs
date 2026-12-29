@@ -115,7 +115,14 @@ fn walk_unit_via_open_contain_exit_cycles_humvee_paths() {
     let b = logic
         .create_object("HV_CYCLE_P", Team::USA, Vec3::new(2.0, 0.0, 0.0))
         .unwrap();
+    let rally = Vec3::new(93.0, 3.0, 51.0);
+    logic.host_object_mut(transport).unwrap().transit.passengers.open_contain_rally_point = Some(rally);
     logic.walk_unit_via_open_contain_exit(a, transport);
+    let passenger = logic.host_object(a).unwrap();
+    let path = passenger.movement.path.coords();
+    assert_eq!(path.len(), 4);
+    assert_eq!(path[1], path[2], "OpenContain repeats the adjusted exit end");
+    assert_eq!(path[3], rally, "the rally point stays unadjusted");
     assert_eq!(
         logic.host_object(transport).unwrap().transit.passengers.exit_path_cursor.saved(),
         2,
@@ -358,7 +365,13 @@ fn walk_unit_via_open_contain_exit_skips_garrison_door_bits() {
     let rider = logic
         .create_object("DOOR_BUNKER_P", Team::USA, Vec3::new(2.0, 0.0, 0.0))
         .unwrap();
+    logic.host_object_mut(bunker).unwrap().transit.passengers.open_contain_rally_point =
+        Some(Vec3::new(100.0, 0.0, 12.0));
+    logic.host_object_mut(rider).unwrap().motion.collision.ignore_collisions_until_frame = 73;
     logic.walk_unit_via_open_contain_exit(rider, bunker);
+    let passenger = logic.host_object(rider).unwrap();
+    assert_eq!(passenger.movement.path.coords().len(), 2);
+    assert_eq!(passenger.motion.collision.ignore_collisions_until_frame, 73);
     let bits = logic.host_object(bunker).unwrap().model_condition_bits;
     assert_eq!(bits & (1u128 << door_1_opening_model_bit()), 0);
 }
