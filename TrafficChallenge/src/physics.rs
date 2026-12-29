@@ -205,9 +205,18 @@ fn drive(grid: &Grid, a: &mut Agent, cmd: Command) -> Hull {
             .clamp(-limit, limit);
         if turn.abs() > 1e-6 && (hull.disc || hull.can_turn(grid, a.pos, a.heading, turn, 3)) {
             let yaw = a.heading + turn;
-            a.heading = (yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+            let heading = (yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
                 - std::f32::consts::PI;
-            hull.axis = Vec2::from_angle(a.heading);
+            let rotated = Hull {
+                axis: Vec2::from_angle(heading),
+                ..hull
+            };
+            // The arc envelope covers the mathematical endpoint. Angle wrapping
+            // rounds again, so also check the exact pose we are about to commit.
+            if hull.disc || !rotated.blocked(grid, a.pos, Vec2::ZERO) {
+                a.heading = heading;
+                hull = rotated;
+            }
         }
     }
     let dv = a.kind.accel() * DT;
@@ -368,6 +377,26 @@ mod tests {
         let accepted = hull.travel(&grid, tank.pos, push);
         assert_eq!(accepted, Vec2::new(0., push.y));
         tank.pos += accepted;
+        assert!(!hits_wall(&grid, &tank));
+    }
+
+    #[test]
+    fn a_tiny_turn_cannot_round_the_back_corner_into_a_wall() {
+        let mut grid = Grid::new(144, 156, 10.);
+        for x in 68..76 {
+            grid.block(x, 107);
+        }
+        let mut tank = agent(Kind::Tank, 744.85126, 1059.7383);
+        tank.heading = 3.1251452;
+        tank.velocity = Vec2::new(-47.993507, 0.);
+        assert!(!hits_wall(&grid, &tank));
+        drive(
+            &grid,
+            &mut tank,
+            Command {
+                velocity: Vec2::new(-47.993507, 0.78951806),
+            },
+        );
         assert!(!hits_wall(&grid, &tank));
     }
 
