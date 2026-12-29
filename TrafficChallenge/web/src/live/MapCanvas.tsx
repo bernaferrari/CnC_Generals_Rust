@@ -14,6 +14,8 @@ type Props = {
   expanded: boolean
   zoom: number
   setZoom: (z: number) => void
+  hover: (x: number, y: number) => void
+  leave: () => void
   order: (x: number, y: number) => void
   pan: (dx: number, dy: number) => void
   move: (dx: number, dy: number) => void
@@ -27,6 +29,8 @@ export function MapCanvas({
   expanded,
   zoom,
   setZoom,
+  hover,
+  leave,
   order,
   pan,
   move,
@@ -55,9 +59,16 @@ export function MapCanvas({
       onPointerDown={(e) => {
         if (!e.isPrimary || e.button !== 0) return
         e.currentTarget.setPointerCapture(e.pointerId)
+        if (!paired && e.pointerType === "touch") hover(e.clientX, e.clientY)
         drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
       }}
+      onPointerCancel={leave}
+      onPointerLeave={leave}
       onPointerMove={(e) => {
+        if (!paired && e.pointerType === "mouse" && e.buttons === 0) {
+          hover(e.clientX, e.clientY)
+          return
+        }
         const d = drag.current
         if (!d || d.id !== e.pointerId) return
         const dx = e.clientX - d.x,
@@ -65,6 +76,7 @@ export function MapCanvas({
         if (!d.moved && Math.hypot(dx, dy) < 5) return
         d.moved = true
         if (zoom > 1) pan(dx, dy)
+        else leave()
         d.x = e.clientX
         d.y = e.clientY
       }}

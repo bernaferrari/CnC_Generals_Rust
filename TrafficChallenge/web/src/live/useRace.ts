@@ -7,12 +7,16 @@ function snapshot(world: World, tick: number, end: number): Stats {
   let settled = 0,
     stuck = 0
   const waiting = new Set<number>()
+  const arrivals = new Map<number, number>()
   for (const a of world.units) {
-    if (a.status === 1) settled++
+    if (a.status === 1) {
+      settled++
+      arrivals.set(a.group, (arrivals.get(a.group) ?? 0) + 1)
+    }
     if (a.status === 2) stuck++
     if (a.status === 3) waiting.add(a.group)
   }
-  return { tick, end, hz: world.hz, settledAt: world.settledAt, settled, stuck, waiting }
+  return { tick, end, hz: world.hz, settledAt: world.settledAt, settled, stuck, waiting, arrivals }
 }
 
 export function useRace(

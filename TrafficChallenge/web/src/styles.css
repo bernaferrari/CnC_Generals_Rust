@@ -45,6 +45,7 @@
     color-scheme: dark;
     -webkit-font-smoothing: antialiased;
     scroll-padding-top: 78px;
+    scrollbar-color: #424954 transparent;
   }
   body {
     @apply bg-background text-foreground antialiased;
@@ -67,6 +68,7 @@
   a {
     cursor: pointer;
   }
+  canvas:focus-visible,
   a:focus-visible,
   [role="radio"]:focus-visible,
   button:focus-visible,

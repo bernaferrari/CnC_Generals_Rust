@@ -124,7 +124,7 @@ export function App({ release }: { release: Release }) {
         <footer className="border-t pb-[env(safe-area-inset-bottom)]">
           <div className="wrap-site flex flex-wrap items-center justify-between gap-6 py-8">
             <Brand />
-            <div className="text-muted-foreground flex gap-5 text-sm">
+            <div className="text-muted-foreground flex gap-5 text-sm [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center">
               <a className="hover:text-white" href="./licenses.txt">
                 Licenses
               </a>

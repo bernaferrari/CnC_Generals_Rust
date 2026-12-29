@@ -25,7 +25,8 @@ Browser runs are unranked. The browser also runs the physics in Wasm, while the 
 Use stable Rust with Cargo, Python 3.10+ and Git. This release was tested with rustc 1.99.1. The first build downloads locked dependencies. The native preview skips the WebAssembly runtime.
 
 ```sh
-cargo run --release --locked -- gate --replay gate.replay.html
+mkdir -p runs
+cargo run --release --locked -- gate --replay runs/gate.replay.html
 ```
 
 Open the HTML file locally. Select an actor to see its route, filter by formation, or jump to a stall. Heatmaps show where actors spent time and where traffic slowed. The chart keeps timing and overlaps for every tick. Positions are sampled at up to 10 Hz, capped at 1.2 million recorded poses. Event bookmarks identify the exact tick and the displayed sample.
@@ -49,6 +50,12 @@ cargo run --release --locked --features judge -- parking --seed 137 --wasm runs/
 ```
 
 On this layout the starter drives into the dividers. The hybrid planner traces each bay back to an open aisle and fills the far end first. Compare the time it spends waiting with the number of cars that actually park.
+
+## How to interpret a run
+
+Actor permutations hold geometry fixed. Order sensitivity includes changes in the simulator, including boarding tie-breaks and floating-point contact accumulation, as well as the planner’s own tie-breaks. Compare planners under exactly the same permutations. Test several layouts before drawing conclusions from a close result.
+
+The vehicle model makes some RTS simplifications. Cars can pivot in place. Vehicle collisions split the position correction evenly between vehicles, including different tank classes. Infantry yield to vehicles. These rules favor predictable traffic over rigid-body fidelity.
 
 ## Pick a workload
 
@@ -109,6 +116,8 @@ Give each agent the same environment, time and spend budget. A sample prompt fol
 python3 scripts/bench.py pack ../private.json --layouts 8 --orders 2
 python3 scripts/bench.py judge runs/starter.wasm ../agent-a/runs/agent-a.wasm ../agent-b/runs/agent-b.wasm ../agent-c/runs/agent-c.wasm --pack ../private.json --repeat 3 --out runs/match.json
 ```
+
+For an agent trial, record the published seed pack commitment as `pack_sha256` in the attempt ledger. Keep the pack itself private until judging ends. The trial report distinguishes blind practice, public runs and custom packs from committed evaluations. Use fresh layouts and at least three repeats when comparing planners. The quick run is for iteration.
 
 For outside submissions accept **compiled .wasm only**. Run the [isolated judge](isolation/README.md) on a disposable runner using trusted sources. Keep the same judge and workload throughout a round. The [coding agent track](PROTOCOL.md#coding-agent-track) records multiple attempts, including misses and overspending.
 
@@ -194,7 +203,7 @@ Replace [src/solver.rs](src/solver.rs) and its submodules. Implement `Default` a
 pub fn plan(&mut self, tick: u32, grid: &Grid, agents: &[Agent], commands: &mut [Command])
 ```
 
-A fresh solver starts at tick zero. Actor indices remain stable within a case. Skip vacant slots with `!agent.active()`. Use the current goal, any shared rally radius and the live facility to choose a destination. Write desired velocities in world units per second. Commands start at zero, which requests braking. A tank can set `commands[id].reverse = true` to back toward its desired velocity at up to 60% of local top speed. Use the same world-space velocity convention in either gear. Cars and infantry ignore the flag. No goal means a bystander or a group awaiting release. Leave them in place. Check for new goals every tick and invalidate cached paths when `grid.revision` changes. Read `grid.objective` for priorities, escort range, deadlines, shuttle work, pickup conditions and the independent group. The judge drives that group. The planner receives no seed or future event list.
+A fresh solver starts at tick zero. Actor indices remain stable within a case. Skip vacant slots with `!agent.active()`. Use the current goal, any shared rally radius and the live facility to choose a destination. Write desired velocities in world units per second. Commands start at zero, which requests braking. A tank can set `commands[id].reverse = true` to back toward its desired velocity at up to 60% of local top speed. Use the same world-space velocity convention in either gear. Cars and infantry ignore the flag. A unit without a goal may be a bystander or awaiting release. Bystanders can make room, but moving them incurs a drift penalty. Check for new goals every tick and invalidate cached paths when `grid.revision` changes. Read `grid.objective` for priorities, escort range, deadlines, shuttle work, pickup conditions and the independent group. The judge drives that group. The planner receives no seed or future event list.
 
 Time advances at 30 Hz with 10-unit cells. Heading is radians from +X, with +Y down. Vehicles pivot and accelerate along their heading. Pedestrians accelerate in any direction. [Physics](src/physics.rs) sweeps hulls against terrain and resolves simultaneous contacts in two passes. Plan for unresolved overlap and the cost of pushing neighbors.
 

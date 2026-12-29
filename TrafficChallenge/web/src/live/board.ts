@@ -1,7 +1,7 @@
 import type { Camera } from "./camera"
 import type { World } from "./engine"
 
-export const colors = ["#ff834c", "#64b7ff", "#66e3bc", "#cca1ff"]
+import { colors, sprites } from "./units"
 export type Point = { x: number; y: number }
 
 function landscape(w: World) {
@@ -10,12 +10,21 @@ function landscape(w: World) {
   map.height = w.height * 2
   const c = map.getContext("2d")!
   c.scale(2, 2)
-  c.fillStyle = "#202a32"
+  const surface = c.createLinearGradient(0, 0, w.width, w.height)
+  surface.addColorStop(0, "#243440")
+  surface.addColorStop(1, "#18232d")
+  c.fillStyle = surface
   c.fillRect(0, 0, w.width, w.height)
   const side = w.cell
-  c.fillStyle = "#303e48"
+  c.fillStyle = "#b0d9ff18"
   for (let i = 0; i < w.cols; i += 4) c.fillRect(i * side, 0, 1, w.height)
   for (let j = 0; j < w.rows; j += 4) c.fillRect(0, j * side, w.width, 1)
+  c.fillStyle = "#b7d5ed4d"
+  for (let i = 0; i < w.cols; i += 8)
+    for (let j = 0; j < w.rows; j += 8) {
+      c.fillRect(i * side - 2, j * side, 5, 1)
+      c.fillRect(i * side, j * side - 2, 1, 5)
+    }
   // Paint the terrain once, outlining only exposed edges of solid tiles.
   for (let j = 0; j < w.rows; j++)
     for (let i = 0; i < w.cols; i++) {
@@ -25,8 +34,12 @@ function landscape(w: World) {
         y = j * side
       c.fillStyle = "#0f151c"
       c.fillRect(x, y, side, side)
-      c.fillStyle = "#27333d"
-      c.fillRect(x + 1, y + 1, 1, 1)
+      c.strokeStyle = "#1d2833"
+      c.lineWidth = 0.8
+      c.beginPath()
+      c.moveTo(x, y + side)
+      c.lineTo(x + side, y)
+      c.stroke()
       c.fillStyle = "#758697"
       if (!w.walls[n - w.cols]) c.fillRect(x, y, side, 2)
       if (!w.walls[n + w.cols]) c.fillRect(x, y + side - 2, side, 2)
@@ -39,6 +52,7 @@ function landscape(w: World) {
 export function board(canvas: HTMLCanvasElement, w: World, camera: Camera) {
   const c = canvas.getContext("2d")!
   const map = landscape(w)
+  const icons = sprites(w.units)
   const traces = w.units.map(() => new Float32Array(40))
   let head = 0,
     length = 0,
@@ -57,7 +71,7 @@ export function board(canvas: HTMLCanvasElement, w: World, camera: Camera) {
       y: (((clientY - rect.top) * canvas.height) / rect.height - top) / scale,
     }
   }
-  function draw(tick: number, group: number, cursor: Point | null) {
+  function draw(tick: number, group: number, cursor: Point | null, preview: Float32Array | null) {
     if (last < 0 || tick - last >= 3) {
       for (let i = 0; i < traces.length; i++) {
         traces[i][head] = w.units[i].x
@@ -78,8 +92,8 @@ export function board(canvas: HTMLCanvasElement, w: World, camera: Camera) {
       if (a.status === 3) continue
       const selected = a.group === group
       c.strokeStyle = color
-      c.lineWidth = selected ? 1.8 : 1.1
-      c.globalAlpha = selected ? 0.94 : 0.52
+      c.lineWidth = selected ? 2 : 1.4
+      c.globalAlpha = selected ? (preview?.[0] ? 0.22 : 1) : 0.7
       c.beginPath()
       c.arc(a.gx, a.gy, a.kind === "infantry" ? 2.3 : 6, 0, Math.PI * 2)
       c.stroke()
@@ -96,9 +110,10 @@ export function board(canvas: HTMLCanvasElement, w: World, camera: Camera) {
       c.stroke()
     }
     c.globalAlpha = 1
-    for (const a of w.units) {
-      const l = a.halfLength,
-        b = a.halfWidth
+    for (let i = 0; i < w.units.length; i++) {
+      const a = w.units[i],
+        icon = icons[i],
+        l = a.halfLength
       c.save()
       c.translate(a.x, a.y)
       c.rotate(a.angle)
@@ -111,37 +126,42 @@ export function board(canvas: HTMLCanvasElement, w: World, camera: Camera) {
         c.arc(0, 0, l + 5, 0, Math.PI * 2)
         c.stroke()
       }
-      if (a.kind === "infantry") {
+      if (!icon) {
         c.fillStyle = color
         c.beginPath()
         c.arc(0, 0, l, 0, Math.PI * 2)
         c.fill()
       } else {
-        c.fillStyle = "#05080c99"
-        c.fillRect(-l - 1, -b + 1, l * 2 + 2, b * 2 + 2)
-        c.fillStyle = color
-        c.fillRect(-l, -b, 2 * l, 2 * b)
-        c.fillStyle = "#111c26aa"
-        if (a.kind !== "car") {
-          const tread = b * 0.3
-          c.fillRect(-l, -b + 1, 2 * l, tread)
-          c.fillRect(-l, b - 1 - tread, 2 * l, tread)
-          c.fillRect(-l * 0.5, -b * 0.54, l * 0.85, b * 1.08)
-          c.fillStyle = "#ffe6c5"
-          c.fillRect(0, -tread / 2, l * 1.25, tread)
-        } else {
-          c.fillRect(0, -b * 0.8, l * 0.46, b * 1.6)
-          c.fillRect(-l * 0.7, -b * 0.8, l * 0.26, b * 1.6)
-          c.fillStyle = "#fffbdd"
-          c.fillRect(l - 2, -b + 1, 2, 3)
-          c.fillRect(l - 2, b - 4, 2, 3)
-        }
+        c.drawImage(icon.canvas, -icon.width / 2, -icon.height / 2, icon.width, icon.height)
       }
       c.restore()
     }
-    if (cursor) {
+    if (cursor && preview) {
+      const color = colors[group]
+      const valid = !!preview[0]
+      c.lineWidth = 1.8
+      for (let i = 1; i < preview.length; i += 3) {
+        const px = preview[i],
+          py = preview[i + 1],
+          blocked = preview[i + 2]
+        const ink = blocked ? "#ff6573" : color
+        c.fillStyle = ink + "45"
+        c.strokeStyle = ink
+        c.beginPath()
+        c.arc(px, py, 7, 0, Math.PI * 2)
+        c.fill()
+        c.stroke()
+        if (blocked) {
+          c.beginPath()
+          c.moveTo(px - 4, py - 4)
+          c.lineTo(px + 4, py + 4)
+          c.moveTo(px - 4, py + 4)
+          c.lineTo(px + 4, py - 4)
+          c.stroke()
+        }
+      }
       const { x, y } = cursor
-      c.strokeStyle = colors[group]
+      c.strokeStyle = valid ? "#ffffff" : "#ff6573"
       c.lineWidth = 2
       c.beginPath()
       c.arc(x, y, 14, 0, Math.PI * 2)

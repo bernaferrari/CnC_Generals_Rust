@@ -21,7 +21,11 @@ export function useExpanded() {
       if (!document.fullscreenElement) setExpanded(false)
     }
     function escape(e: KeyboardEvent) {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=listbox]"))
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector("[role=listbox],[role=alertdialog]")
+      )
         setExpanded(false)
     }
     document.addEventListener("fullscreenchange", exit)

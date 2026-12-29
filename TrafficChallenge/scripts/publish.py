@@ -7,18 +7,17 @@ from pathlib import Path, PurePosixPath
 from math import degrees
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import zipfile
 
 import bench
 from report import write_html
+from release_validation import validate_recording
 
 ARCHIVE = "TrafficChallenge-0.5.zip"
-STANDARD = ("open gate through intersection warehouse chicane bypass merge evacuation "
-            "redirect thousand legion dispatch collapse manhattan emergency reversal "
-            "escort gridlock parking rush construction deadline "
-            "airdrop withdrawal relief causeway crossfire civilian motorpool").split()
+STANDARD = bench.STANDARD
 EXTREME = [f"stress-{n}" for n in (100, 1000, 5000, 10000, 25000, 50000, 100000)]
 PUBLIC = {
     "reference": ("all", STANDARD, [0, 137], [0, 1], {"starter", "direct", "flow", "hybrid"}),
@@ -51,6 +50,9 @@ def check_public(data, name):
     entries = data["contestants"]
     if len(entries) != len(solvers) or {e["name"] for e in entries} != {s + ".wasm" for s in solvers}:
         raise ValueError(f"missing or unexpected solver in {name}")
+    digests = [data.get("judge_sha256"), *(e.get("sha256") for e in entries)]
+    if any(not isinstance(d, str) or not re.fullmatch(r"[a-f0-9]{64}", d) for d in digests):
+        raise ValueError(f"missing or invalid judge or solver digest in {name}")
     failures = [e for e in entries if "error" in e]
     if len(failures) == len(entries):
         raise ValueError(f"no completed run in {name}")
@@ -65,53 +67,69 @@ def check_public(data, name):
     return {e["name"][:-5]: e for e in entries}
 
 
-def web_source(path):
-    # The web build uses JSON manifests, but arbitrary JSON might be a seed pack.
-    if path.is_absolute() or ".." in path.parts or not (bench.ROOT / path).is_file():
-        return False
-    if str(path) in {"web/package.json", "web/package-lock.json", "web/tsconfig.json",
-                     "web/components.json", "web/.prettierrc", "web/build.mjs", "web/NOTICE.txt",
-                     "web/public/mark.svg", "web/public/intersection.webp"}:
-        return True
-    return path.parts[:2] == ("web", "src") and path.suffix in {".ts", ".tsx", ".css"}
+def source_files():
+    """Public sources only. Never include arbitrary manifests, runs or build folders."""
+    files = {
+        "Cargo.toml", "Cargo.lock", "AGENTS.md", "README.md", "PROTOCOL.md", "PILOT.md",
+        "CONTROL.md", "BATTLEFIELD.md", "PERFORMANCE.md", "TRACES.md", "LOGISTICS.md",
+        ".gitignore", "web/package.json", "web/package-lock.json", "web/tsconfig.json",
+        "web/components.json", "web/.prettierrc", "web/build.mjs", "web/NOTICE.txt",
+        "web/public/mark.svg", "web/public/intersection.webp",
+    }
+    for pattern in ("LICENSE", "LICENSE.md", "src/**/*.rs", "src/player.html", "src/replay/*.css",
+                    "src/replay/*.js", "tests/**/*.rs", "scripts/*.py", "scripts/*.css",
+                    "isolation/Dockerfile*", "isolation/*.md", "isolation/*.sh", "isolation/*.py",
+                    "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.css"):
+        files.update(p.relative_to(bench.ROOT).as_posix() for p in bench.ROOT.glob(pattern)
+                     if p.is_file())
+    return files
 
 
 def check_archive(path):
-    """Reject work trees and packs accidentally bundled with the source."""
-    roots = {"src", "tests", "scripts", "isolation"}
-    files = {"Cargo.toml", "Cargo.lock", "AGENTS.md", "README.md", "PROTOCOL.md", "PILOT.md",
-             "CONTROL.md", "BATTLEFIELD.md", "PERFORMANCE.md", "TRACES.md", "LOGISTICS.md",
-             ".gitignore", "LICENSE", "LICENSE.md"}
+    """Require a complete copy of the source tree used to build the release."""
     with zipfile.ZipFile(path) as archive:
-        names = [PurePosixPath(i.filename) for i in archive.infolist() if not i.is_dir()]
-        manifests = [p for p in names if p.name == "Cargo.toml"]
+        manifests = [PurePosixPath(i.filename) for i in archive.infolist()
+                     if not i.is_dir() and PurePosixPath(i.filename).name == "Cargo.toml"]
         if len(manifests) != 1:
             raise ValueError("expected one Cargo.toml in source archive")
         root = manifests[0].parent
-        seen = set()
-        for member in names:
-            p = member.relative_to(root)
-            regular = (str(p) in files or (p.parts[0] in roots and (bench.ROOT / p).is_file()
-                       and p.suffix.lower() not in {".json", ".wasm", ".zip", ".pyc"}))
-            if (member.is_absolute() or ".." in member.parts or "\\" in str(p)
-                    or not (regular or web_source(p)) or p in seen):
-                raise ValueError(f"unexpected file in release archive: {member}")
-            seen.add(p)
-        if not {"README.md", "PROTOCOL.md", "src/solver.rs"}.issubset(map(str, seen)):
-            raise ValueError("missing source or instructions in archive")
-        if archive.testzip():
-            raise ValueError("damaged archive")
+        expected = source_files()
+        directories = {str(parent) for name in expected for parent in (root / name).parents}
+        for item in archive.infolist():
+            member = PurePosixPath(item.filename)
+            kind = stat.S_IFMT(item.external_attr >> 16)
+            if (member.is_absolute() or ".." in member.parts or "\\" in item.filename
+                    or item.filename != str(member) + ("/" if item.is_dir() else "")
+                    or kind not in (0, stat.S_IFDIR if item.is_dir() else stat.S_IFREG)):
+                raise ValueError(f"invalid source archive entry: {item.filename}")
+            if item.is_dir():
+                if str(member) not in directories:
+                    raise ValueError(f"unexpected directory in release archive: {member}")
+                continue
+            name = str(member.relative_to(root))
+            if name not in expected:
+                raise ValueError(f"unexpected or duplicate release source: {member}")
+            expected.remove(name)
+            source = bench.ROOT / name
+            if (source.is_symlink() or item.file_size != source.stat().st_size
+                    or archive.read(item) != source.read_bytes()):
+                raise ValueError(f"release source differs from checkout: {name}")
+        if expected:
+            raise ValueError(f"missing release source: {min(expected)}")
 
 
 def replay(path, entry, sample=SAMPLE):
     source = path.read_text(encoding="utf-8")
-    data = json.loads(source.partition(MARKER)[2].partition("</script>")[0])
-    report = data["report"]
+    body, closing, _ = source.partition(MARKER)[2].partition("</script>")
+    if not closing:
+        raise ValueError(f"{path.name} has no complete recording")
+    data = json.loads(body)
     expected = next(row["result"] for row in entry["cases"]
                     if tuple(row["result"][key] for key in ("scene", "seed", "order")) == sample)
-    if ((data["scene"]["name"], data["seed"], data["order"]) != tuple(map(str, sample))
-            or any(report[k] != expected[k] for k in ("benchmark", "scene", "seed", "order", "outcome"))):
-        raise ValueError(f"{path.name} does not match its public reference case")
+    try:
+        validate_recording(data, expected)
+    except (KeyError, IndexError, AttributeError, TypeError, ValueError, OverflowError) as error:
+        raise ValueError(f"{path.name}: invalid recording ({error})") from error
     return data
 
 
@@ -185,10 +203,11 @@ def preview(name, recording):
                 pickup=[*zone["center"], zone["radius"]] if zone else None)
 
 
-def summarize(entries):
+def summarize(entries, report):
     fields = ("score", "settled", "ordered", "control", "worst_p50_ms", "worst_p95_ms",
               "worst_p99_ms", "worst_peak_ms", "worst_late_streak", "late_ticks", "ticks",
-              "within_budget", "budget_failures", "rank", "starved_cases")
+              "within_budget", "budget_failures", "rank", "starved_cases", "peak_memory_bytes",
+              "peak_tick_fuel", "jobs_per_minute", "score_ci95", "layout_count", "worst_score")
     failures = {name: e["error"] for name, e in entries.items() if "error" in e}
     completed = ((name, e) for name, e in entries.items() if "error" not in e)
     ranked = sorted(completed, key=lambda pair: (pair[1]["summary"]["rank"] or 99,
@@ -196,7 +215,7 @@ def summarize(entries):
     rows = [dict(planner=name, scaling=e["scaling"], **{k: e["summary"][k] for k in fields})
             for name, e in ranked]
     return dict(courses=len(ranked[0][1]["courses"]), cases=len(ranked[0][1]["cases"]),
-                rows=rows, failures=failures)
+                rows=rows, failures=failures, repeats=report["repeat"], machine=report["machine"])
 
 
 def sample_planner(name, sample):
@@ -208,36 +227,64 @@ def sample_planner(name, sample):
     return "starter"
 
 
-def website(site, entries, samples, blob):
+def copy_guides(site):
+    """Keep relative links usable offline, restricted to the verified source archive."""
+    allowed = source_files()
+    pending = {"README.md", "PROTOCOL.md", "CONTROL.md", "BATTLEFIELD.md",
+               "PERFORMANCE.md", "TRACES.md", "LOGISTICS.md", "PILOT.md"}
+    copied = set()
+    while pending:
+        name = pending.pop()
+        if name in copied:
+            continue
+        if name not in allowed:
+            raise ValueError(f"missing or unpublished guide link: {name}")
+        copied.add(name)
+        source = bench.ROOT / name
+        (site / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, site / name)
+        if source.suffix == ".md":
+            for link in re.findall(r"\]\(([^)]*)\)", source.read_text(encoding="utf-8")):
+                target = link.partition("#")[0]
+                if target and not target.startswith(("https://", "http://")):
+                    pending.add((source.parent / target).resolve().relative_to(bench.ROOT).as_posix())
+
+
+def website(site, summaries, samples, blob):
     web = bench.ROOT / "web"
     if not (web / "node_modules").is_dir():
         raise ValueError("install website dependencies with npm ci --prefix web")
     subprocess.run(["npm", "run", "build"], cwd=web, check=True)
     data = dict(archive=ARCHIVE, digest=bench.digest(blob), version=bench.VERSION.removeprefix("traffic-"),
-                suites={name: summarize(rows) for name, rows in entries.items()},
+                suites=summaries,
                 replays=[dict(preview(name, d), course=d["scene"]["name"], planner=sample_planner(name, d),
                               settled=d["report"]["outcome"]["settled"])
                          for name, d in samples.items()])
     page = subprocess.run(["node", "dist/render.cjs"], cwd=web, check=True,
                           input=json.dumps(data, allow_nan=False), text=True, stdout=subprocess.PIPE)
     shutil.copytree(web / "dist/site", site, dirs_exist_ok=True)
-    for name in ("README.md", "PROTOCOL.md", "CONTROL.md", "BATTLEFIELD.md", "PERFORMANCE.md", "TRACES.md", "LOGISTICS.md"):
-        shutil.copyfile(bench.ROOT / name, site / name)
+    copy_guides(site)
     (site / "index.html").write_text(page.stdout, encoding="utf-8")
 
 
-def publish_armor(root, site, entries, samples):
+def publish_suite(site, name, data, summaries):
+    entries = check_public(data, name)
+    summaries[name] = summarize(entries, data)
+    bench.save(site / f"{name}.json", data)
+    (site / f"{name}.json").chmod(0o644)
+    write_html(data, site / f"{name}.html", suite=name)
+    return entries
+
+
+def publish_armor(root, site, summaries, samples):
     data = bench.load_report(root / "comparison.json")
-    entries["armor"] = check_public(data, "armor")
-    bench.save(site / "armor.json", data)
-    (site / "armor.json").chmod(0o644)
-    write_html(data, site / "armor.html")
+    entries = publish_suite(site, "armor", data, summaries)
     for course in ARMOR[1]:
         scene = None
         for planner in ("starter", "hybrid", "flow", "direct"):
             name = f"{course}-{planner}"
             recording = replay(root / "replays" / f"{name}.html",
-                               entries["armor"][planner], (course, 0, 0))
+                               entries[planner], (course, 0, 0))
             if scene is not None and scene != recording["scene"]:
                 raise ValueError(f"inconsistent initial scene for {course}")
             scene = recording["scene"]
@@ -251,6 +298,7 @@ def publish(runs, destination, archive, armor=None):
     blob = archive.read_bytes()
     check_archive(BytesIO(blob))
     entries = {}
+    summaries = {}
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         site = Path(tmp) / "site"
         site.mkdir()
@@ -258,7 +306,7 @@ def publish(runs, destination, archive, armor=None):
         modules = {}
         for name in PUBLIC:
             data = bench.load_report(runs / f"{name}.json")
-            entries[name] = check_public(data, name)
+            entries[name] = publish_suite(site, name, data, summaries)
             if judge is None:
                 judge = data["judge_sha256"]
             if judge != data["judge_sha256"]:
@@ -267,9 +315,6 @@ def publish(runs, destination, archive, armor=None):
                 digest = modules.setdefault(entry["name"], entry["sha256"])
                 if entry["sha256"] != digest:
                     raise ValueError(f"different builds for {entry['name']}")
-            bench.save(site / f"{name}.json", data)
-            (site / f"{name}.json").chmod(0o644)
-            write_html(data, site / f"{name}.html")
         samples = {}
         for name in ("starter", "hybrid"):
             filename = f"{name}.replay.html"
@@ -285,7 +330,7 @@ def publish(runs, destination, archive, armor=None):
             samples[name] = replay(runs / filename, entries[report]["starter"], (name, seed, 0))
             (site / filename).write_text(player(samples[name]), encoding="utf-8")
         if armor is not None:
-            publish_armor(armor, site, entries, samples)
+            publish_armor(armor, site, summaries, samples)
         # One standalone multi-run viewer per comparable course. Individual
         # downloads remain small and work as inputs to the native file picker.
         for course in ["parking", *(ARMOR[1] if armor else [])]:
@@ -293,7 +338,7 @@ def publish(runs, destination, archive, armor=None):
                      if sample["scene"]["name"] == course}
             primary = peers.pop("starter")
             (site / f"{course}.match.html").write_text(player(primary, peers), encoding="utf-8")
-        website(site, entries, samples, blob)
+        website(site, summaries, samples, blob)
         (site / ARCHIVE).write_bytes(blob)
         site.rename(destination)
 

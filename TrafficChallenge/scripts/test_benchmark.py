@@ -42,8 +42,10 @@ class Benchmark(unittest.TestCase):
         with patch("bench.subprocess.run") as run:
             run.side_effect = [bench.subprocess.CompletedProcess([], 0, json.dumps([r]))
                                for r in (row, dict(row, outcome={"score": 2}))]
+            entry = {}
+            bench.record_repeat(entry, bench.measure("bin", "a", "open", 0, 0, ["open"], 1), 1)
             with self.assertRaisesRegex(ValueError, "nonrepeatable"):
-                bench.measure("bin", "a", "open", 0, 0, ["open"], 2, 1)
+                bench.record_repeat(entry, bench.measure("bin", "a", "open", 0, 0, ["open"], 1), 2)
 
     def test_budget_uses_worst_case_after_median_and_preserves_quality(self):
         outcome = dict(score=55, settled=12, ordered=20, worst_formation=.3,
@@ -74,9 +76,10 @@ class Benchmark(unittest.TestCase):
 
     def test_deadlines_and_missing_or_invalid_runs_count_as_zero(self):
         def valid(name, score):
-            return dict(name=name, summary=dict(score=score, within_budget=True))
-        report = dict(scene="all", contestants=[valid("start", 50), valid("one", 75),
-                                                 valid("late", 95), dict(name="crash",error="trap")])
+            return dict(name=name, summary=dict(score=score, within_budget=True), courses={})
+        report = dict(scene="all", courses=bench.PRACTICE, pack=bench.pack([0], [0]),
+                      contestants=[valid("start", 50), valid("one", 75),
+                                   valid("late", 95), dict(name="crash", error="trap")])
         ledger = dict(starter="start", budget_seconds=60,
                       trials=[dict(agent="a",module=name,elapsed_seconds=duration)
                               for name, duration in [("one",42), ("late",61), ("crash",12), (None,60)]])
@@ -163,9 +166,11 @@ class Ranking(unittest.TestCase):
             self.assertNotIn("https://", html)
 
     def test_spend_cap_and_regressions_include_failed_attempts(self):
-        report = dict(scene="all", contestants=[
-            solver(name, sample(score), sample(other, name="gate"))
-            for name, score, other in [("start", 50, 50), ("one", 45, 75), ("two", 90, 80)]])
+        report = dict(scene="all", courses=bench.PRACTICE, repeat=1, pack=bench.pack([0], [0]),
+                      contestants=[solver(name, *(sample(score if course == "open" else other,
+                                                         name=course) for course in bench.PRACTICE))
+                                   for name, score, other in [("start", 50, 50), ("one", 38, 61),
+                                                              ("two", 90, 80)]])
         bench.rank(report)
         ledger = dict(starter="start", budget_seconds=120, budget_usd=3, trials=[
             dict(agent="agent", module=name, elapsed_seconds=90, cost_usd=cost)
@@ -200,7 +205,7 @@ class Ranking(unittest.TestCase):
                                       binary=binary, reference="y.wasm")
             calls = []
 
-            def measure(exe, module, scene, seed, order, names, repeat, timeout):
+            def measure(exe, module, scene, seed, order, names, timeout):
                 self.assertEqual(exe, binary.resolve())
                 self.assertEqual(module.read_bytes(), b"\0asm")
                 calls.append((module.name, order))

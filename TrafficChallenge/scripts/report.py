@@ -10,9 +10,12 @@ ICON = """<svg viewBox="0 0 48 36" fill="#ff733c" aria-hidden="true">
 </svg>"""
 
 
-def page(title, tag, subtitle, sections, footer):
+def page(title, tag, subtitle, sections, footer, suite=None):
     css = Path(__file__).with_name("report.css").read_text(encoding="utf-8")
     nav = "".join(f'<a href="#{k}">{label}</a>' for k, label, _ in sections)
+    if suite:
+        nav = (f'<a class="return" href="./index.html?suite={escape(suite, quote=True)}#leaderboard">'
+               '← Leaderboard</a>' + nav)
     blocks = "".join(f'<section id="{key}">{body}</section>' for key, _, body in sections)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -236,12 +239,14 @@ def details(e):
     return "".join(out)
 
 
-def write_html(report, path):
+def write_html(report, path, *, suite=None):
     entries = sorted((e for e in report["contestants"] if "summary" in e),
                      key=lambda e: (not e["summary"]["within_budget"], -e["summary"]["score"], e["name"]))
     failed = [e for e in report["contestants"] if "error" in e]
     pack = report["pack"]
     label = "Standard" if report["scene"] == "all" else report["scene"]
+    if report.get("practice"):
+        label = "Practice"
     subtitle = " · ".join([count(len(entries) + len(failed), "solver"),
                            count(len(pack["seeds"]), "seed"), count(len(pack["orders"]), "order"),
                            count(report["repeat"], "repeat")])
@@ -256,7 +261,11 @@ def write_html(report, path):
         if key in report:
             footer += f'<br>{title} SHA-256 <code>{escape(report[key])}</code>'
     tag = escape(pack["benchmark"] + " / " + label)
-    path.write_text(page("Solver leaderboard", tag, subtitle, sections, footer), encoding="utf-8")
+    title = "Solver leaderboard"
+    if suite:
+        label = {"reference": "Standard", "orders": "Tactics", "scale": "Load"}.get(suite, suite.title())
+        title = escape(label) + " results"
+    path.write_text(page(title, tag, subtitle, sections, footer, suite), encoding="utf-8")
 
 
 def write_trials(data, path):
@@ -268,7 +277,10 @@ def write_trials(data, path):
         for i, trial in enumerate(agent["trials"], start=1):
             attempts.append([escape(name), i, escape(trial["module"] or "—"), f'{trial["score"]:.2f}',
                              change(trial["gain"]), display(trial["elapsed_seconds"]),
-                             display(trial["cost_usd"]), len(trial["regressed_courses"]),
+                             display(trial["cost_usd"]),
+                             "—" if trial["failure"] else len(trial["regressed_courses"]),
+                             (escape(trial["worst_course"]) + " " + change(trial["worst_course_delta"])
+                              if trial["worst_course"] else "—"),
                              escape(trial["failure"] or "Pass")])
     sections = [("standings", "Standings",
                  table(["Agent", "Median", "Median gain", "Best", "Regressed", "Failed",
@@ -277,11 +289,17 @@ def write_trials(data, path):
                  'or spend. A dash indicates missing or zero exposure.</p>'),
                 ("attempts", "All attempts", "<h2>All attempts</h2>" +
                  table(["Agent", "Run", "Module", "Score", "Gain", "Seconds", "USD",
-                        "Courses lost", "Result"], attempts))]
+                        "Courses lost", "Worst course loss", "Result"], attempts))]
     tag = f'{int(data["budget_seconds"]):,} seconds'
     if data["budget_usd"] is not None:
         tag += f' / USD {data["budget_usd"]:.2f}'
-    subtitle = (f'{count(len(rows), "agent")} · {count(len(attempts), "attempt")} · '
-                f'{escape(data["starter"])} scored {data["starter_score"]:.2f}')
-    footer = "Judge SHA-256 <code>" + escape(data["judge_sha256"] or "Unavailable") + "</code>"
+    layouts = len({seed >> 3 for seed in data["pack"]["seeds"]})
+    subtitle = (f'{escape(data["evaluation"])} · {count(len(data["courses"]), "course")} · '
+                f'{count(layouts, "layout")} · {count(len(data["pack"]["orders"]), "order")} · '
+                f'{count(data["repeat"], "repeat")} · {count(len(rows), "agent")} · '
+                f'{count(len(attempts), "attempt")} · {escape(data["starter"])} scored '
+                f'{data["starter_score"]:.2f}')
+    footer = "<br>".join(f'{label} SHA-256 <code>{escape(data[key])}</code>'
+                         for label, key in (("Judge", "judge_sha256"), ("Pack", "pack_sha256"),
+                                            ("Starter", "starter_sha256")) if data[key])
     path.write_text(page("Agent leaderboard", tag, subtitle, sections, footer), encoding="utf-8")

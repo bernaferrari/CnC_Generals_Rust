@@ -120,12 +120,12 @@ function refreshHeat() {
       " · Yellow to red · Peak " + maximum.toFixed(1) + " actor-seconds per cell";
 }
 
-function trail(ctx, pane, id, first, last, step, ink) {
+function trail(ctx, pane, id, first, last, ink) {
   ctx.strokeStyle=ink;
   ctx.beginPath();
   const k=3*id;
   let connected=false;
-  for (let j=first; j<=last; j+=step) {
+  for (let j=first; j<=last; j++) {
     const p=pane.frames[j].poses;
     if (!present(p,id)) { connected=false; continue; }
     if (connected) ctx.lineTo(p[k]/10,p[k+1]/10);
@@ -207,7 +207,7 @@ function drawMap(pane) {
       ctx.fillRect(goal[0]-1,goal[1]-1,2,2);
     }
     if (x<left || x>right || y<top || y>bottom) continue;
-    if (tails && selected===null) trail(ctx,pane,id,Math.max(0,frame-14),frame,2,ink+"80");
+    if (tails && selected===null) trail(ctx,pane,id,Math.max(0,frame-14),frame,ink+"80");
     ctx.fillStyle=ink;
     const [l,r]=actors[id];
     if (a.kind==="Infantry") {
@@ -241,9 +241,9 @@ function drawMap(pane) {
   if (selected!==null && present(poses,selected)) {
     const k=selected*3, goal=pane.goals[selected];
     ctx.lineWidth=1.6*unit;
-    trail(ctx,pane,selected,0,frame,1,"#fff");
+    trail(ctx,pane,selected,0,frame,"#fff");
     ctx.setLineDash([5*unit,4*unit]);
-    trail(ctx,pane,selected,frame,frames.length-1,1,"#ffffff8c");
+    trail(ctx,pane,selected,frame,frames.length-1,"#ffffff8c");
     ctx.setLineDash([]);
     ctx.beginPath();
     ctx.arc(poses[k]/10,poses[k+1]/10,Math.max(8*unit,actors[selected][0]+3),0,Math.PI*2);

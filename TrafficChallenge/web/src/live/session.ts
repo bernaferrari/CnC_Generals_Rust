@@ -16,16 +16,23 @@ export function session(
     end = world.duration,
     group = 0,
     rate = 1,
-    cursor: Point | null = null
+    cursor: Point | null = null,
+    preview: Float32Array | null = null,
+    pointer = false
+  let hoverFrame = 0
   let paused = true,
     visible = false,
     frame = 0,
     previous = 0,
     accumulated = 0
-  const paint = () => views.forEach((view) => view.draw(tick, solo ? group : -1, cursor))
+  const paint = () => views.forEach((view) => view.draw(tick, solo ? group : -1, cursor, preview))
   function loop(now: number) {
     // Cap catch-up work after scheduling delays, never change the physics step.
-    if (previous) accumulated += (Math.min(100, now - previous) * rate * world.hz) / 1000
+    if (previous)
+      accumulated = Math.min(
+        8,
+        accumulated + (Math.min(100, now - previous) * rate * world.hz) / 1000,
+      )
     previous = now
     const steps = Math.min(8, end - tick, Math.floor(accumulated))
     if (steps > 0) {
@@ -54,9 +61,22 @@ export function session(
   })
   canvases.forEach((canvas) => resize.observe(canvas))
   paint()
+  function clearAim() {
+    cancelAnimationFrame(hoverFrame)
+    hoverFrame = 0
+    cursor = null
+    preview = null
+    pointer = false
+  }
+  function aim(p: Point, mouse: boolean) {
+    pointer = mouse
+    preview = world.aim(group, p.x, p.y)
+    cursor = preview ? p : null
+    paint()
+  }
   function order(p: Point) {
     if (!solo) return
-    cursor = p
+    clearAim()
     const accepted = world.order(group, p.x, p.y)
     if (accepted) {
       if (tick === end) paused = true
@@ -64,15 +84,15 @@ export function session(
       end = tick + world.duration
       onUpdate(tick, end)
       resume()
-    }
-    paint()
+      paint()
+    } else aim(p, false)
     return accepted
   }
   return {
     reverse: world.reverse,
     select(id: number) {
       group = id
-      cursor = null
+      clearAim()
       paint()
     },
     play(value: boolean) {
@@ -86,28 +106,47 @@ export function session(
     click(x: number, y: number) {
       return order(views[0].point(x, y))
     },
+    hover(x: number, y: number) {
+      if (!solo) return
+      cancelAnimationFrame(hoverFrame)
+      hoverFrame = requestAnimationFrame(() => {
+        hoverFrame = 0
+        aim(views[0].point(x, y), true)
+      })
+    },
+    leave() {
+      if (pointer || hoverFrame) {
+        clearAim()
+        paint()
+      }
+    },
     zoom(value: number) {
+      clearAim()
       camera.setZoom(value)
       paint()
     },
     pan(i: number, dx: number, dy: number) {
+      clearAim()
       views[i].pan(dx, dy)
       paint()
     },
     move(x: number, y: number) {
       if (!solo) return
+      cancelAnimationFrame(hoverFrame)
+      hoverFrame = 0
       const p = cursor ?? camera
-      cursor = {
-        x: Math.max(0, Math.min(world.width, p.x + x * world.cell)),
-        y: Math.max(0, Math.min(world.height, p.y + y * world.cell)),
+      const target = {
+        x: Math.max(0, Math.min(world.width - 1, p.x + x * world.cell)),
+        y: Math.max(0, Math.min(world.height - 1, p.y + y * world.cell)),
       }
-      camera.pan(camera.x - cursor.x, camera.y - cursor.y)
-      paint()
+      camera.pan(camera.x - target.x, camera.y - target.y)
+      aim(target, false)
     },
     confirm() {
       return order(cursor ?? camera)
     },
     close() {
+      cancelAnimationFrame(hoverFrame)
       cancelAnimationFrame(frame)
       observer.disconnect()
       resize.disconnect()

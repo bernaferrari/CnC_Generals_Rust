@@ -239,6 +239,17 @@ mod tests {
     }
 
     #[test]
+    fn marathon_extends_the_dispatch_course() {
+        for seed in 0..16 {
+            let short = super::super::build("dispatch", seed).unwrap();
+            let long = super::super::build("marathon", seed).unwrap();
+            assert_eq!(long.ticks, 600 * HZ);
+            assert!(long.rules.shuttle);
+            assert_eq!(short.grid.blocked, long.grid.blocked);
+        }
+    }
+
+    #[test]
     fn populations_and_footprints_survive_orientation_and_permutation() {
         for seed in [0, 1, 4, 137, 1983] {
             for &name in SCALE.iter().chain(ENDURANCE) {

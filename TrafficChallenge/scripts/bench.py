@@ -22,6 +22,11 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = "traffic-0.5"
 TARGET = "wasm32-unknown-unknown"
 MAX_BYTES = 4 * 1024 * 1024
+PUBLIC_SEEDS = (0, 137)
+PRACTICE = ("open gate through intersection warehouse chicane bypass merge evacuation "
+            "redirect thousand legion dispatch collapse manhattan emergency reversal "
+            "escort gridlock parking rush construction deadline").split()
+STANDARD = PRACTICE + "airdrop withdrawal relief causeway crossfire civilian motorpool".split()
 
 
 def digest(data):
@@ -79,6 +84,17 @@ def validate(manifest):
             raise ValueError(f"{field} must contain distinct unsigned 64-bit integers")
 
 
+def practice_suite(scene, courses):
+    """A blind judge and a full judge both call their default suite 'all'."""
+    if scene != "all":
+        return False
+    if sorted(courses) == sorted(PRACTICE):
+        return True
+    if sorted(courses) != sorted(STANDARD):
+        raise ValueError("expected the complete practice or standard suite")
+    return False
+
+
 def load_report(path):
     """Recompute rankings from raw cases before sharing or scoring a ledger."""
     data = json.loads(path.read_bytes())
@@ -87,6 +103,7 @@ def load_report(path):
     courses, repeat = data["courses"], data["repeat"]
     if not courses or len(set(courses)) != len(courses) or type(repeat) is not int or repeat <= 0:
         raise ValueError("invalid course or repetition manifest")
+    data["practice"] = practice_suite(data["scene"], courses)
     expected = set(product(courses, manifest["seeds"], manifest["orders"]))
     names = set()
     for entry in data["contestants"]:
@@ -112,28 +129,36 @@ def load_report(path):
     return data
 
 
-def measure(binary, module, scene, seed, order, names, repeats, timeout):
-    """Every repeat starts fresh. Retain raw timing samples and compare outcomes."""
+def measure(binary, module, scene, seed, order, names, timeout):
+    """Run one repeat in a fresh process. Keep timings separate from the outcome."""
     args = [str(binary), scene, "--wasm", str(module), "--seed", str(seed),
             "--order", str(order), "--json"]
+    result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    if result.returncode:
+        raise ValueError(f"seed {seed}, order {order}: {result.stderr.strip()[:800]}")
+    trial = json.loads(result.stdout)
+    if [r["scene"] for r in trial] != names:
+        raise ValueError("incomplete course list")
     rows = []
-    for _ in range(repeats):
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
-        if result.returncode:
-            raise ValueError(f"seed {seed}, order {order}: {result.stderr.strip()[:800]}")
-        trial = json.loads(result.stdout)
-        if [r["scene"] for r in trial] != names:
-            raise ValueError("incomplete course list")
-        for i, r in enumerate(trial):
-            if (r["benchmark"], r["seed"], r["order"]) != (VERSION, seed, order):
-                raise ValueError("unexpected report identity")
-            timing = {key: r.pop(key) for key in ("planner", "tick")}
-            if len(rows) <= i:
-                rows.append({"result": r, "timings": []})
-            if rows[i]["result"] != r:
-                raise ValueError(f"nonrepeatable outcome on {names[i]}, seed {seed}, order {order}")
-            rows[i]["timings"].append(timing)
+    for r in trial:
+        if (r["benchmark"], r["seed"], r["order"]) != (VERSION, seed, order):
+            raise ValueError("unexpected report identity")
+        timing = {key: r.pop(key) for key in ("planner", "tick")}
+        rows.append({"result": r, "timings": [timing]})
     return rows
+
+
+def record_repeat(entry, rows, repeat):
+    cases = entry.setdefault("cases", [])
+    if repeat == 1:
+        cases.extend(rows)
+        return
+    for previous, row in zip(cases[-len(rows):], rows, strict=True):
+        result = row["result"]
+        if previous["result"] != result:
+            raise ValueError(f"nonrepeatable outcome on {result['scene']}, "
+                             f"seed {result['seed']}, order {result['order']}")
+        previous["timings"].extend(row["timings"])
 
 
 def freeze(path, dest):
@@ -163,7 +188,7 @@ def compare(args):
         manifest = json.loads(raw)
         pack_sha256 = digest(raw)
     else:
-        manifest = pack([0, 137], [0, 1]) if args.scene == "all" else pack([0], [0])
+        manifest = pack(list(PUBLIC_SEEDS), [0, 1]) if args.scene == "all" else pack([0], [0])
     validate(manifest)
     if len({p.name for p in args.modules}) != len(args.modules):
         raise ValueError("give each module a distinct filename")
@@ -204,32 +229,32 @@ def course_names(binary, scene):
 
 
 def schedule(entries, manifest, args, binary, work, names):
-    """Rotate the lead submission at each seed/order to distribute thermal drift."""
+    """Interleave contestants across repeats, rotating the lead even on one layout."""
     index = 0
-    for seed in manifest["seeds"]:
-        for order in manifest["orders"]:
-            for k in range(len(entries)):
-                i = (k + index) % len(entries)
+    for seed, order in product(manifest["seeds"], manifest["orders"]):
+        for repeat in range(1, args.repeat + 1):
+            active = [i for i, entry in enumerate(entries) if "error" not in entry]
+            if not active:
+                return
+            lead = index % len(active)
+            for i in active[lead:] + active[:lead]:
                 entry = entries[i]
-                if "error" in entry:
-                    continue
                 try:
-                    print(f"{entry['name']}  seed {seed}  order {order}", file=sys.stderr)
+                    print(f"{entry['name']}  seed {seed}  order {order}  repeat {repeat}",
+                          file=sys.stderr)
                     started = time.perf_counter()
                     before = os.times()
                     rows = measure(binary, work / str(i), args.scene, seed, order,
-                                   names, args.repeat, args.timeout)
+                                   names, args.timeout)
                     after = os.times()
-                    # One child per repeat, covering the whole selected suite.
-                    # Include compilation and reporting, exclude the Cargo build.
                     cpu = (after.children_user - before.children_user
                            + after.children_system - before.children_system)
                     entry.setdefault("processes", []).append({
-                        "seed": seed, "order": order,
+                        "seed": seed, "order": order, "repeat": repeat,
                         "wall_seconds": time.perf_counter() - started,
                         "cpu_seconds": cpu if os.name == "posix" else None,
                     })
-                    entry.setdefault("cases", []).extend(rows)
+                    record_repeat(entry, rows, repeat)
                 except (ValueError, KeyError, TypeError, OSError, subprocess.TimeoutExpired) as error:
                     entry.pop("cases", None)
                     entry["error"] = str(error)
@@ -240,6 +265,7 @@ def run_round(args, manifest, binary, work, pack_sha256):
     names = course_names(binary, args.scene)
     entries = []
     report = {"pack": manifest, "scene": args.scene, "courses": names, "repeat": args.repeat,
+              "practice": practice_suite(args.scene, names),
               "timeout_seconds": args.timeout, "judge_sha256": digest(binary.read_bytes()),
               "rustc": "Prebuilt judge" if args.binary else subprocess.check_output(
                   ["rustc", "-V"], text=True, cwd=ROOT).strip(),

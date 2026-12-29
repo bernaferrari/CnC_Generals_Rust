@@ -4,10 +4,11 @@ from collections import defaultdict
 import json
 from math import isfinite
 from pathlib import Path
+import re
 from statistics import mean, median
 import sys
 
-from bench import check_output, load_report, save
+from bench import PUBLIC_SEEDS, check_output, load_report, practice_suite, save
 from report import write_trials
 
 
@@ -15,6 +16,29 @@ def amount(value, label):
     if type(value) not in (int, float) or not isfinite(value) or value < 0:
         raise ValueError(f"{label} must be a finite nonnegative number")
     return value
+
+
+def evaluation(report, ledger):
+    """Identify the workload independently of labels supplied by the runner."""
+    if report["scene"] != "all":
+        raise ValueError("agent comparisons require the complete practice or standard suite")
+    practice = practice_suite(report["scene"], report["courses"])
+    public_layouts = {seed >> 3 for seed in PUBLIC_SEEDS}
+    public = any(seed >> 3 in public_layouts for seed in report["pack"]["seeds"])
+    if "pack_sha256" in ledger:
+        expected = ledger["pack_sha256"]
+        if not isinstance(expected, str) or not re.fullmatch("[0-9a-f]{64}", expected):
+            raise ValueError("pack_sha256 must be the published lowercase SHA-256 digest")
+        if expected != report.get("pack_sha256"):
+            raise ValueError("judge report does not match the ledger's pack commitment")
+        if practice or public:
+            raise ValueError("a committed round requires the full standard suite and fresh layouts")
+        return "Standard · matched pack commitment"
+    if practice:
+        return "Practice · diagnostic"
+    if public:
+        return "Standard · includes public layouts"
+    return "Standard · unverified pack"
 
 
 def evaluate(trial, entry, baseline, budget, cap):
@@ -37,13 +61,17 @@ def evaluate(trial, entry, baseline, budget, cap):
         reason = None
     score = summary["score"] if not reason else 0
     delta = score - baseline["summary"]["score"]
-    regressions = [] if reason else [
-        name for name, course in baseline.get("courses", {}).items()
-        if entry["courses"][name]["score"] < course["score"]
-    ]
+    regressions = {}
+    if not reason:
+        for name, course in baseline["courses"].items():
+            loss = entry["courses"][name]["score"] - course["score"]
+            if loss < 0:
+                regressions[name] = loss
+    worst = min(regressions, key=regressions.get, default=None)
     return {"module": trial["module"], "sha256": entry.get("sha256"), "failure": reason,
             "score": score, "gain": delta, "elapsed_seconds": elapsed, "cost_usd": cost,
-            "regressed_courses": regressions,
+            "regressed_courses": list(regressions),
+            "worst_course": worst, "worst_course_delta": regressions.get(worst),
             "gain_per_hour": 3600 * delta / elapsed if elapsed else None,
             "gain_per_usd": delta / cost if cost else None}
 
@@ -67,8 +95,7 @@ def describe(attempts):
 
 
 def aggregate(report, ledger):
-    if report["scene"] != "all":
-        raise ValueError("agent comparisons require the complete course suite")
+    label = evaluation(report, ledger)
     entries = {e["name"]: e for e in report["contestants"]}
     if len(entries) != len(report["contestants"]):
         raise ValueError("module filenames must be unique")
@@ -96,9 +123,11 @@ def aggregate(report, ledger):
     if not by_agent or len(set(map(len, by_agent.values()))) != 1:
         raise ValueError("use equal attempt counts per agent")
     results = {agent: describe(attempts) for agent, attempts in by_agent.items()}
-    return {"budget_seconds": budget, "budget_usd": cap, "starter": ledger["starter"],
-            "starter_score": base["summary"]["score"], "starter_sha256": base.get("sha256"),
-            "judge_sha256": report.get("judge_sha256"), "pack": report.get("pack"),
+    return {"evaluation": label, "budget_seconds": budget, "budget_usd": cap,
+            "starter": ledger["starter"], "starter_score": base["summary"]["score"],
+            "starter_sha256": base.get("sha256"),
+            **{key: report.get(key) for key in ("judge_sha256", "pack", "pack_sha256", "courses",
+                                                "repeat", "timeout_seconds", "machine", "rustc")},
             "agents": results}
 
 

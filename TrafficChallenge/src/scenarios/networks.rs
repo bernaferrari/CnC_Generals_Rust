@@ -243,11 +243,8 @@ mod tests {
     fn round_trip_cars_have_private_bays_on_both_banks() {
         for seed in 0..16 {
             let short = build("dispatch", seed).unwrap();
-            let long = build("marathon", seed).unwrap();
-            assert_eq!(long.ticks, 600 * HZ);
             assert_eq!(short.ticks, 60 * HZ);
-            assert!(short.rules.shuttle && long.rules.shuttle);
-            assert_eq!(short.grid.blocked, long.grid.blocked);
+            assert!(short.rules.shuttle);
             // All posts and start positions must be mutually compatible,
             // even after earlier arrivals have already begun a return leg.
             let bays: Vec<_> = short

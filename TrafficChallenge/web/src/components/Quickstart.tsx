@@ -1,34 +1,59 @@
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible"
-import { ChevronDown, Check, Copy, Download, Terminal } from "lucide-react"
+import { ArrowDownToLine, Check, ChevronDown, Copy, Download, Terminal } from "lucide-react"
 import { useEffect, useState } from "react"
 import type { Release } from "@/model"
 import { Button, ButtonLink } from "./ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs"
+
 const commands = [
   {
     id: "run",
     name: "Run locally",
-    body: "cargo run --release --locked -- gate --replay gate.replay.html",
+    title: "Single gate",
+    body: `mkdir -p runs
+cargo run --release --locked -- gate --replay runs/gate.replay.html`,
+    help: (
+      <>
+        Open <code>runs/gate.replay.html</code> in your browser. Select a unit to trace its route
+        through the gate.
+      </>
+    ),
   },
   {
     id: "judge",
-    name: "Judge a planner",
+    name: "Judge",
+    title: "Quick suite",
     body: `rustup target add wasm32-unknown-unknown
 python3 scripts/bench.py build runs/starter.wasm
 python3 scripts/bench.py judge runs/starter.wasm --suite quick`,
+    help: (
+      <>
+        Open <code>runs/results.html</code> to see scores and timing for six courses. Edit{" "}
+        <code>src/solver.rs</code>, then repeat the build and judge commands.
+      </>
+    ),
   },
   {
     id: "blind",
     name: "Blind contest",
+    title: "Contest setup",
     body: `python3 scripts/bench.py split --blind ../agent-a ../agent-b
 python3 scripts/bench.py pack ../private.json --layouts 8 --orders 2`,
+    help: (
+      <>
+        Use fresh paths. Give each contestant one isolated copy of <code>agent-a</code> or{" "}
+        <code>agent-b</code>. Keep <code>private.json</code> with the judge. The README explains how
+        to score submissions.
+      </>
+    ),
   },
 ]
-function CopyButton({ text, label = "Copy command" }: { text: string; label?: string }) {
+
+function CopyButton({ text, target, label }: { text: string; target: string; label: string }) {
   const [state, setState] = useState("Copy")
   useEffect(() => {
     if (state === "Copy") return
-    const timer = setTimeout(() => setState("Copy"), 2200)
+    const timer = setTimeout(() => setState("Copy"), 2400)
     return () => clearTimeout(timer)
   }, [state])
   async function copy() {
@@ -36,16 +61,17 @@ function CopyButton({ text, label = "Copy command" }: { text: string; label?: st
       await navigator.clipboard.writeText(text)
       setState("Copied")
     } catch {
-      setState("Select text to copy")
+      const code = document.getElementById(target)
+      if (code) window.getSelection()?.selectAllChildren(code)
+      setState("Copy manually")
     }
   }
   return (
     <Button
       variant="ghost"
-      size="sm"
       onClick={copy}
       aria-label={label}
-      className="text-muted-foreground gap-1.5 text-xs"
+      className="text-muted-foreground gap-1.5 px-2.5 text-xs"
     >
       {state === "Copied" ? <Check /> : <Copy />}
       <span aria-live="polite">{state}</span>
@@ -57,17 +83,20 @@ export function Quickstart({ release }: { release: Release }) {
   return (
     <section
       id="quickstart"
-      className="grid items-start gap-8 py-12 lg:grid-cols-[.73fr_1.27fr] lg:gap-16 lg:py-16"
+      aria-labelledby="quickstart-title"
+      className="grid grid-cols-1 items-start gap-6 py-12 lg:grid-cols-[.73fr_1.27fr] lg:gap-16 lg:py-16"
     >
-      <div>
-        <h2 className="section-title">Quickstart</h2>
-        <p className="text-muted-foreground mt-3 max-w-md leading-relaxed">
-          Extract the ZIP and open a terminal in the project folder. You’ll need stable Rust, Python
-          3.10 or later, and Git. The first build downloads dependencies. Edit{" "}
-          <code>src/solver.rs</code> to try your own planner.
+      <div className="min-w-0">
+        <h2 id="quickstart-title" className="section-title">
+          Quickstart
+        </h2>
+        <p className="text-muted-foreground mt-3 max-w-lg leading-relaxed">
+          Extract the ZIP and open a terminal in the <code>TrafficChallenge</code> folder. Use
+          stable Rust via rustup, Python 3.10 or later, and Git. The first build downloads
+          dependencies.
         </p>
         <ButtonLink
-          className="mt-6 h-11 font-semibold"
+          className="mt-5 font-semibold"
           variant="outline"
           download
           href={release.archive}
@@ -75,14 +104,19 @@ export function Quickstart({ release }: { release: Release }) {
           <Download />
           Download v{release.version}
         </ButtonLink>
-        <Collapsible className="text-muted-foreground mt-2 text-xs">
+        <Collapsible className="text-muted-foreground mt-1 text-xs">
           <CollapsibleTrigger className="group flex min-h-11 items-center gap-2 text-sm hover:text-white">
-            Verify SHA-256{" "}
+            SHA-256 checksum
             <ChevronDown className="size-4 transition-transform group-data-panel-open:rotate-180" />
           </CollapsibleTrigger>
-          <CollapsibleContent className="bg-muted rounded-lg border p-3">
-            <code className="mt-2 block max-w-sm break-all select-all">{release.digest}</code>
-            <CopyButton text={release.digest} label="Copy checksum" />
+          <CollapsibleContent className="bg-muted rounded-lg border px-4 pt-3 pb-1">
+            Compare the ZIP’s SHA-256 hash with this value.
+            <code id="archive-digest" className="text-foreground mt-2 block break-all select-all">
+              {release.digest}
+            </code>
+            <div className="mt-1 -ml-2.5">
+              <CopyButton text={release.digest} target="archive-digest" label="Copy checksum" />
+            </div>
           </CollapsibleContent>
         </Collapsible>
       </div>
@@ -90,42 +124,51 @@ export function Quickstart({ release }: { release: Release }) {
         <TabsList
           variant="line"
           aria-label="Quickstart commands"
-          className="max-w-full gap-0 sm:gap-4"
+          className="w-full justify-between gap-0 sm:justify-start sm:gap-4"
         >
           {commands.map((item) => (
-            <TabsTrigger
-              key={item.name}
-              className="px-1.5 text-xs max-[375px]:px-1 max-[375px]:text-[11px] sm:px-2 sm:text-sm"
-              value={item.id}
-            >
+            <TabsTrigger key={item.id} className="px-2 text-[13px] sm:text-sm" value={item.id}>
               {item.name}
             </TabsTrigger>
           ))}
         </TabsList>
         {commands.map((item) => (
-          <TabsContent
-            className="mt-4 min-w-0 overflow-hidden rounded-xl border bg-[#12151a]"
-            key={item.name}
-            value={item.id}
-          >
-            <div className="flex items-center justify-between border-b py-1 pr-2 pl-4">
-              <div className="label flex items-center gap-2">
-                <Terminal className="size-4" />
-                Terminal
+          <TabsContent className="mt-4" key={item.id} value={item.id}>
+            <div className="overflow-hidden rounded-xl border bg-[#12151a]">
+              <div className="flex flex-wrap items-center justify-between gap-x-1 border-b py-1 pr-1 pl-4">
+                <div className="label flex items-center gap-2 max-sm:text-[11px]">
+                  <Terminal className="size-4" />
+                  {item.title}
+                </div>
+                <CopyButton
+                  text={item.body}
+                  target={item.id + "-code"}
+                  label={"Copy " + item.title.toLowerCase() + " commands"}
+                />
               </div>
-              <CopyButton text={item.body} />
+              <pre className="p-4 font-mono text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-[#e5e7eb] sm:min-h-32 sm:p-5">
+                <code id={item.id + "-code"}>{item.body}</code>
+              </pre>
             </div>
-            <pre className="min-h-30 p-5 font-mono text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-[#e5e7eb]">
-              <code>{item.body}</code>
-            </pre>
+            <p className="text-muted-foreground [&_code]:text-foreground mt-4 text-sm leading-relaxed wrap-anywhere [&_code]:text-[13px]">
+              {item.help}
+            </p>
           </TabsContent>
         ))}
-        <div className="text-muted-foreground mt-4 flex gap-6 text-sm">
-          <a download href="README.md" className="hover:text-white">
-            Readme ↓
+        <div className="text-muted-foreground mt-1 flex flex-wrap gap-x-6 text-sm">
+          <a
+            download
+            href="README.md"
+            className="inline-flex min-h-11 items-center gap-1.5 hover:text-white"
+          >
+            <ArrowDownToLine className="size-4" /> README
           </a>
-          <a download href="PROTOCOL.md" className="hover:text-white">
-            Scoring protocol ↓
+          <a
+            download
+            href="PROTOCOL.md"
+            className="inline-flex min-h-11 items-center gap-1.5 hover:text-white"
+          >
+            <ArrowDownToLine className="size-4" /> Scoring protocol
           </a>
         </div>
       </Tabs>

@@ -46,7 +46,7 @@ article {background:var(--surface);border:1px solid var(--line);border-radius:12
 .run span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;font-weight:600}
 .run b {display:inline-block;background:var(--primary);color:#160f0c;padding:4px 9px;border-radius:5px}
 article+article .run b {background:var(--blue)}
-canvas {display:block;width:100%;touch-action:none;cursor:crosshair}
+canvas {display:block;width:100%;touch-action:pan-y;cursor:crosshair}
 .map {height:clamp(240px,52dvh,760px);border-block:1px solid var(--line);background:#12151a}
 .map:active {cursor:grabbing}
 .inspection {padding:8px 16px;font-size:13px;color:#c5ccda;min-height:36px;gap:4px 17px}
@@ -103,6 +103,7 @@ summary {cursor:pointer;padding:12px 0;font-weight:600}
 #formation {max-width:100%}
 @media(max-width:700px){
   main {padding:10px}
+  input[type=number],select,.bar select {font-size:16px}
   .controls {display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;padding:6px 0;margin-bottom:8px}
   #seek {grid-area:2/2/3/4;min-width:0;width:100%}
   #time {grid-area:2/1/3/2;font-size:11px;min-width:0}
@@ -114,6 +115,7 @@ summary {cursor:pointer;padding:12px 0;font-weight:600}
   .summary small {font-size:9px}
   .paired .map {height:clamp(132px,24dvh,260px)}
   .paired .inspection:not(:has(strong)) {display:none}
+  #rate {width:100%}
   .map {height:clamp(190px,39dvh,385px)}
   .paired .summary>div:nth-child(n+4) {display:none}
   .paired .run {flex:1 1 70px}

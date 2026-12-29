@@ -34,7 +34,7 @@ export function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       className={cn(
-        "data-active:bg-accent relative inline-flex h-10 min-w-0 items-center justify-center rounded-lg border border-transparent px-3 text-sm font-medium whitespace-nowrap transition-colors hover:bg-white/5 hover:text-white focus-visible:z-10 data-active:border-white/10 data-active:text-white data-active:shadow-sm pointer-coarse:h-11",
+        "data-active:bg-accent relative inline-flex min-h-11 min-w-0 items-center justify-center rounded-lg border border-transparent px-3 text-sm font-medium whitespace-nowrap transition-colors hover:bg-white/5 hover:text-white focus-visible:z-10 data-active:border-white/10 data-active:text-white data-active:shadow-sm",
         "group-data-[variant=line]/tabs-list:data-active:after:bg-primary group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:border-transparent group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:shadow-none group-data-[variant=line]/tabs-list:after:absolute group-data-[variant=line]/tabs-list:after:inset-x-0 group-data-[variant=line]/tabs-list:after:-bottom-0.5 group-data-[variant=line]/tabs-list:after:h-0.5",
         className,
       )}

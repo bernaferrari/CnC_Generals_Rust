@@ -61,6 +61,29 @@ export function PlannerDetails({ row, strategy }: { row: Ranking; strategy: stri
           ["Longest late streak", count(row.worst_late_streak)],
         ]}
       />
+      <Metrics
+        label="Resources and reliability"
+        values={[
+          [
+            "Peak guest memory",
+            row.peak_memory_bytes == null
+              ? "—"
+              : (row.peak_memory_bytes / 1048576).toFixed(2) + " MiB",
+          ],
+          ["Peak fuel / tick", row.peak_tick_fuel == null ? "—" : count(row.peak_tick_fuel)],
+          ["Worst case score", row.worst_score.toFixed(2)],
+          ["Layouts", count(row.layout_count)],
+          [
+            "95% score interval",
+            row.score_ci95
+              ? row.score_ci95.map((n) => n.toFixed(2)).join(" – ")
+              : "Too few layouts",
+          ],
+          ...(row.jobs_per_minute == null
+            ? []
+            : [["Shuttle jobs / min", row.jobs_per_minute.toFixed(2)] as [string, string]]),
+        ]}
+      />
       {row.budget_failures.length > 0 && (
         <p className="mt-4 text-[#ffae69]">
           Outside budget · {row.budget_failures.map((key) => failures[key] ?? key).join(" · ")}
@@ -72,8 +95,8 @@ export function PlannerDetails({ row, strategy }: { row: Ranking; strategy: stri
           className="mt-4 flex flex-wrap gap-x-6 gap-y-2 border-t border-white/10 pt-4 font-mono text-xs"
         >
           {row.scaling.map((t) => (
-            <li key={t.units}>
-              {count(t.units)} units · {ms(t.p95_ms)}
+            <li key={t.units} className={t.qualified ? "text-emerald-300" : "text-orange-200"}>
+              {count(t.units)} units · {ms(t.p95_ms)} · {t.qualified ? "Pass" : "Over"}
             </li>
           ))}
         </ul>

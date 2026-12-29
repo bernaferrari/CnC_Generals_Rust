@@ -47,6 +47,14 @@ for (const [course, { id, count }] of courses.entries()) {
       assert.ok(world.settledAt <= world.duration)
       if (id === "regroup") assert.equal(world.units[0].gx - start[0].gx, 367)
       if (id === "gate") {
+        const before = structuredClone(world.units)
+        assert.equal(world.aim(0, -10, 12), null)
+        assert.equal(world.aim(0, 380, 215)?.[0], 0)
+        const preview = world.aim(0, 140, 120)!
+        assert.equal(preview.length, 1 + 3 * world.groups[0].count)
+        assert.deepEqual([...preview.slice(0, 4)], [1, 120, 80, 0])
+        world.advance(0)
+        assert.deepEqual(world.units, before)
         assert.equal(world.order(0, 380, 215), false)
         assert.equal(world.order(0, 140, 120), true)
         assert.equal(world.advance(0), world.duration)

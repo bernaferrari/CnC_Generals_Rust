@@ -2,7 +2,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tooltip } from "@/components/ui/tooltip"
 import { ShareButton } from "@/components/ShareButton"
-import { Columns2, Maximize, Minimize } from "lucide-react"
+import { ModeButton } from "./ModeButton"
+import { Maximize, Minimize } from "lucide-react"
 import { useEffect, useState } from "react"
 import { CourseSelect, PlannerSelect, order } from "./Selectors"
 import { courses, mixedArmor } from "./courses"
@@ -16,6 +17,7 @@ export function Playground() {
   const [course, choose] = useState(mixedArmor)
   const [planner, change] = useState(0)
   const [rival, compare] = useState<number | null>(null)
+  const [edited, mark] = useState(false)
   const [round, reset] = useState(0)
   const { expanded, toggle } = useExpanded()
   useEffect(() => {
@@ -29,6 +31,10 @@ export function Playground() {
     change(first)
     if (b >= 0 && b !== first) compare(b)
   }, [])
+  function selectCourse(index: number) {
+    if (index !== course) mark(false)
+    choose(index)
+  }
   const paired = rival !== null
   const label = expanded ? "Exit full screen" : "Full screen"
   return (
@@ -49,24 +55,30 @@ export function Playground() {
           expanded && "lg:mb-2",
         )}
       >
-        <div>
-          <div className="flex items-center gap-1 max-[355px]:gap-0">
-            <h2 id="demo-title" className="section-title mr-auto max-[355px]:text-2xl sm:mr-2">
+        <div className="grid grid-cols-[1fr_auto] items-center">
+          <div className="flex items-center gap-3">
+            <h2 id="demo-title" className="section-title max-[355px]:text-[22px]">
               Playground
             </h2>
             <Badge variant="success" className="mr-auto hidden font-mono text-[11px] sm:flex">
               <span className="size-1.5 rounded-full bg-current" />
-              LIVE WASM
+              UNRANKED
             </Badge>
-            <Button
-              variant="outline"
-              className="aria-pressed:border-primary/60 aria-pressed:text-primary gap-1.5 px-2.5 text-xs max-[355px]:px-1.5 sm:px-3 sm:text-sm"
-              aria-pressed={paired}
-              onClick={() => compare(paired ? null : planner === 0 ? 1 : 0)}
-            >
-              <Columns2 className="max-[400px]:hidden" />
-              Compare
-            </Button>
+          </div>
+          <div
+            className={cn(
+              "flex items-center gap-1 max-[355px]:gap-0",
+              !expanded && (paired ? "xl:row-span-2 xl:self-end" : "lg:row-span-2 lg:self-end"),
+            )}
+          >
+            <ModeButton
+              edited={edited}
+              paired={paired}
+              toggle={() => {
+                mark(false)
+                compare(paired ? null : planner === 0 ? 1 : 0)
+              }}
+            />
             <ShareButton
               section="playground"
               params={{
@@ -82,8 +94,14 @@ export function Playground() {
             </Tooltip>
           </div>
           {!expanded && (
-            <p className="text-muted-foreground mt-1 text-sm">
-              {courses[course].hint ?? "Switch course or planner to start a new unranked run."}
+            <p
+              className={cn(
+                "text-muted-foreground col-span-full mt-1 text-sm",
+                paired ? "xl:col-span-1" : "lg:col-span-1",
+              )}
+            >
+              <span className="text-emerald-300 sm:hidden">Unranked · </span>
+              {courses[course].hint}
             </p>
           )}
         </div>
@@ -94,10 +112,11 @@ export function Playground() {
             expanded && "[&_.label]:sr-only",
           )}
         >
-          <CourseSelect value={course} onChange={choose} />
+          <CourseSelect value={course} onChange={selectCourse} />
           <PlannerSelect
             value={planner}
             onChange={(id) => {
+              if (id !== planner) mark(false)
               if (id === rival) compare(planner)
               change(id)
             }}
@@ -120,10 +139,14 @@ export function Playground() {
         course={course}
         planner={planner}
         rival={rival}
+        markEdited={() => mark(true)}
         preferences={preferences}
         update={update}
-        restart={() => reset((n) => n + 1)}
-        next={() => choose((course + 1) % courses.length)}
+        restart={() => {
+          mark(false)
+          reset((n) => n + 1)
+        }}
+        next={() => selectCourse((course + 1) % courses.length)}
       />
     </section>
   )

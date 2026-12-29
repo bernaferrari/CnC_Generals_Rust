@@ -34,6 +34,7 @@ struct Demo {
     physics: Physics,
     tick: u32,
     frame: Vec<f32>,
+    preview: Vec<f32>,
 }
 
 impl Demo {
@@ -56,6 +57,7 @@ impl Demo {
             physics: Physics::default(),
             tick: 0,
             frame: Vec::new(),
+            preview: Vec::new(),
         })
     }
 
@@ -90,11 +92,16 @@ impl Demo {
 
     // Translate the entire original formation or reject the click. Never
     // squeeze individual posts through a wall or mutate another squad.
-    fn order(&mut self, group: u16, target: Vec2) -> bool {
+    fn aim(&mut self, group: u16, target: Vec2) -> Option<Vec2> {
+        // The preview buffer contains [valid, x, y, blocked, ...]. Reuse it
+        // across pointer events and never invalidate the current frame.
+        self.preview.clear();
+        self.preview.push(0.);
+        let members = self.scene.agents.iter().filter(|a| a.group == group);
         let mut sum = Vec2::ZERO;
         let mut count = 0;
-        for a in self.scene.agents.iter().filter(|a| a.group == group) {
-            sum += a.goal.unwrap();
+        for a in members.clone() {
+            sum += a.goal?;
             count += 1;
         }
         let g = &self.world.grid;
@@ -104,18 +111,28 @@ impl Demo {
             || target.x >= g.width as f32 * g.cell
             || target.y >= g.height as f32 * g.cell
         {
-            return false;
+            return None;
         }
         let offset = target - sum / count as f32;
-        for a in self.scene.agents.iter().filter(|a| a.group == group) {
+        let mut valid = true;
+        for a in members {
             let post = Agent {
-                pos: a.goal.unwrap() + offset,
+                pos: a.goal? + offset,
                 ..*a
             };
-            if hits_wall(g, &post) {
-                return false;
-            }
+            let blocked = hits_wall(g, &post);
+            self.preview
+                .extend([post.pos.x, post.pos.y, u8::from(blocked) as f32]);
+            valid &= !blocked;
         }
+        self.preview[0] = u8::from(valid) as f32;
+        valid.then_some(offset)
+    }
+
+    fn order(&mut self, group: u16, target: Vec2) -> bool {
+        let Some(offset) = self.aim(group, target) else {
+            return false;
+        };
         self.scene.rules.orders.retain(|leg| leg.group != group);
         self.scene.rules.releases.retain(|&(id, _)| id != group);
         for ((a, start), track) in self
@@ -218,6 +235,17 @@ mod bridge {
     }
 
     #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn demo_aim(handle: *mut Demo, group: u16, x: f32, y: f32) -> *const f32 {
+        let demo = unsafe { &mut *handle };
+        demo.aim(group, Vec2::new(x, y));
+        if demo.preview.len() == 1 {
+            std::ptr::null()
+        } else {
+            demo.preview.as_ptr()
+        }
+    }
+
+    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn demo_order(handle: *mut Demo, group: u16, x: f32, y: f32) -> bool {
         unsafe { &mut *handle }.order(group, Vec2::new(x, y))
     }
@@ -293,6 +321,39 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn preview_uses_the_order_footprint_without_moving_posts() {
+        let mut demo = Demo::new(0, 0).unwrap();
+        let posts = |d: &Demo| {
+            d.world
+                .agents
+                .iter()
+                .filter(|a| a.group == 0)
+                .map(|a| a.goal.unwrap())
+                .collect::<Vec<_>>()
+        };
+        let original = posts(&demo);
+        assert!(demo.aim(0, Vec2::new(380., 215.)).is_none());
+        assert!(
+            demo.preview[1..]
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .any(|p| p[2] == 1.)
+        );
+        let target = Vec2::new(140., 120.);
+        assert!(demo.aim(0, target).is_some());
+        let expected: Vec<_> = demo.preview[1..]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| Vec2::new(p[0], p[1]))
+            .collect();
+        assert_eq!(original, posts(&demo));
+        assert!(demo.order(0, target));
+        assert_eq!(expected, posts(&demo));
     }
 
     #[test]

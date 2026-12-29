@@ -4,8 +4,11 @@ function play(on) {
   playing=on;
   el("play").textContent=on ? "Pause" : "Play";
   last=performance.now();
-  if (on) request=requestAnimationFrame(animate);
+  if (on && !document.hidden) request=requestAnimationFrame(animate);
 }
+
+// Hidden time is not playback time. Keep the user's play/pause preference.
+document.addEventListener("visibilitychange",()=>play(playing));
 
 function animate(now) {
   clock+=Math.max(0,now-last)*hz*Number(el("rate").value)/1000;
@@ -75,6 +78,7 @@ function installCamera(pane) {
   const canvas=pane.canvas;
   let drag=null;
   canvas.onwheel=e=>{
+    if (camera.zoom===1 || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     const old=transform(canvas), zoom=camera.zoom;
     camera.zoom=Math.max(1,Math.min(48,zoom*Math.exp(-e.deltaY*0.002)));
@@ -85,21 +89,23 @@ function installCamera(pane) {
     draw();
   };
   canvas.onpointerdown=e=>{
+    if(!e.isPrimary || e.button!==0) return;
     canvas.setPointerCapture(e.pointerId);
     drag={x:e.clientX,y:e.clientY,startX:camera.x,startY:camera.y,moved:false};
   };
   canvas.onpointermove=e=>{
-    if (!drag || camera.zoom===1) return;
+    if (!drag || !e.isPrimary) return;
     const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
     if (!drag.moved && Math.hypot(dx,dy)<3) return;
     drag.moved=true;
+    if(camera.zoom===1) return;
     const scale=transform(canvas).scale;
-    camera.x=drag.startX-dx/scale;
-    camera.y=drag.startY-dy/scale;
+    camera.x=Math.max(0,Math.min(width,drag.startX-dx/scale));
+    camera.y=Math.max(0,Math.min(height,drag.startY-dy/scale));
     draw();
   };
   canvas.onpointerup=e=>{
-    if (!drag || drag.moved) return;
+    if (!e.isPrimary || !drag || drag.moved) return;
     const view=transform(canvas), poses=pane.frames[frame].poses;
     let best=Infinity, winner=null;
     for (const id of visible()) {
@@ -269,19 +275,20 @@ if (scene.rules.capture) {
 }
 el("formation").onchange=e=>chooseGroup(e.target.value==="all"?null:Number(e.target.value));
 window.onkeydown=e=>{
-  if (e.target.matches("input,select")) return;
-  if (e.code==="Space" && !e.target.matches("button")) {
-    e.preventDefault();
-    el("play").click();
-  }
-  if (e.code==="ArrowLeft" || e.code==="ArrowRight") {
-    e.preventDefault();
-    seek(frame+(e.code==="ArrowLeft"?-1:1));
-  }
-  if (e.code==="Escape") {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key==="Escape") {
     if (selected!==null) chooseUnit(null);
     else if (window.parent!==window) window.parent.postMessage("traffic:close","*");
+    return;
   }
+  if (e.target.closest("input,select,summary,button,a,[contenteditable]")) return;
+  if (e.code==="Space") el("play").click();
+  else if (e.key==="ArrowLeft" || e.key==="ArrowRight") seek(frame+(e.key==="ArrowLeft"?-1:1));
+  else if (e.key==="+" || e.key==="=") zoomBy(2);
+  else if (e.key==="-") zoomBy(.5);
+  else if (e.key==="0") el("fit").click();
+  else return;
+  e.preventDefault();
 };
 window.onresize=draw;
 if(window.parent!==window) {
@@ -294,4 +301,4 @@ if(paired)compareTo(checkedComparison(peers[second]),second);
 else syncLayout();
 
 // Embedded previews are opened by an explicit play action on the release site.
-if (query.get("play") === "1") play(true);
+if (query.get("play") === "1" && !matchMedia("(prefers-reduced-motion: reduce)").matches) play(true);

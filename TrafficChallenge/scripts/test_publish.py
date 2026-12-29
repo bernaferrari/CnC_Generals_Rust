@@ -1,3 +1,4 @@
+from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
@@ -9,11 +10,20 @@ import publish
 
 
 class Publication(unittest.TestCase):
+    def test_offline_guides_include_linked_material(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp)
+            publish.copy_guides(site)
+            for name in ("PILOT.md", "isolation/README.md", "src/physics.rs"):
+                self.assertEqual((site / name).read_bytes(), (bench.ROOT / name).read_bytes())
+            self.assertFalse((site / "runs").exists())
+
     def test_memory_limit_is_visible_without_publishing_private_backtraces(self):
         suite, courses, seeds, orders, _ = publish.PUBLIC["scale"]
-        hybrid = dict(name="hybrid.wasm", error="private path: forcing trap when growing memory to 67371008 bytes")
-        starter = dict(name="starter.wasm")
-        data = dict(scene=suite, courses=courses, pack=bench.pack(seeds, orders),
+        hybrid = dict(name="hybrid.wasm", sha256="a" * 64,
+                      error="private path: forcing trap when growing memory to 67371008 bytes")
+        starter = dict(name="starter.wasm", sha256="b" * 64)
+        data = dict(scene=suite, courses=courses, pack=bench.pack(seeds, orders), judge_sha256="1" * 64,
                     contestants=[starter, hybrid])
         for _ in range(2):
             entries = publish.check_public(data, "scale")
@@ -29,31 +39,44 @@ class Publication(unittest.TestCase):
 
     def test_only_public_manifests(self):
         for name, (suite, courses, seeds, orders, solvers) in dict(publish.PUBLIC, armor=publish.ARMOR).items():
-            data = dict(scene=suite, courses=courses, pack=bench.pack(seeds, orders),
-                        contestants=[dict(name=s + ".wasm") for s in solvers])
+            data = dict(scene=suite, courses=courses, pack=bench.pack(seeds, orders), judge_sha256="1" * 64,
+                        contestants=[dict(name=s + ".wasm", sha256="a" * 64) for s in solvers])
             self.assertEqual(set(publish.check_public(data, name)), solvers)
             for pack in (bench.pack([239847], orders), bench.pack(seeds, [88])):
                 with self.assertRaises(ValueError):
                     publish.check_public(dict(data, pack=pack), name)
             with self.assertRaises(ValueError):
                 publish.check_public(dict(data, courses=courses[:-1]), name)
+            with self.assertRaises(ValueError):
+                publish.check_public(dict(data, judge_sha256=""), name)
+            data["contestants"][0]["sha256"] = None
+            with self.assertRaises(ValueError):
+                publish.check_public(data, name)
 
-    def test_archive_rejects_work_files_and_seed_packs(self):
+    def test_archive_requires_complete_public_sources_from_this_checkout(self):
+        sources = {name: (bench.ROOT / name).read_bytes() for name in publish.source_files()}
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "source.zip"
-            for extra in ("", "runs/private.txt", "scripts/pack.json", "../pack", "src/x.wasm",
-                          "web/private.json", "web/dist/site/app.js", "web/node_modules/test.ts"):
+
+            def check(files):
                 with zipfile.ZipFile(archive, "w") as z:
-                    for name in ("Cargo.toml", "src/solver.rs", "README.md", "PROTOCOL.md",
-                                 "CONTROL.md", "BATTLEFIELD.md", "LOGISTICS.md", "TRACES.md",
-                                 "PERFORMANCE.md", "web/package-lock.json", "web/src/App.tsx", extra):
-                        if name:
-                            z.writestr("TrafficChallenge/" + name, "")
-                if extra:
-                    with self.assertRaises(ValueError):
-                        publish.check_archive(archive)
-                else:
-                    publish.check_archive(archive)
+                    for name, content in files.items():
+                        z.writestr("TrafficChallenge/" + name, content)
+                publish.check_archive(archive)
+
+            check(sources)
+            for extra in ("runs/private.txt", "scripts/pack.json", "../pack", "src/x.wasm",
+                          "web/private.json", "web/dist/site/app.js", "web/node_modules/test.ts"):
+                with self.subTest(extra=extra), self.assertRaises(ValueError):
+                    check({**sources, extra: b""})
+            for name in ("Cargo.lock", "src/lib.rs", "src/replay/model.js", "scripts/bench.py",
+                         "web/src/App.tsx", "web/package-lock.json"):
+                with self.subTest(missing=name), self.assertRaisesRegex(ValueError, "missing"):
+                    check({k: v for k, v in sources.items() if k != name})
+            with self.assertRaisesRegex(ValueError, "differs"):
+                check({**sources, "src/solver.rs": b""})
+            with self.assertRaisesRegex(ValueError, "differs"):
+                check({**sources, "Cargo.toml": bytes(len(sources["Cargo.toml"]))})
 
     def test_thumbnail_keeps_map_rows_and_sampled_pose_aligned(self):
         grid = dict(width=3, height=2, cell=10, blocked=[False, True, True, True, False, False],
@@ -85,17 +108,48 @@ class Publication(unittest.TestCase):
         self.assertEqual(grid["ground"], ["Firm"]*3)
 
     def test_replays_must_match_reference_and_use_the_local_viewer(self):
-        case = dict(benchmark=bench.VERSION, scene="parking", seed=137, order=0,
-                    outcome={"settled": 24})
-        sample = dict(report=case, scene={"name": "parking"}, seed="137", order="0")
+        objective = dict(capture=None, facility=None, independent=None, priority=None,
+                         rally_radius=None, deadline=None, escort=None, shuttle=False)
+        case = dict(benchmark=bench.VERSION, scene="parking", seed=137, order=0, ticks=16,
+                    outcome=dict(settled=1, final_overlaps=0, overlap_pair_s=0), objective=objective)
+        grid = dict(width=1, height=1, cell=100, blocked=[False], ground=["Firm"], objective=objective)
+        agent = dict(group=0, kind="Tank", pos=[15, 25], heading=0, goal=[50, 50])
+        rules = dict(objective, ground_changes=[], changes=[], lifetimes=[], orders=[], releases=[])
+        scene = dict(name="parking", ticks=16, grid=grid, rules=rules, agents=[agent])
+        timing = dict(mean_ms=1, p50_ms=1, p95_ms=1, p99_ms=1, peak_ms=1, late_ticks=0,
+                      longest_late_streak=0, first_decile_p95_ms=1, last_decile_p95_ms=1)
+        sample = dict(version=3, hz=30, report=dict(case, tick=timing, planner=timing),
+                      scene=scene, seed="137", order="0", actors=[[16, 10, 10, 48]],
+                      measurements=[[1000, 1000, 0] for _ in range(16)],
+                      frames=[dict(tick=t, poses=[150, 250, 0]) for t in (3, 6, 9, 12, 15, 16)],
+                      orders=[[0, 0, [35, 55]], [8, 0, None]], tiles=[[4, [0], []]])
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "hybrid.replay.html"
-            path.write_text(publish.MARKER + json.dumps(sample) + "</script><script>foreign()</script>")
-            data = publish.replay(path, {"cases": [{"result": case}]})
-            self.assertNotIn("foreign()", publish.player(data))
-            case["outcome"]["settled"] = 0
-            with self.assertRaises(ValueError):
-                publish.replay(path, {"cases": [{"result": case}]})
+
+            def read(data):
+                path.write_text(publish.MARKER + json.dumps(data) + "</script><script>foreign()</script>")
+                return publish.replay(path, {"cases": [{"result": case}]})
+
+            self.assertNotIn("foreign()", publish.player(read(sample)))
+            for field, value in (
+                (("version",), 2), (("hz",), 60), (("seed",), "138"),
+                (("report", "outcome", "settled"), 0), (("scene", "ticks"), 15),
+                (("scene", "grid", "ground"), []), (("actors", 0, 2), -1),
+                (("scene", "rules", "lifetimes"), {}), (("scene", "agents", 0, "pos"), [-1, 0]),
+                (("measurements",), []), (("measurements", 0, 0), 1200),
+                (("measurements", 15, 2), 1), (("frames", 0, "poses"), [150, 0]),
+                (("frames", 0, "poses", 0), 123456789), (("frames", 0, "poses", 1), True),
+                (("frames", -1, "tick"), 15), (("orders", 0, 1), 1),
+                (("orders", 0, 0), 9), (("orders", 0, 2), [12, None]),
+                (("tiles", 0, 2), [-1]), (("tiles", 0, 1), [1]),
+            ):
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "invalid recording"):
+                    data = deepcopy(sample)
+                    target = data
+                    for key in field[:-1]:
+                        target = target[key]
+                    target[field[-1]] = value
+                    read(data)
 
     def test_paired_viewer_only_inserts_inert_data_once(self):
         peers = {"hybrid": {"label": "</script><script>foreign()</script>"}}
@@ -130,11 +184,20 @@ class PracticeCheckout(unittest.TestCase):
                 ["git", "-C", str(practice), "ls-tree", "-r", "--name-only", "HEAD"],
                 text=True).splitlines()
             for private in ("PILOT.md", "scripts/publish.py", "scripts/test_publish.py",
+                            "scripts/release_validation.py", "scripts/test_trials.py",
                             "tests/logistics.rs", "tests/trace.rs"):
                 self.assertNotIn(private, files)
             self.assertFalse(any(name.startswith(("src/hybrid/", "src/scenarios/battlefield/",
                                                  "runs/", "web/")) for name in files))
             self.assertNotIn("regroup", (practice / "src/evaluation/demo.rs").read_text())
+            self.assertNotIn('"marathon"', (practice / "src/scenarios.rs").read_text())
+            self.assertIn("LOGISTICS.md", files)
+            self.assertNotIn("tests/logistics.rs", (practice / "LOGISTICS.md").read_text())
+            self.assertIn("runs/your-name.wasm", (practice / "README.md").read_text())
+            bench_source = (practice / "scripts/bench.py").read_text()
+            self.assertIn("STANDARD = PRACTICE\n", bench_source)
+            for course in set(bench.STANDARD) - set(bench.PRACTICE):
+                self.assertNotIn(course, bench_source)
             for name in ("baselines", "hybrid"):
                 self.assertTrue((practice / f"src/{name}.rs").read_text().startswith("compile_error!"))
             for name in ("field", "tactics", "battlefield", "logistics", "workloads", "armor"):

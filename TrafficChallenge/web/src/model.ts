@@ -31,6 +31,12 @@ interface Control {
 export interface Ranking {
   planner: Planner
   score: number
+  peak_memory_bytes: number | null
+  peak_tick_fuel: number | null
+  jobs_per_minute: number | null
+  score_ci95: [number, number] | null
+  layout_count: number
+  worst_score: number
   settled: number
   ordered: number
   control: Control | null
@@ -48,6 +54,8 @@ export interface Ranking {
   scaling: { units: number; p95_ms: number; qualified: boolean }[]
 }
 export interface Suite {
+  repeats: number
+  machine: string
   courses: number
   cases: number
   rows: Ranking[]

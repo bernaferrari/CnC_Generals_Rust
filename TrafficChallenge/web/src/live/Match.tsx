@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react"
-import { Minus, Plus, Scan, Flag, ArrowRight } from "lucide-react"
+import { colors } from "./units"
+import { Minus, Plus, Scan, Flag, ArrowRight, MousePointer2, Move, LockKeyhole } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
@@ -15,6 +16,7 @@ type Props = {
   planner: number
   rival: number | null
   expanded: boolean
+  markEdited: () => void
   restart: () => void
   next: () => void
   preferences: Preferences
@@ -26,6 +28,7 @@ export function Match({
   rival,
   expanded,
   restart,
+  markEdited,
   next,
   preferences,
   update,
@@ -63,7 +66,11 @@ export function Match({
   }
   function feedback(ok: boolean | undefined) {
     if (ok === undefined) return
-    if (ok && finished) setPlaying(false)
+    if (ok) markEdited()
+    if (ok && finished) {
+      setPlaying(false)
+      update({ ...preferences, playing: false })
+    }
     setNotice(
       ok
         ? "Orders sent to squad " +
@@ -113,14 +120,28 @@ export function Match({
     >
       <div className="flex min-w-0 flex-col">
         <div className="flex items-center justify-between gap-1 border-b pr-1 pl-3">
-          <span className="text-muted-foreground text-xs sm:text-sm">
-            {zoom > 1
-              ? "Drag to pan"
-              : paired
-                ? "Same orders · Shared clock"
-                : "Tap the map to move squad " + (group + 1)}
+          <span className="inline-flex items-center gap-2 text-xs text-[#c8d1dd] sm:text-sm">
+            {zoom > 1 ? (
+              <>
+                <Move className="size-4" />
+                Drag to pan
+              </>
+            ) : paired ? (
+              <>
+                <LockKeyhole className="text-muted-foreground size-4" />
+                Original orders
+              </>
+            ) : (
+              <>
+                <MousePointer2 className="size-4" style={{ color: colors[group] }} />
+                <span>
+                  <span className="max-[390px]:hidden">Choose a target for </span>
+                  <span className="min-[391px]:hidden">Move </span>squad {group + 1}
+                </span>
+              </>
+            )}
           </span>
-          <div className="flex items-center">
+          <div className="text-muted-foreground flex items-center">
             <Tooltip content="Zoom out">
               <Button
                 disabled={!stats || zoom === 1}
@@ -135,7 +156,7 @@ export function Match({
             <Tooltip content="Fit map">
               <Button
                 disabled={!stats}
-                className="px-1 font-mono text-xs"
+                className="px-2 font-mono text-xs text-[#c4cdda]"
                 variant="ghost"
                 aria-label="Fit map"
                 onClick={() => magnify(1)}
@@ -193,6 +214,8 @@ export function Match({
                   zoom={zoom}
                   setZoom={magnify}
                   toggle={toggle}
+                  hover={(x, y) => game.current?.hover(x, y)}
+                  leave={() => game.current?.leave()}
                   order={(x, y) => feedback(game.current?.click(x, y))}
                   confirm={() => feedback(game.current?.confirm())}
                   move={(x, y) => game.current?.move(x, y)}
@@ -249,7 +272,7 @@ export function Match({
       </div>
       {paired ? (
         <p id="order-help" className="text-muted-foreground border-t px-4 py-3 text-sm">
-          Compare how many units settle and how soon. Switch off Compare to command squads.
+          Both planners follow the original orders on the same clock. Choose Solo to command squads.
         </p>
       ) : (
         <div className="flex flex-col gap-3 border-t bg-[#15191f] p-3 sm:p-4 lg:border-t-0 lg:border-l">
@@ -257,7 +280,11 @@ export function Match({
             groups={groups}
             selected={group}
             waiting={stats?.waiting}
-            reverse={(id, enabled) => game.current?.reverse(id, enabled)}
+            arrivals={stats?.arrivals}
+            reverse={(id, enabled) => {
+              markEdited()
+              game.current?.reverse(id, enabled)
+            }}
             finished={finished}
             choose={(id) => {
               setGroup(id)
@@ -265,13 +292,16 @@ export function Match({
               setNotice("")
             }}
           />
-          <div id="order-help" className="space-y-2 text-sm leading-relaxed text-[#bbc3ce]">
-            <p>Rings mark destinations. Red outlines flag stuck units.</p>
+          <div id="order-help" className="space-y-2 text-[13px] leading-relaxed text-[#bbc3ce]">
+            <p>
+              Rings mark destinations. A red × means the squad won’t fit. Red circles flag stuck
+              units.
+            </p>
             <p className="text-muted-foreground hidden items-center gap-1.5 text-xs lg:flex">
               <kbd>← ↑ ↓ →</kbd> Aim <kbd className="ml-2">Enter</kbd> Move
             </p>
           </div>
-          <div className="text-muted-foreground mt-auto border-t pt-3 text-sm leading-relaxed">
+          <div className="text-muted-foreground mt-auto border-t pt-3 text-[13px] leading-relaxed">
             <div className="text-foreground mb-1 flex items-center gap-2 font-semibold">
               <policy.icon className="size-4" style={{ color: policy.color }} />
               {policy.title}

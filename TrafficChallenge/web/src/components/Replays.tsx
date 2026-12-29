@@ -5,7 +5,7 @@ import { ShareButton } from "./ShareButton"
 import { Select, SelectContent, SelectTrigger, SelectItem, SelectValue } from "./ui/select"
 import { courses } from "@/live/courses"
 import { planners } from "@/planners"
-import { colors } from "@/live/board"
+import { colors } from "@/live/units"
 import type { Planner, Replay } from "@/model"
 type Name = Replay["name"]
 const titles: Partial<Record<Name, string>> = {

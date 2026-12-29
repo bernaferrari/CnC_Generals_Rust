@@ -13,6 +13,7 @@ export type Stats = {
   settledAt: number
   stuck: number
   waiting: ReadonlySet<number>
+  arrivals: ReadonlyMap<number, number>
 }
 export type Preferences = { speed: number; playing: boolean | null }
 
@@ -43,10 +44,10 @@ export function Playback({
   const finished = stats && stats.tick === stats.end
   const action = finished ? "Run again" : playing ? "Pause" : "Play"
   return (
-    <div className="bottom-0 z-10 bg-[#12161c] max-md:sticky">
+    <div className="bottom-0 z-[1] bg-[#12161c] max-md:sticky">
       <Progress value={stats ? (stats.tick / stats.end) * 100 : 0} label="Run progress" />
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 p-2.5 sm:gap-2 sm:px-4">
-        <Tooltip content={action + " · Space"}>
+        <Tooltip content={action + " · Space on map"}>
           <Button
             disabled={!stats}
             onClick={toggle}
@@ -55,17 +56,21 @@ export function Playback({
           >
             {playing && !finished ? (
               <Pause fill="currentColor" />
+            ) : finished ? (
+              <RotateCcw />
             ) : (
               <Play className="translate-x-px" fill="currentColor" />
             )}
             <span className="max-sm:hidden">{action}</span>
           </Button>
         </Tooltip>
-        <Tooltip content="Restart with the original orders">
-          <Button variant="ghost" size="icon-lg" aria-label="Restart" onClick={restart}>
-            <RotateCcw className="size-[18px]" />
-          </Button>
-        </Tooltip>
+        {!finished && (
+          <Tooltip content="Restart with the original orders">
+            <Button variant="ghost" size="icon-lg" aria-label="Restart" onClick={restart}>
+              <RotateCcw className="size-[18px]" />
+            </Button>
+          </Tooltip>
+        )}
         <SpeedSelect value={speed} disabled={!stats} onChange={changeSpeed} />
         <span className="text-muted-foreground ml-auto font-mono text-xs sm:ml-2">
           <span className="text-foreground">{stats ? clock(stats.tick, stats.hz) : "0:00"}</span>

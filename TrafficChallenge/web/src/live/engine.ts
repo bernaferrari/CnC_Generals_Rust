@@ -6,6 +6,7 @@ interface Simulation {
   demo_open(course: number, planner: number): number
   demo_close(handle: number): void
   demo_frame(handle: number, steps: number, reverseGroups: number): number
+  demo_aim(handle: number, group: number, x: number, y: number): number
   demo_order(handle: number, group: number, x: number, y: number): number
 }
 
@@ -43,7 +44,6 @@ export async function open(course: number, planner: number) {
     return {
       id: group,
       count: members.length,
-
       kind,
       length: 2 * halfLength,
       width: 2 * halfWidth,
@@ -82,6 +82,13 @@ export async function open(course: number, planner: number) {
     reverse(group: number, enabled: boolean) {
       if (enabled) reverseGroups |= 1 << group
       else reverseGroups &= ~(1 << group)
+    },
+    aim(group: number, x: number, y: number) {
+      const start = wasm.demo_aim(handle, group, x, y)
+      if (!start) return null
+      const n = groups.find((g) => g.id === group)!.count
+      // Copy the small preview, which can outlive subsequent Wasm memory growth.
+      return new Float32Array(wasm.memory.buffer, start, 1 + n * 3).slice()
     },
     order: (group: number, x: number, y: number) => !!wasm.demo_order(handle, group, x, y),
     close: () => wasm.demo_close(handle),

@@ -53,7 +53,6 @@ pub fn all() -> impl Iterator<Item = &'static str> {
 }
 
 pub const EXTRA_NAMES: &[&str] = &[
-    "marathon",
     "surge",
     "stress",
     "stress-100",
@@ -86,7 +85,6 @@ pub fn build_ordered(name: &str, seed: u64, order: u64) -> Option<Scene> {
         "evacuation" => layout.evacuation(),
         "redirect" => layout.redirect(),
         "dispatch" => layout.dispatch("dispatch", 60),
-        "marathon" => layout.dispatch("marathon", 600),
         "collapse" => layout.collapse(),
         "manhattan" => layout.manhattan(),
         "emergency" => layout.emergency(),
