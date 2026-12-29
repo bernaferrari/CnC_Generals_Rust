@@ -66,7 +66,7 @@ impl GameLogic {
             )?;
             let empty = self
                 .host_object(effective)
-                .is_some_and(|object| object.contained_units().is_empty());
+                .is_some_and(|object| object.contained_unit_ids().is_empty());
             if and_exit && empty {
                 self.finish_transport_return_phase_with_effects(container_id, presentation_effects)?;
             }
@@ -121,7 +121,7 @@ impl GameLogic {
         let empty = self
             .objects
             .get(&container_id)
-            .is_some_and(|obj| obj.contained_units().is_empty());
+            .is_some_and(|obj| obj.contained_unit_ids().is_empty());
         if empty {
             // ChinookEvacuateState::onEnter activates the owner's team.
             self.activate_leftover_team_for_host_object_with_effects(
@@ -624,7 +624,7 @@ impl GameLogic {
             });
 
             let contained_count = if more_remain {
-                c.contained_units().len() as u32
+                c.contained_unit_ids().len() as u32
             } else {
                 0
             };
@@ -657,16 +657,11 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let now = self.timing.frame;
-        let hover = match self.objects.get(&container_id) {
-            Some(c) if c.is_alive() => c.get_position(),
-            _ => return Ok(false),
+        let Some(container) = self.objects.get(&container_id).filter(|c| c.is_alive()) else {
+            return Ok(false);
         };
-        let passengers: Vec<ObjectId> = self
-            .objects
-            .get(&container_id)
-            .map(|c| c.contained_units())
-            .unwrap_or_default();
-        let rappeller = passengers.iter().copied().find(|pid| {
+        let hover = container.get_position();
+        let rappeller = container.contained_unit_ids().iter().copied().find(|pid| {
             self.objects.get(pid).is_some_and(|p| {
                 generals_sim::chinook::ChinookAi::passenger_kind_can_rappel(
                     p.is_kind_of(KindOf::Infantry),
@@ -677,7 +672,7 @@ impl GameLogic {
             use generals_sim::chinook::ChinookFlightEntry;
             let mut entry = ChinookFlightEntry::None;
             if let Some(c) = self.objects.get_mut(&container_id) {
-                let remaining = c.contained_units().len() as u32;
+                let remaining = c.contained_unit_ids().len() as u32;
                 if let Some(ai) = c.aircraft.chinook_ai.as_mut() {
                     ai.finish_combat_drop();
                     ai.contained_count = remaining;
@@ -753,7 +748,7 @@ impl GameLogic {
         }
         self.record_transport_unload();
         let more = self.objects.get(&container_id).is_some_and(|c| {
-            c.contained_units().iter().any(|id| {
+            c.contained_unit_ids().iter().any(|id| {
                 self.objects.get(id).is_some_and(|p| {
                     generals_sim::chinook::ChinookAi::passenger_kind_can_rappel(
                         p.is_kind_of(KindOf::Infantry),
@@ -762,7 +757,7 @@ impl GameLogic {
             })
         });
         if let Some(c) = self.objects.get_mut(&container_id) {
-            let remaining = c.contained_units().len() as u32;
+            let remaining = c.contained_unit_ids().len() as u32;
             if let Some(ai) = c.aircraft.chinook_ai.as_mut() {
                 ai.on_rappeller_released(now);
                 ai.contained_count = remaining;
@@ -945,9 +940,9 @@ impl GameLogic {
             let occupants = self
                 .objects
                 .get(&bldg_id)
-                .map(|b| b.contained_units())
+                .map(|b| b.contained_unit_ids())
                 .unwrap_or_default();
-            let Some(enemy_id) = occupants.into_iter().find(|&id| {
+            let Some(&enemy_id) = occupants.iter().find(|&&id| {
                 self.objects.get(&id).is_some_and(|e| {
                     e.is_alive()
                         && self.objects.get(&killer_id).is_some_and(|killer| {

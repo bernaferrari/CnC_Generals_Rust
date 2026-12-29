@@ -170,14 +170,9 @@ impl GameLogic {
         target: &crate::game_logic::object::Object,
     ) -> i32 {
         let mut pri = info.get_priority_for_template(&target.thing().template.name);
-        if !target.contained_units().is_empty() {
-            for cid in target.contained_units() {
-                if let Some(c) = self.objects.get(&cid) {
-                    let cp = info.get_priority_for_template(&c.thing().template.name);
-                    if cp > pri {
-                        pri = cp;
-                    }
-                }
+        for id in target.contained_unit_ids() {
+            if let Some(occupant) = self.objects.get(id) {
+                pri = pri.max(info.get_priority_for_template(&occupant.thing().template.name));
             }
         }
         pri

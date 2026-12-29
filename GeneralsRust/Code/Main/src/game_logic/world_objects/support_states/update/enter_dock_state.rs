@@ -366,7 +366,7 @@ impl GameLogic {
             pool,
             role: self.transport_role(carrier),
             is_structure: carrier.is_kind_of(KindOf::Structure),
-            already_aboard: carrier.contained_units().contains(&object_id),
+            already_aboard: carrier.contained_unit_ids().contains(&object_id),
             space,
         }))
     }
@@ -450,7 +450,7 @@ impl GameLogic {
                 entry.already_aboard
                     || entry.space
                     || self.objects.get(&entry.carrier).is_some_and(|c| {
-                        c.has_capacity_for(1) || c.contained_units().contains(&entry.rider)
+                        c.has_capacity_for(1) || c.contained_unit_ids().contains(&entry.rider)
                     })
             }
         })

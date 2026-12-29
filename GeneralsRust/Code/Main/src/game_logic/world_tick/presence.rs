@@ -295,7 +295,7 @@ impl GameLogic {
                     }
                 }
             })
-            .filter(|(_, obj)| !obj.contained_units().is_empty())
+            .filter(|(_, obj)| !obj.contained_unit_ids().is_empty())
             .map(|(id, _)| *id)
             .collect();
         if self.player_elimination(player_id).is_none() {

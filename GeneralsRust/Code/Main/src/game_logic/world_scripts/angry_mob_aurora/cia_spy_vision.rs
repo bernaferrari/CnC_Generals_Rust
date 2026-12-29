@@ -91,7 +91,7 @@ impl GameLogic {
         // C++ SpyVisionSpecialPower: duration += contain->getContainCount() * bonus.
         let captured_count = caster_id
             .and_then(|id| self.objects.lookup(&id))
-            .map(|o| o.contained_units().len() as u32)
+            .map(|o| o.contained_unit_ids().len() as u32)
             .unwrap_or(0);
         let duration = cia_intelligence_duration_frames(captured_count);
         let frame = self.timing.frame;

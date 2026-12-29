@@ -210,9 +210,9 @@ impl GameLogic {
             let riders = self
                 .objects
                 .get(&victim_id)
-                .map(|parent| parent.contained_units())
+                .map(|parent| parent.contained_unit_ids())
                 .unwrap_or_default();
-            for rider_id in riders {
+            for &rider_id in riders {
                 let Some(rider) = self.objects.get(&rider_id) else {
                     continue;
                 };

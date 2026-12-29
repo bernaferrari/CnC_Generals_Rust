@@ -186,7 +186,7 @@ impl GameLogic {
         if cand.is_kind_of(KindOf::FSBaseDefense) {
             return true;
         }
-        cand.can_attack() && (cand.is_garrison_contain() || !cand.contained_units().is_empty())
+        cand.can_attack() && (cand.is_garrison_contain() || !cand.contained_unit_ids().is_empty())
     }
 
     /// C++ GuardRetaliateExitConditions — timer, per-state victim radius, owner leash.

@@ -360,7 +360,7 @@ impl GameLogic {
             let frame = self.timing.frame;
             if let Some(container) = self.teardown_object_mut(container_id) {
                 container.transit.passengers.frame_exit_not_busy = frame.wrapping_add(delay);
-                if container.contained_units().is_empty() {
+                if container.contained_unit_ids().is_empty() {
                     let bit = crate::game_logic::host_enum_table_residual::loaded_model_bit();
                     container.model_condition_bits &= !(1u128 << bit);
                 }

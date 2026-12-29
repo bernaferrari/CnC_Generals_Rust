@@ -453,7 +453,7 @@ impl GameLogic {
             return 0;
         }
         let crawler_pos = crawler.get_position();
-        let occupants = crawler.contained_units();
+        let occupants = crawler.contained_unit_ids();
         if occupants.is_empty() {
             // Still record deploy attempt (weapon fired DEPLOY pulse).
             self.logistics.transports.troop_crawler.record_assault_deploy();

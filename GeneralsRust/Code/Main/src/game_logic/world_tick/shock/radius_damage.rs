@@ -215,10 +215,10 @@ impl GameLogic {
         // order, never HostObjectStore registration order. Distances freeze at
         // iterator creation; admission and pose are live at each victim's turn.
         let tunnel_held: std::collections::HashSet<u32> = if filter_enclosing_hidden {
-            self.economy.infrastructure.tunnel_network
-                .occupant_player_ids()
+            let network = &self.economy.infrastructure.tunnel_network;
+            network.occupant_player_ids()
                 .into_iter()
-                .flat_map(|pid| self.economy.infrastructure.tunnel_network.contained_for_player(pid))
+                .flat_map(|pid| network.contained_ids_for_player(pid))
                 .map(|id| id.0)
                 .collect()
         } else {

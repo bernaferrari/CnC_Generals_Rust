@@ -88,7 +88,7 @@ impl GameLogic {
         if self.evacuate_chinook_flight_with_effects(id, effects)? {
             if let Some(obj) = self.objects.get_mut(&id) {
                 let p = obj.get_position();
-                let remaining = obj.contained_units().len() as u32;
+                let remaining = obj.contained_unit_ids().len() as u32;
                 if let Some(ai) = obj.aircraft.chinook_ai.as_mut() {
                     ai.pos = [p.x, p.z, p.y];
                     let _ = ai.complete_evacuation(effect, remaining);

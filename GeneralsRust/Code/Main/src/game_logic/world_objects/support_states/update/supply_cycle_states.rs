@@ -700,7 +700,7 @@ impl GameLogic {
         // dead and stale carriers all require the same detachment.
         let carrier = unit.container_id().or(target_id)
             .and_then(|id| self.objects.get(&id))
-            .filter(|carrier| carrier.is_alive() && carrier.contained_units().contains(&object_id));
+            .filter(|carrier| carrier.is_alive() && carrier.contained_unit_ids().contains(&object_id));
         let Some(carrier) = carrier else {
             self.release_enclosed_object(object_id);
             if let Some(unit) = self.objects.get_mut(&object_id) {

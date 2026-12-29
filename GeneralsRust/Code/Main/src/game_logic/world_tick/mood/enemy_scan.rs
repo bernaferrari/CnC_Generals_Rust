@@ -570,7 +570,7 @@ impl GameLogic {
         if !target.is_garrison_contain() {
             return false;
         }
-        let occupants = target.contained_units();
+        let occupants = target.contained_unit_ids();
         let Some(first) = occupants.first().and_then(|id| self.objects.get(id)) else {
             return false;
         };

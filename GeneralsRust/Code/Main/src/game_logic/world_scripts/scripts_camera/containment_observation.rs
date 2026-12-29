@@ -66,13 +66,13 @@ impl GameLogic {
             ContainModuleKind::Garrison
             | ContainModuleKind::Heal
             | ContainModuleKind::Parachute => {
-                (object.contained_units().len(), metadata.slots.unwrap_or(0))
+                (object.contained_unit_ids().len(), metadata.slots.unwrap_or(0))
             }
             ContainModuleKind::Transport
             | ContainModuleKind::RiderChange
             | ContainModuleKind::RailedTransport
             | ContainModuleKind::InternetHack => {
-                (object.contained_units().len(), object.transit.passengers.max_transport)
+                (object.contained_unit_ids().len(), object.transit.passengers.max_transport)
             }
             ContainModuleKind::None => return None,
         };

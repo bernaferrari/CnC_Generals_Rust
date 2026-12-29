@@ -37,7 +37,7 @@ fn query_pristine_local_bones(
         .filter(|team| *team != Team::Neutral)
         .unwrap_or(Team::USA);
     let first_detected = parent
-        .contained_units()
+        .contained_unit_ids()
         .first()
         .and_then(|id| world.host_object(*id))
         .is_some_and(|object| object.status.detected);

@@ -482,7 +482,7 @@ impl GameLogic {
                     .map(|b| {
                         (
                             b.get_position(),
-                            b.contained_units(),
+                            b.contained_unit_ids(),
                             b.kind_of_cpp_mask(),
                             b.status.off_map,
                         )
@@ -506,7 +506,8 @@ impl GameLogic {
                     continue;
                 }
                 let stealth_riders: Vec<ObjectId> = occupants
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .filter(|id| {
                         self.objects
                             .get(id)

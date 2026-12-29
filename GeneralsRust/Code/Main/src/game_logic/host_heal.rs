@@ -453,13 +453,13 @@ impl GameLogic {
                 if percent == 0.0 {
                     return None;
                 }
-                let riders = obj.contained_units();
+                let riders = obj.contained_unit_ids();
                 if riders.is_empty() {
                     return None;
                 }
                 let riders = riders
-                    .into_iter()
-                    .filter_map(|rider_id| {
+                    .iter()
+                    .filter_map(|&rider_id| {
                         self.objects.get(&rider_id).map(|rider| {
                             (
                                 rider_id,
@@ -487,7 +487,7 @@ impl GameLogic {
                 )) {
                     break;
                 }
-                if !carrier.contained_units().contains(&rider_id) {
+                if !carrier.contained_unit_ids().contains(&rider_id) {
                     continue;
                 }
                 let Some(rider) = self.objects.get(&rider_id) else {

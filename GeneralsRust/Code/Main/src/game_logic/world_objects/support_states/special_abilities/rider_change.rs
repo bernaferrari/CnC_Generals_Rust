@@ -173,7 +173,7 @@ impl GameLogic {
                 acceptable,
                 self.rules.combat_rules.locomotor_definitions.receiving(),
             )?;
-        let occupants = container.contained_units();
+        let occupants = container.contained_unit_ids();
         let incoming_selection_player = rider
             .owner_player_id
             .filter(|player_id| rider.status.selected && self.is_local_player(*player_id));
@@ -198,11 +198,11 @@ impl GameLogic {
             return None;
         }
         let previous_riders = if initial_payload || !container.transit.passengers.initial_transport_payload_created {
-            Vec::new()
+            &[][..]
         } else {
             occupants
         };
-        for &previous_rider_id in &previous_riders {
+        for &previous_rider_id in previous_riders {
             let previous = self.objects.get(&previous_rider_id)?;
             if previous_rider_id == rider_id
                 || !previous.is_alive()
@@ -223,7 +223,7 @@ impl GameLogic {
             rider: rider_metadata,
             active_locomotor_name,
             active_locomotor,
-            previous_riders,
+            previous_riders: previous_riders.to_vec(),
             incoming_selection_player,
             incoming_was_selected: incoming_selection_player.is_some(),
             incoming_veterancy: rider.veterancy.experience.level,

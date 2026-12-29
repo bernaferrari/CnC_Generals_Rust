@@ -224,9 +224,10 @@ impl GameLogic {
                 #[cfg(test)] { self.observations.construction.capture_tunnel_last_ejects = self.observations.construction.capture_tunnel_last_ejects.saturating_add(1); }
             }
         } else if let Some(valid) = outcome.remapped_to {
-            let pool = self.economy.infrastructure.tunnel_network.contained_for_player(old_key);
-            let remapped: Vec<ObjectId> = pool
-                .into_iter()
+            let remapped: Vec<ObjectId> = self.economy.infrastructure.tunnel_network
+                .contained_ids_for_player(old_key)
+                .iter()
+                .copied()
                 .filter(|&uid| {
                     self.objects
                         .get(&uid)
@@ -555,19 +556,16 @@ impl GameLogic {
                     || template_lc.contains("helix")
             });
         let mut occupants: Vec<ObjectId> = container
-            .contained_units()
-            .into_iter()
-            .filter(|&id| Some(id) != portable_id)
-            .collect();
-        occupants.retain(|&id| {
-            !self.objects.get(&id).is_some_and(|occ| {
-                occ.is_kind_of(KindOf::PortableStructure)
+            .contained_unit_ids()
+            .iter()
+            .copied()
+            .filter(|&id| {
+                Some(id) != portable_id
+                    && !self.objects.get(&id).is_some_and(|occ| occ.is_kind_of(KindOf::PortableStructure))
             })
-        });
-        if let Some(pid) = portable_id {
-            if let Some(addon) = self.objects.get(&pid) {
-                occupants.extend(addon.contained_units());
-            }
+            .collect();
+        if let Some(addon) = portable_id.and_then(|id| self.objects.get(&id)) {
+            occupants.extend_from_slice(addon.contained_unit_ids());
         }
         if occupants.is_empty() {
             return;

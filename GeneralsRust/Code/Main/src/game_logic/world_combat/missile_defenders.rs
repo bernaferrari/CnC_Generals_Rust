@@ -489,7 +489,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get(&object_id) else {
                 return false;
             };
-            obj.contained_units().first().and_then(|oid| {
+            obj.contained_unit_ids().first().and_then(|oid| {
                 self.objects.get(oid).and_then(|o| {
                     let kell = matches!(rider, CombatCycleRider::JarmenKell)
                         || is_kell_snipe_transfer_rider(
@@ -600,7 +600,7 @@ impl GameLogic {
     /// Empty bike → PRIMARY NONE; single rider → rider weapon.
     pub fn refresh_combat_cycle_rider_weapon(&mut self, container_id: ObjectId) {
         use crate::game_logic::host_combat_cycle::{
-            CombatCycleRider, combat_cycle_weapon_for_rider, rider_from_template_name,
+            CombatCycleRider, rider_from_template_name,
         };
 
         let Some(container) = self.objects.get(&container_id) else {
@@ -621,32 +621,15 @@ impl GameLogic {
         if !container.is_combat_cycle_style_container() {
             return;
         }
-        let occupants = container.contained_units();
-        let rider = if let Some(first) = occupants.first() {
+        let rider = if let Some(first) = container.contained_unit_ids().first() {
             self.objects
                 .get(first)
                 .map(|o| rider_from_template_name(&o.identity.template_name))
                 .unwrap_or(CombatCycleRider::None)
-        } else if container.transit.passengers.combat_cycle_rider > 0 {
-            // Spawn InitialPayload residual without a live occupant object:
-            // keep current rider class when no occupants tracked yet.
-            CombatCycleRider::from_u8(container.transit.passengers.combat_cycle_rider)
         } else {
-            CombatCycleRider::None
-        };
-
-        // When occupants present, force rider from them; when empty and no
-        // spawn residual, clear weapon.
-        let rider = if occupants.is_empty() && container.transit.passengers.combat_cycle_rider == 0 {
-            CombatCycleRider::None
-        } else if !occupants.is_empty() {
-            rider
-        } else {
-            // Occupants empty but spawn rider still set: keep spawn residual.
+            // InitialPayload may have a rider class before the live passenger arrives.
             CombatCycleRider::from_u8(container.transit.passengers.combat_cycle_rider)
         };
-
-        let _ = combat_cycle_weapon_for_rider(rider);
         let _ = self.apply_combat_cycle_rider(container_id, rider);
     }
 
@@ -1518,10 +1501,11 @@ impl GameLogic {
         let occupants = self
             .objects
             .get(&target_id)
-            .map(|t| t.contained_units())
+            .map(|t| t.contained_unit_ids())
             .unwrap_or_default();
         let alive: Vec<ObjectId> = occupants
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|id| self.objects.get(id).is_some_and(|o| o.is_alive()))
             .collect();
         let kill_n = kill_garrisoned_count(damage_amount, alive.len());

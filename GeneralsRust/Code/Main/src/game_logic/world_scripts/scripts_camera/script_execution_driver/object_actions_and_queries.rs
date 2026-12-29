@@ -368,7 +368,7 @@ impl HostScriptExecutionDriver<'_> {
             .filter(|object| match query {
                 ScriptSkirmishCensus::NeutralUnmanned => object.status.disabled.unmanned,
                 ScriptSkirmishCensus::Garrisoned(_) => {
-                    object.is_garrison_contain() && !object.contained_units().is_empty()
+                    object.is_garrison_contain() && !object.contained_unit_ids().is_empty()
                 }
                 ScriptSkirmishCensus::Captured(_) => object.status.private_captured,
             })

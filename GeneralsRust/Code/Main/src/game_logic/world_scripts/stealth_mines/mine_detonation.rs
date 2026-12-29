@@ -692,7 +692,7 @@ impl GameLogic {
                 NeutronMineVictimEffect::None => {}
                 NeutronMineVictimEffect::KillInfantry
                 | NeutronMineVictimEffect::KillCliffJumper => {
-                    contained_kill.extend(victim.contained_units());
+                    contained_kill.extend_from_slice(victim.contained_unit_ids());
                     destroy_ids.push((
                         vid,
                         mine_team,
@@ -700,7 +700,7 @@ impl GameLogic {
                     ));
                 }
                 NeutronMineVictimEffect::UnmanVehicle => {
-                    contained_kill.extend(victim.contained_units());
+                    contained_kill.extend_from_slice(victim.contained_unit_ids());
                     if let Some(victim) = self.objects.get_mut(&vid) {
                         victim.set_status_disabled_unmanned(true);
                         victim.team = Team::Neutral;

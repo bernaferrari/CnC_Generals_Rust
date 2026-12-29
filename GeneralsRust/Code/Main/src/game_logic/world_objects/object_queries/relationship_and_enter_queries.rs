@@ -758,7 +758,7 @@ impl GameLogic {
             // OpenContain::addToContainList's stealth counter update.
             return (0, self.economy.infrastructure.cave_system.contain_count(target.transit.passengers.cave_index));
         }
-        let occupants = target.contained_units();
+        let occupants = target.contained_unit_ids();
         let stealth = occupants
             .iter()
             .filter(|id| {
@@ -801,9 +801,9 @@ impl GameLogic {
                 pending.push((id, true));
                 pending.extend(
                     object
-                        .contained_units()
-                        .into_iter()
-                        .map(|child| (child, false)),
+                        .contained_unit_ids()
+                        .iter()
+                        .map(|&child| (child, false)),
                 );
             } else {
                 total = total.checked_add(object.transport_slot_count())?;
@@ -853,7 +853,7 @@ impl GameLogic {
             ));
         }
 
-        if target.contained_units().contains(&unit_id) {
+        if target.contained_unit_ids().contains(&unit_id) {
             // Retain the historical idempotent Enter behavior.  The caller
             // will not try to add the rider a second time.
             return Some(usize::MAX);
@@ -877,7 +877,7 @@ impl GameLogic {
                 return None;
             }
             let mut slots_in_use = 0usize;
-            for occupant_id in target.contained_units() {
+            for &occupant_id in target.contained_unit_ids() {
                 let slots = self.effective_transport_slot_count(occupant_id)?;
                 if slots == 0 {
                     return None;
@@ -890,7 +890,7 @@ impl GameLogic {
         // GarrisonContain uses body count, not passenger slot cost.
         let capacity = target.garrison_capacity();
         (capacity > 0)
-            .then(|| capacity.checked_sub(target.contained_units().len()))
+            .then(|| capacity.checked_sub(target.contained_unit_ids().len()))
             .flatten()
     }
 

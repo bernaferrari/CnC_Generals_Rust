@@ -432,14 +432,14 @@ impl Object {
             == crate::game_logic::ContainModuleKind::InternetHack
         {
             let cap = self.transport_capacity();
-            return cap > 0 && self.contained_units().len().saturating_add(count) <= cap;
+            return cap > 0 && self.contained_unit_ids().len().saturating_add(count) <= cap;
         }
         if self.is_kind_of(KindOf::PortableStructure)
             && self.thing.template.transport.contain_module.kind
                 == crate::game_logic::ContainModuleKind::Transport
         {
             let cap = self.transport_capacity();
-            return cap > 0 && self.contained_units().len().saturating_add(count) <= cap;
+            return cap > 0 && self.contained_unit_ids().len().saturating_add(count) <= cap;
         }
         if let Some(building) = &self.work.building_data {
             if building.max_garrison == 0 {
@@ -951,7 +951,7 @@ impl Object {
 
     /// Current garrison/transport occupant count.
     pub fn garrison_count(&self) -> usize {
-        self.contained_units().len()
+        self.contained_unit_ids().len()
     }
 
     pub fn set_contained_by(&mut self, container: Option<ObjectId>) {
@@ -1085,6 +1085,8 @@ impl Object {
         }
     }
 
+    /// Snapshot the roster when callbacks or mutations can change membership.
+    /// Use [`Self::contained_unit_ids`] for read-only queries.
     pub fn contained_units(&self) -> Vec<ObjectId> {
         self.contained_unit_ids().to_vec()
     }

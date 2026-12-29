@@ -63,13 +63,13 @@ impl GameLogic {
         let Some((position, occupants)) = self
             .objects
             .get(&container_id)
-            .map(|container| (container.get_position(), container.contained_units()))
+            .map(|container| (container.get_position(), container.contained_unit_ids()))
         else {
             return Ok(());
         };
 
         let mut kicked = Vec::new();
-        for occupant_id in occupants {
+        for &occupant_id in occupants {
             let Some(occupant) = self.objects.get(&occupant_id) else {
                 continue;
             };

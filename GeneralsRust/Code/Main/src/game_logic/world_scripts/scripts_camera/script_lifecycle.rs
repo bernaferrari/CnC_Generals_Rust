@@ -36,7 +36,7 @@ impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<
         Some(generals_sim::team_lifecycle::TeamLifecycleMemberFacts {
             destroyed: object.status.destroyed,
             effectively_dead: object.status.effectively_dead,
-            occupied: !object.contained_units().is_empty(),
+            occupied: !object.contained_unit_ids().is_empty(),
             beacon: self
                 .beacon
                 .as_ref()

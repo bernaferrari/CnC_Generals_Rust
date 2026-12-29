@@ -51,13 +51,13 @@ impl GameLogic {
         let tunnel = container.is_tunnel_network_style_container();
         let ids = if tunnel {
             self.economy.infrastructure.tunnel_network
-                .contained_for_player(container.tunnel_system_key())
+                .contained_ids_for_player(container.tunnel_system_key())
         } else {
-            container.contained_units()
+            container.contained_unit_ids()
         };
         let riders: Vec<_> = ids
-            .into_iter()
-            .filter_map(|id| {
+            .iter()
+            .filter_map(|&id| {
                 let rider = self.objects.get(&id)?;
                 Some((
                     id,

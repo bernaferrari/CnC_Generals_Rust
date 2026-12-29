@@ -1013,7 +1013,7 @@ impl BuildingBehavior {
             if !container.is_garrison_contain() {
                 continue;
             }
-            for occ in container.contained_units() {
+            for &occ in container.contained_unit_ids() {
                 let gone = objects.lookup(&occ).map(|o| !o.is_alive()).unwrap_or(true);
                 if gone {
                     dead.push((cid, occ));

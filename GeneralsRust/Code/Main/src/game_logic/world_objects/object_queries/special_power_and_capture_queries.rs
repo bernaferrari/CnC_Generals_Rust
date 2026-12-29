@@ -851,7 +851,7 @@ impl GameLogic {
         // still contains a friendly child. Missing objects are conservatively
         // rejected so stale links cannot make a defended building capturable.
         let target_is_garrisonable = target.thing().template.transport.garrison_contain_max.is_some();
-        for contained_id in target.contained_units() {
+        for &contained_id in target.contained_unit_ids() {
             let Some(contained) = self.objects.get(&contained_id) else {
                 return false;
             };
@@ -1067,7 +1067,7 @@ impl GameLogic {
         // `appearsToContainFriendlies` is independent of GarrisonContain.
         // A stale contained id is unknown to C++; fail closed rather than
         // making malformed containment look empty and hackable.
-        for contained_id in target.contained_units() {
+        for &contained_id in target.contained_unit_ids() {
             let Some(contained) = self.objects.get(&contained_id) else {
                 return false;
             };

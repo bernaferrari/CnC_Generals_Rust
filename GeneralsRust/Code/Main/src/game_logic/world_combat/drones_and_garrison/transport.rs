@@ -56,7 +56,7 @@ impl GameLogic {
             return Ok(());
         }
         let passenger_index = container
-            .contained_units()
+            .contained_unit_ids()
             .iter()
             .position(|&id| id == passenger_id)
             .unwrap_or(0);

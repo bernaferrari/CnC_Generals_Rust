@@ -220,10 +220,7 @@ impl HostTunnelNetworkRegistry {
     }
 
     pub fn contain_count(&self, player_id: u32) -> usize {
-        self.networks
-            .get(&player_id)
-            .map(|n| n.contained.len())
-            .unwrap_or(0)
+        self.contained_ids_for_player(player_id).len()
     }
 
     pub fn has_capacity(&self, player_id: u32) -> bool {
@@ -232,10 +229,7 @@ impl HostTunnelNetworkRegistry {
     }
 
     pub fn is_in_network(&self, player_id: u32, unit_id: ObjectId) -> bool {
-        self.networks
-            .get(&player_id)
-            .map(|n| n.contained.contains(&unit_id))
-            .unwrap_or(false)
+        self.contained_ids_for_player(player_id).contains(&unit_id)
     }
 
     /// Find which player's tracker currently holds this unit.
@@ -330,12 +324,14 @@ impl HostTunnelNetworkRegistry {
         None
     }
 
-    /// List all unit IDs currently in the player's shared tunnel pool.
+    /// Riders in entry order, shared by all of the player's tunnel entrances.
+    pub(crate) fn contained_ids_for_player(&self, player_id: u32) -> &[ObjectId] {
+        self.network(player_id).map_or(&[], |net| net.contained.as_slice())
+    }
+
+    /// Snapshot the pool before callbacks that may remove riders.
     pub fn contained_for_player(&self, player_id: u32) -> Vec<ObjectId> {
-        self.networks
-            .get(&player_id)
-            .map(|n| n.contained.clone())
-            .unwrap_or_default()
+        self.contained_ids_for_player(player_id).to_vec()
     }
 
     /// Record enter into shared pool at `entry_tunnel`.

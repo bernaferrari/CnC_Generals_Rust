@@ -456,7 +456,7 @@ impl GameLogic {
             return Ok(());
         }
         let controlling_unit = container
-            .contained_units()
+            .contained_unit_ids()
             .first()
             .copied()
             .unwrap_or(arriving_id);

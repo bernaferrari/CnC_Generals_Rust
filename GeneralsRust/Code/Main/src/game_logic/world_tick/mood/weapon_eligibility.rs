@@ -383,8 +383,9 @@ impl GameLogic {
         }
         Some(
             owner
-                .contained_units()
-                .into_iter()
+                .contained_unit_ids()
+                .iter()
+                .copied()
                 .filter(|mid| ordinary || helix_rider == Some(*mid))
                 .collect(),
         )

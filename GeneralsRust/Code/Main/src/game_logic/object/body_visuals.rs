@@ -293,7 +293,7 @@ impl Object {
             && matches!(state, BodyDamageType::ReallyDamaged)
             && self.is_garrison_contain()
             && !self.is_kind_of(crate::game_logic::KindOf::GarrisonableUntilDestroyed)
-            && !self.contained_units().is_empty()
+            && !self.contained_unit_ids().is_empty()
         {
             self.status.passengers.garrison_really_damaged_eject = true;
         }

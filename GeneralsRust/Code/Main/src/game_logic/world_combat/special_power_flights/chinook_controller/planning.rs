@@ -124,7 +124,7 @@ impl GameLogic {
             pos: [p.x, p.z, p.y],
             parent_idle: !obj.status.moving && obj.movement.path.is_empty(),
             wanting_enter_or_exit: wanting,
-            contained: obj.contained_units().len() as u32,
+            contained: obj.contained_unit_ids().len() as u32,
         };
         let ai = obj.aircraft.chinook_ai.as_mut()?;
         Some(prepare(ai, observed, replayed_command))

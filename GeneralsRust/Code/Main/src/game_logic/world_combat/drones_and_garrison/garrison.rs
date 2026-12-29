@@ -888,7 +888,7 @@ impl GameLogic {
         let occupants = self
             .objects
             .get(&container_id)
-            .map(|c| c.contained_units())
+            .map(|c| c.contained_unit_ids())
             .unwrap_or_default();
         if occupants.is_empty() {
             let original = self.objects.get(&container_id).and_then(|container| {
@@ -1038,10 +1038,10 @@ impl GameLogic {
         let occupants = self
             .objects
             .get(&container_id)
-            .map(|c| c.contained_units())
+            .map(|c| c.contained_unit_ids())
             .unwrap_or_default();
         let mut kick: Vec<ObjectId> = Vec::new();
-        for pid in occupants {
+        for &pid in occupants {
             if pid == arriver_id {
                 continue;
             }

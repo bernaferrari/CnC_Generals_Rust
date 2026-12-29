@@ -311,9 +311,9 @@ impl GameLogic {
             let Some(nemesis_pos) = self.objects.get(&nemesis).map(|o| o.get_position()) else {
                 continue;
             };
-            let passengers = self.economy.infrastructure.tunnel_network.contained_for_player(player_id);
+            let passengers = self.economy.infrastructure.tunnel_network.contained_ids_for_player(player_id);
             let mut sally: Vec<(ObjectId, ObjectId)> = Vec::new();
-            for uid in passengers {
+            for &uid in passengers {
                 let Some(unit) = self.objects.get(&uid) else {
                     continue;
                 };
@@ -554,9 +554,9 @@ impl GameLogic {
 
     fn tn_guard_pool_has_occupants(&self, player_id: u32) -> bool {
         self.economy.infrastructure.tunnel_network
-            .contained_for_player(player_id)
-            .into_iter()
-            .any(|uid| self.is_tunnel_network_guard_unit(uid))
+            .contained_ids_for_player(player_id)
+            .iter()
+            .any(|&uid| self.is_tunnel_network_guard_unit(uid))
     }
 
     /// C++ AITNGuardIdleState::lookForInnerTarget able-to-attack gate
@@ -566,7 +566,7 @@ impl GameLogic {
         player_id: u32,
         victim_id: ObjectId,
     ) -> Option<ObjectId> {
-        for uid in self.economy.infrastructure.tunnel_network.contained_for_player(player_id) {
+        for &uid in self.economy.infrastructure.tunnel_network.contained_ids_for_player(player_id) {
             if !self.is_tunnel_network_guard_unit(uid) {
                 continue;
             }
@@ -600,7 +600,7 @@ impl GameLogic {
             .is_some_and(|ai| ai.wanting_enter_or_exit);
         crate::game_logic::host_supply_gather::chinook_available_for_supplying(
             is_chinook,
-            obj.contained_units().len(),
+            obj.contained_unit_ids().len(),
             wanting,
             obj.is_overlord_style_container(),
         )

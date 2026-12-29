@@ -296,90 +296,52 @@ impl GameLogic {
         prev_angle_deg: f32,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) {
-        let (rotating, angle_deg, pitch_sound, pos, occupants, keep_loop) = {
-            let Some(u) = self.objects.get(&unit_id) else {
-                return;
-            };
-            let now = self.timing.frame;
-            let keep_loop = (|e: &HostTurretExtra| {
-                e.fires_while_turning && e.sweep_sound_until != 0 && now < e.sweep_sound_until
-            })(&u.turrets.turret_runtime);
-            (
-                u.turrets.turret_ai.turret_rotating,
-                u.turrets.turret_ai.turret_angle_deg,
-                (|e: &HostTurretExtra| e.play_pitch_sound)(&u.turrets.turret_runtime),
-                u.get_position(),
-                u.contained_units(),
-                keep_loop,
-            )
+        let Some(unit) = self.objects.get_mut(&unit_id) else {
+            return;
         };
-        {
-            let Some(owner) = self.objects.get_mut(&unit_id) else {
-                return;
-            };
-            (|e: &mut HostTurretExtra| {
-                e.play_rot_sound = rotating || keep_loop;
-            })(&mut owner.turrets.turret_runtime)
+        let frame = self.timing.frame;
+        let pos = unit.get_position();
+        let rotating = unit.turrets.turret_ai.turret_rotating;
+        let moved = (unit.turrets.turret_ai.turret_angle_deg - prev_angle_deg).abs() > 0.01;
+        let bit = crate::game_logic::host_enum_table_residual::turret_rotate_model_bit();
+        if rotating {
+            unit.model_condition_bits |= 1u128 << bit;
+        } else {
+            unit.model_condition_bits &= !(1u128 << bit);
+        }
+
+        // TurretAI resolves the authored per-unit sound, not the slot key.
+        let authored = crate::game_logic::audio_dispatch_impl::resolve_receiving_per_unit_sound(
+            unit.get_template(),
+            "TurretMoveLoop",
+        );
+        let runtime = &mut unit.turrets.turret_runtime;
+        let keep_loop = runtime.fires_while_turning
+            && runtime.sweep_sound_until != 0
+            && frame < runtime.sweep_sound_until;
+        runtime.play_rot_sound = rotating || keep_loop;
+        let play = (runtime.play_rot_sound || runtime.play_pitch_sound) && authored.is_some();
+        let changed = runtime.move_loop_playing != play;
+        runtime.move_loop_playing = play;
+
+        // Position callbacks can change containment. Snapshot only on a real turn.
+        let occupants = if moved {
+            unit.contained_units()
+        } else {
+            Vec::new()
         };
-        if let Some(u) = self.objects.get_mut(&unit_id) {
-            let bit = crate::game_logic::host_enum_table_residual::turret_rotate_model_bit();
-            if rotating {
-                u.model_condition_bits |= 1u128 << bit;
+        if changed && let Some(name) = authored {
+            let event = AudioEventRequest::new(&name)
+                .with_object(unit_id)
+                .with_position(pos);
+            self.queue_audio_event(if play {
+                event.looping()
             } else {
-                u.model_condition_bits &= !(1u128 << bit);
-            }
+                event.stopping()
+            });
         }
-        // C++ TurretAI ctor: getPerUnitSound("TurretMoveLoop") — INI value, not slot key.
-        let authored = self.objects.get(&unit_id).and_then(|unit| {
-            crate::game_logic::audio_dispatch_impl::resolve_receiving_per_unit_sound(
-                unit.get_template(),
-                "TurretMoveLoop",
-            )
-        });
-        let want_play = rotating || pitch_sound || keep_loop;
-        let play = want_play && authored.is_some();
-        let (started, stopped) = {
-            let Some(owner) = self.objects.get_mut(&unit_id) else {
-                return;
-            };
-            (|e: &mut HostTurretExtra| {
-                if play && !e.move_loop_playing {
-                    e.move_loop_playing = true;
-                    (true, false)
-                } else if !play && e.move_loop_playing {
-                    e.move_loop_playing = false;
-                    (false, true)
-                } else {
-                    if !play {
-                        e.move_loop_playing = false;
-                    }
-                    (false, false)
-                }
-            })(&mut owner.turrets.turret_runtime)
-        };
-        if let Some(name) = authored {
-            if started {
-                self.queue_audio_event(
-                    AudioEventRequest::new(&name)
-                        .with_object(unit_id)
-                        .with_position(pos)
-                        .looping(),
-                );
-            } else if stopped {
-                self.queue_audio_event(
-                    AudioEventRequest::new(&name)
-                        .with_object(unit_id)
-                        .with_position(pos)
-                        .stopping(),
-                );
-            }
-        }
-        // C++ Object::reactToTurretChange → Contain::containReactToTransformChange.
-        if (angle_deg - prev_angle_deg).abs() > 0.01 {
-            let frame = self.timing.frame;
-            for pid in occupants {
-                self.set_owned_object_position_with_effects(pid, pos, frame, presentation_effects);
-            }
+        for pid in occupants {
+            self.set_owned_object_position_with_effects(pid, pos, frame, presentation_effects);
         }
     }
 }

@@ -448,7 +448,7 @@ impl GameLogic {
             self.economy.infrastructure.cave_system.contained_for_index(container.transit.passengers.cave_index)
         } else if container.is_tunnel_network_style_container() {
             let mut passengers = self.tunnel_network_contained_for_player(container.tunnel_system_key());
-            for passenger in container.contained_units() {
+            for &passenger in container.contained_unit_ids() {
                 if !passengers.contains(&passenger) {
                     passengers.push(passenger);
                 }
@@ -584,7 +584,7 @@ impl GameLogic {
                 .is_some()
         } else {
             object.transit.contained_by == Some(container_id)
-                && container.contained_units().contains(&passenger)
+                && container.contained_unit_ids().contains(&passenger)
         };
         if !valid_membership {
             self.apply_owned_script_idle(passenger);
