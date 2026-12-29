@@ -417,7 +417,7 @@ impl ForwardPass {
         mat.specular_color = Vec3::splat(0.08);
         mat.emissive_color = Vec3::splat(0.07);
         mat.texture_name = Some(label.clone());
-        mat.stage0_mapping.texture_name = Some(label.into());
+        mat.stage0_mapping.texture_name = Some(label);
         let mut model = self.build_mesh_model(&cache_key, skin, &mat).ok()?;
         model.distant = distant
             .and_then(|lod| self.build_mesh_model(&cache_key, lod, &mat).ok())

@@ -1,12 +1,4 @@
-#![allow(
-    unused_imports,
-    unused_variables,
-    dead_code,
-    non_snake_case,
-    unused_mut,
-    unused_assignments,
-    clippy::all
-)]
+#![warn(clippy::all)]
 use super::*;
 use crate::graphics::fow_uniform_integration::frozen_fow_model_fields;
 use crate::graphics::render_item::RenderItemBonePaletteSource;

@@ -575,9 +575,11 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
             )
             .unwrap();
             assert!(forward.enqueue_client_effect_draw(
-                &view,
-                &Mat4::IDENTITY,
-                Vec3::ZERO,
+                FilterCameraMatrices {
+                    view,
+                    projection: Mat4::IDENTITY,
+                    position: Vec3::ZERO,
+                },
                 0.,
                 -1.,
                 vec![],

@@ -1,14 +1,88 @@
-#![allow(
-    unused_imports,
-    unused_variables,
-    dead_code,
-    non_snake_case,
-    unused_mut,
-    unused_assignments,
-    clippy::all
-)]
+#![warn(clippy::all)]
+
 use super::*;
 use crate::graphics::laser_segment_upload::LaserSegmentUpload;
+use std::time::Duration;
+
+#[derive(Default)]
+struct FrameTimings {
+    collect: Duration,
+    sort: Duration,
+    terrain: Duration,
+    forward: Duration,
+}
+
+impl RenderFrame<'_> {
+    // Run this once on fresh frames, including an empty list when deliberately
+    // skipping the world. Retained camera draws never re-enter the live scene.
+    fn resolve_direct_scene(
+        &mut self,
+        candidates: &[FrozenDirectDrawableSceneCandidate],
+    ) -> Vec<FrozenDirectDrawableSceneDecision> {
+        #[cfg(feature = "game_client")]
+        {
+            self.client.receiver.direct_scene_decisions(candidates)
+        }
+        #[cfg(not(feature = "game_client"))]
+        {
+            self.callbacks
+                .resolve_scene
+                .as_mut()
+                .map_or_else(Vec::new, |resolve| resolve(candidates))
+        }
+    }
+}
+
+#[cfg(feature = "game_client")]
+impl ClientFrame<'_> {
+    fn composite_filter(
+        &mut self,
+        gpu_frame: &mut ww3d_engine::RenderFrame,
+        filter_resources: &mut game_client::display::shader_filter::ShaderFilterResources,
+        skip_filter_scene: bool,
+    ) -> Option<Vec3> {
+        let dest = gpu_frame.color_view_arc();
+        let format = gpu_frame.color_format();
+        let device = gpu_frame.device_arc();
+        let queue = gpu_frame.queue_arc();
+        let (color_texture, encoder) = gpu_frame.color_texture_and_encoder();
+        let width = color_texture.width();
+        let height = color_texture.height();
+        let scroll =
+            game_client::display::view::Vector2::new(self.filter_scroll.x, self.filter_scroll.y);
+        let view_filter = self.receiver.view_filter_mut();
+        let composite = view_filter.composite(scroll);
+        if !filter_resources.prepare(
+            device.as_ref(),
+            queue.as_ref(),
+            format,
+            width,
+            height,
+            &composite,
+        ) {
+            return None;
+        }
+        view_filter.tick_fade();
+        let composite = view_filter.composite(scroll);
+        let post = view_filter.post_render(self.logic_frame, scroll);
+        if filter_resources.composite_retained_view_filter(
+            device.as_ref(),
+            queue.as_ref(),
+            encoder,
+            dest.as_ref(),
+            color_texture,
+            format,
+            width,
+            height,
+            &composite,
+            &post,
+            !skip_filter_scene,
+        ) {
+            gpu_frame.note_render_pass();
+        }
+        post.look_at.map(|p| Vec3::new(p.x, p.z, p.y))
+    }
+}
 
 impl RenderPipeline {
     pub fn execute(
@@ -32,53 +106,74 @@ impl RenderPipeline {
     fn execute_inner(
         &mut self,
         graphics_system: &mut GraphicsSystem,
-        frame: RenderFrame<'_>,
+        mut frame: RenderFrame<'_>,
         ui_overlay: Option<&mut crate::graphics::ui_render_pass::NativeUiOverlay<'_>>,
     ) -> Result<()> {
-        let RenderFrame {
-            view: view_matrix,
-            projection: projection_matrix,
-            eye: camera_position,
-            delta_seconds: time,
-            model_loading,
-            skip_world_scene,
+        #[cfg(feature = "game_client")]
+        let clear_color = self.terrain_clear_color();
+        let started = Instant::now();
+        let mut timings = FrameTimings::default();
+        self.begin_scene(graphics_system, &mut frame)?;
+        let candidates = self.collect_scene(graphics_system, &mut frame, &mut timings)?;
+        let shell_scene = self
+            .presentation_frame
+            .as_ref()
+            .is_some_and(|p| p.fow_shell_bypass);
+        if !frame.skip_world_scene {
+            if !shell_scene && let Err(error) = self.refresh_minimap_terrain_base() {
+                error!("Failed to refresh minimap terrain base: {error}");
+            }
+            // Refresh shroud even on shell transitions to replace the previous map.
+            if let Err(error) = self.update_minimap_fow_texture() {
+                error!("Failed to update minimap FOW texture: {error}");
+            }
+        }
+        #[cfg(feature = "game_client")]
+        let skip_filter_scene = self.can_reuse_filter_scene(graphics_system, &frame.client);
+        #[cfg(feature = "game_client")]
+        if !frame.skip_world_scene {
+            timings.terrain =
+                self.prepare_terrain_draw(graphics_system, &mut frame, skip_filter_scene)?;
+        }
+        let forward_started = Instant::now();
+        self.draw_forward(
+            graphics_system,
+            &mut frame,
+            ui_overlay,
+            &candidates,
             #[cfg(feature = "game_client")]
-            client: ClientFrame {
-                bridge: render_bridge,
-                receiver: native_receiver,
-                radius_items: native_radius_items,
-                particles: mut prepared_particles,
-                snow,
-                filter_scroll,
-                logic_frame: filter_logic_frame,
-            },
-            #[cfg(not(feature = "game_client"))]
-            callbacks: SceneCallbacks {
-                resolve_scene: mut direct_scene_decision_resolver,
-                complete_physics: complete_physics_visual,
-            },
-        } = frame;
-        #[cfg(feature = "game_client")]
-        let native_terrain_clear_color = self.terrain_clear_color();
+            clear_color,
+            #[cfg(feature = "game_client")]
+            skip_filter_scene,
+        )?;
+        timings.forward = forward_started.elapsed();
+        graphics_system.end_frame();
+        if !frame.skip_world_scene && !shell_scene {
+            self.maybe_load_heightmap_hint_after_first_present(graphics_system);
+        }
+        self.record_frame_timings(started.elapsed(), timings, !frame.skip_world_scene);
+        Ok(())
+    }
 
-        let execute_started = Instant::now();
-        #[cfg(feature = "game_client")]
+    #[cfg(feature = "game_client")]
+    fn prepare_terrain_lighting(
+        &mut self,
+        prepared_particles: &mut Option<NativeParticleFrame>,
+    ) -> Result<Vec<game_client::fx_list::DisplayDynamicLight>> {
         if let Some(lighting) = self
             .presentation_frame
             .as_ref()
             .and_then(|frame| Self::static_terrain_lighting(&frame.world_env))
+            && let Some(terrain) = self.native_terrain.as_mut()
         {
-            if let Some(terrain) = self.native_terrain.as_mut() {
-                terrain.admit_static_lighting(lighting);
-            }
+            terrain.admit_static_lighting(lighting);
         }
         // Both receivers see the same temporary lights. The presentation
         // frame stays immutable and the mirror never emits a second pulse.
-        #[cfg(feature = "game_client")]
         let effect_tick = self.presentation_frame.as_ref().map_or(0, |frame| {
-            self.retained_step(frame.frame.0).map_or(frame.frame.0, |s| s.0)
+            self.retained_step(frame.frame.0)
+                .map_or(frame.frame.0, |s| s.0)
         });
-        #[cfg(feature = "game_client")]
         let accents = match (
             self.presentation_frame.as_ref(),
             prepared_particles.as_mut().filter(|p| p.enhance_scene),
@@ -93,7 +188,6 @@ impl RenderPipeline {
             ),
             _ => Vec::new(),
         };
-        #[cfg(feature = "game_client")]
         if let Some(terrain) = self.native_terrain.as_mut() {
             if let Some(frame) = self.presentation_frame.as_ref() {
                 terrain.admit_water_rules(frame.world_env.terrain_water_rules);
@@ -109,24 +203,18 @@ impl RenderPipeline {
                 terrain.admit_dynamic_lights(&[lights, accents.as_slice()].concat());
             }
         }
-        trace!("RenderPipeline::execute frame {}", self.frame_number + 1);
-        if (self.frame_number + 1).is_multiple_of(300) {
-            debug!(
-                "RenderPipeline frame {} - {} objects queued",
-                self.frame_number + 1,
-                self.render_items.len()
-            );
-        }
+        Ok(accents)
+    }
 
+    fn begin_scene(
+        &mut self,
+        graphics_system: &mut GraphicsSystem,
+        frame: &mut RenderFrame<'_>,
+    ) -> Result<()> {
+        #[cfg(feature = "game_client")]
+        let accents = self.prepare_terrain_lighting(&mut frame.client.particles)?;
         self.frame_number += 1;
-        if self.frame_number <= 5 {
-            info!(
-                "RenderPipeline::execute frame {} start (skip_world_scene={})",
-                self.frame_number, skip_world_scene
-            );
-        }
         graphics_system.begin_frame();
-
         let laser = self
             .presentation_frame
             .as_ref()
@@ -136,49 +224,31 @@ impl RenderPipeline {
         if self.forward_pass.upload_laser_segments(&laser) {
             let _ = self
                 .forward_pass
-                .enqueue_laser_additive_draw(view_matrix, projection_matrix);
+                .enqueue_laser_additive_draw(frame.view, frame.projection);
         }
         #[cfg(feature = "game_client")]
         let _ = self.forward_pass.enqueue_client_effect_draw(
-            view_matrix,
-            projection_matrix,
-            camera_position,
-            time,
+            FilterCameraMatrices {
+                view: *frame.view,
+                projection: *frame.projection,
+                position: frame.eye,
+            },
+            frame.delta_seconds,
             self.presentation_frame
                 .as_ref()
                 .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())
                 .map_or(0., |heightmap| heightmap.lowest_ground),
-            native_radius_items,
-            prepared_particles,
+            std::mem::take(&mut frame.client.radius_items),
+            frame.client.particles.take(),
         );
 
-        // The host already supplies elapsed visual seconds (zero while frozen).
-        let delta_time = time;
-
-        // The frozen session is the source of both scene and terrain light.
-        // A valid empty view (fog, open water) is still a completed scene.
-        // Recollection requires the live scene, which may be animating on the worker.
-        let reuse_scene = self.reuse_collected_items;
-        // A changed time of day must replace the previous frame's values.
-        if !reuse_scene {
-            self.sync_receiving_primary_lighting(graphics_system);
-
-            // Update global uniforms
-            graphics_system.update_global_uniforms(
-                view_matrix,
-                projection_matrix,
-                camera_position,
-                time,
-            );
-            // Clear render items from previous frame
-            self.render_items.clear();
-            self.begin_item_collection();
-        } else {
+        if self.reuse_collected_items {
             self.interpolation.refresh_retained(&mut self.render_items);
             #[cfg(feature = "game_client")]
             {
                 let relief = crate::presentation_frame::relief_grounding::drawn_relief(
-                    self.native_terrain.is_some(), native_receiver.ground_conditions(),
+                    self.native_terrain.is_some(),
+                    frame.client.receiver.ground_conditions(),
                 );
                 self.refresh_ruins(relief);
                 self.refresh_soldiers(relief);
@@ -186,171 +256,121 @@ impl RenderPipeline {
             // A retained camera draw can see a new flash or its extinction.
             // Always replace the transient tail, even if no lights remain.
             #[cfg(feature = "game_client")]
-            if let (Some(lighting), Some(frame)) = (&mut self.cached_lighting, &self.presentation_frame) {
+            if let (Some(lighting), Some(frame)) =
+                (&mut self.cached_lighting, &self.presentation_frame)
+            {
                 lighting.dynamic_lights.clone_from(&frame.dynamic_lights);
-                lighting.dynamic_lights.extend_from_slice(&accents);
+                lighting.dynamic_lights.extend(accents);
             }
+            return Ok(());
         }
 
-        let render_world_scene = !skip_world_scene;
-
-        let mut collect_elapsed = std::time::Duration::ZERO;
-        let mut sort_elapsed = std::time::Duration::ZERO;
-        let mut terrain_elapsed = std::time::Duration::ZERO;
-        // Bounded to the current execute call. The collector emits at most
-        // one record per complete direct Drawable binding, regardless of the
-        // number of W3D Draw modules or meshes that produced render items.
-        let mut direct_scene_candidates = Vec::new();
-        if render_world_scene && !reuse_scene {
+        self.sync_receiving_primary_lighting(graphics_system);
+        graphics_system.update_global_uniforms(
+            frame.view,
+            frame.projection,
+            frame.eye,
+            frame.delta_seconds,
+        );
+        self.render_items.clear();
+        self.begin_item_collection();
+        self.debug_last_model_budget_skips = 0;
+        self.debug_last_zero_mesh_models = 0;
+        self.debug_last_missing_model_samples.clear();
+        if !frame.skip_world_scene {
             self.sync_lighting_from_map_metadata();
             #[cfg(feature = "game_client")]
             if let Some(lighting) = self.cached_lighting.as_mut() {
                 lighting.dynamic_lights.extend(accents);
             }
-            let mut loading = model_loading;
-            self.prewarm_frame_models(graphics_system, &mut loading);
-            self.debug_last_model_budget_skips = 0;
-            self.debug_last_zero_mesh_models = 0;
-            self.debug_last_missing_model_samples.clear();
-            self.debug_warned_bad_mesh_transforms.clear();
+        }
+        Ok(())
+    }
 
-            // Collect render items from game objects - equivalent to C++ RenderPipeline::CollectRenderItems()
-            let collect_started = Instant::now();
-            if self.frame_number <= 5 {
-                info!(
-                    "RenderPipeline::execute frame {} collect_start (items={})",
-                    self.frame_number,
-                    self.render_items.len()
-                );
-            }
-            #[cfg(feature = "game_client")]
-            self.flush_native_props();
-            let volume_shadow_casters = self.collect_render_items(
-                graphics_system,
-                view_matrix,
-                projection_matrix,
-                camera_position,
-                &mut loading,
-                delta_time,
-                &mut direct_scene_candidates,
-                #[cfg(feature = "game_client")]
-                super::native_frame_receiver::NativeCollectSource::Native(&mut *native_receiver),
-                #[cfg(not(feature = "game_client"))]
-                complete_physics_visual,
-            )?;
-            collect_elapsed = collect_started.elapsed();
-            #[cfg(feature = "game_client")]
-            let direct_scene_decisions =
-                native_receiver.direct_scene_decisions(&direct_scene_candidates);
-            #[cfg(not(feature = "game_client"))]
-            let direct_scene_decisions = direct_scene_decision_resolver
-                .as_deref_mut()
-                .map_or_else(Vec::new, |resolver| resolver(&direct_scene_candidates));
-            // This stays after collection (and GameClient's callback) but
-            // before bridge submissions, sort, and forward render. It never
-            // reads FOW alpha: the callback's final C++ scene ordinal is the
-            // sole authority for the future projected-shroud material pass.
-            apply_frozen_direct_scene_decisions_to_render_items(
-                &mut self.render_items,
-                &self.presentation_direct_shroud_states,
-                self.presentation_direct_shroud_host_epoch,
-                &direct_scene_candidates,
-                direct_scene_decisions,
-            );
-            #[cfg(feature = "game_client")]
-            self.append_native_terrain_prop_models(
-                graphics_system,
-                view_matrix,
-                projection_matrix,
-                camera_position,
-                &mut loading,
-            );
-            if self.frame_number <= 5 {
-                info!(
-                    "RenderPipeline::execute frame {} collect_done ({} items, {:?})",
-                    self.frame_number,
-                    self.render_items.len(),
-                    collect_elapsed
-                );
-            }
-            self.debug_last_deferred_model_load_budget = model_loading.deferred_budget();
-            self.debug_last_deferred_model_loads =
-                model_loading.deferred_budget() - loading.deferred_budget();
-
-            #[cfg(feature = "game_client")]
-            {
-                self.drain_render_bridge_submissions(render_bridge, graphics_system, camera_position);
-                self.append_frozen_mesh_ghost_scene(
-                    graphics_system,
-                    camera_position,
-                    &mut loading,
-                );
-            }
-
-            // Sort render items for optimal rendering - equivalent to C++ RenderPipeline::SortRenderItems()
-            let sort_started = Instant::now();
-            self.sort_render_items(&volume_shadow_casters);
-            sort_elapsed = sort_started.elapsed();
-            // Removed excessive logging
-
-            static LOGGED_STARTUP_RENDER_ITEM_SUMMARY: std::sync::OnceLock<()> =
-                std::sync::OnceLock::new();
-            if !self.render_items.is_empty() && LOGGED_STARTUP_RENDER_ITEM_SUMMARY.set(()).is_ok() {
-                let sample_items: Vec<String> = self
-                    .render_items
-                    .iter()
-                    .take(12)
-                    .map(|item| format!("{}#{}", item.model_name, item.mesh_index))
-                    .collect();
-                info!(
-                    "Startup render summary: render_items={} sample_models={:?}",
-                    self.render_items.len(),
-                    sample_items
-                );
-            }
-        } else if !reuse_scene {
-            #[cfg(feature = "game_client")]
-            let _ = native_receiver.direct_scene_decisions(&direct_scene_candidates);
-            #[cfg(not(feature = "game_client"))]
-            if let Some(resolver) = direct_scene_decision_resolver.as_deref_mut() {
-                // Preserve the callback contract for a deliberately skipped
-                // world scene without carrying decisions into a later frame.
-                let _ = resolver(&direct_scene_candidates);
-            }
+    fn collect_scene(
+        &mut self,
+        graphics_system: &mut GraphicsSystem,
+        frame: &mut RenderFrame<'_>,
+        timings: &mut FrameTimings,
+    ) -> Result<Vec<FrozenDirectDrawableSceneCandidate>> {
+        let mut candidates = Vec::new();
+        if self.reuse_collected_items {
+            return Ok(candidates);
+        }
+        if frame.skip_world_scene {
+            frame.resolve_direct_scene(&candidates);
             self.debug_last_deferred_model_load_budget = 0;
             self.debug_last_deferred_model_loads = 0;
-            self.debug_last_model_budget_skips = 0;
-            self.debug_last_zero_mesh_models = 0;
-            self.debug_last_missing_model_samples.clear();
             self.debug_last_alive_objects = 0;
             self.debug_last_fow_filtered = 0;
             self.debug_last_model_missing = 0;
+            return Ok(candidates);
         }
-
-        let shell_scene = self
-            .presentation_frame
-            .as_ref()
-            .map(|p| p.fow_shell_bypass)
-            .unwrap_or(false);
-        if render_world_scene && !shell_scene {
-            // Presentation-owned bounds/heights when frame is set; live GameLogic
-            // is only a boot fallback (execute already passes None with snapshot).
-            if let Err(e) = self.refresh_minimap_terrain_base() {
-                error!("Failed to refresh minimap terrain base: {}", e);
-            }
-        }
-        if render_world_scene {
-            // Feed the current world's shroud even for shell transitions so an
-            // earlier map cannot leave an overlay on the replacement terrain.
-            if let Err(e) = self.update_minimap_fow_texture() {
-                error!("Failed to update minimap FOW texture: {}", e);
-            }
-        }
+        let mut loading = frame.model_loading;
+        self.prewarm_frame_models(graphics_system, &mut loading);
+        self.debug_warned_bad_mesh_transforms.clear();
+        let collect_started = Instant::now();
+        #[cfg(feature = "game_client")]
+        self.flush_native_props();
+        let volume_shadow_casters = self.collect_render_items(
+            graphics_system,
+            frame.view,
+            frame.projection,
+            frame.eye,
+            &mut loading,
+            frame.delta_seconds,
+            &mut candidates,
+            #[cfg(feature = "game_client")]
+            super::native_frame_receiver::NativeCollectSource::Native(&mut *frame.client.receiver),
+            #[cfg(not(feature = "game_client"))]
+            frame.callbacks.complete_physics.take(),
+        )?;
+        timings.collect = collect_started.elapsed();
+        let decisions = frame.resolve_direct_scene(&candidates);
+        // This stays after collection (and GameClient's callback) but
+        // before bridge submissions, sort, and forward render. It never
+        // reads FOW alpha: the callback's final C++ scene ordinal is the
+        // sole authority for the future projected-shroud material pass.
+        apply_frozen_direct_scene_decisions_to_render_items(
+            &mut self.render_items,
+            &self.presentation_direct_shroud_states,
+            self.presentation_direct_shroud_host_epoch,
+            &candidates,
+            decisions,
+        );
+        #[cfg(feature = "game_client")]
+        self.append_native_terrain_prop_models(
+            graphics_system,
+            frame.view,
+            frame.projection,
+            frame.eye,
+            &mut loading,
+        );
+        self.debug_last_deferred_model_load_budget = frame.model_loading.deferred_budget();
+        self.debug_last_deferred_model_loads =
+            frame.model_loading.deferred_budget() - loading.deferred_budget();
 
         #[cfg(feature = "game_client")]
-        let skip_filter_scene = native_receiver.view_filter().filter()
-            == game_client::display::view::FilterType::MotionBlur
-            && native_receiver.view_filter().skip_render()
+        {
+            self.drain_render_bridge_submissions(frame.client.bridge, graphics_system, frame.eye);
+            self.append_frozen_mesh_ghost_scene(graphics_system, frame.eye, &mut loading);
+        }
+
+        // Sort render items for optimal rendering - equivalent to C++ RenderPipeline::SortRenderItems()
+        let sort_started = Instant::now();
+        self.sort_render_items(&volume_shadow_casters);
+        timings.sort = sort_started.elapsed();
+        Ok(candidates)
+    }
+
+    #[cfg(feature = "game_client")]
+    fn can_reuse_filter_scene(
+        &self,
+        graphics_system: &GraphicsSystem,
+        client: &ClientFrame<'_>,
+    ) -> bool {
+        client.receiver.view_filter().filter() == game_client::display::view::FilterType::MotionBlur
+            && client.receiver.view_filter().skip_render()
             && {
                 let (width, height) = self.forward_pass.renderer.engine.lock().surface_size();
                 self.view_filter_resources.has_scene_capture_for(
@@ -358,92 +378,119 @@ impl RenderPipeline {
                     height,
                     graphics_system.color_format(),
                 )
-            };
+            }
+    }
 
-        #[cfg(feature = "game_client")]
-        if render_world_scene {
-            // CPU-admitted maps must own GPU pipelines before TerrainGround,
-            // otherwise record_chunk_draws only paints the skybox clear/gradient.
-            if self
-                .native_terrain
+    #[cfg(feature = "game_client")]
+    fn prepare_terrain_draw(
+        &mut self,
+        graphics_system: &mut GraphicsSystem,
+        frame: &mut RenderFrame<'_>,
+        skip_filter_scene: bool,
+    ) -> Result<Duration> {
+        // CPU-admitted maps must own GPU pipelines before TerrainGround,
+        // otherwise record_chunk_draws only paints the skybox clear/gradient.
+        if self
+            .native_terrain
+            .as_ref()
+            .is_some_and(|t| !t.debug_gpu_resources_ready())
+        {
+            let device = graphics_system.device_arc();
+            let queue = graphics_system.queue_arc();
+            match self.hydrate_native_terrain_gpu(&device, &queue) {
+                Ok(true) => {
+                    if self.frame_number <= 3 {
+                        info!("hydrated native terrain GPU before TerrainGround pass");
+                    }
+                }
+                Ok(false) => {}
+                Err(err) => warn!("native terrain GPU hydrate failed: {err}"),
+            }
+        }
+        let terrain_started = Instant::now();
+        self.synchronize_native_projected_shadow_casters();
+        let scene = self
+            .presentation_frame
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("native tree draw requires receiving frame"))?;
+        let motion = self
+            .retained_step(scene.frame.0)
+            .and_then(|(tick, _)| self.retained_effects(scene.frame.0, tick))
+            .map_or(scene.world_env.terrain_motion, |fx| fx.motion)
+            .native()
+            .map_err(anyhow::Error::msg)?;
+        if let Some(terrain) = self.native_terrain.as_mut() {
+            terrain.set_display_tick(self.interpolation.shown_tick(scene.frame.0));
+        }
+        if self.reuse_collected_items {
+            let min_height = scene
+                .world_env
+                .runtime_heightmap
                 .as_ref()
-                .is_some_and(|t| !t.debug_gpu_resources_ready())
-            {
-                let device = graphics_system.device_arc();
-                let queue = graphics_system.queue_arc();
-                match self.hydrate_native_terrain_gpu(&device, &queue) {
-                    Ok(true) => {
-                        if self.frame_number <= 3 {
-                            info!("hydrated native terrain GPU before TerrainGround pass");
-                        }
-                    }
-                    Ok(false) => {}
-                    Err(err) => warn!("native terrain GPU hydrate failed: {err}"),
-                }
-            }
-            let terrain_started = Instant::now();
-            self.synchronize_native_projected_shadow_casters();
-            let scene = self.presentation_frame.as_ref()
-                .ok_or_else(|| anyhow::anyhow!("native tree draw requires receiving frame"))?;
-            let motion = self.retained_step(scene.frame.0)
-                .and_then(|(tick, _)| self.retained_effects(scene.frame.0, tick))
-                .map_or(scene.world_env.terrain_motion, |fx| fx.motion)
-                .native().map_err(anyhow::Error::msg)?;
+                .map_or(0., |map| map.lowest_ground);
             if let Some(terrain) = self.native_terrain.as_mut() {
-                terrain.set_display_tick(self.interpolation.shown_tick(scene.frame.0));
+                terrain
+                    .render_retained_native_view(
+                        frame.view,
+                        frame.projection,
+                        min_height,
+                        frame.client.snow,
+                        motion,
+                    )
+                    .map_err(|e| anyhow::anyhow!("retained terrain camera failed: {e}"))?;
             }
-            if reuse_scene {
-                let min_height = self.presentation_frame.as_ref()
-                    .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())
-                    .map_or(0., |map| map.lowest_ground);
-                if let Some(terrain) = self.native_terrain.as_mut() {
-                    terrain.render_retained_native_view(
-                        view_matrix, projection_matrix, min_height, snow, motion,
-                    ).map_err(|e| anyhow::anyhow!("retained terrain camera failed: {e}"))?;
+        } else {
+            let (poses, terrain) = self.borrow_native_installed_poses_and_terrain();
+            let tree_receipt = match terrain {
+                Some(terrain) => {
+                    terrain.set_skybox_view(frame.view);
+                    terrain.observe_native_tree_view(frame.view, frame.projection);
+                    frame
+                        .client
+                        .receiver
+                        .complete_tree_cpu_draw(terrain, poses, graphics_system, motion)
+                        .map_err(anyhow::Error::msg)?
                 }
-            } else {
-                let (poses, terrain) = self.borrow_native_installed_poses_and_terrain();
-                let tree_receipt = match terrain {
-                    Some(terrain) => {
-                        terrain.set_skybox_view(view_matrix);
-                        terrain.observe_native_tree_view(view_matrix, projection_matrix);
-                        native_receiver
-                            .complete_tree_cpu_draw(terrain, poses, graphics_system, motion)
-                            .map_err(anyhow::Error::msg)?
-                    }
-                    None => None,
-                };
-                self.update_terrain_view(
-                    view_matrix,
-                    projection_matrix,
-                    snow,
-                    motion,
-                    Some((tree_receipt.as_ref(), native_receiver, !skip_filter_scene)),
-                )?;
-            }
-
-            // Scoped draws are consumed on submission. Even when reusing the
-            // simulation snapshot, each new target needs its own ground and trees.
-            if let Some(terrain) = &mut self.native_terrain {
-                terrain.sync_grove();
-                use ww3d_renderer_3d::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePass};
-                let renderer = &mut self.forward_pass.renderer;
-                renderer.enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);
-                if terrain.has_native_tree_scene_draws() {
-                    renderer.enqueue_scoped_native_pass(FramePhase::Trees, ScopedNativePass::TerrainTrees);
-                }
-            }
-            terrain_elapsed = terrain_started.elapsed();
+                None => None,
+            };
+            self.update_terrain_view(
+                frame.view,
+                frame.projection,
+                frame.client.snow,
+                motion,
+                Some((
+                    tree_receipt.as_ref(),
+                    frame.client.receiver,
+                    !skip_filter_scene,
+                )),
+            )?;
         }
 
-        let forward_started = Instant::now();
-        if self.frame_number <= 5 {
-            info!(
-                "RenderPipeline::execute frame {} forward_pass_start (items={})",
-                self.frame_number,
-                self.render_items.len()
-            );
+        // Scoped draws are consumed on submission. Even when reusing the
+        // simulation snapshot, each new target needs its own ground and trees.
+        if let Some(terrain) = &mut self.native_terrain {
+            terrain.sync_grove();
+            use ww3d_renderer_3d::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePass};
+            let renderer = &mut self.forward_pass.renderer;
+            renderer
+                .enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);
+            if terrain.has_native_tree_scene_draws() {
+                renderer
+                    .enqueue_scoped_native_pass(FramePhase::Trees, ScopedNativePass::TerrainTrees);
+            }
         }
+        Ok(terrain_started.elapsed())
+    }
+
+    fn draw_forward(
+        &mut self,
+        graphics_system: &mut GraphicsSystem,
+        frame: &mut RenderFrame<'_>,
+        ui_overlay: Option<&mut crate::graphics::ui_render_pass::NativeUiOverlay<'_>>,
+        direct_scene_candidates: &[FrozenDirectDrawableSceneCandidate],
+        #[cfg(feature = "game_client")] native_terrain_clear_color: wgpu::Color,
+        #[cfg(feature = "game_client")] skip_filter_scene: bool,
+    ) -> Result<()> {
         #[cfg(feature = "game_client")]
         {
             // C++ W3DScene order: stencil shadow volumes (DoShadows(true)) are
@@ -453,14 +500,12 @@ impl RenderPipeline {
             self.execute_water_pass(graphics_system)?;
         }
         #[cfg(feature = "game_client")]
-        let camera_fade = if shell_scene {
-            crate::presentation_frame::PresentationCameraFade::default()
-        } else {
-            self.presentation_frame
-                .as_ref()
-                .map(|frame| self.interpolation.camera_fade(frame))
-                .unwrap_or_default()
-        };
+        let camera_fade = self
+            .presentation_frame
+            .as_ref()
+            .filter(|p| !p.fow_shell_bypass)
+            .map(|p| self.interpolation.camera_fade(p))
+            .unwrap_or_default();
         #[cfg(feature = "game_client")]
         if skip_filter_scene {
             // Reusing an image is not a new accepted draw of its ghost objects.
@@ -468,9 +513,10 @@ impl RenderPipeline {
         }
         #[cfg(feature = "game_client")]
         let locked_binding = if !skip_filter_scene
-            && native_receiver.view_filter().filter()
+            && frame.client.receiver.view_filter().filter()
                 != game_client::display::view::FilterType::Null
-            && native_receiver.view_filter().mode() != game_client::display::view::FilterMode::Null
+            && frame.client.receiver.view_filter().mode()
+                != game_client::display::view::FilterMode::Null
         {
             filter_scene::camera_lock_binding(
                 self.presentation_frame
@@ -478,7 +524,7 @@ impl RenderPipeline {
                     .and_then(|f| f.camera_follow_object_id),
                 &self.presentation_direct_shroud_states,
                 self.presentation_direct_shroud_host_epoch,
-                &direct_scene_candidates,
+                direct_scene_candidates,
             )
         } else {
             None
@@ -486,63 +532,28 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")]
         let filter_resources = &mut self.view_filter_resources;
         #[cfg(feature = "game_client")]
-        let mut native_poses = (!reuse_scene).then(|| self.native_draw_world.borrow_installed_poses(
-            &mut self.failed_model_resolutions,
-            self.animation_sync_ms,
-            self.forward_pass.application_assets.clone(),
-        ));
+        let mut native_poses = (!self.reuse_collected_items).then(|| {
+            self.native_draw_world.borrow_installed_poses(
+                &mut self.failed_model_resolutions,
+                self.animation_sync_ms,
+                self.forward_pass.application_assets.clone(),
+            )
+        });
         #[cfg(feature = "game_client")]
         let mut finish_filters = |gpu_frame: &mut ww3d_engine::RenderFrame,
                                   graphics: &mut GraphicsSystem| {
-            let mut look_at = None;
-            let dest = gpu_frame.color_view_arc();
-            let format = gpu_frame.color_format();
-            let device = gpu_frame.device_arc();
-            let queue = gpu_frame.queue_arc();
-            let (color_texture, encoder) = gpu_frame.color_texture_and_encoder();
-            let width = color_texture.width();
-            let height = color_texture.height();
-            let scroll = game_client::display::view::Vector2::new(filter_scroll.x, filter_scroll.y);
-            let mut filter_pass = false;
-            {
-                let view_filter = native_receiver.view_filter_mut();
-                let composite = view_filter.composite(scroll);
-                if filter_resources.prepare(
-                    device.as_ref(),
-                    queue.as_ref(),
-                    format,
-                    width,
-                    height,
-                    &composite,
-                ) {
-                    view_filter.tick_fade();
-                    let composite = view_filter.composite(scroll);
-                    let post = view_filter.post_render(filter_logic_frame, scroll);
-                    filter_pass = filter_resources.composite_retained_view_filter(
-                        device.as_ref(),
-                        queue.as_ref(),
-                        encoder,
-                        dest.as_ref(),
-                        color_texture,
-                        format,
-                        width,
-                        height,
-                        &composite,
-                        &post,
-                        !skip_filter_scene,
-                    );
-                    look_at = post
-                        .look_at
-                        .map(|position| Vec3::new(position.x, position.z, position.y));
-                }
-            }
-            if filter_pass {
-                gpu_frame.note_render_pass();
-            }
+            let look_at =
+                frame
+                    .client
+                    .composite_filter(gpu_frame, filter_resources, skip_filter_scene);
             // C++ LookAt executes inside postRender, before the locked Drawable
             // uses the new matrix. This is not another camera/view update.
-            let Some(poses) = native_poses.as_mut() else { return Ok(None); };
-            native_receiver
+            let Some(poses) = native_poses.as_mut() else {
+                return Ok(None);
+            };
+            frame
+                .client
+                .receiver
                 .complete_filter_camera(look_at, poses, graphics)
                 .map(Some)
                 .map_err(ww3d_renderer_3d::Error::InvalidOperation)
@@ -591,9 +602,9 @@ impl RenderPipeline {
                 terrain_clear_color: native_terrain_clear_color,
                 ..forward_render::ForwardScene::new(
                     &self.render_items,
-                    *view_matrix,
-                    *projection_matrix,
-                    camera_position,
+                    *frame.view,
+                    *frame.projection,
+                    frame.eye,
                 )
             },
             forward_render::FrameOverlays {
@@ -608,22 +619,21 @@ impl RenderPipeline {
                 ui_overlay,
             },
         )?;
+        Ok(())
+    }
 
-        let forward_elapsed = forward_started.elapsed();
-        if self.frame_number <= 5 {
-            info!(
-                "RenderPipeline::execute frame {} forward_pass_done ({:?})",
-                self.frame_number, forward_elapsed
-            );
-        }
-
-        graphics_system.end_frame();
-        if render_world_scene && !shell_scene {
-            self.maybe_load_heightmap_hint_after_first_present(graphics_system);
-        }
-
-        // Removed excessive logging
-        let execute_elapsed = execute_started.elapsed();
+    fn record_frame_timings(
+        &mut self,
+        execute_elapsed: Duration,
+        timings: FrameTimings,
+        render_world_scene: bool,
+    ) {
+        let FrameTimings {
+            collect: collect_elapsed,
+            sort: sort_elapsed,
+            terrain: terrain_elapsed,
+            forward: forward_elapsed,
+        } = timings;
         self.debug_last_present_ms = execute_elapsed.as_secs_f32() * 1000.0;
         self.debug_last_collect_ms = collect_elapsed.as_secs_f32() * 1000.0;
         self.debug_last_terrain_ms = terrain_elapsed.as_secs_f32() * 1000.0;
@@ -643,7 +653,6 @@ impl RenderPipeline {
                 self.debug_last_deferred_model_load_budget
             );
         }
-        Ok(())
     }
 
     fn sync_receiving_primary_lighting(&mut self, graphics_system: &mut GraphicsSystem) {

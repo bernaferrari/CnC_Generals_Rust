@@ -130,7 +130,7 @@ impl<'a> FramePaletteCache<'a> {
             };
         }
         use std::hash::{BuildHasher, Hash, Hasher};
-        let mut hasher = game_engine::common::fast_hash::FxBuildHasher::default().build_hasher();
+        let mut hasher = game_engine::common::fast_hash::FxBuildHasher.build_hasher();
         key.hash(&mut hasher);
         item.capture_bone_controls.len().hash(&mut hasher);
         for (idx, mat) in &item.capture_bone_controls {

@@ -117,9 +117,7 @@ impl ForwardPass {
     #[cfg(feature = "game_client")]
     pub(in super::super) fn enqueue_client_effect_draw(
         &mut self,
-        view_matrix: &Mat4,
-        projection_matrix: &Mat4,
-        camera_position: Vec3,
+        pose: FilterCameraMatrices,
         time: f32,
         min_terrain_height: f32,
         native_radius_items: Vec<game_client::effects::decals::DecalRenderItem>,
@@ -132,9 +130,9 @@ impl ForwardPass {
         // Legacy effect positions are Z-up. Freeze the receiving camera after
         // its HAG/terrain/FX/shake work; the deferred draw never resolves a view.
         let Some(camera) = ParticleCamera::capture(
-            *view_matrix,
-            *projection_matrix,
-            camera_position,
+            pose.view,
+            pose.projection,
+            pose.position,
             time,
             min_terrain_height,
         ) else {
@@ -146,7 +144,7 @@ impl ForwardPass {
         let (min, max) = self.tactical_viewport.normalized_bounds();
         if min != glam::Vec2::ZERO || max != glam::Vec2::ONE {
             uniforms.projection_matrix =
-                ParticleCamera::attachment_projection(*projection_matrix, min, max).to_cols_array_2d();
+                ParticleCamera::attachment_projection(pose.projection, min, max).to_cols_array_2d();
             if let Some(particles) = &mut prepared_particles {
                 particles.scene.set_attachment_projection(uniforms.projection_matrix);
             }
