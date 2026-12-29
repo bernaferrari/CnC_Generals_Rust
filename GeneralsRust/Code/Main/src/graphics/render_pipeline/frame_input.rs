@@ -22,6 +22,16 @@ pub enum ModelLoading {
     Deferred(usize),
 }
 
+impl ModelLoading {
+    /// Only deferred attempts contribute to the startup frame counters.
+    pub(super) fn deferred_budget(self) -> usize {
+        match self {
+            Self::Synchronous => 0,
+            Self::Deferred(remaining) => remaining,
+        }
+    }
+}
+
 /// Per-frame inputs. The immutable scene snapshot is already on the pipeline.
 /// Neither the graphics device nor the UI callback is retained after execution.
 pub struct RenderFrame<'a> {

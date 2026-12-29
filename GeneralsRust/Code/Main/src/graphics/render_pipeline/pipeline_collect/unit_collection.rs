@@ -229,15 +229,14 @@ struct CollectionCounts {
 fn preview_indices(
     rows: impl Iterator<Item = (ObjectID, Vec3)>,
     camera_position: Vec3,
-    allow_sync_model_loads: bool,
+    loading: ModelLoading,
 ) -> impl Iterator<Item = usize> {
     let mut indices: Vec<_> = rows
         .enumerate()
         .map(|(index, (id, position))| {
-            let distance = if allow_sync_model_loads {
-                0.0
-            } else {
-                position.distance_squared(camera_position)
+            let distance = match loading {
+                ModelLoading::Synchronous => 0.0,
+                ModelLoading::Deferred(_) => position.distance_squared(camera_position),
             };
             (distance, id, index)
         })
@@ -255,7 +254,7 @@ fn preview_indices(
 fn draw_candidates(
     unit_inputs: &[crate::presentation_frame::UnitRenderInput],
     camera_position: Vec3,
-    allow_sync_model_loads: bool,
+    loading: ModelLoading,
     #[cfg(feature = "game_client")] native_roster: Option<Vec<game_client::core::game_client::NativeDrawCandidate>>,
     #[cfg(feature = "game_client")] mut actors: game_engine::common::fast_hash::FxHashMap<u32, usize>,
     #[cfg(feature = "game_client")] repeated_id: bool,
@@ -264,7 +263,7 @@ fn draw_candidates(
         preview_indices(
             unit_inputs.iter().map(|row| (row.id, row.position)),
             camera_position,
-            allow_sync_model_loads,
+            loading,
         )
     };
     #[cfg(feature = "game_client")]
@@ -390,8 +389,7 @@ impl RenderPipeline {
         view_matrix: &Mat4,
         projection_matrix: &Mat4,
         camera_position: Vec3,
-        allow_sync_model_loads: bool,
-        deferred_model_load_budget: &mut usize,
+        loading: &mut ModelLoading,
         delta_time: f32,
         direct_scene_candidates: &mut Vec<FrozenDirectDrawableSceneCandidate>,
         #[cfg(feature = "game_client")]
@@ -508,7 +506,7 @@ impl RenderPipeline {
         let mut candidates = draw_candidates(
             &unit_inputs,
             camera_position,
-            allow_sync_model_loads,
+            *loading,
             #[cfg(feature = "game_client")]
             native_roster,
             #[cfg(feature = "game_client")]
@@ -867,8 +865,7 @@ impl RenderPipeline {
                     graphics_system,
                     template_name,
                     model_name,
-                    allow_sync_model_loads,
-                    deferred_model_load_budget,
+                    loading,
                 );
                 if let Some(start) = model_load_started { render_model_load_elapsed += start.elapsed(); }
 
@@ -1056,8 +1053,7 @@ impl RenderPipeline {
             self.collect_standalone_projectiles(
                 graphics_system,
                 draw_index.projectiles,
-                allow_sync_model_loads,
-                deferred_model_load_budget,
+                loading,
                 &mut counts,
             );
         }
@@ -1802,8 +1798,7 @@ impl RenderPipeline {
         &mut self,
         graphics_system: &mut GraphicsSystem,
         projectiles: Vec<crate::presentation_frame::ProjectileRenderInput>,
-        allow_sync_model_loads: bool,
-        deferred_model_load_budget: &mut usize,
+        loading: &mut ModelLoading,
         counts: &mut CollectionCounts,
     ) {
         #[cfg(feature = "game_client")]
@@ -1830,8 +1825,7 @@ impl RenderPipeline {
                 graphics_system,
                 template_name,
                 model_name,
-                allow_sync_model_loads,
-                deferred_model_load_budget,
+                loading,
             );
             match render_model_load_result {
                 RenderModelLoadResult::Ready(w3d_model) => {
@@ -1891,9 +1885,10 @@ fn presentation_regression_preview_orders_budgeted_loads_by_proximity_then_id() 
         (ObjectId(2), Vec3::X * 4.),
         (ObjectId(2), Vec3::X * 6.),
     ];
-    let order = |sync| preview_indices(rows.into_iter(), Vec3::X * 5., sync).collect::<Vec<_>>();
-    assert_eq!(order(false), [2, 3, 1, 0]);
-    assert_eq!(order(true), [0, 2, 3, 1]);
+    let order = |loading| preview_indices(rows.into_iter(), Vec3::X * 5., loading).collect::<Vec<_>>();
+    assert_eq!(order(ModelLoading::Deferred(1)), [2, 3, 1, 0]);
+    assert_eq!(order(ModelLoading::Deferred(0)), [2, 3, 1, 0]);
+    assert_eq!(order(ModelLoading::Synchronous), [0, 2, 3, 1]);
 }
 
 #[test]

@@ -900,15 +900,13 @@ End
     let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::new(32.0, 0.0, 32.0), Vec3::NEG_Z);
     let projection =
         glam::camera::rh::proj::directx::orthographic(-32.0, 32.0, -32.0, 32.0, 1.0, 200.0);
-    let mut budget = usize::MAX;
     render
         .collect_render_items(
             &mut graphics,
             &view,
             &projection,
             eye,
-            true,
-            &mut budget,
+            &mut ModelLoading::Synchronous,
             1.0 / 30.0,
             &mut Vec::new(),
             super::super::native_frame_receiver::NativeCollectSource::FrozenPreview,

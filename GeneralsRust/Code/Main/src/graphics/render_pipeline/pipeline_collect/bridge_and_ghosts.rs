@@ -82,8 +82,7 @@ impl RenderPipeline {
         &mut self,
         graphics_system: &mut GraphicsSystem,
         camera_position: Vec3,
-        allow_sync_model_loads: bool,
-        deferred_model_load_budget: &mut usize,
+        loading: &mut ModelLoading,
     ) {
         let Some(frame) = self.frozen_ghost_scene.as_ref() else {
             return;
@@ -119,8 +118,7 @@ impl RenderPipeline {
                 graphics_system,
                 model_name,
                 model_name,
-                allow_sync_model_loads,
-                deferred_model_load_budget,
+                loading,
             );
         }
 
@@ -208,7 +206,6 @@ impl RenderPipeline {
         bridge: &mut game_client::render_bridge::RenderBridge,
         graphics_system: &mut GraphicsSystem,
         camera_position: Vec3,
-        deferred_model_load_budget: &mut usize,
     ) {
         // Replace the scene from this exact immutable presentation boundary.
         // Session changes cannot retain another world's pooled ghost IDs.
@@ -296,8 +293,7 @@ impl RenderPipeline {
                 graphics_system,
                 model_name,
                 model_name,
-                true,
-                deferred_model_load_budget,
+                &mut ModelLoading::Synchronous,
             );
 
             // A bridge submission may be a placement ghost without a game

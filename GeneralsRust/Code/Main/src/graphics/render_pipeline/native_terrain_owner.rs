@@ -94,8 +94,7 @@ impl RenderPipeline {
         view_matrix: &Mat4,
         projection_matrix: &Mat4,
         camera_position: Vec3,
-        allow_sync_model_loads: bool,
-        deferred_model_load_budget: &mut usize,
+        loading: &mut ModelLoading,
     ) {
         use generals_sim::object::ObjectShroudStatus;
         let Some(terrain) = self.native_terrain.as_ref() else {
@@ -133,8 +132,7 @@ impl RenderPipeline {
                     graphics_system,
                     &prop.model_name,
                     &prop.model_name,
-                    allow_sync_model_loads,
-                    deferred_model_load_budget,
+                    loading,
                 ) {
                     // W3DPropBuffer rejects a missing prop type even when the
                     // general resolver's debug-cube option is enabled.

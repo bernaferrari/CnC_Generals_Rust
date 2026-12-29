@@ -225,23 +225,11 @@ impl RenderPipeline {
         graphics_system: &mut GraphicsSystem,
         template_name: &str,
         model_name: &str,
-        allow_sync_model_loads: bool,
-        deferred_model_load_budget: &mut usize,
+        loading: &mut ModelLoading,
     ) -> RenderModelLoadResult {
         use crate::assets::mesh_asset_resolve::{
             MeshResolveResult, PLACEHOLDER_MODEL_KEY, canonical_model_key_str,
             resolve_mesh_for_model_key,
-        };
-
-        let trace_this_attempt = !allow_sync_model_loads && {
-            let startup_model_trace_count =
-                &crate::main_services::main_services().startup_model_trace_count;
-            startup_model_trace_count.load(Ordering::Relaxed) < 64
-                && startup_model_trace_count
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
-                        (count < 64).then_some(count + 1)
-                    })
-                    .is_ok()
         };
 
         // `model_name` is an opaque, already-selected presentation key.  Only
@@ -267,19 +255,13 @@ impl RenderPipeline {
         };
 
         if let Some(model) = graphics_system.get_model(resolved_key).cloned() {
-            if trace_this_attempt {
-                info!(
-                    "Startup model load: cache hit template='{}' model='{}'",
-                    template_name, resolved_key
-                );
-            }
             return ready(graphics_system, model);
         }
-        if resolved_key != model_name {
-            if let Some(model) = graphics_system.get_model(model_name).cloned() {
-                graphics_system.cache_shared_model(resolved_key.to_string(), Arc::clone(&model));
-                return ready(graphics_system, model);
-            }
+        if resolved_key != model_name
+            && let Some(model) = graphics_system.get_model(model_name).cloned()
+        {
+            graphics_system.cache_shared_model(resolved_key.to_string(), Arc::clone(&model));
+            return ready(graphics_system, model);
         }
         // Known-failed negative cache: the full chain (asset manager +
         // filesystem residual) already failed for this key in this pipeline.
@@ -287,22 +269,10 @@ impl RenderPipeline {
         // not burn their budget on unresolvable keys, and before the asset
         // manager lock so repeats are O(1) with no warns or probes.
         if failed_model_resolutions.contains(model_name) {
-            if trace_this_attempt {
-                info!(
-                    "Startup model load: known-failed negative cache hit template='{}' model='{}'",
-                    template_name, resolved_key
-                );
-            }
             return RenderModelLoadResult::Failed;
         }
 
-        if !allow_sync_model_loads && *deferred_model_load_budget == 0 {
-            if trace_this_attempt {
-                info!(
-                    "Startup model load: skipped by budget template='{}' model='{}'",
-                    template_name, resolved_key
-                );
-            }
+        if matches!(loading, ModelLoading::Deferred(0)) {
             return RenderModelLoadResult::SkippedByBudget;
         }
 
@@ -318,12 +288,7 @@ impl RenderPipeline {
         let mut asset_manager = match asset_manager_arc.lock() {
             Ok(manager) => manager,
             Err(err) => {
-                if trace_this_attempt {
-                    warn!(
-                        "Startup model load: asset manager lock poisoned for template='{}' model='{}': {}",
-                        template_name, model_name, err
-                    );
-                }
+                debug!("Model load deferred for '{model_name}': {err}");
                 return RenderModelLoadResult::Deferred;
             }
         };
@@ -331,15 +296,8 @@ impl RenderPipeline {
             return RenderModelLoadResult::Deferred;
         }
 
-        if !allow_sync_model_loads {
-            *deferred_model_load_budget -= 1;
-        }
-
-        if trace_this_attempt {
-            info!(
-                "Startup model load: template='{}' exact_model='{}' requested='{}'",
-                template_name, model_name, resolved_key
-            );
+        if let ModelLoading::Deferred(remaining) = loading {
+            *remaining -= 1;
         }
 
         // Audio-only host templates (Amb_* ambient loops) are seeded
@@ -367,12 +325,6 @@ impl RenderPipeline {
                     }
                     MeshResolveResult::Placeholder { .. } | MeshResolveResult::Missing { .. } => {
                         drop(asset_manager);
-                        if trace_this_attempt {
-                            warn!(
-                                "Startup model load: unresolved template='{}' model='{}' requested='{}'",
-                                template_name, model_name, resolved_key
-                            );
-                        }
                         failed_model_resolutions.record(model_name);
                         return RenderModelLoadResult::Failed;
                     }
@@ -499,16 +451,14 @@ fn canonical_model_hit_publishes_the_exact_draw_key_once() {
     let retained = graphics.retained_view();
     let mut failures = FailedModelResolutions::default();
     failures.record(DRAW_KEY);
-    let mut budget = 0;
-    for _ in 0..2 {
+    for mut loading in [ModelLoading::Synchronous, ModelLoading::Deferred(0)] {
         let RenderModelLoadResult::Ready(ready) = RenderPipeline::ensure_render_model_loaded(
             None,
             &mut failures,
             &mut graphics,
             "Unit",
             DRAW_KEY,
-            true,
-            &mut budget,
+            &mut loading,
         ) else {
             panic!("a resident model must beat a previous miss");
         };
@@ -518,4 +468,33 @@ fn canonical_model_hit_publishes_the_exact_draw_key_once() {
         assert!(retained.get_model(DRAW_KEY).is_none());
         assert_eq!(graphics.model_revision(), retained.model_revision() + 1);
     }
+
+    // Resident lookups and known failures precede the budget gate. A real
+    // miss waits for the next frame without poisoning the negative cache.
+    failures.record("Missing");
+    let mut resolve = |key, loading: &mut ModelLoading| {
+        RenderPipeline::ensure_render_model_loaded(
+            None,
+            &mut failures,
+            &mut graphics,
+            "Unit",
+            key,
+            loading,
+        )
+    };
+    let mut loading = ModelLoading::Deferred(0);
+    assert!(matches!(
+        resolve("Missing", &mut loading),
+        RenderModelLoadResult::Failed
+    ));
+    assert!(matches!(
+        resolve("New", &mut loading),
+        RenderModelLoadResult::SkippedByBudget
+    ));
+    let mut loading = ModelLoading::Deferred(1);
+    assert!(matches!(
+        resolve("New", &mut loading),
+        RenderModelLoadResult::Deferred
+    ));
+    assert!(matches!(loading, ModelLoading::Deferred(1)));
 }

@@ -643,7 +643,6 @@ fn same_named_w3d_receivers_keep_distinct_owned_models_and_caches() {
             let mut second_pipeline = RenderPipeline::initialize(engine.clone(), &second_graphics).unwrap();
             // A request before the receiving owner is bound is deferred, not
             // negatively cached; the same pipeline must retry after binding.
-            let mut budget = 1;
             assert!(matches!(
                 RenderPipeline::ensure_render_model_loaded(
                     None,
@@ -651,8 +650,7 @@ fn same_named_w3d_receivers_keep_distinct_owned_models_and_caches() {
                     &mut first_graphics,
                     "NativeReceiver",
                     "CameraModel",
-                    true,
-                    &mut budget,
+                    &mut ModelLoading::Synchronous,
                 ),
                 RenderModelLoadResult::Deferred
             ));

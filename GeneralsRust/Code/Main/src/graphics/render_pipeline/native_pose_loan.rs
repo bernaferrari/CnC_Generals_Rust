@@ -695,15 +695,13 @@ impl NativeInstalledPoseLoan<'_> {
             if selected.model_key.is_empty() {
                 continue;
             }
-            let mut budget = usize::MAX;
             let model = match RenderPipeline::ensure_render_model_loaded(
                 self.application_assets.as_deref(),
                 &mut self.failed_model_resolutions,
                 graphics,
                 &source.template_name,
                 &selected.model_key,
-                true,
-                &mut budget,
+                &mut ModelLoading::Synchronous,
             ) {
                 RenderModelLoadResult::Ready(model) => model,
                 _ => return Err(UnadmittedDrawableLifecycle),

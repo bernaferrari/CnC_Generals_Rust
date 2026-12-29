@@ -415,15 +415,13 @@ impl RenderPipeline {
         let eye = Vec3::new(0., 30., 60.);
         let view = Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
         let projection = Mat4::perspective_rh(1.2, 1., 0.1, 1000.);
-        let mut budget = usize::MAX;
         let mut candidates = Vec::new();
         self.collect_render_items(
             graphics,
             &view,
             &projection,
             eye,
-            true,
-            &mut budget,
+            &mut ModelLoading::Synchronous,
             1. / 30.,
             &mut candidates,
             #[cfg(feature = "game_client")]

@@ -25,15 +25,13 @@ impl RenderPipeline {
         }
 
         if paths.iter().any(|p| needs_nodes(p.style)) && graphics.get_model(NODE_MODEL).is_none() {
-            let mut no_deferred_loads = 0;
             let _ = Self::ensure_render_model_loaded(
                 self.forward_pass.application_assets.as_deref(),
                 &mut self.failed_model_resolutions,
                 graphics,
                 NODE_MODEL,
                 NODE_MODEL,
-                true,
-                &mut no_deferred_loads,
+                &mut ModelLoading::Synchronous,
             );
         }
         self.forward_pass.pending_waypoint_overlay = paths;

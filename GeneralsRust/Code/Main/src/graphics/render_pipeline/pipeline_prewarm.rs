@@ -17,7 +17,6 @@ pub(super) struct ModelWarmup {
     aggregate_revision: Option<u64>,
 }
 
-
 /// Match the exact first clip selected by the native W3D Draw owner.
 fn draw_animation_for_prewarm(draw: &crate::assets::AuthoredDrawModel) -> Option<&str> {
     if draw.model_key.trim().is_empty()
@@ -33,6 +32,39 @@ fn draw_animation_for_prewarm(draw: &crate::assets::AuthoredDrawModel) -> Option
 }
 
 impl RenderPipeline {
+    /// Complete synchronous warmup in archive order. Shell frames can spend
+    /// at most two of their remaining loads on resident models' companion clips.
+    pub(super) fn prewarm_frame_models(
+        &mut self,
+        graphics: &mut GraphicsSystem,
+        loading: &mut ModelLoading,
+    ) {
+        match loading {
+            ModelLoading::Synchronous => {
+                if self.frame_number <= 5 {
+                    info!(
+                        "RenderPipeline::execute frame {} prewarm_start",
+                        self.frame_number
+                    );
+                }
+                self.prewarm_startup_models(graphics);
+                self.prewarm_frozen_draw_animation_bindings(None);
+                self.prewarm_cached_hlod_aggregate_render_objects(graphics);
+                if self.frame_number <= 5 {
+                    info!(
+                        "RenderPipeline::execute frame {} prewarm_done",
+                        self.frame_number
+                    );
+                }
+            }
+            ModelLoading::Deferred(0) => {}
+            ModelLoading::Deferred(remaining) => {
+                let limit = (*remaining).min(2);
+                *remaining -= self.prewarm_frozen_draw_animation_bindings(Some(limit));
+            }
+        }
+    }
+
     /// Resolve exact external raw HAnim files from the frozen presentation
     /// frame before the mesh collector runs. Collection itself may only read
     /// the resulting cache: opening an archive there would make a snapshot's
@@ -40,25 +72,28 @@ impl RenderPipeline {
     ///
     /// The collector currently selects the first authored animation in a
     /// multi-clip state. Warm that same HAnim even for a list of idle clips.
-    pub(super) fn prewarm_frozen_draw_animation_bindings(
+    fn prewarm_frozen_draw_animation_bindings(
         &mut self,
         deferred_companion_budget: Option<usize>,
     ) -> usize {
-        let Some(presentation) = self.presentation_frame.as_ref() else {
+        let (Some(presentation), Some(assets)) = (
+            &self.presentation_frame,
+            &self.forward_pass.application_assets,
+        ) else {
             return 0;
         };
 
         let inputs = presentation.unit_render_inputs_shared();
         let mut requests = Vec::new();
-        let mut visited = game_engine::common::fast_hash::FxHashMap::default();
-        let mut seen = HashSet::new();
+        let mut visited = game_engine::common::fast_hash::FxHashSet::default();
+        let mut seen = game_engine::common::fast_hash::FxHashSet::default();
         for input in inputs.iter() {
             if deferred_companion_budget.is_some() && !input.fow_visibility.should_render() {
                 continue;
             }
             // A whole formation usually shares a single selected draw list.
             // Borrowed keys live only for the duration of this read.
-            if input.draw_models.is_empty() || visited.insert(input.draw_models.as_ptr(), ()).is_some() {
+            if input.draw_models.is_empty() || !visited.insert(input.draw_models.as_ptr()) {
                 continue;
             }
             for draw_model in input.draw_models.iter() {
@@ -68,11 +103,8 @@ impl RenderPipeline {
                 // This is only an in-frame de-duplication optimization. The
                 // persistent AssetManager cache uses identity + hierarchy,
                 // never this model-key string.
-                let request_key = format!(
-                    "{}\u{0}{}",
-                    draw_model.model_key.to_ascii_lowercase(),
-                    identity.to_ascii_lowercase()
-                );
+                let mut request_key = format!("{}\0{identity}", draw_model.model_key);
+                request_key.make_ascii_lowercase();
                 if seen.insert(request_key) {
                     requests.push((draw_model.model_key.as_str(), identity));
                 }
@@ -83,10 +115,7 @@ impl RenderPipeline {
             return 0;
         }
 
-        let Some(asset_manager_arc) = self.forward_pass.application_assets.as_ref() else {
-            return 0;
-        };
-        let Ok(mut asset_manager) = asset_manager_arc.lock() else {
+        let Ok(mut asset_manager) = assets.lock() else {
             warn!("W3D Draw companion prewarm skipped: asset manager mutex poisoned");
             return 0;
         };
@@ -122,7 +151,7 @@ impl RenderPipeline {
     /// rigid HMODEL prototype records to a bounded token count. Missing,
     /// malformed, and SKIN_NODE source children are remembered as attempted or
     /// absent; they never turn into a presentation alias or fallback cube.
-    pub(super) fn prewarm_cached_hlod_aggregate_render_objects(
+    fn prewarm_cached_hlod_aggregate_render_objects(
         &mut self,
         graphics_system: &GraphicsSystem,
     ) {
@@ -246,11 +275,7 @@ impl RenderPipeline {
         }
     }
 
-    pub(super) fn prewarm_startup_models(
-        &mut self,
-        graphics_system: &mut GraphicsSystem,
-        allow_sync_model_loads: bool,
-    ) {
+    fn prewarm_startup_models(&mut self, graphics_system: &mut GraphicsSystem) {
         use crate::game_logic::host_enum_table_residual::{
             damaged_model_bit, reallydamaged_model_bit, rubble_model_bit, night_model_bit, snow_model_bit,
         };
@@ -286,11 +311,7 @@ impl RenderPipeline {
         // Buildings can also transition through secondary construction meshes.
         let weather = (u128::from(env.night_model_condition) << night_model_bit())
             | (u128::from(env.is_snow) << snow_model_bit());
-        let limit = match (startup, allow_sync_model_loads) {
-            (true, true) => 48,
-            (true, false) => 12,
-            (false, _) => 2,
-        };
+        let limit = if startup { 48 } else { 2 };
         for &index in actors {
             let row = &frame.objects[index];
             if self.model_warmup.actors.contains(&row.template_name) {

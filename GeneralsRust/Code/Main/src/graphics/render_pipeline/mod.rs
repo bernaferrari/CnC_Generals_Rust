@@ -18,8 +18,7 @@ use anyhow::Result;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use log::{debug, error, info, trace, warn};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use crate::lock_or_recover;

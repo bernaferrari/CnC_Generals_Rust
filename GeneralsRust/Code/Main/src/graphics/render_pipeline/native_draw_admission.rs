@@ -686,15 +686,13 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
             state.native_condition_supported = true;
             return;
         }
-        let mut budget = usize::MAX;
         let model = match RenderPipeline::ensure_render_model_loaded(
             self.application_assets.as_deref(),
             &mut self.failed_model_resolutions,
             graphics,
             &template,
             &selected.model_key,
-            true,
-            &mut budget,
+            &mut ModelLoading::Synchronous,
         ) {
             RenderModelLoadResult::Ready(model) => model,
             _ => {

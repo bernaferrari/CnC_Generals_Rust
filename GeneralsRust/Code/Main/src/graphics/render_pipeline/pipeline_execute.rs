@@ -58,7 +58,6 @@ impl RenderPipeline {
                 complete_physics: complete_physics_visual,
             },
         } = frame;
-        let allow_sync_model_loads = matches!(model_loading, ModelLoading::Synchronous);
         #[cfg(feature = "game_client")]
         let native_terrain_clear_color = self.terrain_clear_color();
 
@@ -208,37 +207,8 @@ impl RenderPipeline {
             if let Some(lighting) = self.cached_lighting.as_mut() {
                 lighting.dynamic_lights.extend(accents);
             }
-            if allow_sync_model_loads {
-                if self.frame_number <= 5 {
-                    info!(
-                        "RenderPipeline::execute frame {} prewarm_start",
-                        self.frame_number
-                    );
-                }
-                self.prewarm_startup_models(graphics_system, allow_sync_model_loads);
-                self.prewarm_frozen_draw_animation_bindings(None);
-                self.prewarm_cached_hlod_aggregate_render_objects(graphics_system);
-                if self.frame_number <= 5 {
-                    info!(
-                        "RenderPipeline::execute frame {} prewarm_done",
-                        self.frame_number
-                    );
-                }
-            }
-
-            // Shell/menu startup needs to make visible progress without stalling first paint.
-            let (mut deferred_model_load_budget, initial_deferred_model_load_budget) =
-                match model_loading {
-                    ModelLoading::Synchronous => (usize::MAX, 0),
-                    ModelLoading::Deferred(budget) => (budget, budget),
-                };
-            if !allow_sync_model_loads {
-                // Preserve geometry progress while allowing a few companion
-                // clips for resident ShellMap models through the same budget.
-                let companion_budget = deferred_model_load_budget.min(2);
-                deferred_model_load_budget -=
-                    self.prewarm_frozen_draw_animation_bindings(Some(companion_budget));
-            }
+            let mut loading = model_loading;
+            self.prewarm_frame_models(graphics_system, &mut loading);
             self.debug_last_model_budget_skips = 0;
             self.debug_last_zero_mesh_models = 0;
             self.debug_last_missing_model_samples.clear();
@@ -260,8 +230,7 @@ impl RenderPipeline {
                 view_matrix,
                 projection_matrix,
                 camera_position,
-                allow_sync_model_loads,
-                &mut deferred_model_load_budget,
+                &mut loading,
                 delta_time,
                 &mut direct_scene_candidates,
                 #[cfg(feature = "game_client")]
@@ -294,8 +263,7 @@ impl RenderPipeline {
                 view_matrix,
                 projection_matrix,
                 camera_position,
-                allow_sync_model_loads,
-                &mut deferred_model_load_budget,
+                &mut loading,
             );
             if self.frame_number <= 5 {
                 info!(
@@ -305,26 +273,17 @@ impl RenderPipeline {
                     collect_elapsed
                 );
             }
-            self.debug_last_deferred_model_load_budget = initial_deferred_model_load_budget;
-            self.debug_last_deferred_model_loads = if allow_sync_model_loads {
-                0
-            } else {
-                initial_deferred_model_load_budget.saturating_sub(deferred_model_load_budget)
-            };
+            self.debug_last_deferred_model_load_budget = model_loading.deferred_budget();
+            self.debug_last_deferred_model_loads =
+                model_loading.deferred_budget() - loading.deferred_budget();
 
             #[cfg(feature = "game_client")]
             {
-                self.drain_render_bridge_submissions(
-                    render_bridge,
-                    graphics_system,
-                    camera_position,
-                    &mut deferred_model_load_budget,
-                );
+                self.drain_render_bridge_submissions(render_bridge, graphics_system, camera_position);
                 self.append_frozen_mesh_ghost_scene(
                     graphics_system,
                     camera_position,
-                    allow_sync_model_loads,
-                    &mut deferred_model_load_budget,
+                    &mut loading,
                 );
             }
 
