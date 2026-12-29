@@ -147,6 +147,9 @@ pub struct PresentationBridgeStores {
 
 /// Service values shared by Main and the standalone Core runtime. No Core AI.
 pub struct WorldServices {
+    // Standalone hosts supply their own AI. Core objects can reach theirs
+    // without retaining the whole engine or selecting the published world.
+    core_ai: std::sync::Weak<RwLock<AI>>,
     shroud: Arc<Mutex<ShroudManager>>,
     client_visuals: ClientVisualState,
     terrain: Arc<RwLock<crate::terrain::TerrainLogic>>,
@@ -286,6 +289,7 @@ impl WorldServices {
             session_flags: SessionLogicFlags::default(),
             locomotor_store: crate::locomotor::new_locomotor_store(common.ini.locomotor_handle()),
             common,
+            core_ai: std::sync::Weak::new(),
             client_random: parking_lot::Mutex::new(Default::default()),
             logic_managers,
             players,
@@ -360,6 +364,10 @@ impl WorldServices {
     pub fn reentrant_locomotor_snapshot(&self) -> Option<crate::locomotor::LocomotorSet> {
         self.reentrant_locomotor_snapshot.lock().clone()
     }
+    pub(crate) fn core_ai(&self) -> Option<Arc<RwLock<AI>>> {
+        self.core_ai.upgrade()
+    }
+
     pub fn terrain(&self) -> &Arc<RwLock<crate::terrain::TerrainLogic>> {
         &self.terrain
     }
@@ -888,12 +896,15 @@ use crate::{read_or_recover, write_or_recover};
 impl EngineStores {
     pub fn new_for_world() -> Self {
         let snapshot = read_or_recover(&ini_ai_data::process_lifetime_ai_data_store()).clone();
+        let ai = Arc::new(RwLock::new(AI::new()));
+        let mut services = WorldServices::new_for_world();
+        services.core_ai = Arc::downgrade(&ai);
         Self {
             upgrade_center: Arc::new(RwLock::new(
                 read_or_recover(&common_upgrade::process_lifetime_upgrade_center()).clone(),
             )),
-            services: new_world_services(),
-            ai: Arc::new(RwLock::new(AI::new())),
+            services: Arc::new(services),
+            ai,
             ai_data: Arc::new(RwLock::new(snapshot)),
             core_game_logic: OnceLock::new(),
         }
@@ -911,34 +922,6 @@ impl EngineStores {
         &self.ai
     }
 
-    /// Player.cpp completion refresh, applied to this world's actual pathfinder.
-    pub(crate) fn refresh_completed_structure_footprint(
-        &self,
-        structure: &crate::object::Object,
-    ) -> Result<(), String> {
-        let pathfinder = self.ai.try_read().map_err(|error| format!("cannot borrow construction AI: {error}"))?
-            .pathfinder().ok_or("construction pathfinder missing")?;
-        let mut pathfinder = pathfinder.try_write()
-            .map_err(|error| format!("cannot borrow construction pathfinder: {error}"))?;
-        pathfinder.classify_object_footprint(structure)
-    }
-    pub(crate) fn classify_owned_object_footprint(
-        &self,
-        object: &crate::object::Object,
-        insert: bool,
-    ) -> Result<(), String> {
-        let pathfinder = self.ai.try_read()
-            .map_err(|err| format!("cannot borrow construction AI: {err}"))?
-            .pathfinder().ok_or("construction pathfinder missing")?;
-        let mut pathfinder = pathfinder.try_write()
-            .map_err(|err| format!("cannot borrow construction pathfinder: {err}"))?;
-        if insert {
-            pathfinder.classify_object_footprint(object)
-        } else {
-            pathfinder.remove_footprint(object.get_id());
-            Ok(())
-        }
-    }
     pub fn ai_data(&self) -> &Arc<RwLock<AIDataStore>> {
         &self.ai_data
     }

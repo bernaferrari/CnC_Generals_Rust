@@ -1018,8 +1018,6 @@ pub enum ObjectError {
 /// Immediate GameLogic-owned work emitted while an Object is being destroyed.
 pub(crate) enum ObjectDestroyServiceAction {
     UnregisterUpdateModule(UpdateModulePtr),
-    /// The wall is already absent from the owning GameLogic's ObjectID lookup.
-    ReclassifyDetachedWall,
     MarkTriggerAreasChanged,
     NotifyObjectCountChanged,
     SendObjectDestroyed,
@@ -1203,10 +1201,6 @@ pub struct Object {
 
     /// onDestroy and the destructor run at distinct C++ frame boundaries.
     lifecycle: ObjectLifecycle,
-    /// World runtime that admitted this object, retained for last-Arc Drop.
-    pathfinding_owner: Option<Arc<crate::system::engine_stores::EngineStores>>,
-    /// Retire footprints classified by receiving construction or snapshot loading.
-    uses_classified_pathfinding_footprint: bool,
     /// Compatibility publication admits ambient destructor adapters. Prepared
     /// factory objects have no such admission; dropping them releases local data.
     ambient_lifecycle_admitted: bool,

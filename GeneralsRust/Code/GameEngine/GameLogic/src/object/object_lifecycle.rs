@@ -362,8 +362,6 @@ impl Object {
             single_use_command_used: false,
             is_receiving_difficulty_bonus: false,
             lifecycle: ObjectLifecycle::Alive,
-            pathfinding_owner: None,
-            uses_classified_pathfinding_footprint: false,
             ambient_lifecycle_admitted: false,
 
             #[cfg(any(debug_assertions, feature = "internal"))]
@@ -534,14 +532,6 @@ impl Object {
         });
     }
 
-    pub(crate) fn classified_pathfinding_owner(
-        &self,
-    ) -> Option<&Arc<crate::system::engine_stores::EngineStores>> {
-        self.pathfinding_owner
-            .as_ref()
-            .filter(|_| self.uses_classified_pathfinding_footprint)
-    }
-
     /// Standalone deletion adapter; a GameLogic owner uses the bound world
     /// services below rather than discovering another world during cleanup.
     pub(crate) fn run_destructor_tail(&mut self) {
@@ -551,9 +541,6 @@ impl Object {
                     object_id,
                     update_module,
                 );
-            }
-            ObjectDestroyServiceAction::ReclassifyDetachedWall => {
-                // Only the driving GameLogic can resolve remaining live walls.
             }
             ObjectDestroyServiceAction::MarkTriggerAreasChanged => {
                 crate::helpers::TheGameLogic::mark_objects_changed_trigger_areas();
@@ -597,22 +584,6 @@ impl Object {
         &mut self,
         service: &mut impl FnMut(ObjectID, ObjectDestroyServiceAction),
     ) {
-        // GameLogic.cpp:2498–2505 unlinks and removes this object's ID
-        // before calling the destructor. AIPathfind.cpp:3728–3751 therefore
-        // cannot resolve its shape for splats, but still rebuilds Wall cells.
-        if self.pathfinding_owner.is_some()
-            && self.is_kind_of(KindOf::WalkOnTopOfWall)
-            && self.is_kind_of(KindOf::Immobile)
-            && !self.is_kind_of(KindOf::Mine)
-            && !self.is_kind_of(KindOf::Projectile)
-            && !self.is_kind_of(KindOf::BridgeTower)
-            && !self.is_kind_of(KindOf::BlastCrater)
-            && !(self.get_template().get_fence_width() > 0.0
-                && !self.is_kind_of(KindOf::DefensiveWall))
-        {
-            // Immobile walls have no unit position/goal removal phase.
-            service(self.id, ObjectDestroyServiceAction::ReclassifyDetachedWall);
-        }
         self.remove_destructor_footprint();
 
         if !self.is_kind_of(KindOf::Projectile) && !self.is_kind_of(KindOf::Inert) {
@@ -689,31 +660,18 @@ impl Object {
         }
 
         crate::control_bar::mark_ui_dirty_for(self);
-        // Once the pathfinding callback has run, a query Arc may retain this
-        // finalized Object but no longer needs to keep the whole world alive.
-        self.pathfinding_owner = None;
     }
 
     fn remove_destructor_footprint(&self) {
-        if let Some(owner) = self.classified_pathfinding_owner() {
-            // Object.cpp:584 removes the old cells by their owning ObjectID.
-            if let Err(error) = owner.classify_owned_object_footprint(self, false) {
-                log::error!("cannot remove owned footprint {}: {error}", self.id);
-            }
+        // A detached or expired object must never remove a same-ID peer.
+        let Some(ai) = self.owning_world_services().and_then(|world| world.core_ai()) else {
             return;
-        }
-
-        // Remove only the cells still owned by this object. Its current position
-        // need not match the position where it was last classified.
-        let owner = self.pathfinding_owner.clone().or_else(
-            crate::system::engine_stores::published_core_for_game_logic,
-        );
-        if let Some(owner) = owner
-            && let Ok(ai) = owner.ai().read()
-            && let Some(pathfinder) = ai.pathfinder()
-            && let Ok(mut grid) = pathfinder.write()
+        };
+        let grid = ai.read().ok().and_then(|ai| ai.pathfinder());
+        if let Some(grid) = grid
+            && let Ok(mut grid) = grid.write()
         {
-            grid.remove_footprint(self.get_id());
+            grid.remove_footprint(self.id);
         }
     }
 
@@ -1540,5 +1498,37 @@ impl Drop for Object {
         } else {
             self.run_destructor_tail();
         }
+    }
+}
+
+#[cfg(test)]
+mod footprint_tests {
+    use super::*;
+    use crate::system::engine_stores::{new_for_world, with_active_stores};
+    use generals_sim::pathfinding::GridCoord;
+
+    #[test]
+    fn destruction_only_clears_the_bound_world_even_with_a_published_peer() {
+        let owner = new_for_world();
+        let peer = new_for_world();
+        let mut template = DefaultThingTemplate::new("Tower".into());
+        template.add_kind_of(KindOf::Structure);
+        let mut object = Object::new_raw(Arc::new(template), 41, ObjectStatusMaskType::none(), None);
+        let cell = GridCoord::new(3, 3);
+        object.set_prepared_position(&cell.to_world(0.0));
+        object.bind_owner_world_for_test(owner.services());
+        let owner_grid = owner.ai().read().unwrap().pathfinder().unwrap();
+        let peer_grid = peer.ai().read().unwrap().pathfinder().unwrap();
+        for grid in [&owner_grid, &peer_grid] {
+            let mut grid = grid.write().unwrap();
+            *grid = crate::ai::Pathfinder::new(8, 8);
+            grid.classify_object_footprint(&object).unwrap();
+            assert_eq!(grid.get_cell_obstacle_id(cell), Some(41));
+        }
+        with_active_stores(&peer, || object.remove_destructor_footprint());
+        assert_eq!(owner_grid.read().unwrap().get_cell_obstacle_id(cell), None);
+        drop(owner);
+        with_active_stores(&peer, || object.remove_destructor_footprint());
+        assert_eq!(peer_grid.read().unwrap().get_cell_obstacle_id(cell), Some(41));
     }
 }

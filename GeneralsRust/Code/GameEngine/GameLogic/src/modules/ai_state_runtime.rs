@@ -13,7 +13,10 @@ fn snap_closest_goal_position_with_interface(
     let Some(locomotor_set) = AIUpdateInterface::get_locomotor_set_clone(ai) else {
         return false;
     };
-    let Some(pathfinder) = crate::ai::the_ai()
+    let Some(ai_owner) = owner.observation_services().and_then(|world| world.core_ai()) else {
+        return false;
+    };
+    let Some(pathfinder) = ai_owner
         .read()
         .ok()
         .and_then(|ai| ai.pathfinder())

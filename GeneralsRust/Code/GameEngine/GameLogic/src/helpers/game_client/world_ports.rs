@@ -578,8 +578,8 @@ impl ClientRadiusCursorPort {
     /// asks for it, from the live object and the GameEngine AI that owns that
     /// object. Freezing it at bind time would miss attitude, containment,
     /// weapon-range, and controller changes. Rust therefore keeps this as an
-    /// on-demand logic-side query: the exact object supplies its admitted Core
-    /// runtime (`EngineStores`), whose AI performs the existing borrowed-source
+    /// on-demand logic-side query: the exact object supplies its owning world,
+    /// whose Core AI performs the existing borrowed-source
     /// vision calculation. No object, AI, or runtime crosses into GameClient.
     ///
     /// Main's native host worlds have no Core `EngineStores` AI. In that case
@@ -588,11 +588,11 @@ impl ClientRadiusCursorPort {
     /// Ownerless harnesses stay on the legacy ambient wrapper in GameClient.
     pub fn guard_radius(&self, id: ObjectID) -> Option<Real> {
         self.with_object(id, |object| {
-            let runtime = object.owning_pathfinding_runtime()?;
+            let ai = object.owning_world_services()?.core_ai()?;
             let attitude = object
                 .get_ai_update_interface()
                 .and_then(|ai| ai.lock().ok().map(|ai| ai.get_attitude()));
-            let ai = runtime.ai().read().ok()?;
+            let ai = ai.read().ok()?;
             Some(ai.get_adjusted_vision_range_for_source(
                 object,
                 crate::ai::vision_factors::OWNER_TYPE

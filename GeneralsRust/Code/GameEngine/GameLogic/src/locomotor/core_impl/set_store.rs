@@ -21,7 +21,7 @@ impl LocomotorSet {
         }
     }
 
-    pub(crate) fn valid_surfaces(&self) -> LocomotorSurfaceTypeMask {
+    pub fn valid_surfaces(&self) -> LocomotorSurfaceTypeMask {
         self.valid_surfaces
     }
 
