@@ -58,6 +58,13 @@ fn run_case(
     let target_name = format!("WeaponDefaultTarget_{label}");
     // Unique fresh names avoid inheriting DamageType through a partial override.
     let rule_name = format!("WeaponDefaultRule_{label}");
+    // Keep the blast target above the shallow crater made by the previous
+    // shot. The default one-unit sphere gets partial cover on the second hit.
+    let target_geometry = if radius > 0.0 {
+        " Geometry = SPHERE\n GeometryMajorRadius = 2\n"
+    } else {
+        ""
+    };
     // A saved active AI continuation must come from a real admitted module.
     // The hand-built templates below still provide this fixture's weapon and
     // armor inputs; the receiving catalog supplies their source identities.
@@ -65,7 +72,7 @@ fn run_case(
         .admit_object_ini_sources([(
             "WeaponDefaultFixture.ini".into(),
             format!(
-                "Object {attacker_name}\n Behavior = AIUpdateInterface Brain\n End\nEnd\nObject {target_name}\nEnd\n"
+                "Object {attacker_name}\n Behavior = AIUpdateInterface Brain\n End\nEnd\nObject {target_name}\n{target_geometry}End\n"
             ),
         )])
         .unwrap();
@@ -302,25 +309,12 @@ fn run_case(
         "{label}: no accepted discharge"
     );
     if matches!(binding, Binding::Named(_)) {
-        // C++ frame-order evidence: processCommandList runs before object
-        // updates inside the same logic frame (GameLogic.cpp:3669), the nested
-        // attack machine advances one state per frame (StateMachine.cpp:395),
-        // AIM succeeds immediately for an already-aligned shooter, and
-        // AIAttackFireWeaponState::update fires on its first update when the
-        // weapon is READY_TO_FIRE (AIStates.cpp:5194). The first clip is
-        // loaded instantly (Weapon.cpp loadAmmoNow). AIM therefore runs in
-        // logic frame 0 and the discharge lands in logic frame 1, visible in
-        // post-update trace frame 2. The earlier frame-4 pin froze the timing
-        // artifact of the replacement-template fixture, which never admitted
-        // the parsed AIUpdateInterface binding this corrected fixture uses.
+        // The aligned, loaded gun aims and fires in the same engagement
+        // step. Logic frame 0 is trace frame 1. DelayBetweenShots is 100 ms.
         assert_eq!(
-            discharge_frames[0], 2,
-            "logic frame 1 is visible in post-update trace frame 2"
-        );
-        assert!(
-            discharge_frames
-                .windows(2)
-                .all(|pair| pair[1] - pair[0] >= 3)
+            discharge_frames,
+            (1..=frames).step_by(3).collect::<Vec<_>>(),
+            "{label}: expected one discharge every three frames"
         );
     } else {
         assert!(
@@ -357,7 +351,7 @@ fn run_case(
         let damage = 25. * armor_coefficient * (arrived - previous_arrivals) as f32;
         let lost = previous_health - observation.health;
         if damage > 0. && matches!(damage_kind, DamageType::Bullet | DamageType::Gattling) {
-            // This seed hits both shots. Enhanced gunnery varies hit damage
+            // This seed hits every shot. Enhanced gunnery varies hit damage
             // by 28% and compensates for vehicle misses at 10/100 range.
             let hit_chance = 1. - (0.04 + 0.10 * 10. / 100.);
             let nominal = damage / hit_chance;

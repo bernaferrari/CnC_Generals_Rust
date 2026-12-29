@@ -1,3 +1,4 @@
+use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_sim::weapon::WeaponSlotType::{self, Primary, Secondary, Tertiary};
 use generals_sim::weapon::WeaponDefinition as WeaponTemplate;
 use generals_main::game_logic::{GameLogic, ObjectId, Player, Team};
@@ -209,7 +210,21 @@ fn contained_weapon_world_with_extra_rof(
     human_rof: u32,
     extra_rof: Option<f32>,
 ) -> (GameLogic, ObjectId, ObjectId) {
-    let mut game = GameLogic::new();
+    // Enhanced infantry vary reload timing. Pin only the exact deadline cases.
+    let mut game = if shot_delay_frames > 0 || clip_reload_frames > 0 {
+        GameLogic::with_motion_rules(generals_sim::world_rules::MotionRules::Classic)
+    } else {
+        GameLogic::new()
+    };
+    // TransportContain reserves a door only for a rider that can stand
+    // on the terrain at the carrier's position.
+    let mut locomotors = LocomotorStore::new_owned();
+    locomotors
+        .apply_source(
+            "Locomotor PassengerWalk\n Surfaces = GROUND\n Speed = 40\n Acceleration = 60\n TurnRate = 120\n Appearance = TWO_LEGS\nEnd\n",
+        )
+        .unwrap();
+    game.admit_locomotor_definitions(locomotors).unwrap();
     game.admit_combat_bonus_ini_sources([format!("GameData\n WeaponBonus = SOLO_HUMAN_EASY RADIUS 150%\n WeaponBonus = SOLO_HUMAN_EASY RATE_OF_FIRE {human_rof}%\n WeaponBonus = SOLO_AI_EASY RADIUS 200%\n WeaponBonus = SOLO_AI_EASY DAMAGE 150%\n WeaponBonus = SOLO_AI_EASY RANGE 200%\n WeaponBonus = SOLO_AI_EASY PRE_ATTACK 200%\n WeaponBonus = SOLO_AI_EASY RATE_OF_FIRE 200%\n WeaponBonus = GARRISONED RADIUS 125%\n WeaponBonus = FRENZY_ONE RADIUS 125%\n WeaponBonus = FRENZY_THREE RADIUS 175%\n WeaponBonus = VETERAN RADIUS 125%\n WeaponBonus = HERO RADIUS 150%\nEnd\n")]).unwrap();
     let pass = if authored_pass { "Yes" } else { "No" };
     let fire = allow_fire.map_or(String::new(), |allow| {
@@ -219,8 +234,13 @@ fn contained_weapon_world_with_extra_rof(
         )
     });
     game.admit_object_ini_sources([("Container.ini".into(), format!(
-        "Object Passenger\n KindOf = INFANTRY SELECTABLE\n TransportSlotCount = 1\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface Brain\n End\n WeaponSet\n Conditions = NONE\n Weapon = PRIMARY ContainedWeapon\n End\nEnd\nObject Carrier\n KindOf = VEHICLE SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = TransportContain Transport\n ContainMax = 2\n Slots = 2\n AllowInsideKindOf = INFANTRY\n WeaponBonusPassedToPassengers = {pass}\n{fire} End\n Behavior = AIUpdateInterface Brain\n End\nEnd\nObject Enemy\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n"
+        "Object Passenger\n KindOf = INFANTRY SELECTABLE\n TransportSlotCount = 1\n Locomotor = SET_NORMAL PassengerWalk\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface Brain\n End\n WeaponSet\n Conditions = NONE\n Weapon = PRIMARY ContainedWeapon\n End\nEnd\nObject Carrier\n KindOf = VEHICLE SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = TransportContain Transport\n ContainMax = 2\n Slots = 2\n AllowInsideKindOf = INFANTRY\n WeaponBonusPassedToPassengers = {pass}\n{fire} End\n Behavior = AIUpdateInterface Brain\n End\nEnd\nObject Enemy\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n"
     )), ("CursorHelix.ini".into(), HELIX_CONTENT.into())]).unwrap();
+    game.definitions
+        .templates
+        .get_mut("Enemy")
+        .unwrap()
+        .add_kind_of(generals_main::game_logic::KindOf::Attackable);
     if force_metadata {
         game.definitions.templates
             .get_mut("Carrier")
@@ -263,6 +283,24 @@ fn contained_weapon_world_with_extra_rof(
     game.host_object_mut(passenger).unwrap().transit.contained_by = Some(carrier);
     game.host_object_mut(carrier).unwrap().armament.bonuses.solo = 19;
     (game, passenger, carrier)
+}
+
+fn enemy_player() -> Player {
+    // Unassigned controllers are neutral, even across factions.
+    let mut enemy = Player::new(2, Team::GLA, "Enemy", false);
+    enemy.alliance_team = 2;
+    enemy
+}
+
+fn advance_passenger_exit(world: &mut GameLogic, passenger: ObjectId) {
+    // Evacuation orders enter AI_EXIT. The rider reserves its door on update.
+    for _ in 0..8 {
+        let rider = world.host_object(passenger).unwrap();
+        if rider.transit.contained_by.is_none() {
+            break;
+        }
+        world.tick_logic_frame(1.0 / 30.0, None, Some(1));
+    }
 }
 
 #[test]
@@ -332,11 +370,11 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
     assert!(boost_first > 0.0 && plain_first > 0.0);
     use generals_main::save_load::{ WorldSnapshot};
     let builder = generals_main::save_load::SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&boosted).unwrap();
+    let snapshot = builder.create_world_snapshot(&boosted).unwrap();
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let bincode_snapshot: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let stream = snapshot.to_bytes().unwrap();
-    let mut xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
+    let xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
     let mut restored = Vec::new();
     for saved in [&snapshot, &bincode_snapshot, &xfer_snapshot] {
         let (mut world, _, _) =
@@ -403,14 +441,7 @@ fn autonomous_shots_use_owning_session_rof() {
     let mut targets = Vec::new();
     for world in [&mut boosted, &mut plain] {
         world.host_object_mut(attacker).unwrap().transit.contained_by = None;
-        world
-            .definitions.templates
-            .get_mut("Enemy")
-            .unwrap()
-            .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-        let mut enemy_player = Player::new(2, Team::GLA, "Enemy", false);
-        enemy_player.alliance_team = 2;
-        world.add_player(enemy_player);
+        world.add_player(enemy_player());
         let enemy = world
             .create_object_for_player("Enemy", 2, glam::Vec3::new(20.0, 0.0, 0.0))
             .unwrap();
@@ -446,14 +477,7 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
     let (mut source, attacker, _) =
         contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
     source.host_object_mut(attacker).unwrap().transit.contained_by = None;
-    source
-        .definitions.templates
-        .get_mut("Enemy")
-        .unwrap()
-        .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-    let mut enemy_player = Player::new(2, Team::GLA, "Enemy", false);
-    enemy_player.alliance_team = 2;
-    source.add_player(enemy_player);
+    source.add_player(enemy_player());
     let enemy = source
         .create_object_for_player("Enemy", 2, glam::Vec3::new(20.0, 0.0, 0.0))
         .unwrap();
@@ -483,14 +507,7 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
         .unwrap();
     let (mut restored, _, _) =
         contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
-    restored
-        .definitions.templates
-        .get_mut("Enemy")
-        .unwrap()
-        .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-    let mut enemy_player = Player::new(2, Team::GLA, "Enemy", false);
-    enemy_player.alliance_team = 2;
-    restored.add_player(enemy_player);
+    restored.add_player(enemy_player());
     generals_main::save_load::SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
@@ -522,11 +539,11 @@ fn weapon_activity_roundtrips_bincode_and_xfer() {
         .status
         .weapon.firing = true;
     let builder = generals_main::save_load::SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let bincode_snapshot: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let stream = snapshot.to_bytes().unwrap();
-    let mut xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
+    let xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
     for saved in [&bincode_snapshot, &xfer_snapshot] {
         let (mut restored, _, _) =
             contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
@@ -550,7 +567,7 @@ fn weapon_activity_roundtrips_bincode_and_xfer() {
 
 #[test]
 fn obsolete_world_versions_leave_the_receiving_world_untouched() {
-    use generals_main::save_load::{SaveLoadError, SnapshotBuilder};
+    use generals_main::save_load::SnapshotBuilder;
 
     let (mut source, attacker, carrier) =
         contained_weapon_world_with_fire(true, false, Some(false));
@@ -665,12 +682,7 @@ fn boarded_passenger_shots_use_owning_carrier_rof() {
     let mut enemies = Vec::new();
     for world in [&mut boosted, &mut plain] {
         world.host_object_mut(passenger).unwrap().transit.contained_by = None;
-        world
-            .definitions.templates
-            .get_mut("Enemy")
-            .unwrap()
-            .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-        world.add_player(Player::new(2, Team::GLA, "Enemy", false));
+        world.add_player(enemy_player());
         enemies.push(
             world
                 .create_object_for_player("Enemy", 2, glam::Vec3::new(20.0, 0.0, 0.0))
@@ -736,12 +748,7 @@ fn boarded_passenger_reload_uses_owning_carrier_rof() {
     let (mut restored, _, _) = contained_weapon_world_with_timing(true, false, Some(true), 0, 30);
     assert_eq!((passenger, carrier), (peer_passenger, peer_carrier));
     for world in [&mut boosted, &mut plain, &mut restored] {
-        world
-            .definitions.templates
-            .get_mut("Enemy")
-            .unwrap()
-            .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-        world.add_player(Player::new(2, Team::GLA, "Enemy", false));
+        world.add_player(enemy_player());
     }
     let mut enemies = Vec::new();
     for world in [&mut boosted, &mut plain] {
@@ -851,12 +858,7 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
     let mut enemy_ids = Vec::new();
     for world in [&mut enabled, &mut disabled] {
         world.host_object_mut(passenger).unwrap().transit.contained_by = None;
-        world
-            .definitions.templates
-            .get_mut("Enemy")
-            .unwrap()
-            .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-        world.add_player(Player::new(2, Team::GLA, "Enemy", false));
+        world.add_player(enemy_player());
         enemy_ids.push(
             world
                 .create_object_for_player("Enemy", 2, glam::Vec3::new(20.0, 0.0, 0.0))
@@ -874,7 +876,7 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         .create_world_snapshot(&enabled)
         .unwrap();
     let (mut restored, _, _) = contained_weapon_world_with_fire(true, false, Some(true));
-    restored.add_player(Player::new(2, Team::GLA, "Enemy", false));
+    restored.add_player(enemy_player());
     generals_main::save_load::SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
@@ -972,12 +974,7 @@ fn helix_passenger_receives_authored_garrisoned_bonus() {
             modifier_keys: ModifierKeys::default(),
         })
         .unwrap();
-    for _ in 0..8 {
-        if world.host_object(passenger).unwrap().transit.contained_by.is_none() {
-            break;
-        }
-        world.tick_logic_frame(1.0 / 30.0, None, Some(1));
-    }
+    advance_passenger_exit(&mut world, passenger);
     let rider = world.host_object(passenger).unwrap();
     assert_eq!(rider.transit.contained_by, None);
     assert!(!rider.armament.bonuses.garrisoned);
@@ -1000,12 +997,7 @@ fn passenger_pre_attack_uses_receiving_carrier_bonus() {
     let mut enemies = Vec::new();
     for world in [&mut delayed, &mut normal] {
         world.host_object_mut(passenger).unwrap().transit.contained_by = None;
-        world
-            .definitions.templates
-            .get_mut("Enemy")
-            .unwrap()
-            .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-        world.add_player(Player::new(2, Team::GLA, "Enemy", false));
+        world.add_player(enemy_player());
         enemies.push(
             world
                 .create_object_for_player("Enemy", 2, glam::Vec3::new(20.0, 0.0, 0.0))
@@ -1035,12 +1027,7 @@ fn passenger_pre_attack_uses_receiving_carrier_bonus() {
         .create_world_snapshot(&delayed)
         .unwrap();
     let (mut restored, _, _) = contained_weapon_world_with_pre_attack(true, false, Some(true), 30);
-    restored
-        .definitions.templates
-        .get_mut("Enemy")
-        .unwrap()
-        .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-    restored.add_player(Player::new(2, Team::GLA, "Enemy", false));
+    restored.add_player(enemy_player());
     generals_main::save_load::SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
@@ -1068,12 +1055,7 @@ fn passenger_acquisition_uses_carriers_receiving_range_bonus() {
     let mut targets = Vec::new();
     for world in [&mut boosted, &mut plain] {
         world.host_object_mut(passenger).unwrap().transit.contained_by = None;
-        world
-            .definitions.templates
-            .get_mut("Enemy")
-            .unwrap()
-            .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-        world.add_player(Player::new(2, Team::GLA, "Enemy", false));
+        world.add_player(enemy_player());
         targets.push(
             world
                 .create_object_for_player("Enemy", 2, glam::Vec3::new(300.0, 0.0, 0.0))
@@ -1113,12 +1095,7 @@ fn passenger_firing_inherits_the_receiving_carriers_damage_bonus() {
                 .unwrap()
                 .transit.passengers.passengers_allowed_to_fire
         );
-        world
-            .definitions.templates
-            .get_mut("Enemy")
-            .unwrap()
-            .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-        world.add_player(Player::new(2, Team::GLA, "Enemy", false));
+        world.add_player(enemy_player());
         enemy_ids.push(
             world
                 .create_object_for_player("Enemy", 2, glam::Vec3::new(20.0, 0.0, 0.0))
@@ -1250,6 +1227,7 @@ fn boarding_save_and_evacuation_preserve_session_bonus_ownership() {
         50.0
     );
     assert!(owner.evacuate_container_now(carrier, false).unwrap());
+    advance_passenger_exit(&mut owner, passenger);
     assert_eq!(owner.host_object(passenger).unwrap().transit.contained_by, None);
     assert_eq!(
         owner.weapon_cursor_radii(passenger, Primary).unwrap().damage,
@@ -1289,30 +1267,20 @@ fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving()
             .host_object_mut(carrier)
             .unwrap()
             .transit.passengers.passengers_allowed_to_fire = changed;
-        source
-            .definitions.templates
-            .get_mut("Enemy")
-            .unwrap()
-            .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-        source.add_player(Player::new(2, Team::GLA, "Enemy", false));
+        source.add_player(enemy_player());
         let enemy = source
             .create_object_for_player("Enemy", 2, glam::Vec3::new(20.0, 0.0, 0.0))
             .unwrap();
         let builder = SnapshotBuilder::new();
-        let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
         let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let bincode_snapshot: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
         let stream = snapshot.to_bytes().unwrap();
-        let mut xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
+        let xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
         for decoded in [&bincode_snapshot, &xfer_snapshot] {
             let (mut restored, _, _) =
                 contained_weapon_world_with_fire(true, false, Some(authored));
-            restored
-                .definitions.templates
-                .get_mut("Enemy")
-                .unwrap()
-                .add_kind_of(generals_main::game_logic::KindOf::Attackable);
-            restored.add_player(Player::new(2, Team::GLA, "Enemy", false));
+            restored.add_player(enemy_player());
             builder
                 .restore_from_snapshot(decoded, &mut restored)
                 .unwrap();
