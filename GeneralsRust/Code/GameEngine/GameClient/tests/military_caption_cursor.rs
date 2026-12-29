@@ -5,7 +5,7 @@ use game_client_rust::{
     game_text::GameText,
 };
 use gamelogic::system::engine_stores::{new_world_services, with_world_services};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, RwLock, mpsc};
 
 const LABEL: &str = "MAP:MD_USA01CINELocation01";
 const WIDTH: u32 = 640;
@@ -92,8 +92,12 @@ fn usa01_caption_cursor_uses_final_row_metrics_on_a_cropped_surface() {
         assert!(text.load_runtime_strings().unwrap() > 5000);
         let (source, exists) = text.fetch_with_exists_owned(LABEL);
         assert!(exists);
-        assert_eq!(source.lines().map(str::len).collect::<Vec<_>>(), [33, 21]);
-        text.publish_legacy_language_strings();
+        // The installed CSF pads its line break. Check the visible text
+        // independently of whether the language loader trims that padding.
+        assert!(source.lines().map(str::trim).eq([
+            "Somewhere in Southern Kazakhstan",
+            "En route to Baikonur",
+        ]));
 
         let instance = wgpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
@@ -111,6 +115,8 @@ fn usa01_caption_cursor_uses_final_row_metrics_on_a_cropped_surface() {
         client.set_ui_renderer(renderer);
         let mut ui = InGameUISubsystem::default();
         let mut manager = WindowManager::new();
+        manager.admit_game_text(Arc::new(RwLock::new(text)));
+        assert_eq!(manager.fetch_game_text(LABEL), source);
         ui.push_military_subtitle(LABEL, 10000, 1, &mut manager);
         client.set_in_game_ui_subsystem(ui);
 
