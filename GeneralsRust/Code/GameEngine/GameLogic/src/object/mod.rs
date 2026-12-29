@@ -5,6 +5,8 @@
 //! Rust conversion: 2025
 
 mod ai_locomotor_queries;
+mod attack_fire;
+mod module_indices;
 mod object_native_ai_update;
 
 mod exit_interfaces;
@@ -939,6 +941,12 @@ pub struct SightingInfo {
     data: UnsignedInt,
 }
 
+impl Default for SightingInfo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SightingInfo {
     pub fn new() -> Self {
         Self {
@@ -950,10 +958,7 @@ impl SightingInfo {
     }
 
     pub fn reset(&mut self) {
-        self.where_pos = Coord3D::new(0.0, 0.0, 0.0);
-        self.how_far = 0.0;
-        self.for_whom = PlayerMaskType::none();
-        self.data = 0;
+        *self = Self::new();
     }
 
     pub fn is_invalid(&self) -> bool {
@@ -1030,18 +1035,6 @@ pub enum ObjectError {
     InvalidState,
 }
 
-/// Exit path queued while this object's AI mutex is already held.
-/// Applied by that unit's `UnitAIUpdate::update`, not a process-global slot.
-#[derive(Debug)]
-pub(crate) enum PendingProducedExit {
-    Quick(Vec<Coord3D>),
-    Follow {
-        path: Vec<Coord3D>,
-        ignore_id: ObjectID,
-        end: Coord3D,
-    },
-}
-
 /// Immediate GameLogic-owned work emitted while an Object is being destroyed.
 pub(crate) enum ObjectDestroyServiceAction {
     UnregisterUpdateModule(UpdateModulePtr),
@@ -1076,6 +1069,31 @@ struct InstalledStealth {
     disguise_identity: crate::stealth_update::DisguiseIdentityHandle,
 }
 
+/// C++ Object.cpp:299–384 installs the helpers before authored behavior modules.
+#[derive(Default)]
+struct ObjectHelpers {
+    repulsor: Option<ObjectRepulsorHelper>,
+    smc: Option<ObjectSMCHelper>,
+    weapon_status: Option<Box<ObjectWeaponStatusHelper>>,
+    defection: Option<ObjectDefectionHelper>,
+    status_damage: Option<Box<StatusDamageHelper>>,
+    subdual_damage: Option<Box<SubdualDamageHelper>>,
+    temp_weapon_bonus: Option<Box<TempWeaponBonusHelper>>,
+    firing_tracker: Option<Box<FiringTracker>>,
+    held: Option<Box<ObjectHeldHelper>>,
+}
+
+/// The last contributions this object made to the partition grid. Removal
+/// uses the original position, radius and player mask even after a move.
+#[derive(Default)]
+struct PartitionSightings {
+    look: SightingInfo,
+    reveal_all: SightingInfo,
+    shroud: SightingInfo,
+    threat: SightingInfo,
+    value: SightingInfo,
+}
+
 /// Main Object struct - the core game entity
 #[allow(dead_code)]
 pub struct Object {
@@ -1086,101 +1104,7 @@ pub struct Object {
     pub cached_main_turret_yaw: f32,
     pub cached_main_turret_pitch: f32,
     pub cached_main_turret_valid: bool,
-    /// Copied from UnitAI before the state machine runs. The machine already holds that mutex.
-    pub(crate) ai_fire_attack_ok: bool,
-    pub(crate) ai_fire_turrets_linked: bool,
-    pub(crate) ai_fire_has_primary: bool,
-    pub(crate) ai_fire_has_secondary: bool,
-    pub(crate) ai_fire_primary_enabled: bool,
-    pub(crate) ai_fire_secondary_enabled: bool,
-    pub(crate) ai_fire_current_victim: Option<ObjectID>,
-    pub(crate) ai_fire_original_victim_pos: Option<Coord3D>,
-    pub(crate) ai_fire_last_command_source: crate::common::CommandSourceType,
-    pub(crate) ai_fire_mood_value: u32,
-    pub(crate) ai_fire_pending_victim: Option<ObjectID>,
-    pub(crate) ai_fire_which_turret: crate::common::TurretType,
-    pub(crate) ai_fire_primary_turn_rate: f32,
-    pub(crate) ai_fire_secondary_turn_rate: f32,
-    pub(crate) ai_pending_desired_speed: Option<f32>,
-    pub(crate) ai_fire_state_id: Option<u32>,
-    pub(crate) ai_fire_mood_target: Option<ObjectID>,
-    pub(crate) ai_fire_ground_movement: bool,
-    pub(crate) ai_fire_is_attack_path: bool,
-    pub(crate) ai_fire_can_turn_in_place: bool,
-    pub(crate) ai_fire_is_idle: bool,
-    pub(crate) ai_fire_ultra_accurate: bool,
-    pub(crate) ai_fire_next_mood_check: u32,
-    pub(crate) ai_fire_idle_mood_adjust: u32,
-    pub(crate) ai_fire_crate_id: ObjectID,
-    pub(crate) ai_fire_idle_attack_target: Option<ObjectID>,
-    pub(crate) ai_pending_move_crate: Option<ObjectID>,
-    pub(crate) ai_pending_attack_id: Option<ObjectID>,
-    /// Mood attack-move queued while the state machine is already borrowed.
-    pub(crate) ai_pending_attack_move: Option<Coord3D>,
-    /// Mood attack-follow waypoint, applied after the machine guard drops.
-    pub(crate) ai_pending_attack_follow_waypoint: Option<crate::waypoint::WaypointId>,
-    pub(crate) ai_pending_attack_follow_as_team: bool,
-    /// State to enter after this step drops the machine mutex.
-    pub(crate) ai_pending_state_id: Option<u32>,
-    pub(crate) ai_pending_clear_guard_target: bool,
-    pub(crate) ai_pending_wake_path: bool,
-    pub(crate) ai_pending_clear_move_out: bool,
-    pub(crate) ai_fire_locomotor_speed: f32,
-    pub(crate) ai_fire_blocked_and_stuck: bool,
-    pub(crate) ai_fire_has_path_destination: bool,
-    pub(crate) ai_fire_path_destination: Option<Coord3D>,
-    pub(crate) ai_fire_loco_appearance: Option<crate::locomotor::LocomotorAppearance>,
-    pub(crate) ai_pending_ending_move: bool,
-    pub(crate) ai_fire_is_moving: bool,
-    pub(crate) ai_fire_waypoint_queue_empty: bool,
-    pub(crate) ai_pending_completed_waypoint: Option<crate::waypoint::WaypointId>,
-    pub(crate) ai_pending_precise_z: Option<bool>,
-    pub(crate) ai_pending_goal_path_index: Option<i32>,
-    pub(crate) ai_fire_in_rappel: bool,
-    pub(crate) ai_pending_combat_drop: bool,
-    pub(crate) ai_pending_hack: bool,
-    pub(crate) ai_pending_hack_source: crate::common::CommandSourceType,
-    pub(crate) ai_pending_idle: bool,
-    pub(crate) ai_pending_idle_source: crate::common::CommandSourceType,
-    pub(crate) ai_pending_exit: Option<bool>,
-    pub(crate) ai_pending_exit_source: crate::common::CommandSourceType,
-    pub(crate) ai_pending_exit_obj: Option<crate::object::ObjectId>,
-    /// Door/hurry exit paths queued because this object's AI mutex was already held.
-    pub(crate) ai_pending_produced_exits: Vec<PendingProducedExit>,
-    pub(crate) ai_fire_hacking: bool,
-    pub(crate) ai_fire_hack_known: bool,
-    pub(crate) ai_fire_combat_drop: bool,
-    pub(crate) ai_fire_desired_speed: f32,
-    pub(crate) ai_pending_rappel: bool,
-    pub(crate) ai_pending_follow_pos: Option<crate::common::Coord3D>,
-    pub(crate) ai_pending_heal: Option<crate::object::ObjectId>,
-    pub(crate) ai_pending_evacuate: bool,
-    pub(crate) ai_pending_rappel_obj: Option<crate::object::ObjectId>,
-    pub(crate) ai_pending_rappel_pos: Option<crate::common::Coord3D>,
-    pub(crate) ai_pending_combat_drop_obj: Option<crate::object::ObjectId>,
-    pub(crate) ai_pending_combat_drop_pos: Option<crate::common::Coord3D>,
-    pub(crate) ai_fire_has_path: bool,
-    pub(crate) ai_fire_waiting_for_path: bool,
-    pub(crate) ai_pending_path_goal: Option<Coord3D>,
-    pub(crate) ai_pending_ignore_id: Option<ObjectID>,
-    pub(crate) ai_pending_path_extra: Option<f32>,
-    pub(crate) ai_pending_attack_path: Option<(ObjectID, Coord3D)>,
-    pub(crate) ai_pending_original_victim_pos: Option<Option<Coord3D>>,
-    pub(crate) ai_pending_clear_victim: bool,
-    pub(crate) ai_pending_clear_goal: bool,
-    pub(crate) ai_pending_set_victim: Option<ObjectID>,
-    pub(crate) ai_pending_path_through_units: Option<bool>,
-    pub(crate) ai_pending_allow_invalid_position: Option<bool>,
-    pub(crate) ai_pending_goal_id: Option<ObjectID>,
-    pub(crate) ai_pending_reset_mood: bool,
-    pub(crate) ai_pending_victim_dead: bool,
-    pub(crate) ai_pending_destroy_path: bool,
-    pub(crate) ai_pending_clear_ignore: bool,
-    pub(crate) ai_pending_goal_orientation: Option<f32>,
-    pub(crate) ai_pending_goal_position: Option<Coord3D>,
-    pub(crate) ai_pending_goal_none: bool,
-    pub(crate) ai_pending_turret_objects: Vec<(crate::common::TurretType, Option<ObjectID>, bool)>,
-    pub(crate) ai_pending_turret_positions: Vec<(crate::common::TurretType, Coord3D)>,
+    pub(crate) attack_fire: attack_fire::AttackFireState,
     builder_id: ObjectID,
     name: AsciiString,
     thing_template: Arc<dyn ThingTemplate>,
@@ -1219,43 +1143,22 @@ pub struct Object {
     // Ordered owned behavior views; mutable module state remains in ModuleEntry.
     behaviors: Vec<BehaviorInterfaceHandle>,
     modules: Vec<Arc<ModuleEntry>>,
-    // Interface handle lists index into `modules` (C++ keeps m_moduleList plus
-    // small friend arrays; entries are never removed individually, so the
-    // indices stay stable until the list is released in onDestroy).
-    body_module_handles: Vec<usize>,
-    die_module_handles: Vec<usize>,
-    update_module_handles: Vec<usize>,
+    module_indices: module_indices::ModuleIndices,
     update_module_registrations: Vec<InstalledUpdateRegistration>,
-    collide_module_handles: Vec<usize>,
-    contain_module_handles: Vec<usize>,
-    upgrade_module_handles: Vec<usize>,
     body: Option<Arc<Mutex<dyn BodyModuleInterface>>>,
     contain: Option<Arc<Mutex<dyn ContainModuleInterface>>>,
     stealth: Option<InstalledStealth>,
     ai: Option<Arc<Mutex<dyn AIUpdateInterface>>>,
     physics: Option<PhysicsInterfaceHandle>,
 
-    // Helper modules
-    repulsor_helper: Option<ObjectRepulsorHelper>,
-    smc_helper: Option<ObjectSMCHelper>,
-    ws_helper: Option<Box<ObjectWeaponStatusHelper>>,
-    defection_helper: Option<ObjectDefectionHelper>,
-    status_damage_helper: Option<Box<StatusDamageHelper>>,
-    subdual_damage_helper: Option<Box<SubdualDamageHelper>>,
-    temp_weapon_bonus_helper: Option<Box<TempWeaponBonusHelper>>,
-    firing_tracker: Option<Box<FiringTracker>>,
-    held_helper: Option<Box<ObjectHeldHelper>>,
+    helpers: ObjectHelpers,
 
     // Spatial and partition data
     partition_data: Option<Box<PartitionData>>,
     radar_data: Option<Box<RadarObject>>,
 
     // Vision and detection
-    partition_last_look: SightingInfo,
-    partition_reveal_all_last_look: SightingInfo,
-    partition_last_shroud: SightingInfo,
-    partition_last_threat: SightingInfo,
-    partition_last_value: SightingInfo,
+    sightings: PartitionSightings,
     vision_spies: generals_sim::object::VisionSpies,
     vision_range: Real,
     shroud_clearing_range: Real,

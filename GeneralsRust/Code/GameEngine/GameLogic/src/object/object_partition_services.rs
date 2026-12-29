@@ -376,7 +376,7 @@ impl Object {
         if !services.look_enabled() {
             return;
         }
-        if !self.partition_last_look.is_invalid() {
+        if !self.sightings.look.is_invalid() {
             warn!("Object {} look called without unlook", self.id);
             return;
         }
@@ -396,9 +396,9 @@ impl Object {
                 masks.allies | PlayerMaskType::from_bits_retain(self.vision_spies.mask())
             };
             if services.reveal(&pos, range, mask) {
-                self.partition_last_look.where_pos = pos;
-                self.partition_last_look.for_whom = mask;
-                self.partition_last_look.how_far = range;
+                self.sightings.look.where_pos = pos;
+                self.sightings.look.for_whom = mask;
+                self.sightings.look.how_far = range;
             }
         }
         let range = self.get_template().get_shroud_reveal_to_all_range();
@@ -407,27 +407,27 @@ impl Object {
                 && !self.test_status(ObjectStatusTypes::Detected)
                 && !self.test_status(ObjectStatusTypes::Disguised);
             if !hidden && services.reveal(&pos, range, masks.others) {
-                self.partition_reveal_all_last_look.where_pos = pos;
-                self.partition_reveal_all_last_look.for_whom = masks.others;
-                self.partition_reveal_all_last_look.how_far = range;
+                self.sightings.reveal_all.where_pos = pos;
+                self.sightings.reveal_all.for_whom = masks.others;
+                self.sightings.reveal_all.how_far = range;
             }
         }
     }
     pub(super) fn partition_unlook(&mut self, services: &mut ObjectPartitionServices<'_>) {
-        if self.partition_last_look.is_invalid() {
+        if self.sightings.look.is_invalid() {
             return;
         }
-        let stamp = &self.partition_last_look;
+        let stamp = &self.sightings.look;
         services.unlook(&stamp.where_pos, stamp.how_far, stamp.for_whom);
-        self.partition_last_look.reset();
-        if !self.partition_reveal_all_last_look.is_invalid() {
-            let stamp = &self.partition_reveal_all_last_look;
+        self.sightings.look.reset();
+        if !self.sightings.reveal_all.is_invalid() {
+            let stamp = &self.sightings.reveal_all;
             services.unlook(&stamp.where_pos, stamp.how_far, stamp.for_whom);
-            self.partition_reveal_all_last_look.reset();
+            self.sightings.reveal_all.reset();
         }
     }
     pub(super) fn partition_shroud(&mut self, services: &mut ObjectPartitionServices<'_>) {
-        if !self.partition_last_shroud.is_invalid() {
+        if !self.sightings.shroud.is_invalid() {
             warn!("Object {} shroud called without unshroud", self.id);
             return;
         }
@@ -442,21 +442,21 @@ impl Object {
         let pos = *self.get_position();
         let range = self.get_shroud_range();
         if services.cover(&pos, range, masks.others, true) {
-            self.partition_last_shroud.where_pos = pos;
-            self.partition_last_shroud.for_whom = masks.others;
-            self.partition_last_shroud.how_far = range;
+            self.sightings.shroud.where_pos = pos;
+            self.sightings.shroud.for_whom = masks.others;
+            self.sightings.shroud.how_far = range;
         }
     }
     pub(super) fn partition_unshroud(&mut self, services: &mut ObjectPartitionServices<'_>) {
-        if self.partition_last_shroud.is_invalid() {
+        if self.sightings.shroud.is_invalid() {
             return;
         }
-        let stamp = &self.partition_last_shroud;
+        let stamp = &self.sightings.shroud;
         services.cover(&stamp.where_pos, stamp.how_far, stamp.for_whom, false);
-        self.partition_last_shroud.reset();
+        self.sightings.shroud.reset();
     }
     pub(super) fn partition_add_value(&mut self, services: &mut ObjectPartitionServices<'_>) {
-        if !self.partition_last_value.is_invalid() {
+        if !self.sightings.value.is_invalid() {
             warn!("Object {} add_value called without remove", self.id);
             return;
         }
@@ -469,11 +469,11 @@ impl Object {
         {
             return;
         }
-        self.partition_last_value.where_pos = *self.get_position();
-        self.partition_last_value.data = self.get_template().get_build_cost().max(0) as u32;
-        self.partition_last_value.for_whom = mask;
-        self.partition_last_value.how_far = self.get_vision_range();
-        let stamp = &self.partition_last_value;
+        self.sightings.value.where_pos = *self.get_position();
+        self.sightings.value.data = self.get_template().get_build_cost().max(0) as u32;
+        self.sightings.value.for_whom = mask;
+        self.sightings.value.how_far = self.get_vision_range();
+        let stamp = &self.sightings.value;
         services.influence(
             &stamp.where_pos,
             stamp.how_far,
@@ -484,10 +484,10 @@ impl Object {
         );
     }
     pub(super) fn partition_remove_value(&mut self, services: &mut ObjectPartitionServices<'_>) {
-        if self.partition_last_value.is_invalid() {
+        if self.sightings.value.is_invalid() {
             return;
         }
-        let stamp = &self.partition_last_value;
+        let stamp = &self.sightings.value;
         services.influence(
             &stamp.where_pos,
             stamp.how_far,
@@ -496,10 +496,10 @@ impl Object {
             false,
             false,
         );
-        self.partition_last_value.reset();
+        self.sightings.value.reset();
     }
     pub(super) fn partition_add_threat(&mut self, services: &mut ObjectPartitionServices<'_>) {
-        if !self.partition_last_threat.is_invalid() {
+        if !self.sightings.threat.is_invalid() {
             warn!("Object {} add_threat called without remove", self.id);
             return;
         }
@@ -512,11 +512,11 @@ impl Object {
         {
             return;
         }
-        self.partition_last_threat.where_pos = *self.get_position();
-        self.partition_last_threat.data = self.get_template().get_threat_value();
-        self.partition_last_threat.for_whom = mask;
-        self.partition_last_threat.how_far = self.get_vision_range();
-        let stamp = &self.partition_last_threat;
+        self.sightings.threat.where_pos = *self.get_position();
+        self.sightings.threat.data = self.get_template().get_threat_value();
+        self.sightings.threat.for_whom = mask;
+        self.sightings.threat.how_far = self.get_vision_range();
+        let stamp = &self.sightings.threat;
         services.influence(
             &stamp.where_pos,
             stamp.how_far,
@@ -527,10 +527,10 @@ impl Object {
         );
     }
     pub(super) fn partition_remove_threat(&mut self, services: &mut ObjectPartitionServices<'_>) {
-        if self.partition_last_threat.is_invalid() {
+        if self.sightings.threat.is_invalid() {
             return;
         }
-        let stamp = &self.partition_last_threat;
+        let stamp = &self.sightings.threat;
         services.influence(
             &stamp.where_pos,
             stamp.how_far,
@@ -539,6 +539,6 @@ impl Object {
             true,
             false,
         );
-        self.partition_last_threat.reset();
+        self.sightings.threat.reset();
     }
 }

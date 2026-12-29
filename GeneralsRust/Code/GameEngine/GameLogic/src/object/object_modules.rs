@@ -111,6 +111,94 @@ impl crate::object::behavior::behavior_module::ParkingPlaceBehaviorInterface
     }
 }
 
+impl ObjectHelpers {
+    fn install(
+        &mut self,
+        id: ObjectID,
+        template: &dyn ThingTemplate,
+        repulsors_enabled: Option<bool>,
+    ) {
+        // Object.cpp:301-305 — always ObjectSMCHelper / ModuleTag_SMCHelper.
+        if self.smc.is_none() {
+            self.smc = Some(crate::object::helper::ObjectSMCHelper::new());
+        }
+
+        // Object.cpp:307-335 — InactiveBody cannot take special damage.
+        let inactive_body = template
+            .get_behavior_module_info()
+            .iter()
+            .any(|entry| entry.name.as_str().eq_ignore_ascii_case("InactiveBody"));
+        if !inactive_body {
+            if self.status_damage.is_none() {
+                self.status_damage =
+                    Some(Box::new(crate::object::helper::StatusDamageHelper::new(id)));
+            }
+            if self.subdual_damage.is_none() {
+                self.subdual_damage = Some(Box::new(
+                    crate::object::helper::SubdualDamageHelper::new(id),
+                ));
+            }
+        }
+
+        // Object.cpp:337-347 — TheAI && enableRepulsors && KINDOF_CAN_BE_REPULSED.
+        if self.repulsor.is_none()
+            && template.is_kind_of(KindOf::CanBeRepulsed)
+            && repulsors_enabled.unwrap_or_else(compatibility_repulsors_enabled)
+        {
+            self.repulsor = Some(crate::object::helper::ObjectRepulsorHelper::new());
+        }
+
+        // Object.cpp:354-362 — shrubbery cannot defect.
+        if self.defection.is_none() && !template.is_kind_of(KindOf::Shrubbery) {
+            self.defection = Some(crate::object::helper::ObjectDefectionHelper::new());
+        }
+
+        // Object.cpp:364-384 — weapon helpers only if the template can have a weapon.
+        if template_can_possibly_have_any_weapon(template) {
+            if self.weapon_status.is_none() {
+                self.weapon_status = Some(Box::new(
+                    crate::object::helper::ObjectWeaponStatusHelper::new(true),
+                ));
+            }
+            if self.firing_tracker.is_none() {
+                self.firing_tracker = Some(Box::new(FiringTracker::new(id)));
+            }
+            if self.temp_weapon_bonus.is_none() {
+                self.temp_weapon_bonus = Some(Box::new(
+                    crate::object::helper::TempWeaponBonusHelper::new(id),
+                ));
+            }
+        }
+    }
+
+    fn append_behaviors(&self, behaviors: &mut Vec<BehaviorInterfaceHandle>) {
+        if self.smc.is_some() {
+            behaviors.push(BehaviorInterfaceHandle::helper("ObjectSMCHelper"));
+        }
+        if self.status_damage.is_some() {
+            behaviors.push(BehaviorInterfaceHandle::helper("StatusDamageHelper"));
+        }
+        if self.subdual_damage.is_some() {
+            behaviors.push(BehaviorInterfaceHandle::helper("SubdualDamageHelper"));
+        }
+        if self.repulsor.is_some() {
+            behaviors.push(BehaviorInterfaceHandle::helper("ObjectRepulsorHelper"));
+        }
+        if self.defection.is_some() {
+            behaviors.push(BehaviorInterfaceHandle::helper("ObjectDefectionHelper"));
+        }
+        if self.weapon_status.is_some() {
+            behaviors.push(BehaviorInterfaceHandle::helper("ObjectWeaponStatusHelper"));
+        }
+        if self.firing_tracker.is_some() {
+            behaviors.push(BehaviorInterfaceHandle::helper("FiringTracker"));
+        }
+        if self.temp_weapon_bonus.is_some() {
+            behaviors.push(BehaviorInterfaceHandle::helper("TempWeaponBonusHelper"));
+        }
+    }
+}
+
 impl Object {
     // Module access
     pub fn get_body_module(&self) -> Option<Arc<Mutex<dyn BodyModuleInterface>>> {
@@ -378,66 +466,12 @@ impl Object {
     pub(crate) fn status_damage_helper(
         &mut self,
     ) -> Option<&mut crate::object::helper::StatusDamageHelper> {
-        self.status_damage_helper.as_deref_mut()
+        self.helpers.status_damage.as_deref_mut()
     }
 
     /// C++ Object.cpp:299-384 — helpers first on `m_behaviors`, then template modules.
     pub(super) fn install_ctor_helpers(&mut self, repulsors_enabled: Option<bool>) {
-        // Object.cpp:301-305 — always ObjectSMCHelper / ModuleTag_SMCHelper.
-        if self.smc_helper.is_none() {
-            self.smc_helper = Some(crate::object::helper::ObjectSMCHelper::new());
-        }
-
-        // Object.cpp:307-335 — InactiveBody cannot take special damage.
-        let inactive_body = self
-            .thing_template
-            .as_ref()
-            .get_behavior_module_info()
-            .iter()
-            .any(|entry| entry.name.as_str().eq_ignore_ascii_case("InactiveBody"));
-        if !inactive_body {
-            if self.status_damage_helper.is_none() {
-                self.status_damage_helper = Some(Box::new(
-                    crate::object::helper::StatusDamageHelper::new(self.id),
-                ));
-            }
-            if self.subdual_damage_helper.is_none() {
-                self.subdual_damage_helper = Some(Box::new(
-                    crate::object::helper::SubdualDamageHelper::new(self.id),
-                ));
-            }
-        }
-
-        // Object.cpp:337-347 — TheAI && enableRepulsors && KINDOF_CAN_BE_REPULSED.
-        if self.repulsor_helper.is_none()
-            && self.thing_template.is_kind_of(KindOf::CanBeRepulsed)
-            && repulsors_enabled.unwrap_or_else(compatibility_repulsors_enabled)
-        {
-            self.repulsor_helper = Some(crate::object::helper::ObjectRepulsorHelper::new());
-        }
-
-        // Object.cpp:354-362 — shrubbery cannot defect.
-        if self.defection_helper.is_none() && !self.thing_template.is_kind_of(KindOf::Shrubbery) {
-            self.defection_helper = Some(crate::object::helper::ObjectDefectionHelper::new());
-        }
-
-        // Object.cpp:364-384 — weapon helpers only if the template can have a weapon.
-        if template_can_possibly_have_any_weapon(self.thing_template.as_ref()) {
-            if self.ws_helper.is_none() {
-                self.ws_helper = Some(Box::new(
-                    crate::object::helper::ObjectWeaponStatusHelper::new(true),
-                ));
-            }
-            if self.firing_tracker.is_none() {
-                self.firing_tracker = Some(Box::new(FiringTracker::new(self.id)));
-            }
-            if self.temp_weapon_bonus_helper.is_none() {
-                self.temp_weapon_bonus_helper = Some(Box::new(
-                    crate::object::helper::TempWeaponBonusHelper::new(self.id),
-                ));
-            }
-        }
-
+        self.helpers.install(self.id, self.thing_template.as_ref(), repulsors_enabled);
         self.rebuild_behavior_list();
     }
 
@@ -509,30 +543,7 @@ impl Object {
     /// `get_behavior_modules()` == C++ Object.cpp:299-384 helper order, then template modules.
     pub(super) fn rebuild_behavior_list(&mut self) {
         let mut behaviors = Vec::new();
-        if self.smc_helper.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("ObjectSMCHelper"));
-        }
-        if self.status_damage_helper.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("StatusDamageHelper"));
-        }
-        if self.subdual_damage_helper.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("SubdualDamageHelper"));
-        }
-        if self.repulsor_helper.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("ObjectRepulsorHelper"));
-        }
-        if self.defection_helper.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("ObjectDefectionHelper"));
-        }
-        if self.ws_helper.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("ObjectWeaponStatusHelper"));
-        }
-        if self.firing_tracker.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("FiringTracker"));
-        }
-        if self.temp_weapon_bonus_helper.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("TempWeaponBonusHelper"));
-        }
+        self.helpers.append_behaviors(&mut behaviors);
         for entry in &self.modules {
             behaviors.push(BehaviorInterfaceHandle::template(Arc::clone(entry)));
         }
@@ -741,49 +752,17 @@ impl Object {
                 .map_err(|_| "object lock poisoned during module installation")?;
 
             guard.modules.extend(modules_to_install.into_iter());
-            guard.body_module_handles.clear();
-            guard.die_module_handles.clear();
-            guard.update_module_handles.clear();
-            guard.collide_module_handles.clear();
-            guard.contain_module_handles.clear();
-            guard.upgrade_module_handles.clear();
-
-            // Borrow the Object directly so its module list and interface
-            // lists are disjoint fields. Masks are immutable values; filling
-            // the lists needs no temporary snapshot allocation.
             {
                 let owner: &mut Object = &mut guard;
-                for (index, entry) in owner.modules.iter().enumerate() {
-                    let mask = entry.mask();
-                    if (mask.0 & ModuleInterfaceType::BODY.0) != 0 {
-                        owner.body_module_handles.push(index);
-                    }
-                    if (mask.0 & ModuleInterfaceType::DIE.0) != 0 {
-                        owner.die_module_handles.push(index);
-                    }
-                    if (mask.0 & ModuleInterfaceType::UPDATE.0) != 0
-                        && (mask.0 & ModuleInterfaceType::CONTAIN.0) == 0
-                    {
-                        owner.update_module_handles.push(index);
-                    }
-                    if (mask.0 & ModuleInterfaceType::COLLIDE.0) != 0 {
-                        owner.collide_module_handles.push(index);
-                    }
-                    if (mask.0 & ModuleInterfaceType::CONTAIN.0) != 0 {
-                        owner.contain_module_handles.push(index);
-                    }
-                    if (mask.0 & ModuleInterfaceType::UPGRADE.0) != 0 {
-                        owner.upgrade_module_handles.push(index);
-                    }
-                }
+                owner.module_indices.rebuild(owner.modules.iter().map(|entry| entry.mask()));
             }
 
             // C++ Object.cpp:406–412 installs m_contain from the same authored
             // module instance before ANY onObjectCreated callback (458–462).
             // Preserve authored order even for malformed duplicate containers,
             // whose release-build C++ behavior selects the last interface.
-            for position in 0..guard.contain_module_handles.len() {
-                let index = guard.contain_module_handles[position];
+            for position in 0..guard.module_indices.contain.len() {
+                let index = guard.module_indices.contain[position];
                 let handle = guard.modules[index].with_module(|module| {
                     crate::contain_module_overrides::contain_handle_for_module(module)
                 });
@@ -875,7 +854,7 @@ impl Object {
             let owner: &mut Object = &mut guard;
             let object_id = owner.id;
             owner.update_module_registrations.clear();
-            for &module_index in &owner.update_module_handles {
+            for &module_index in &owner.module_indices.update {
                 let Some(entry) = owner.modules.get(module_index) else {
                     continue;
                 };

@@ -365,7 +365,7 @@ impl Object {
     /// onDisabledEdge route without reacquiring its already borrowed UnitAI.
     pub(crate) fn validate_owned_leaf_held(&self) -> Result<(), String> {
         if self.get_template().get_energy_production() > 0
-            || !self.upgrade_module_handles.is_empty()
+            || !self.module_indices.upgrade.is_empty()
         {
             return Err("owned leaf HELD does not admit power/radar upgrade callbacks".into());
         }
@@ -388,7 +388,7 @@ impl Object {
             );
         }
         self.validate_owned_leaf_held()?;
-        let has_foreign_collision = self.collide_module_handles.iter().any(|&index| {
+        let has_foreign_collision = self.module_indices.collide.iter().any(|&index| {
             !self.modules[index]
                 .try_with_module(|module| {
                     module
@@ -431,7 +431,7 @@ impl Object {
 
         let mut radar_disable_proof: Option<bool> = None;
         let mut power_bonus_applied = false;
-        for entry in self.interface_entries(&self.upgrade_module_handles) {
+        for entry in self.interface_entries(&self.module_indices.upgrade) {
             entry.with_module(|module| {
                 if let Some(radar) = module
                     .as_any()
@@ -544,7 +544,7 @@ impl Object {
         }
 
         let mut would = false;
-        for entry in self.interface_entries(&self.upgrade_module_handles) {
+        for entry in self.interface_entries(&self.module_indices.upgrade) {
             entry.with_module(|module| {
                 if upgrade_module_can_upgrade(module, mask_to_check) {
                     would = true;
@@ -651,7 +651,7 @@ impl Object {
         // unset) then `resetUpgrade` on every upgrade module.
         self.object_upgrades_completed.remove(mask);
 
-        for entry in self.interface_entries(&self.upgrade_module_handles) {
+        for entry in self.interface_entries(&self.module_indices.upgrade) {
             entry.with_module(|module| {
                 remove_upgrade_module(module, mask);
             });
@@ -702,7 +702,7 @@ impl Object {
         }
         // Preserve authored module order and the original eligibility mask.
         // Synchronous effects run after releasing the installed module guard.
-        for entry in self.interface_entry_snapshots(&self.upgrade_module_handles) {
+        for entry in self.interface_entry_snapshots(&self.module_indices.upgrade) {
             let prepared = entry.with_module(|module| prepare_upgrade_module(module, mask));
             if let Some(prepared) = prepared {
                 prepared.with_mux(|mux| {

@@ -102,7 +102,7 @@ impl Object {
 
     /// C++ `Object::setStatus` REPULSOR arm (Object.cpp:965-970).
     pub(super) fn wake_repulsor_helper_for_status(&mut self) {
-        let Some(helper) = &mut self.repulsor_helper else {
+        let Some(helper) = &mut self.helpers.repulsor else {
             return;
         };
         let wake_frame =

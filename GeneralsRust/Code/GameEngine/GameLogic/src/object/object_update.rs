@@ -73,7 +73,7 @@ impl Object {
 
         // Clear repulsor status once the helper's wake frame is reached.
         let mut should_clear_repulsor = false;
-        if let Some(helper) = &mut self.repulsor_helper {
+        if let Some(helper) = &mut self.helpers.repulsor {
             should_clear_repulsor = helper.should_clear(current_frame);
             if should_clear_repulsor {
                 helper.mark_cleared();
@@ -102,7 +102,7 @@ impl Object {
                 .test(ObjectStatusTypes::IsFiringWeapon);
             let drawable = self.get_drawable();
             let has_drawable = drawable.is_some();
-            let helper_effect = self.defection_helper.as_mut().map(|helper| {
+            let helper_effect = self.helpers.defection.as_mut().map(|helper| {
                 let current_frame = crate::helpers::TheGameLogic::get_frame();
                 let mut clear_defector = false;
                 let mut play_tick = false;
@@ -174,25 +174,25 @@ impl Object {
         // this update loop.
         let body = self.get_body_module();
 
-        if let Some(helper) = &mut self.subdual_damage_helper {
+        if let Some(helper) = &mut self.helpers.subdual_damage {
             let _ = helper.update_in_owner(current_frame, body.as_ref());
         }
 
-        let mut status_helper = self.status_damage_helper.take();
+        let mut status_helper = self.helpers.status_damage.take();
         if let Some(helper) = status_helper.as_mut() {
             if helper.has_active_status() && helper.get_frame_to_heal() <= current_frame {
                 let _ = helper.update_in_owner(current_frame, self);
             }
         }
-        self.status_damage_helper = status_helper;
+        self.helpers.status_damage = status_helper;
 
-        let mut temp_helper = self.temp_weapon_bonus_helper.take();
+        let mut temp_helper = self.helpers.temp_weapon_bonus.take();
         if let Some(helper) = temp_helper.as_mut() {
             if helper.has_active_bonus() && helper.get_frame_to_remove() <= current_frame {
                 let _ = helper.update_in_owner(current_frame, self);
             }
         }
-        self.temp_weapon_bonus_helper = temp_helper;
+        self.helpers.temp_weapon_bonus = temp_helper;
 
         if self.get_last_shot_fired_frame() == current_frame {
             self.set_status(
@@ -722,7 +722,7 @@ impl Object {
         self.friend_set_undetected_defector(defection_type > 0);
         // C++ starts the timer only if m_defectionHelper was already attached.
         let is_undetected_defector = self.is_undetected_defector();
-        if let Some(helper) = &mut self.defection_helper {
+        if let Some(helper) = &mut self.helpers.defection {
             let current_frame = crate::helpers::TheGameLogic::get_frame();
             helper.start_defection_timer(
                 defection_type as UnsignedInt,

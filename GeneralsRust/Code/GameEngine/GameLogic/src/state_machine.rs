@@ -1114,7 +1114,7 @@ impl StateMachine {
             owner
                 .read()
                 .ok()
-                .and_then(|owner| owner.ai_fire_pending_victim)
+                .and_then(|owner| owner.attack_fire.pending_victim)
         }) else {
             return;
         };

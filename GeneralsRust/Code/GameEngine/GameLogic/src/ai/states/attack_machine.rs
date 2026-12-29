@@ -526,7 +526,7 @@ impl CppState for AIAttackFireWeaponState {
             .lock()
             .map_err(|_| "attack fire owner lock poisoned".to_string())?;
 
-        if !owner_guard.ai_fire_attack_ok {
+        if !owner_guard.attack_fire.attack_ok {
             return Ok(StateReturnType::Failure);
         }
 
@@ -657,24 +657,7 @@ impl AIAttackFireWeaponState {
         if status != WeaponStatus::ReadyToFire {
             return Ok(StateReturnType::Failure);
         }
-        let slot_ok = if owner_guard.ai_fire_turrets_linked
-            || (!owner_guard.ai_fire_has_primary && !owner_guard.ai_fire_has_secondary)
-        {
-            true
-        } else {
-            match slot {
-                WeaponSlotType::Primary => {
-                    owner_guard.ai_fire_has_primary && owner_guard.ai_fire_primary_enabled
-                }
-                WeaponSlotType::Secondary => {
-                    owner_guard.ai_fire_has_secondary && owner_guard.ai_fire_secondary_enabled
-                }
-                WeaponSlotType::Tertiary => {
-                    !owner_guard.ai_fire_has_primary && !owner_guard.ai_fire_has_secondary
-                }
-            }
-        };
-        if !slot_ok {
+        if !owner_guard.attack_fire.allows_slot(slot) {
             return Ok(StateReturnType::Failure);
         }
 
@@ -688,11 +671,7 @@ impl AIAttackFireWeaponState {
                         .fire_current_weapon_at_target_id_with_targeter(victim_id, base_targeter);
                 }
 
-                if let Some(current_victim) = owner_guard.ai_fire_current_victim {
-                    if Some(current_victim) != victim_id {
-                        owner_guard.ai_fire_pending_victim = Some(current_victim);
-                    }
-                }
+                owner_guard.attack_fire.observe_shot_target(victim_id);
 
                 owner_guard.clear_status(ObjectStatusMaskType::from_status(
                     ObjectStatusTypes::IgnoringStealth,
@@ -711,10 +690,10 @@ impl AIAttackFireWeaponState {
 
                     if should_continue {
                         // C++ uses getOriginalVictimPos only. A null pos skips the search.
-                        if let Some(pos) = owner_guard.ai_fire_original_victim_pos {
+                        if let Some(pos) = owner_guard.attack_fire.original_victim_pos {
                             if let Some(partition) = ThePartitionManager::get() {
                                 let same_map_status = owner_guard.is_off_map();
-                                let last_cmd_source = owner_guard.ai_fire_last_command_source;
+                                let last_cmd_source = owner_guard.attack_fire.last_command_source;
                                 let closest =
                                     partition.get_closest_object_2d(&pos, continue_range, |obj| {
                                         // C++ SamePlayer matches a null player to other null players.
@@ -738,7 +717,7 @@ impl AIAttackFireWeaponState {
                                         }
                                     });
                                 if let Some(new_id) = closest {
-                                    owner_guard.ai_fire_pending_victim = Some(new_id);
+                                    owner_guard.attack_fire.pending_victim = Some(new_id);
                                 }
                             }
                         }
@@ -747,7 +726,7 @@ impl AIAttackFireWeaponState {
             }
         } else {
             if let Some(pos) = self.base.get_machine_goal_position() {
-                let linked = owner_guard.ai_fire_turrets_linked;
+                let linked = owner_guard.attack_fire.turrets_linked;
 
                 if linked {
                     for slot_index in 0..crate::common::WEAPONSLOT_COUNT {
