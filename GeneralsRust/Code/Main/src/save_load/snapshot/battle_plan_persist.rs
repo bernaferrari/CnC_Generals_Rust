@@ -6,7 +6,7 @@
 use crate::game_logic::host_strategy_center::{
     HostBattlePlan, HostBattlePlanDoor, HostBattlePlanRegistry, HostBattlePlanTransition,
 };
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::{GameLogic, Object, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -81,8 +81,12 @@ pub struct BattlePlanObjectBonusSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
+    object_bonuses: Vec<BattlePlanObjectBonusSnapshot>,
 ) -> SaveLoadResult<Option<BattlePlanRecordSnapshot>> {
-    let payload = capture(game_logic);
+    let payload = BattlePlanRecordSnapshot {
+        registry: game_logic.battle_plans().capture_snapshot(),
+        object_bonuses,
+    };
     if payload.registry.active_by_player.is_empty()
         && payload.registry.selections.is_empty()
         && payload.registry.door_states.is_empty()
@@ -139,44 +143,31 @@ pub(super) fn apply(
     saved: Option<&BattlePlanRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(payload) = saved else {
-        clear_battle_plan_state(game_logic);
-        return Ok(());
-    };
-    validate_typed_payload(payload)?;
+    if let Some(payload) = saved {
+        validate_typed_payload(payload)?;
+    }
     clear_battle_plan_state(game_logic);
-    apply_payload(game_logic, payload);
+    if let Some(payload) = saved {
+        apply_payload(game_logic, payload);
+    }
     Ok(())
 }
 
-fn capture(game_logic: &GameLogic) -> BattlePlanRecordSnapshot {
-    let mut object_ids: Vec<ObjectId> = game_logic
-        .host_objects()
-        .registered_keys()
-        .copied()
-        .collect();
-    object_ids.sort();
-    let mut object_bonuses = Vec::new();
-    for id in object_ids {
-        let Some(object) = game_logic.host_object(id) else {
-            continue;
-        };
-        let sight = object.armament.upgrades.battle_plan_sight_scalar_applied;
-        if !object.has_battle_plan_bonus() && (sight - 1.0).abs() <= f32::EPSILON {
-            continue;
-        }
-        object_bonuses.push(BattlePlanObjectBonusSnapshot {
-            object_id: id,
-            bombardment: object.armament.bonuses.battle_plan_bombardment,
-            hold_the_line: object.armament.bonuses.battle_plan_hold_the_line,
-            search_and_destroy: object.armament.bonuses.battle_plan_search_and_destroy,
-            sight_scalar_applied: sight,
-        });
+pub(super) fn capture_bonus(
+    id: ObjectId,
+    object: &Object,
+) -> Option<BattlePlanObjectBonusSnapshot> {
+    let sight = object.armament.upgrades.battle_plan_sight_scalar_applied;
+    if !object.has_battle_plan_bonus() && (sight - 1.0).abs() <= f32::EPSILON {
+        return None;
     }
-    BattlePlanRecordSnapshot {
-        registry: game_logic.battle_plans().capture_snapshot(),
-        object_bonuses,
-    }
+    Some(BattlePlanObjectBonusSnapshot {
+        object_id: id,
+        bombardment: object.armament.bonuses.battle_plan_bombardment,
+        hold_the_line: object.armament.bonuses.battle_plan_hold_the_line,
+        search_and_destroy: object.armament.bonuses.battle_plan_search_and_destroy,
+        sight_scalar_applied: sight,
+    })
 }
 
 fn clear_battle_plan_state(game_logic: &mut GameLogic) {
@@ -222,7 +213,12 @@ mod tests {
     use glam::Vec3;
 
     #[test]
-    fn absent_record_is_ignored() {
+    fn empty_registry_and_no_object_rows_omit_the_record() {
+        assert!(
+            capture_record(&GameLogic::new(), Vec::new())
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

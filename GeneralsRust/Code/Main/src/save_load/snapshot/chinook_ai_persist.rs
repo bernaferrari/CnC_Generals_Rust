@@ -10,15 +10,15 @@
 //!
 //! Stores flight continuation. Carried boxes are in the actor inventory.
 
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::{GameLogic, Object, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::chinook::{ChinookAi, ChinookPendingCommand};
 use serde::{Deserialize, Serialize};
 
 pub(super) fn capture_record(
-    game_logic: &GameLogic,
+    objects: Vec<ChinookAiObjectSnapshot>,
 ) -> SaveLoadResult<Option<ChinookAiRecordSnapshot>> {
-    let typed = capture(game_logic);
+    let typed = ChinookAiRecordSnapshot { objects };
     if typed.objects.is_empty() {
         return Ok(None);
     }
@@ -31,16 +31,9 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(typed) = saved else {
-        let object_ids: Vec<_> = game_logic
-            .host_objects()
-            .registered_keys()
-            .copied()
-            .collect();
-        for id in object_ids {
-            if let Some(object) = game_logic.host_object_mut(id) {
-                object.aircraft.chinook_ai = None;
-                object.transit.passengers.is_combat_chinook_transport = false;
-            }
+        for object in game_logic.objects.registered_values_mut() {
+            object.aircraft.chinook_ai = None;
+            object.transit.passengers.is_combat_chinook_transport = false;
         }
         return Ok(());
     };
@@ -111,28 +104,13 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("ChinookAI lifecycle record: {error}"))
 }
 
-fn capture(game_logic: &GameLogic) -> ChinookAiRecordSnapshot {
-    let mut object_ids: Vec<ObjectId> = game_logic
-        .host_objects()
-        .registered_keys()
-        .copied()
-        .collect();
-    object_ids.sort();
-    let mut objects = Vec::new();
-    for id in object_ids {
-        let Some(object) = game_logic.host_object(id) else {
-            continue;
-        };
-        let Some(ai) = object.aircraft.chinook_ai.as_ref() else {
-            continue;
-        };
-        objects.push(ChinookAiObjectSnapshot {
-            object_id: id.0,
-            combat: object.is_combat_chinook_style_container(),
-            ai: (**ai).clone(),
-        });
-    }
-    ChinookAiRecordSnapshot { objects }
+pub(super) fn capture_object(id: ObjectId, object: &Object) -> Option<ChinookAiObjectSnapshot> {
+    let ai = object.aircraft.chinook_ai.as_deref()?;
+    Some(ChinookAiObjectSnapshot {
+        object_id: id.0,
+        combat: object.is_combat_chinook_style_container(),
+        ai: ai.clone(),
+    })
 }
 
 fn apply_payload(game_logic: &mut GameLogic, payload: &ChinookAiRecordSnapshot) {
@@ -262,9 +240,11 @@ mod derived_ai_idle_native_tests {
             .expect("object");
         let object = source.host_object_mut(id).unwrap();
         object.install_chinook_transport();
-        object.aircraft.chinook_ai.as_mut().unwrap().pending_command = Some(ChinookPendingCommand::Idle);
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.chinook_ai = capture_record(&source).unwrap();
+        object.aircraft.chinook_ai.as_mut().unwrap().pending_command =
+            Some(ChinookPendingCommand::Idle);
+        let snapshot = super::super::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(1, Team::USA, "Owner", true));
         restored

@@ -20,6 +20,44 @@ fn world() -> GameLogic {
 }
 
 #[test]
+fn sparse_module_rows_follow_id_order_without_reordering_the_world() {
+    use crate::game_logic::buildings::{BuildingData, BuildingType};
+
+    let mut source = world();
+    for id in [300, 9] {
+        let object = source.host_object_mut(ObjectId(id)).unwrap();
+        object.set_status_booby_trapped(true);
+        object.armament.bonuses.battle_plan_bombardment = true;
+        object.aircraft.jet_ai.return_to_base_frame = id;
+        object.install_chinook_transport();
+        let mut building = BuildingData::new(BuildingType::Bunker);
+        building.garrison_points_initialized = true;
+        object.work.building_data = Some(Box::new(building));
+    }
+    let snapshot = SnapshotBuilder::new()
+        .create_world_snapshot(&source)
+        .unwrap();
+    let rows = snapshot.lifecycle_records;
+    assert_eq!(
+        rows.object_order,
+        [ObjectId(300), ObjectId(9), ObjectId(700)]
+    );
+    assert_eq!(rows.booby_traps.unwrap().trapped_ids, [9, 300]);
+    let bonuses = rows.battle_plans.unwrap().object_bonuses;
+    assert!(bonuses.iter().map(|r| r.object_id.0).eq([9, 300]));
+    let firepoints = rows.garrison_firepoint.unwrap();
+    assert!(firepoints.iter().map(|r| r.object_id.0).eq([9, 300]));
+    let chinooks = rows.chinook_ai.unwrap().objects;
+    assert!(chinooks.iter().map(|r| r.object_id).eq([9, 300]));
+    let jets = rows.jet_ai.unwrap().objects;
+    assert!(
+        jets.iter()
+            .map(|r| (r.object_id, r.jet_ai.return_to_base_frame))
+            .eq([(9, 9), (300, 300)])
+    );
+}
+
+#[test]
 fn a_loaded_game_visits_its_objects_in_the_saved_order() {
     let source = world();
     let builder = SnapshotBuilder::new();

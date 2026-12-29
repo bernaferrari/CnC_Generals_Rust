@@ -228,7 +228,14 @@ impl SnapshotBuilder {
         log::info!("Creating world snapshot from game state");
 
         // Snapshot all objects from game state
-        let objects = self.snapshot_all_objects(game_logic)?;
+        let CapturedObjects {
+            objects,
+            bonuses,
+            trapped_ids,
+            firepoints,
+            jets,
+            chinooks,
+        } = self.snapshot_all_objects(game_logic)?;
 
         // Snapshot all players
         let mut players = self.snapshot_all_players(game_logic)?;
@@ -241,8 +248,8 @@ impl SnapshotBuilder {
             object_order: snapshot::object_order_persist::capture_record(game_logic),
             supply_drops: snapshot::supply_drop_persist::capture_record(game_logic)?,
             warehouse_crippling: snapshot::warehouse_crippling_persist::capture_record(game_logic)?,
-            battle_plans: snapshot::battle_plan_persist::capture_record(game_logic)?,
-            booby_traps: snapshot::booby_trap_persist::capture_record(game_logic)?,
+            battle_plans: snapshot::battle_plan_persist::capture_record(game_logic, bonuses)?,
+            booby_traps: snapshot::booby_trap_persist::capture_record(game_logic, trapped_ids)?,
             dock_queues: snapshot::dock_queue_persist::capture_record(game_logic)?,
             deliver_payloads: snapshot::deliver_payload_persist::capture_record(game_logic)?,
             helix_napalm: snapshot::helix_napalm_persist::capture_record(game_logic)?,
@@ -259,13 +266,13 @@ impl SnapshotBuilder {
             firewall: snapshot::firewall_persist::capture_record(game_logic)?,
             neutron_slow_death: snapshot::neutron_slow_death_persist::capture_record(game_logic)?,
             score_keeper: snapshot::score_keeper_persist::capture_record(game_logic)?,
-            garrison_firepoint: snapshot::garrison_firepoint_persist::capture_record(game_logic)?,
+            garrison_firepoint: snapshot::garrison_firepoint_persist::capture_record(firepoints)?,
             projectile_streams: snapshot::projectile_stream_persist::capture_record(game_logic)?,
             ai_teams: snapshot::ai_team_persist::capture_record(game_logic)?,
             carpet_bomb: snapshot::carpet_bomb_persist::capture_record(game_logic)?,
             partition_continuation: snapshot::partition_continuation_persist::capture_record(game_logic)?,
-            jet_ai: snapshot::jet_ai_persist::capture_record(game_logic)?,
-            chinook_ai: snapshot::chinook_ai_persist::capture_record(game_logic)?,
+            jet_ai: snapshot::jet_ai_persist::capture_record(jets)?,
+            chinook_ai: snapshot::chinook_ai_persist::capture_record(chinooks)?,
             auto_deposits: snapshot::auto_deposit_persist::capture_record(game_logic)?,
             hacker_income: snapshot::hacker_income_persist::capture_record(game_logic)?,
             ..Default::default()

@@ -9,27 +9,29 @@ use std::time::SystemTime;
 
 use crate::lock_or_recover;
 
-/// Snapshot builder for creating world snapshots from current game state
-pub struct SnapshotBuilder {
-    // Access to game systems for snapshot creation
-}
-
-impl Default for SnapshotBuilder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+/// Capture and restore the driving game instance.
+#[derive(Default)]
+pub struct SnapshotBuilder {}
 
 mod world;
 
+/// Object::xfer captures modules while visiting their owner. Keep the extra
+/// rows sparse and sort only those rows for the ID-ordered archive sections.
+#[derive(Default)]
+struct CapturedObjects {
+    objects: BTreeMap<ObjectId, ObjectSnapshot>,
+    bonuses: Vec<battle_plan_persist::BattlePlanObjectBonusSnapshot>,
+    trapped_ids: Vec<u32>,
+    firepoints: Vec<garrison_firepoint_persist::GarrisonFirepointRecordSnapshot>,
+    jets: Vec<jet_ai_persist::JetAiObjectSnapshot>,
+    chinooks: Vec<chinook_ai_persist::ChinookAiObjectSnapshot>,
+}
+
 impl SnapshotBuilder {
-    fn snapshot_all_objects(
-        &self,
-        game_logic: &GameLogic,
-    ) -> SaveLoadResult<BTreeMap<ObjectId, ObjectSnapshot>> {
-        let mut objects = BTreeMap::new();
+    fn snapshot_all_objects(&self, game_logic: &GameLogic) -> SaveLoadResult<CapturedObjects> {
+        let mut captured = CapturedObjects::default();
         let mut generated_mines = std::collections::HashSet::new();
-        let trigger_map: HashMap<u32, ObjectTriggerSnapshot> =
+        let mut trigger_map: HashMap<u32, ObjectTriggerSnapshot> =
             lock_or_recover(&game_logic.host_trigger_world)
                 .capture()
             .into_iter()
@@ -59,14 +61,36 @@ impl SnapshotBuilder {
         for (id, object) in game_logic.host_objects().registered() {
             // A partial object set is not a valid saved world. Preserve the
             // validation error rather than silently deleting an object on load.
-            let saved = self.snapshot_object(game_logic, object, trigger_map.get(&id.0).cloned())?;
+            let saved = self.snapshot_object(game_logic, object, trigger_map.remove(&id.0))?;
             saved.lifecycle.runtime.validate_mine_owners(*id, &mut generated_mines)?;
             super::money_crate_persist::validate_crate(&saved)?;
             saved.validate_module_continuations()?;
-            objects.insert(*id, saved);
+            captured.objects.insert(*id, saved);
+            captured
+                .bonuses
+                .extend(battle_plan_persist::capture_bonus(*id, object));
+            if object.status.booby_trapped {
+                captured.trapped_ids.push(id.0);
+            }
+            captured
+                .firepoints
+                .extend(garrison_firepoint_persist::capture_object(*id, object));
+            captured
+                .jets
+                .extend(jet_ai_persist::capture_object(*id, object));
+            captured
+                .chinooks
+                .extend(chinook_ai_persist::capture_object(*id, object));
         }
 
-        Ok(objects)
+        captured.bonuses.sort_unstable_by_key(|row| row.object_id);
+        captured.trapped_ids.sort_unstable();
+        captured
+            .firepoints
+            .sort_unstable_by_key(|row| row.object_id);
+        captured.jets.sort_unstable_by_key(|row| row.object_id);
+        captured.chinooks.sort_unstable_by_key(|row| row.object_id);
+        Ok(captured)
     }
 
     fn snapshot_object(

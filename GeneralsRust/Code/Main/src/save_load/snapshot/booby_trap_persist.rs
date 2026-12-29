@@ -8,26 +8,19 @@
 //! The snapshot stores that continuation as typed rows with exact IEEE bits.
 
 use crate::game_logic::host_booby_trap::HostBoobyTrapRegistry;
-use crate::game_logic::{GameLogic, ObjectId, Team};
+use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 pub use generals_sim::combat::booby_trap::BoobyTrapRecordSnapshot;
 use std::collections::HashSet;
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
+    trapped_ids: Vec<u32>,
 ) -> SaveLoadResult<Option<BoobyTrapRecordSnapshot>> {
-    let payload = capture(game_logic);
-    if payload.plants.is_empty()
-        && payload.last_plant_frames.is_empty()
-        && payload.plants_total == 0
-        && payload.detonations_total == 0
-        && payload.units_hit_total == 0
-        && payload.capture_triggers == 0
-        && payload.death_triggers == 0
-        && payload.upgrades_applied == 0
-        && payload.objects_spawned == 0
-        && payload.trapped_ids.is_empty()
-    {
+    let payload = game_logic
+        .booby_trap_registry()
+        .capture_snapshot(trapped_ids);
+    if payload == BoobyTrapRecordSnapshot::default() {
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
@@ -38,49 +31,23 @@ pub(super) fn apply(
     saved: Option<&BoobyTrapRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
+    if let Some(payload) = saved {
+        validate_typed_payload(payload)?;
+    }
+    for object in game_logic.objects.registered_values_mut() {
+        object.set_status_booby_trapped(false);
+    }
     let Some(payload) = saved else {
-        clear_absent(game_logic);
+        game_logic.restore_booby_traps(HostBoobyTrapRegistry::new());
         return Ok(());
     };
-    validate_typed_payload(payload)?;
-    apply_payload(game_logic, payload);
+    game_logic.restore_booby_traps(HostBoobyTrapRegistry::from_snapshot(payload));
+    for &id in &payload.trapped_ids {
+        if let Some(object) = game_logic.host_object_mut(ObjectId(id)) {
+            object.set_status_booby_trapped(true);
+        }
+    }
     Ok(())
-}
-
-fn clear_absent(game_logic: &mut GameLogic) {
-    let mut object_ids: Vec<ObjectId> = game_logic
-        .host_objects()
-        .registered_keys()
-        .copied()
-        .collect();
-    object_ids.sort();
-    for id in object_ids {
-        if let Some(object) = game_logic.host_object_mut(id) {
-            object.set_status_booby_trapped(false);
-        }
-    }
-    game_logic.restore_booby_traps(HostBoobyTrapRegistry::new());
-}
-
-fn capture(game_logic: &GameLogic) -> BoobyTrapRecordSnapshot {
-    let mut object_ids: Vec<ObjectId> = game_logic
-        .host_objects()
-        .registered_keys()
-        .copied()
-        .collect();
-    object_ids.sort();
-    let mut trapped_ids = Vec::new();
-    for id in object_ids {
-        let Some(object) = game_logic.host_object(id) else {
-            continue;
-        };
-        if object.status.booby_trapped {
-            trapped_ids.push(id.0);
-        }
-    }
-    game_logic
-        .booby_trap_registry()
-        .capture_snapshot(trapped_ids)
 }
 
 pub(crate) fn validate_typed_payload(
@@ -117,22 +84,6 @@ pub(crate) fn validate_typed_payload(
     Ok(())
 }
 
-fn apply_payload(
-    game_logic: &mut GameLogic,
-    payload: &BoobyTrapRecordSnapshot,
-) {
-    for object in game_logic.objects.registered_values_mut() {
-        object.set_status_booby_trapped(false);
-    }
-    game_logic.restore_booby_traps(HostBoobyTrapRegistry::from_snapshot(payload));
-    for &id in &payload.trapped_ids {
-        let Some(object) = game_logic.host_object_mut(ObjectId(id)) else {
-            continue;
-        };
-        object.set_status_booby_trapped(true);
-    }
-}
-
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("booby-trap continuation: {error}"))
 }
@@ -144,7 +95,12 @@ mod tests {
     use glam::Vec3;
 
     #[test]
-    fn absent_suffix_is_ignored() {
+    fn empty_registry_and_no_object_rows_omit_the_record() {
+        assert!(
+            capture_record(&GameLogic::new(), Vec::new())
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -302,8 +258,9 @@ mod tests {
             Some(ObjectId(99)),
         );
         receiving.restore_booby_traps(registry.with_spawned_count(1));
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.booby_traps = capture_record(&receiving).unwrap();
+        let snapshot = super::super::SnapshotBuilder::new()
+            .create_world_snapshot(&receiving)
+            .unwrap();
         // Start from a fresh registry while retaining the target object; this
         // executes the actual BTRY serialization and restore route.
         receiving.restore_booby_traps(HostBoobyTrapRegistry::new());
@@ -332,8 +289,9 @@ mod tests {
         let mut registry = HostBoobyTrapRegistry::new();
         registry.install(source_id, ObjectId(7), Team::GLA, 30, 8.0, None);
         source.restore_booby_traps(registry.with_spawned_count(1));
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.booby_traps = capture_record(&source).unwrap();
+        let snapshot = super::super::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
         assert!(snapshot.lifecycle_records.booby_traps.is_some());
 
         let mut receiving = GameLogic::new();
@@ -364,6 +322,7 @@ mod tests {
 #[cfg(test)]
 mod typed_contract_tests {
     use super::*;
+    use crate::game_logic::Team;
     use generals_sim::combat::booby_trap::{BoobyTrapPlantSnapshot, BoobyTrapPlanterFrameSnapshot};
 
     fn payload() -> BoobyTrapRecordSnapshot {

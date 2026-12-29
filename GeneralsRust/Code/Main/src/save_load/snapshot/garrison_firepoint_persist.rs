@@ -4,7 +4,7 @@
 //! and gun effect clock. Positions retain their exact IEEE bits.
 
 use crate::game_logic::buildings::{BuildingData, BuildingType};
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::{GameLogic, Object, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -24,9 +24,8 @@ pub struct GarrisonFirepointRecordSnapshot {
 }
 
 pub(super) fn capture_record(
-    game_logic: &GameLogic,
+    payload: Vec<GarrisonFirepointRecordSnapshot>,
 ) -> SaveLoadResult<Option<Vec<GarrisonFirepointRecordSnapshot>>> {
-    let payload = capture(game_logic);
     if payload.is_empty() {
         return Ok(None);
     }
@@ -70,51 +69,36 @@ pub(super) fn apply(
     saved: Option<&[GarrisonFirepointRecordSnapshot]>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(rows) = saved else {
-        clear_firepoint_state(game_logic);
-        return Ok(());
-    };
+    let rows = saved.unwrap_or_default();
     validate_typed_payload(rows)?;
     clear_firepoint_state(game_logic);
     apply_payload(game_logic, rows);
     Ok(())
 }
 
-fn capture(game_logic: &GameLogic) -> Vec<GarrisonFirepointRecordSnapshot> {
-    let mut object_ids: Vec<ObjectId> = game_logic
-        .host_objects()
-        .registered_keys()
-        .copied()
-        .collect();
-    object_ids.sort();
-    let mut objects = Vec::new();
-    for id in object_ids {
-        let Some(object) = game_logic.host_object(id) else {
-            continue;
-        };
-        let Some(bd) = object.work.building_data.as_ref() else {
-            continue;
-        };
-        if !has_firepoint_state(bd) {
-            continue;
-        }
-        objects.push(GarrisonFirepointRecordSnapshot {
-            object_id: id,
-            garrison_points_initialized: bd.garrison_points_initialized,
-            garrison_points_condition: bd.garrison_points_condition,
-            occupants: bd.garrison_point_occupant.clone(),
-            fire_points: bd.garrison_fire_points.clone(),
-            fire_points_damaged: bd.garrison_fire_points_damaged.clone(),
-            fire_points_really_damaged: bd.garrison_fire_points_really_damaged.clone(),
-            station_points: bd.garrison_station_points.clone(),
-            gun_last_effect_frames: bd
-                .garrison_guns
-                .iter()
-                .map(|gun| gun.last_effect_frame)
-                .collect(),
-        });
+pub(super) fn capture_object(
+    id: ObjectId,
+    object: &Object,
+) -> Option<GarrisonFirepointRecordSnapshot> {
+    let bd = object.work.building_data.as_ref()?;
+    if !has_firepoint_state(bd) {
+        return None;
     }
-    objects
+    Some(GarrisonFirepointRecordSnapshot {
+        object_id: id,
+        garrison_points_initialized: bd.garrison_points_initialized,
+        garrison_points_condition: bd.garrison_points_condition,
+        occupants: bd.garrison_point_occupant.clone(),
+        fire_points: bd.garrison_fire_points.clone(),
+        fire_points_damaged: bd.garrison_fire_points_damaged.clone(),
+        fire_points_really_damaged: bd.garrison_fire_points_really_damaged.clone(),
+        station_points: bd.garrison_station_points.clone(),
+        gun_last_effect_frames: bd
+            .garrison_guns
+            .iter()
+            .map(|gun| gun.last_effect_frame)
+            .collect(),
+    })
 }
 
 fn clear_firepoint_state(game_logic: &mut GameLogic) {
@@ -140,12 +124,10 @@ fn apply_payload(game_logic: &mut GameLogic, rows: &[GarrisonFirepointRecordSnap
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
         };
-        if object.work.building_data.is_none() {
-            object.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Bunker)));
-        }
-        let Some(bd) = object.work.building_data.as_mut() else {
-            continue;
-        };
+        let bd = object
+            .work
+            .building_data
+            .get_or_insert_with(|| Box::new(BuildingData::new(BuildingType::Bunker)));
         bd.garrison_points_initialized = entry.garrison_points_initialized;
         bd.garrison_points_condition = entry.garrison_points_condition;
         bd.garrison_point_occupant = entry.occupants.clone();

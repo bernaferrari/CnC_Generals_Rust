@@ -11,14 +11,14 @@
 //! Carries the engine ambient latch.
 
 use crate::game_logic::object::HostJetAi;
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::{GameLogic, Object, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
 pub(super) fn capture_record(
-    game_logic: &GameLogic,
+    objects: Vec<JetAiObjectSnapshot>,
 ) -> SaveLoadResult<Option<JetAiRecordSnapshot>> {
-    let typed = capture(game_logic);
+    let typed = JetAiRecordSnapshot { objects };
     if typed.objects.is_empty() {
         return Ok(None);
     }
@@ -31,16 +31,9 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(typed) = saved else {
-        let object_ids: Vec<_> = game_logic
-            .host_objects()
-            .registered_keys()
-            .copied()
-            .collect();
-        for id in object_ids {
-            if let Some(object) = game_logic.host_object_mut(id) {
-                object.aircraft.jet_ai = Default::default();
-                object.motion.locomotor.cur_locomotor_set = None;
-            }
+        for object in game_logic.objects.registered_values_mut() {
+            object.aircraft.jet_ai = Default::default();
+            object.motion.locomotor.cur_locomotor_set = None;
         }
         return Ok(());
     };
@@ -97,34 +90,24 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("jet-AI lifecycle record: {error}"))
 }
 
-fn capture(game_logic: &GameLogic) -> JetAiRecordSnapshot {
-    let mut object_ids: Vec<ObjectId> = game_logic
-        .host_objects()
-        .registered_keys()
-        .copied()
-        .collect();
-    object_ids.sort();
-    let mut objects = Vec::new();
-    for id in object_ids {
-        let Some(object) = game_logic.host_object(id) else {
-            continue;
-        };
-        let mut jet_ai = (*object.aircraft.jet_ai).clone();
-        jet_ai.saved_locomotor_set = object.motion.locomotor.cur_locomotor_set.clone();
-        #[cfg(feature = "game_client")]
-        {
-            jet_ai.lockon_runtime = None;
-        }
-        jet_ai.circling_airfield_search = Default::default();
-        if jet_ai == HostJetAi::default() {
-            continue;
-        }
-        objects.push(JetAiObjectSnapshot {
-            object_id: id.0,
-            jet_ai,
-        });
+pub(super) fn capture_object(id: ObjectId, object: &Object) -> Option<JetAiObjectSnapshot> {
+    let mut jet_ai = persistent_jet_state(&object.aircraft.jet_ai);
+    jet_ai.saved_locomotor_set = object.motion.locomotor.cur_locomotor_set.clone();
+    (jet_ai != HostJetAi::default()).then_some(JetAiObjectSnapshot {
+        object_id: id.0,
+        jet_ai,
+    })
+}
+
+// Native lock-on handles and search cadence never cross worlds.
+fn persistent_jet_state(source: &HostJetAi) -> HostJetAi {
+    let mut jet = source.clone();
+    #[cfg(feature = "game_client")]
+    {
+        jet.lockon_runtime = None;
     }
-    JetAiRecordSnapshot { objects }
+    jet.circling_airfield_search = Default::default();
+    jet
 }
 
 fn apply_payload(game_logic: &mut GameLogic, payload: &JetAiRecordSnapshot) {
@@ -132,12 +115,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &JetAiRecordSnapshot) {
         let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
             continue;
         };
-        let mut jet_ai = entry.jet_ai.clone();
-        #[cfg(feature = "game_client")]
-        {
-            jet_ai.lockon_runtime = None;
-        }
-        jet_ai.circling_airfield_search = Default::default();
+        let mut jet_ai = persistent_jet_state(&entry.jet_ai);
         object.motion.locomotor.cur_locomotor_set = jet_ai.saved_locomotor_set.take();
         object.aircraft.jet_ai = jet_ai.into();
     }
@@ -316,9 +294,11 @@ mod derived_ai_idle_native_tests {
             .expect("object");
         let object = source.host_object_mut(id).unwrap();
         object.aircraft.jet_ai.has_pending_command = true;
-        object.aircraft.jet_ai.pending_resume = crate::game_logic::object::HostJetPendingResume::AiIdle;
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.jet_ai = capture_record(&source).unwrap();
+        object.aircraft.jet_ai.pending_resume =
+            crate::game_logic::object::HostJetPendingResume::AiIdle;
+        let snapshot = super::super::SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap();
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(1, Team::USA, "Owner", true));
         restored
