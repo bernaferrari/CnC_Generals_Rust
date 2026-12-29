@@ -206,7 +206,7 @@ impl TerrainLogic {
     ) {
         let bridge = Box::new(Bridge::new(info, template, PathfindLayerEnum::Ground));
         let layer = pathfinder
-            .map(|pathfinder| pathfinder.add_terrain_bridge(&bridge, self))
+            .map(|pathfinder| pathfinder.add_terrain_bridge(&bridge))
             .unwrap_or(PathfindLayerEnum::Ground);
         self.map.geometry.bridges.prepend(bridge, layer);
     }
@@ -232,7 +232,7 @@ impl TerrainLogic {
         while let Some((damage, bridge)) =
             self.next_bridge_damage(&mut visited, crate::terrain_bridge::observe_legacy_damage)
         {
-            crate::terrain_bridge::apply_legacy_damage(damage, &bridge, self);
+            crate::terrain_bridge::apply_legacy_damage(damage, &bridge);
         }
     }
 

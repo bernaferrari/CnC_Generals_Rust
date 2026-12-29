@@ -764,7 +764,9 @@ impl AiIntegrationManager {
                             || obj_guard.is_kind_of(KindOf::Bridge)
                             || obj_guard.is_kind_of(KindOf::Barrier)
                         {
-                            pf.create_wall_from_object(&obj_guard);
+                            if let Err(error) = pf.classify_object_footprint(&obj_guard) {
+                                log::error!("Cannot classify object {obj_id}: {error}");
+                            }
                         }
                     }
                 }

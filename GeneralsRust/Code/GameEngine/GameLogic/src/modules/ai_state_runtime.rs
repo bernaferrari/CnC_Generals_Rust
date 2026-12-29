@@ -23,14 +23,17 @@ fn snap_closest_goal_position_with_interface(
     let Ok(pathfinder) = pathfinder.read() else {
         return false;
     };
-    pathfinder.snap_closest_goal_position_with_observations(
-        owner,
-        &locomotor_set,
-        goal,
-        Some(ai.get_ignored_obstacle_id()),
-        Some(ai.is_aircraft_that_adjusts_destination()),
-        None,
-    );
+    let surfaces = locomotor_set.valid_surfaces();
+    let crusher = owner.get_crusher_level() > 0;
+    let ignore = Some(ai.get_ignored_obstacle_id());
+    let radius = owner.get_geometry_info().shape.bounding_circle_radius;
+    let Some(position) = generals_sim::pathfinding::find_position_around_candidates(
+        *goal, 0.0, radius + generals_sim::pathfinding::PATHFIND_CELL_SIZE_F, 0.0,
+        |pos, _| pathfinder.valid_movement_position(surfaces, crusher, &pos, ignore).then_some(pos),
+    ) else {
+        return false;
+    };
+    *goal = position;
     true
 }
 

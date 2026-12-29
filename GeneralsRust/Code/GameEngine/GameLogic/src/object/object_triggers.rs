@@ -754,50 +754,7 @@ impl Object {
         if layer == self.layer {
             return;
         }
-        // C++: TheAI->pathfinder()->removePos(this);
-        self.sync_pathfinder_pos(true);
         self.layer = layer;
-        // C++: TheAI->pathfinder()->updatePos(this, getPosition());
-        self.sync_pathfinder_pos(false);
-    }
-
-    /// Best-effort C++ Pathfinder::removePos / updatePos around a layer change.
-    /// No-ops when AI/pathfinder is not constructed (unit tests, early boot).
-    pub(super) fn sync_pathfinder_pos(&self, remove_only: bool) {
-        let ai_store = crate::ai::the_ai();
-        let Ok(ai_guard) = ai_store.read() else {
-            return;
-        };
-        let Some(pathfinder) = ai_guard.pathfinder() else {
-            return;
-        };
-        let Ok(mut pf) = pathfinder.write() else {
-            return;
-        };
-        let cell = generals_sim::pathfinding::GridCoord::from_world(self.get_position());
-        let astar_layer = {
-            let v = self.layer as u32;
-            if (2..=14).contains(&v) {
-                generals_sim::pathfinding::PathfindLayerEnum::from_u32(v)
-            } else if self.layer == PathfindLayerEnum::Wall {
-                generals_sim::pathfinding::PathfindLayerEnum::Wall
-            } else {
-                generals_sim::pathfinding::PathfindLayerEnum::Ground
-            }
-        };
-        if remove_only {
-            pf.remove_pos_cells(self.get_id(), 0, true, astar_layer);
-        } else {
-            let interacts = self.observation_services().is_some_and(|world| {
-                world.terrain().read().is_ok_and(|terrain| {
-                    terrain.object_interacts_with_bridge_end(
-                        self,
-                        crate::path::PathfindLayerEnum::from_u32(self.layer as u32),
-                    )
-                })
-            });
-            pf.update_pos_cells(cell, self.get_id(), astar_layer, 0, true, interacts);
-        }
     }
 }
 

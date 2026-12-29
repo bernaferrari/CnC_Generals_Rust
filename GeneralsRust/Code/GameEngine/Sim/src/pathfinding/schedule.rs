@@ -140,20 +140,32 @@ impl PathSchedule {
     /// A new order replaces the stored continuation in place. AI request
     /// inputs are observed on dispatch, as in Pathfinder::queueForPath.
     pub fn queue(&mut self, request: PathRequest) -> bool {
-        self.admit(request, true)
+        self.admit(request.into(), true)
     }
 
     /// A retry preserves any continuation already queued for this actor.
     pub fn queue_retry(&mut self, request: PathRequest) -> bool {
-        self.admit(request, false)
+        self.admit(request.into(), false)
     }
 
-    fn admit(&mut self, request: PathRequest, replace: bool) -> bool {
+    /// Queue an actor whose entire route is observed at dispatch time.
+    pub fn queue_unit(&mut self, unit_id: ObjectId) -> bool {
+        self.admit(
+            QueuedPath {
+                unit_id,
+                waypoints: Vec::new(),
+                follow_path_appends: Vec::new(),
+            },
+            false,
+        )
+    }
+
+    fn admit(&mut self, request: QueuedPath, replace: bool) -> bool {
         // Avoid hashing ordinary selections. Build the index only
         // for a burst, then keep it until the last request is dispatched.
         if let Some(existing) = self.pending_mut(request.unit_id) {
             if replace {
-                *existing = request.into();
+                *existing = request;
             }
             return true;
         }
@@ -172,7 +184,7 @@ impl PathSchedule {
             self.positions
                 .insert(request.unit_id, self.head.wrapping_add(self.requests.len()));
         }
-        self.requests.push_back(request.into());
+        self.requests.push_back(request);
         true
     }
 

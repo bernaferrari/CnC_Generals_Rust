@@ -13,7 +13,7 @@ use crate::helpers::TheGameLogic;
 use crate::object::Object;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::path::{LAYER_Z_CLOSE_ENOUGH_F, PATHFIND_CELL_SIZE_F, PathfindLayerEnum};
-use crate::terrain::{Bridge, TerrainLogic};
+use crate::terrain::Bridge;
 use std::sync::{Arc, RwLock};
 
 pub(crate) enum BridgeDamage {
@@ -31,10 +31,10 @@ pub(crate) fn observe_legacy_damage(bridge: &mut Bridge) -> Option<BridgeDamage>
     observe_damage(bridge, actor.as_ref())
 }
 
-pub(crate) fn apply_legacy_damage(damage: BridgeDamage, bridge: &Bridge, terrain: &TerrainLogic) {
+pub(crate) fn apply_legacy_damage(damage: BridgeDamage, bridge: &Bridge) {
     let pathfinder = the_ai().read().ok().and_then(|ai| ai.pathfinder());
     if let Some(mut pathfinder) = pathfinder.as_ref().and_then(|owner| owner.write().ok()) {
-        pathfinder.change_terrain_bridge_state(bridge, terrain, matches!(damage, BridgeDamage::Reopened));
+        pathfinder.change_terrain_bridge_state(bridge, matches!(damage, BridgeDamage::Reopened));
     }
     if matches!(damage, BridgeDamage::Collapsed) {
         for id in OBJECT_REGISTRY.get_all_object_ids() {

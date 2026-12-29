@@ -768,7 +768,7 @@ impl PartitionManager {
                 ai.pathfinder().and_then(|pf| {
                     pf.read()
                         .ok()
-                        .and_then(|pf| pf.get_cell_type_at(&snapped_pf))
+                        .and_then(|pf| pf.get_cell_type(&snapped_pf))
                 })
             });
             if cell_type == Some(PathfindCellType::Impassable)

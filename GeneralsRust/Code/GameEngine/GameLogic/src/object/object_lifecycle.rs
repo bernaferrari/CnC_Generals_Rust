@@ -703,42 +703,17 @@ impl Object {
             return;
         }
 
-        let pos = *self.get_position();
-        // Explicit Core owners stay pinned to this object. Unbound legacy
-        // objects retain the old TheAI/TheTerrainLogic fallback until their
-        // admission path is migrated as a complete pair.
-        let (terrain_owner, ai_owner) = match self.pathfinding_owner.as_ref() {
-            Some(owner) => (
-                Arc::clone(owner.services().terrain()),
-                Arc::clone(owner.ai()),
-            ),
-            None => {
-                let Some(core) = crate::system::engine_stores::published_core_for_game_logic()
-                else {
-                    return;
-                };
-                (Arc::clone(core.services().terrain()), Arc::clone(core.ai()))
-            }
-        };
-        if let Ok(terrain) = terrain_owner.read() {
-            let footprint = crate::ai::object_footprint_positions_with_height(self, |x, y| {
-                terrain.get_layer_height(
-                    x,
-                    y,
-                    crate::path::PathfindLayerEnum::Ground,
-                    None,
-                    false,
-                )
-            })
-            .unwrap_or_else(|| vec![pos]);
-            if let Ok(ai) = ai_owner.read() {
-                if let Some(pathfinder) = ai.pathfinder() {
-                    if let Ok(mut pathfinder) = pathfinder.write() {
-                        pathfinder.remove_object_from_map_at_positions(&footprint);
-                        pathfinder.remove_wall_from_object(self);
-                    }
-                }
-            }
+        // Remove only the cells still owned by this object. Its current position
+        // need not match the position where it was last classified.
+        let owner = self.pathfinding_owner.clone().or_else(
+            crate::system::engine_stores::published_core_for_game_logic,
+        );
+        if let Some(owner) = owner
+            && let Ok(ai) = owner.ai().read()
+            && let Some(pathfinder) = ai.pathfinder()
+            && let Ok(mut grid) = pathfinder.write()
+        {
+            grid.remove_footprint(self.get_id());
         }
     }
 

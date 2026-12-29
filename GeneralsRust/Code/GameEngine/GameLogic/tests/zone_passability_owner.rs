@@ -3,7 +3,7 @@ use gamelogic::ai::pathfind_complete::PathfindingSystem;
 fn process_one(world: &mut PathfindingSystem) -> (usize, usize) {
     let mut calls = 0;
     let count = world
-        .process_queue_with_owner(1, None, |_, _| {
+        .process_queue_with_owner(1, |_, _| {
             calls += 1;
             Ok(true)
         })
@@ -21,6 +21,6 @@ fn clearing_passability_does_not_request_a_zone_recalculation() {
     owner.clear_zone_passable_flags();
     assert!(owner.queue_for_path(1));
     assert!(peer.queue_for_path(1));
-    assert_eq!(process_one(&mut owner), process_one(&mut peer));
+    assert_eq!(process_one(&mut owner), (1, 1));
+    assert_eq!(process_one(&mut peer), (1, 1));
 }
-

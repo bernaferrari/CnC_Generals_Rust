@@ -21,6 +21,10 @@ impl LocomotorSet {
         }
     }
 
+    pub(crate) fn valid_surfaces(&self) -> LocomotorSurfaceTypeMask {
+        self.valid_surfaces
+    }
+
     pub fn from_surfaces(surfaces: LocomotorSurfaceTypeMask) -> Self {
         let mut set = Self::new();
         set.valid_surfaces = surfaces;

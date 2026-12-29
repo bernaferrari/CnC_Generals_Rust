@@ -21,24 +21,21 @@ fn human_path_reenters_from_an_adjacent_cell_without_admitting_outside_neighbors
     let expected = peer.find_path(request(105.0, 85.0));
     let reentry = world.find_path(request(105.0, 85.0));
     assert!(
-        reentry.success,
+        reentry.is_some(),
         "an inside neighbor is reachable from the outside seed"
     );
-    assert_eq!(reentry.waypoints, expected.waypoints);
+    assert_eq!(reentry, expected);
     assert!(
-        !world.find_path(request(115.0, 85.0)).success,
+        world.find_path(request(115.0, 85.0)).is_none(),
         "a second outside cell cannot be admitted as a neighbor"
     );
     assert!(
-        !world.find_path(request(85.0, 105.0)).success,
+        world.find_path(request(85.0, 105.0)).is_none(),
         "a human cannot step to an outside goal"
     );
     assert!(
-        world.find_path(request(105.0, 105.0)).success,
+        world.find_path(request(105.0, 105.0)).is_some(),
         "the outside starting cell is already the goal"
     );
-    assert_eq!(
-        peer.find_path(request(105.0, 85.0)).waypoints,
-        expected.waypoints
-    );
+    assert_eq!(peer.find_path(request(105.0, 85.0)), expected);
 }

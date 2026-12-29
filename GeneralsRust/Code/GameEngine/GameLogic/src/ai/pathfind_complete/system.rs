@@ -1,30 +1,28 @@
-//! Zero-logic stub `PathfindingSystem` preserving all externally referenced
-//! fields and method signatures.
+//! Per-world adapter from classic XY coordinates and objects to simulation A*.
 
 use super::*;
-use crate::common::Region3D;
+use crate::common::{INVALID_ID, KindOf};
 use crate::object::Object;
-use crate::terrain::{Bridge, TerrainLogic};
+use generals_game_domain::ObjectId;
+use generals_sim::pathfinding::{PathSchedule, SearchOptions, SearchPathNode};
+use std::collections::{HashMap, HashSet};
 
 pub struct PathfindingSystem {
-    pub(crate) pathfinder: AStarPathfinder,
-    pub(crate) bridges: Vec<BridgeLayer>,
-    pub(crate) zones: ZoneManager,
-    pub(crate) width: usize,
-    pub(crate) height: usize,
-    pub(crate) is_map_ready: bool,
-    pub(crate) unit_goal_cells: HashMap<ObjectID, ICoord2D>,
-    pub(crate) unit_pos_cells: HashMap<ObjectID, ICoord2D>,
-    pub(crate) wall_pieces: Vec<ObjectID>,
-    pub(crate) wall_extent: Option<crate::common::IRegion2D>,
+    pub(super) pathfinder: AStarPathfinder,
+    pub(super) bridge_count: u32,
+    schedule: PathSchedule,
+    extent: (ICoord2D, ICoord2D),
+    footprints: HashMap<ObjectID, HashSet<GridCoord>>,
+    is_map_ready: bool,
+    pub(super) covered: HashMap<GridCoord, PathfindCellType>,
 }
 
 impl std::fmt::Debug for PathfindingSystem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PathfindingSystem")
-            .field("width", &self.width)
-            .field("height", &self.height)
-            .field("bridge_count", &self.bridges.len())
+            .field("width", &self.width())
+            .field("height", &self.height())
+            .field("bridge_count", &self.bridge_count)
             .finish()
     }
 }
@@ -33,15 +31,15 @@ impl PathfindingSystem {
     pub fn new(width: usize, height: usize) -> Self {
         Self {
             pathfinder: AStarPathfinder::new(width, height),
-            bridges: Vec::new(),
-            zones: ZoneManager::new(width, height),
-            width,
-            height,
+            bridge_count: 0,
+            schedule: PathSchedule::default(),
+            extent: (
+                ICoord2D::ZERO,
+                ICoord2D::new(width as i32 - 1, height as i32 - 1),
+            ),
+            footprints: HashMap::new(),
             is_map_ready: false,
-            unit_goal_cells: HashMap::new(),
-            unit_pos_cells: HashMap::new(),
-            wall_pieces: Vec::new(),
-            wall_extent: None,
+            covered: HashMap::new(),
         }
     }
 
@@ -50,332 +48,334 @@ impl PathfindingSystem {
     }
 
     pub fn width(&self) -> usize {
-        self.width
+        self.pathfinder.width()
     }
 
     pub fn height(&self) -> usize {
-        self.height
+        self.pathfinder.height()
     }
 
     pub fn is_map_ready(&self) -> bool {
         self.is_map_ready
     }
 
-    pub fn new_map(&mut self) {}
-    pub fn new_map_from_classified_cells(&mut self) {}
-    pub fn clear_zone_passable_flags(&mut self) {}
-    pub fn mark_zones_dirty(&mut self) {}
-    pub fn zone_interacts_with_bridge(&self, _cell: GridCoord) -> bool {
-        false
+    pub fn new_map(&mut self) {
+        self.pathfinder.reset();
+        self.footprints.clear();
+        self.bridge_count = 0;
+        self.covered.clear();
+        self.extent = (
+            ICoord2D::ZERO,
+            ICoord2D::new(self.width() as i32 - 1, self.height() as i32 - 1),
+        );
+        self.new_map_from_classified_cells();
     }
-    pub fn crc(&self, _crc: &mut game_engine::common::crc::WordCrc) {}
-    pub fn set_debug_path_position(&mut self, _pos: Coord3D) {}
-    pub fn ignore_obstacle_id(&self) -> ObjectID {
-        INVALID_ID
+
+    pub fn new_map_from_classified_cells(&mut self) {
+        self.schedule = PathSchedule::default();
+        self.clear_zone_passable_flags();
+        self.is_map_ready = self.width() > 0 && self.height() > 0;
+    }
+
+    pub fn clear_zone_passable_flags(&mut self) {
+        self.pathfinder.clear_zone_passable_flags();
     }
 
     pub fn logical_extent(&self) -> (ICoord2D, ICoord2D) {
-        (ICoord2D::new(0, 0), ICoord2D::new(0, 0))
+        self.extent
     }
 
-    pub fn set_logical_extent(&mut self, _lo: ICoord2D, _hi: ICoord2D) {}
+    pub fn set_logical_extent(&mut self, lo: ICoord2D, hi: ICoord2D) {
+        self.extent = (lo, hi);
+    }
 
-    pub fn queue_for_path(&mut self, _object_id: ObjectID) -> bool {
-        false
+    pub fn queue_for_path(&mut self, object_id: ObjectID) -> bool {
+        object_id != INVALID_ID && self.schedule.queue_unit(ObjectId(object_id))
     }
 
     pub fn process_queue_with_owner(
         &mut self,
-        _max_per_frame: usize,
-        _extent: Option<Region3D>,
-        _do_pathfind: impl FnMut(ObjectID, &mut PathfindingSystem) -> Result<bool, String>,
+        max_per_frame: usize,
+        mut do_pathfind: impl FnMut(ObjectID, &mut PathfindingSystem) -> Result<bool, String>,
     ) -> Result<usize, String> {
-        Ok(0)
+        self.schedule.begin_frame();
+        let mut processed = 0;
+        // A callback can queue itself for another attempt on the next tick.
+        for _ in 0..max_per_frame.min(self.schedule.request_count()) {
+            if !self.schedule.budget_remaining() {
+                break;
+            }
+            let Some(request) = self.schedule.pop() else {
+                break;
+            };
+            processed += usize::from(do_pathfind(request.unit_id.0, self)?);
+        }
+        Ok(processed)
     }
 
-    pub fn find_path(&mut self, _request: PathRequest) -> PathResult {
-        PathResult::none()
+    fn ignored_cells(&self, id: Option<ObjectID>) -> Option<&HashSet<GridCoord>> {
+        self.footprints.get(&id?)
     }
 
-    pub fn find_closest_path(&mut self, _request: PathRequest) -> PathResult {
-        PathResult::none()
+    /// Return the accepted grid chain, including the seed and the actual
+    /// endpoint. A partial route never substitutes the requested destination.
+    pub fn find_path(&mut self, request: PathRequest) -> Option<Vec<SearchPathNode>> {
+        let start = GridCoord::from_world(&request.from);
+        let goal = GridCoord::from_world(&request.to);
+        let (lo, hi) = self.extent;
+        let inside = |c: GridCoord| c.x >= lo.x && c.x <= hi.x && c.y >= lo.y && c.y <= hi.y;
+        let options = SearchOptions {
+            is_crusher: request.is_crusher,
+            allow_partial: request.allow_partial,
+            ignore_cells: self.ignored_cells(request.ignore_obstacle_id),
+            cell_allowed: if request.is_human {
+                Some(&inside)
+            } else {
+                None
+            },
+            starts_tunneling: self.pathfinder.get_cell_type(start)
+                == Some(PathfindCellType::Obstacle),
+            seed_line_to_goal: true,
+            ..Default::default()
+        };
+        match self
+            .pathfinder
+            .search(start, goal, request.surfaces, options)
+        {
+            Ok((nodes, cells)) => {
+                self.schedule.charge(cells);
+                Some(nodes)
+            }
+            Err(cells) => {
+                self.schedule.charge(cells);
+                None
+            }
+        }
     }
 
-    pub fn find_safe_path(
-        &mut self,
-        _request: PathRequest,
-        _repulsor_pos1: &Coord3D,
-        _repulsor_pos2: &Coord3D,
-        _repulsor_radius: f32,
-    ) -> PathResult {
-        PathResult::none()
+    pub fn set_cell_type(&mut self, pos: &Coord3D, kind: PathfindCellType) {
+        self.set_cell_type_at_layer(pos, PathfindLayerEnum::Ground, kind);
     }
 
-    pub fn patch_path(
-        &mut self,
-        _from: &Coord3D,
-        _original_waypoints: &[Coord3D],
-        _original_layers: &[PathfindLayerEnum],
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _unit_radius: f32,
-        _blocked: bool,
-        _obj_id: ObjectID,
-    ) -> PathResult {
-        PathResult::none()
-    }
-
-    pub fn get_move_away_from_path(
-        &mut self,
-        _from: &Coord3D,
-        _path_to_avoid: &[Coord3D],
-        _path_to_avoid2: Option<&[Coord3D]>,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _unit_radius: f32,
-        _other_radius: f32,
-    ) -> Option<Coord3D> {
-        None
-    }
-
-    pub fn move_allies(
-        &mut self,
-        _obj_id: ObjectID,
-        _path_waypoints: &[Coord3D],
-        _path_layers: &[PathfindLayerEnum],
-        _blocked_by_ally: bool,
-        _unit_radius: f32,
-    ) -> bool {
-        false
-    }
-
-    pub fn move_allies_away_from_destination(
-        &self,
-        _obj_id: ObjectID,
-        _from: &Coord3D,
-        _destination: &Coord3D,
-    ) -> Vec<ObjectID> {
-        Vec::new()
-    }
-
-    pub fn get_aircraft_path(
-        &self,
-        _from: &Coord3D,
-        _to: &Coord3D,
-        _check_clips: bool,
-        _avoid_object: ObjectID,
-    ) -> PathResult {
-        PathResult::none()
-    }
-
-    pub fn tighten_path(
-        &self,
-        _from: &mut Coord3D,
-        _to: &Coord3D,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _unit_radius: f32,
-        _ignore_obstacle_id: Option<ObjectID>,
-    ) {
-    }
-
-    pub fn check_for_possible(
-        &self,
-        _is_crusher: bool,
-        _from_zone: u16,
-        _center: bool,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _cell_x: i32,
-        _cell_y: i32,
-        _layer: PathfindLayerEnum,
-        _dest: &mut Coord3D,
-        _starting_in_obstacle: bool,
-        _terrain_height: impl FnOnce(f32, f32, CommonPathfindLayerEnum) -> f32,
-    ) -> bool {
-        false
-    }
-
-    pub fn adjust_target_destination(
-        &self,
-        _dest: &mut Coord3D,
-        _unit_radius: f32,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _ignore_obstacle_id: Option<ObjectID>,
-        _in_range: impl Fn(&Coord3D) -> bool,
-    ) -> bool {
-        false
-    }
-
-    pub fn adjust_to_landing_destination_for(
-        &self,
-        _from: &Coord3D,
-        _dest: &mut Coord3D,
-        _unit_radius: f32,
-        _unit_id: ObjectID,
-    ) -> bool {
-        false
-    }
-
-    pub fn path_destination(
-        &self,
-        _dest: &mut Coord3D,
-        _group_dest: &Coord3D,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _unit_radius: f32,
-        _is_human: bool,
-    ) -> bool {
-        false
-    }
-
-    pub fn snap_position(&self, pos: &Coord3D) -> Coord3D {
-        *pos
-    }
-
-    pub fn goal_position(&self, _unit_id: ObjectID, _unit_radius: f32, _out: &mut Coord3D) -> bool {
-        false
-    }
-
-    pub fn add_bridge(&mut self, _bounds: (GridCoord, GridCoord)) -> u32 {
-        0
-    }
-
-    pub(crate) fn add_terrain_bridge(&mut self, _bridge: &Bridge, _terrain: &TerrainLogic) -> u32 {
-        0
-    }
-
-    pub fn set_bridge_destroyed(&mut self, _layer_id: u32, _destroyed: bool) {}
-
-    pub fn bridge_by_layer_id(&self, _layer_id: u32) -> Option<&BridgeLayer> {
-        None
-    }
-
-    pub fn set_cell_type(&mut self, _pos: &Coord3D, _cell_type: PathfindCellType) {}
-
-    pub fn get_cell_type(&self, _pos: &Coord3D) -> Option<PathfindCellType> {
-        None
+    pub fn get_cell_type(&self, pos: &Coord3D) -> Option<PathfindCellType> {
+        self.pathfinder.get_cell_type(GridCoord::from_world(pos))
     }
 
     pub fn get_cell_type_at_cell(
         &self,
-        _layer: PathfindLayerEnum,
-        _cell_x: i32,
-        _cell_y: i32,
+        layer: PathfindLayerEnum,
+        x: i32,
+        y: i32,
     ) -> Option<PathfindCellType> {
-        None
+        self.pathfinder
+            .get_cell_type_on_layer(GridCoord::new(x, y), layer)
     }
 
     pub fn get_cell_type_at_layer(
         &self,
-        _pos: &Coord3D,
-        _layer: PathfindLayerEnum,
+        pos: &Coord3D,
+        layer: PathfindLayerEnum,
     ) -> Option<PathfindCellType> {
-        None
+        self.pathfinder
+            .get_cell_type_on_layer(GridCoord::from_world(pos), layer)
     }
 
     pub fn set_cell_type_at_layer(
         &mut self,
-        _pos: &Coord3D,
-        _layer: PathfindLayerEnum,
-        _cell_type: PathfindCellType,
+        pos: &Coord3D,
+        layer: PathfindLayerEnum,
+        kind: PathfindCellType,
     ) {
+        let cell = GridCoord::from_world(pos);
+        if layer == PathfindLayerEnum::Ground {
+            self.detach_owner(cell);
+        }
+        self.pathfinder.set_cell_type_on_layer(cell, layer, kind);
     }
 
-    pub fn get_cell_obstacle_id(&self, _cell: GridCoord) -> Option<ObjectID> {
-        None
-    }
-
-    pub fn refresh_pinched_for_positions(&mut self, _positions: &[Coord3D]) {}
-
-    pub fn zones_connected_for_surfaces(
-        &self,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _from: &Coord3D,
-        _to: &Coord3D,
-    ) -> bool {
-        false
+    pub fn get_cell_obstacle_id(&self, cell: GridCoord) -> Option<ObjectID> {
+        self.pathfinder.get_cell_obstacle_id(cell)
     }
 
     pub fn client_safe_quick_does_path_exist(
         &self,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _from: &Coord3D,
-        _to: &Coord3D,
+        locomotors: &crate::locomotor::LocomotorSet,
+        from: &Coord3D,
+        to: &Coord3D,
     ) -> bool {
-        false
+        self.pathfinder
+            .search(
+                GridCoord::from_world(from),
+                GridCoord::from_world(to),
+                locomotors.valid_surfaces(),
+                SearchOptions {
+                    seed_line_to_goal: true,
+                    ..Default::default()
+                },
+            )
+            .is_ok()
     }
 
     pub fn is_line_passable_for_surfaces_on_layer(
         &self,
-        _from: &Coord3D,
-        _to: &Coord3D,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _layer: PathfindLayerEnum,
-        _ignore_obstacle_id: Option<ObjectID>,
+        from: &Coord3D,
+        to: &Coord3D,
+        surfaces: u32,
+        layer: PathfindLayerEnum,
+        ignore: Option<ObjectID>,
     ) -> bool {
-        false
-    }
-
-    pub fn segment_intersects_tall_building(
-        &self,
-        _from: &Coord3D,
-        _to: &mut Coord3D,
-        _ignore_building: ObjectID,
-        _insert1: &mut Coord3D,
-        _insert2: &mut Coord3D,
-        _insert3: &mut Coord3D,
-    ) -> bool {
-        false
-    }
-
-    pub fn circle_clips_tall_building(
-        &self,
-        _from: &Coord3D,
-        _to: &Coord3D,
-        _circle_radius: f32,
-        _ignore_building: ObjectID,
-        _adjust_to: &mut Coord3D,
-    ) -> bool {
-        false
+        let start = GridCoord::from_world(from);
+        let end = GridCoord::from_world(to);
+        let ignored = self.ignored_cells(ignore);
+        let passable = |cell| {
+            self.pathfinder
+                .is_passable_on_layer_with_ignore(cell, layer, surfaces, false, ignored)
+        };
+        if !passable(start) {
+            return false;
+        }
+        if start == end {
+            return true;
+        }
+        let mut clear = true;
+        generals_sim::pathfinding::visit_cell_line(
+            (start.x, start.y),
+            (end.x, end.y),
+            |(px, py), (x, y)| {
+                let cell = GridCoord::new(x, y);
+                if self.pathfinder.get_cell_type(cell).is_none() {
+                    return false;
+                }
+                // A clear deck continues an existing crossing. Entry from shore
+                // and the initial cell still require a matching surface.
+                clear = (layer.is_elevated()
+                    && self
+                        .pathfinder
+                        .resolved_layer_at(GridCoord::new(px, py), layer)
+                        == Some(layer)
+                    && self.pathfinder.get_cell_type_on_layer(cell, layer)
+                        == Some(PathfindCellType::Clear))
+                    || passable(cell);
+                clear && cell != end
+            },
+        );
+        clear
     }
 
     pub fn valid_locomotor_surfaces_for_cell_type(
-        _cell_type: PathfindCellType,
+        kind: PathfindCellType,
     ) -> LocomotorSurfaceTypeMask {
-        0
+        AStarPathfinder::valid_locomotor_surfaces_for_cell_type(kind)
     }
 
     pub fn valid_movement_position(
         &self,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _pos: &Coord3D,
-        _ignore_obstacle_id: Option<ObjectID>,
+        surfaces: LocomotorSurfaceTypeMask,
+        is_crusher: bool,
+        pos: &Coord3D,
+        ignore: Option<ObjectID>,
     ) -> bool {
-        false
+        self.pathfinder.is_passable_on_layer_with_ignore(
+            GridCoord::from_world(pos),
+            PathfindLayerEnum::Ground,
+            surfaces,
+            is_crusher,
+            self.ignored_cells(ignore),
+        )
     }
 
-    pub fn classify_object_footprint(&mut self, _obj: &Object) -> Result<(), String> {
+    fn detach_owner(&mut self, cell: GridCoord) {
+        if let Some(owner) = self.get_cell_obstacle_id(cell) {
+            self.pathfinder.clear_cell_obstacle_id(cell, owner);
+            self.covered.remove(&cell);
+            if let Some(cells) = self.footprints.get_mut(&owner) {
+                cells.remove(&cell);
+            }
+        }
+    }
+
+    pub(crate) fn remove_footprint(&mut self, id: ObjectID) {
+        if let Some(cells) = self.footprints.remove(&id) {
+            for cell in cells {
+                if self.pathfinder.clear_cell_obstacle_id(cell, id)
+                    && let Some(kind) = self.covered.remove(&cell)
+                {
+                    self.pathfinder.set_cell_type(cell, kind);
+                }
+            }
+        }
+    }
+
+    pub fn classify_object_footprint(&mut self, obj: &Object) -> Result<(), String> {
+        let id = obj.get_id();
+        let rubble = match obj.get_body_module() {
+            Some(body) => {
+                body.lock()
+                    .map_err(|_| format!("Cannot read body of object {id}"))?
+                    .get_damage_state()
+                    == crate::common::BodyDamageType::Rubble
+            }
+            None => false,
+        };
+        self.remove_footprint(id);
+        if rubble || !(obj.is_kind_of(KindOf::Structure) || obj.is_kind_of(KindOf::Immobile)) {
+            return Ok(());
+        }
+        let fence = obj.get_template().get_fence_width() > 0.0;
+        let cells = self.footprint_cells(obj);
+        for &cell in &cells {
+            let terrain = self
+                .covered
+                .get(&cell)
+                .copied()
+                .or_else(|| self.pathfinder.get_cell_type(cell));
+            self.detach_owner(cell);
+            if let Some(kind) = terrain.filter(|kind| *kind != PathfindCellType::Clear) {
+                self.covered.insert(cell, kind);
+            }
+            self.pathfinder.set_cell_obstacle_id(cell, id, fence, false);
+        }
+        self.footprints.insert(id, cells);
         Ok(())
     }
 
-    pub(in crate::ai) fn refresh_completed_object_footprint(
-        &mut self,
-        _obj: &Object,
-    ) -> Result<(), String> {
-        Ok(())
+    fn footprint_cells(&self, obj: &Object) -> HashSet<GridCoord> {
+        use game_engine::system::geometry::GeometryType;
+        let shape = &obj.get_geometry_info().shape;
+        let center = obj.get_position().truncate();
+        let radius = shape.bounding_circle_radius;
+        let axis = glam::Vec2::from_angle(-obj.get_orientation());
+        let mut cells = HashSet::new();
+        let lo = ((center - radius) / PATHFIND_CELL_SIZE_F)
+            .floor()
+            .as_ivec2()
+            .max(ICoord2D::ZERO);
+        let hi = ((center + radius) / PATHFIND_CELL_SIZE_F)
+            .floor()
+            .as_ivec2()
+            .min(ICoord2D::new(
+                self.width() as i32 - 1,
+                self.height() as i32 - 1,
+            ));
+        for x in lo.x..=hi.x {
+            for y in lo.y..=hi.y {
+                let cell = GridCoord::new(x, y);
+                let delta = cell.to_world(0.0).truncate() - center;
+                let inside = if shape.geometry_type == GeometryType::Box {
+                    let local = axis.rotate(delta).abs();
+                    local.x <= shape.major_radius() && local.y <= shape.minor_radius()
+                } else {
+                    delta.length_squared() <= radius * radius
+                };
+                if inside {
+                    cells.insert(cell);
+                }
+            }
+        }
+        cells
     }
 
-    pub fn add_wall_piece(&mut self, _wall_piece_id: ObjectID) {}
-    pub fn remove_wall_piece(&mut self, _wall_piece_id: ObjectID) {}
-
-    pub fn wall_piece_count(&self) -> usize {
-        self.wall_pieces.len()
+    pub fn is_point_on_wall(&self, pos: &Coord3D) -> bool {
+        self.get_cell_type_at_layer(pos, PathfindLayerEnum::Wall) == Some(PathfindCellType::Clear)
     }
-
-    pub fn is_point_on_wall(&self, _pos: &Coord3D) -> bool {
-        false
-    }
-
 }

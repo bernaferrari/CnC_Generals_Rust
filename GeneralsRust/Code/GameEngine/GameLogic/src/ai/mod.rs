@@ -282,10 +282,7 @@ pub use generals_sim::error::AiError;
 mod ai_system;
 pub use ai_system::AI;
 
-// Classic pathfinder facade
-mod pathfinder;
-pub use pathfinder::Pathfinder;
-pub(crate) use pathfinder::object_footprint_positions_with_height;
+pub use pathfind_complete::PathfindingSystem as Pathfinder;
 
 pub trait PartitionFilter {
     fn allow(&self, obj: ObjectId) -> bool;
@@ -330,7 +327,7 @@ pub mod pathfinding_system; // Production pathfinding system
 // These modules provide 100% C++ compatible pathfinding with all constants matching exactly
 pub mod path_optimization; // Path smoothing (AIPathfind.cpp:450-696)
 #[path = "pathfind_complete/mod.rs"]
-pub mod pathfind_complete; // Complete system (all features integrated)
+pub mod pathfind_complete;
 
 pub mod squad;
 #[path = "states/mod.rs"]

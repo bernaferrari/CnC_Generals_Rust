@@ -1,11 +1,11 @@
 use game_engine::system::geometry::{GeometryInfo as Shape, GeometryType};
-use generals_sim::pathfinding::{GridCoord, PathfindCellType};
 use gamelogic::ai::pathfind_complete::{PathfindingSystem, SURFACE_GROUND};
 use gamelogic::common::{DefaultThingTemplate, GeometryInfo, KindOf, ObjectStatusMaskType};
 use gamelogic::object::Object;
+use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+use generals_sim::pathfinding::{GridCoord, PathfindCellType};
 use glam::Vec3;
 use std::sync::Arc;
-use gamelogic::system::engine_stores::{new_world_services, with_world_services};
 
 fn structure(id: u32, x: f32) -> Object {
     let mut template = DefaultThingTemplate::new("Obstacle".into());
@@ -29,7 +29,6 @@ fn structure(id: u32, x: f32) -> Object {
 fn path_search_ignores_only_the_receiving_grids_obstacle_owner() {
     with_world_services(&new_world_services(), || {
         use gamelogic::ai::pathfind_complete::PathRequest;
-        use gamelogic::common::INVALID_ID;
         let first = structure(41, 55.0);
         let second = structure(42, 55.0);
         let mut world = PathfindingSystem::new(12, 10);
@@ -40,30 +39,45 @@ fn path_search_ignores_only_the_receiving_grids_obstacle_owner() {
         peer.classify_object_footprint(&second).unwrap();
         world.new_map_from_classified_cells();
         peer.new_map_from_classified_cells();
-        let request = PathRequest {
-            object_id: INVALID_ID,
-            from: GridCoord::new(1, 5).to_world(0.0),
-            to: GridCoord::new(5, 5).to_world(0.0),
-            surfaces: SURFACE_GROUND,
-            is_crusher: false,
-            unit_radius: 0.0,
-            allow_partial: false,
-            move_allies: false,
-            ignore_obstacle_id: Some(41),
-            is_human: false,
-        };
+        let mut request = PathRequest::new(
+            GridCoord::new(1, 5).to_world(0.0),
+            GridCoord::new(5, 5).to_world(0.0),
+            SURFACE_GROUND,
+        );
+        request.ignore_obstacle_id = Some(41);
         assert!(
-            world.find_path(request.clone()).success,
+            world.find_path(request).is_some(),
             "the world must use its own stored obstacle identity"
         );
         assert!(
-            !peer.find_path(request.clone()).success,
+            peer.find_path(request).is_none(),
             "a different obstacle owner cannot be ignored"
         );
         assert!(
-            world.find_path(request).success,
+            world.find_path(request).is_some(),
             "the peer query must not affect the first world"
         );
     });
 }
 
+#[test]
+fn a_replaced_footprint_cannot_ignore_or_erase_its_successor() {
+    with_world_services(&new_world_services(), || {
+        let mut grid = PathfindingSystem::new(16, 10);
+        let pos = GridCoord::new(5, 5).to_world(0.0);
+        grid.set_cell_type(&pos, PathfindCellType::Water);
+        grid.classify_object_footprint(&structure(41, 55.0))
+            .unwrap();
+        grid.classify_object_footprint(&structure(42, 55.0))
+            .unwrap();
+        assert!(!grid.valid_movement_position(SURFACE_GROUND, false, &pos, Some(41)));
+        grid.classify_object_footprint(&structure(41, 115.0))
+            .unwrap();
+        assert_eq!(grid.get_cell_obstacle_id(GridCoord::new(5, 5)), Some(42));
+        grid.classify_object_footprint(&structure(42, 145.0))
+            .unwrap();
+        assert_eq!(grid.get_cell_type(&pos), Some(PathfindCellType::Water));
+        grid.new_map();
+        assert!(grid.get_cell_obstacle_id(GridCoord::new(11, 5)).is_none());
+    });
+}

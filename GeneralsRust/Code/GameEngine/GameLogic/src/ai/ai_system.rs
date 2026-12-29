@@ -30,7 +30,7 @@ pub struct AI {
 impl AI {
     /// Constructor - matches C++ AI::AI() at AI.cpp:286
     pub fn new() -> Self {
-        let pathfinder = Arc::new(RwLock::new(Pathfinder::new()));
+        let pathfinder = Arc::new(RwLock::new(Pathfinder::new(0, 0)));
         Self {
             pathfinder: Some(pathfinder),
             group_list: Vec::new(),
@@ -73,14 +73,6 @@ impl AI {
     /// Update the AI system
     /// Matches C++ AI::update() at AI.cpp:332
     pub fn update(&mut self, _current_frame: u32) -> Result<(), AiError> {
-        // Process legacy pathfinding (matches C++ pathfinder->processPathfindQueue())
-        if let Some(pathfinder) = &self.pathfinder
-            && let Ok(mut pf) = pathfinder.write()
-        {
-            pf.process_pathfind_queue()?;
-        }
-
-        // C++ AI::update — ThePlayerList->UPDATE() after pathfind queue.
         let __player_list_arc = ThePlayerList();
         if let Ok(list) = __player_list_arc.read() {
             let players: Vec<_> = list.iter().cloned().collect();

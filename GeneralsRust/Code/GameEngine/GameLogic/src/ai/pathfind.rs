@@ -1,8 +1,6 @@
-//! Stubbed legacy pathfinding module (signatures preserved for callers).
+//! Legacy AI route nodes. Grid search lives in the simulation pathfinder.
 
 use crate::common::*;
-use crate::locomotor::LocomotorSurfaceTypeMask;
-use crate::object::Object;
 use slotmap::SlotMap;
 
 pub use generals_sim::pathfinding::PATHFIND_CLOSE_ENOUGH;
@@ -114,72 +112,6 @@ impl Path {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CellType {
-    Clear = 0x00,
-    Water = 0x01,
-    Cliff = 0x02,
-    Rubble = 0x03,
-    Obstacle = 0x04,
-    BridgeImpassable = 0x05,
-    Impassable = 0x06,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CellFlags {
-    NoUnits = 0x00,
-    UnitGoal = 0x01,
-    UnitPresentMoving = 0x02,
-    UnitPresentFixed = 0x03,
-    UnitGoalOtherMoving = 0x05,
-}
-
-pub struct PathfindCellInfo {
-    _unused: (),
-}
-
-pub struct PathfindCell {
-    cell_type: CellType,
-    flags: CellFlags,
-    pinched: bool,
-}
-
-impl PathfindCell {
-    pub fn new() -> Self {
-        Self {
-            cell_type: CellType::Clear,
-            flags: CellFlags::NoUnits,
-            pinched: false,
-        }
-    }
-
-    pub fn reset(&mut self) {
-        self.cell_type = CellType::Clear;
-        self.flags = CellFlags::NoUnits;
-        self.pinched = false;
-    }
-
-    pub fn get_type(&self) -> CellType {
-        self.cell_type
-    }
-
-    pub fn get_flags(&self) -> CellFlags {
-        self.flags
-    }
-
-    pub fn is_impassable(&self) -> bool {
-        false
-    }
-
-    pub fn is_pinched(&self) -> bool {
-        self.pinched
-    }
-
-    pub fn set_pinched(&mut self, pinched: bool) {
-        self.pinched = pinched;
-    }
-}
-
 pub use generals_sim::pathfinding::PathfindLayerEnum;
 
 impl From<crate::ai::pathfinding_system::PathfindLayerEnum> for PathfindLayerEnum {
@@ -190,61 +122,6 @@ impl From<crate::ai::pathfinding_system::PathfindLayerEnum> for PathfindLayerEnu
             _ => PathfindLayerEnum::Ground,
         }
     }
-}
-
-pub struct Pathfinder {
-    _unused: (),
-}
-
-impl Pathfinder {
-    pub fn new(
-        _width: usize,
-        _height: usize,
-        _cell_size: f32,
-        _world_offset: Coord2D,
-    ) -> Self {
-        Self { _unused: () }
-    }
-
-    pub fn world_to_grid(&self, _world_pos: &Coord3D) -> ICoord2D {
-        ICoord2D::new(0, 0)
-    }
-
-    pub fn grid_to_world(&self, _grid_pos: &ICoord2D) -> Coord3D {
-        Coord3D::new(0.0, 0.0, 0.0)
-    }
-
-    pub fn create_wall_from_object(&mut self, _obj: &Object) {}
-
-    pub fn remove_wall_from_object(&mut self, _obj: &Object) {}
-
-    pub fn get_cell(&self, _x: usize, _y: usize) -> Option<&PathfindCell> {
-        None
-    }
-
-    pub fn get_cell_mut(&mut self, _x: usize, _y: usize) -> Option<&mut PathfindCell> {
-        None
-    }
-
-    pub fn find_path(&self, _start: &Coord3D, _goal: &Coord3D) -> Option<Path> {
-        None
-    }
-}
-
-pub fn adjust_destination_for_object(
-    _obj_id: ObjectID,
-    _goal: &mut Coord3D,
-    _group_dest: Option<&Coord3D>,
-) -> Result<(), String> {
-    Ok(())
-}
-
-pub fn goal_position(_pos: &Coord3D) -> Option<Coord3D> {
-    None
-}
-
-pub fn find_path(_start: Coord3D, _end: Coord3D, _obj: Option<ObjectID>) -> Option<Vec<Coord3D>> {
-    None
 }
 
 #[cfg(test)]

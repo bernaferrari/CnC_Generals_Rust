@@ -33,7 +33,7 @@ impl TerrainLogic {
     ) -> Result<(), String> {
         let bridges = self.try_load_authored_map_geometry(map_data)?;
         if let Some(pathfinder) = pathfinder.as_deref_mut() {
-            pathfinder.reset();
+            pathfinder.rebuild_from_terrain(self);
         }
         for (info, template) in bridges {
             self.add_bridge_in(pathfinder.as_deref_mut(), info, template);

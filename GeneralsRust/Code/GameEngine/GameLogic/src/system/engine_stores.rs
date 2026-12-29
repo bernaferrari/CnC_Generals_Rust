@@ -920,7 +920,7 @@ impl EngineStores {
             .pathfinder().ok_or("construction pathfinder missing")?;
         let mut pathfinder = pathfinder.try_write()
             .map_err(|error| format!("cannot borrow construction pathfinder: {error}"))?;
-        pathfinder.refresh_completed_object_footprint(structure)
+        pathfinder.classify_object_footprint(structure)
     }
     pub(crate) fn classify_owned_object_footprint(
         &self,
@@ -933,9 +933,10 @@ impl EngineStores {
         let mut pathfinder = pathfinder.try_write()
             .map_err(|err| format!("cannot borrow construction pathfinder: {err}"))?;
         if insert {
-            pathfinder.add_object_to_pathfind_map(object)
+            pathfinder.classify_object_footprint(object)
         } else {
-            pathfinder.remove_object_from_pathfind_map(object)
+            pathfinder.remove_footprint(object.get_id());
+            Ok(())
         }
     }
     pub fn ai_data(&self) -> &Arc<RwLock<AIDataStore>> {
