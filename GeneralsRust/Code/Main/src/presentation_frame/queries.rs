@@ -1,9 +1,41 @@
 use super::*;
 use game_engine::common::fast_hash::FxHashMap;
 
+// Replays can have multiple rows per ID. Containment falls back to the
+// first archived row. Riders use the first resident, meshes the last named one.
+struct DirectRows<'a> {
+    archived: &'a RenderableObject,
+    resident: Option<&'a PresentationDirectHostDrawable>,
+    visual: Option<&'a PresentationDirectHostDrawable>,
+    owned: bool,
+}
+
+fn index_drawables(rows: &[PresentationDirectHostDrawable]) -> FxHashMap<ObjectId, DirectRows<'_>> {
+    let mut index = FxHashMap::with_capacity_and_hasher(rows.len(), Default::default());
+    for row in rows {
+        let entry = index.entry(row.object.id).or_insert(DirectRows {
+            archived: &row.object,
+            resident: None,
+            visual: None,
+            owned: false,
+        });
+        if row.resident {
+            entry.resident.get_or_insert(row);
+            if !row.visual_template_name.trim().is_empty() {
+                entry.visual = Some(row);
+            }
+        }
+    }
+    index
+}
+
 fn template_uses_overlord_draw(template: &str) -> bool {
-    let t = template.to_ascii_lowercase();
-    t.contains("overlord") || t.contains("helix") || t.contains("spectregunship")
+    ["overlord", "helix", "spectregunship"].iter().any(|name| {
+        template
+            .as_bytes()
+            .windows(name.len())
+            .any(|w| w.eq_ignore_ascii_case(name.as_bytes()))
+    })
 }
 
 impl PresentationFrame {
@@ -437,17 +469,15 @@ impl PresentationFrame {
         // stealthed units are omitted; a visible-friendly/inactive-viewer look
         // remains in the mesh pass with a separate frozen presentation
         // opacity. FOW alpha must remain untouched for this path.
-        let mesh_allowed = |object: &RenderableObject, allow_destroyed: bool| {
+        let mesh_allowed = |object: &RenderableObject,
+                            allow_destroyed: bool,
+                            rows: &FxHashMap<ObjectId, DirectRows<'_>>| {
             (allow_destroyed || !object.destroyed)
                 && !object.drawable_hidden
                 && !object.visual.engine_bridged
-                // Contained units are not drawn as free world meshes
-                // unless they are the C++ OverlordContain friend_getRider()
-                // (W3DOverlordTankDraw.cpp:45-78 draws the rider after the hull)
-                // or the container leaves its riders visible.
-                && (object.occupants.contained_by.is_none()
-                    || self.overlord_rider_should_draw(object)
-                    || self.non_enclosing_occupant_should_draw(object))
+                && object.occupants.contained_by.is_none_or(|id| {
+                    self.rider_should_draw(object.id, id, rows.get(&id))
+                })
                 && !self.local_viewer_hides_stealthed(object)
         };
         // C++ StealthUpdate::changeVisualDisguise destroys/recreates the
@@ -456,17 +486,7 @@ impl PresentationFrame {
         // carry the original gameplay template, so make the frozen direct
         // visual identity authoritative for every matching resident row—not
         // merely for an absent/deferred-death fallback row.
-        // Only resident IDs need a fallback check. Track ownership in
-        // the same lookup as the visual override, including blank names.
-        let mut residents = FxHashMap::with_capacity_and_hasher(
-            self.poses.direct_host_drawables.len(), Default::default(),
-        );
-        for direct in self.poses.direct_host_drawables.iter().filter(|d| d.resident) {
-            let (visual, _) = residents.entry(direct.object.id).or_insert((None, false));
-            if !direct.visual_template_name.trim().is_empty() {
-                *visual = Some(direct);
-            }
-        }
+        let mut rows = index_drawables(&self.poses.direct_host_drawables);
 
         for (index, object) in self.drawable_objects().enumerate() {
             if index % 64 == 0 && cancelled() {
@@ -474,17 +494,17 @@ impl PresentationFrame {
             }
             if object.visual.engine_bridged {
                 // RenderBridge owns this ID even if a host Drawable is resident.
-                if let Some((_, owned)) = residents.get_mut(&object.id) {
-                    *owned = true;
+                if let Some(entry) = rows.get_mut(&object.id) {
+                    entry.owned = true;
                 }
                 continue;
             }
-            if !mesh_allowed(object, false) {
+            if !mesh_allowed(object, false, &rows) {
                 continue;
             }
-            let direct = residents.get_mut(&object.id).and_then(|(visual, owned)| {
-                *owned = true;
-                *visual
+            let direct = rows.get_mut(&object.id).and_then(|entry| {
+                entry.owned = true;
+                entry.visual
             });
             visit(object, direct);
         }
@@ -493,15 +513,15 @@ impl PresentationFrame {
             if index % 64 == 0 && cancelled() {
                 return None;
             }
-            if !direct.resident {
+            if !direct.resident
+                || rows.get(&direct.object.id).is_none_or(|entry| entry.owned)
+                || !mesh_allowed(&direct.object, true, &rows)
+            {
                 continue;
             }
-            let Some((_, owned)) = residents.get_mut(&direct.object.id) else { continue };
-            if *owned || !mesh_allowed(&direct.object, true) {
-                continue;
+            if let Some(entry) = rows.get_mut(&direct.object.id) {
+                entry.owned = true;
             }
-            *owned = true;
-
             visit(&direct.object, Some(direct));
         }
         Some(())
@@ -547,63 +567,32 @@ impl PresentationFrame {
         }).collect()
     }
 
-    /// C++ `OverlordContain::friend_getRider` is the first contained portable
-    /// structure. `W3DOverlordTankDraw::doDrawModule` draws that rider after
-    /// the hull even though contain hides it from the normal Drawable walk.
-    fn overlord_rider_should_draw(&self, object: &RenderableObject) -> bool {
-        let Some(container_id) = object.occupants.contained_by else {
+    /// Fire Base and ParachuteContain expose all occupants. W3DOverlordTankDraw
+    /// exposes only the first portable rider, using the carrier's installed draw plan.
+    fn rider_should_draw(
+        &self,
+        rider: ObjectId,
+        carrier: ObjectId,
+        rows: Option<&DirectRows<'_>>,
+    ) -> bool {
+        let Some(container) = self.objects.by_id(carrier).or_else(|| rows.map(|row| row.archived)) else {
             return false;
         };
-        let container = self
-            .objects.by_id(container_id)
-            .or_else(|| {
-                self.poses.direct_host_drawables
-                    .iter()
-                    .find(|direct| direct.object.id == container_id)
-                    .map(|direct| &direct.object)
-            });
-        let Some(container) = container else {
-            return false;
-        };
-        let direct = self
-            .poses.direct_host_drawables
-            .iter()
-            .find(|direct| direct.resident && direct.object.id == container_id);
-        let uses_overlord_draw = match direct {
-            Some(direct) => match &direct.receiving_client_template {
-                Some(template) => template.uses_overlord_rider_draw(),
-                None if direct.authored_client_template_required => false,
-                None => template_uses_overlord_draw(
-                    (!direct.visual_template_name.trim().is_empty())
-                        .then_some(direct.visual_template_name.as_str())
-                        .unwrap_or(container.template_name.as_str()),
-                ),
-            },
-            None => template_uses_overlord_draw(&container.template_name),
-        };
-        if !uses_overlord_draw {
-            return false;
+        if container.transport.contain_module_kind == crate::game_logic::ContainModuleKind::Parachute {
+            return true;
         }
-        container.occupants.garrisoned_units.first().copied() == Some(object.id)
-    }
-
-    /// C++ Fire Base GarrisonContain and ParachuteContain leave riders visible.
-    fn non_enclosing_occupant_should_draw(&self, object: &RenderableObject) -> bool {
-        let Some(container_id) = object.occupants.contained_by else {
-            return false;
+        let exposes_first_rider = || match rows.and_then(|row| row.resident) {
+            Some(PresentationDirectHostDrawable { receiving_client_template: Some(template), .. }) => {
+                template.uses_overlord_rider_draw()
+            }
+            Some(row) if row.authored_client_template_required => false,
+            Some(row) if !row.visual_template_name.trim().is_empty() => {
+                template_uses_overlord_draw(&row.visual_template_name)
+            }
+            _ => template_uses_overlord_draw(&container.template_name),
         };
-        let container = self
-            .objects.by_id(container_id)
-            .or_else(|| {
-                self.poses.direct_host_drawables
-                    .iter()
-                    .find(|direct| direct.object.id == container_id)
-                    .map(|direct| &direct.object)
-            });
-        container.is_some_and(|c| {
-            c.transport.contain_module_kind == crate::game_logic::ContainModuleKind::Parachute
-                || crate::game_logic::host_fire_base::is_fire_base_template(&c.template_name)
-        })
+        (container.occupants.garrisoned_units.first() == Some(&rider) && exposes_first_rider())
+            || crate::game_logic::host_fire_base::is_fire_base_template(&container.template_name)
     }
 
     /// Projectile mesh pass inputs from frozen in-flight projectiles (model_key residual).

@@ -565,6 +565,61 @@ mod tests {
     }
 
     #[test]
+    fn riders_use_first_resident_while_mesh_uses_last_named_override() {
+        let mut frame = Arc::unwrap_or_clone(crowd());
+        frame.objects.truncate(3);
+        let carrier = ObjectId(1);
+        let first = ObjectId(2);
+        let second = ObjectId(3);
+        frame.objects[0].occupants.garrisoned_units = vec![first, second];
+        for rider in &mut frame.objects[1..] {
+            rider.occupants.contained_by = Some(carrier);
+        }
+
+        let mut direct = frame.poses.direct_host_drawables.remove(0);
+        direct.object = frame.objects[0].clone();
+        direct.resident = true;
+        direct.authored_client_template_required = false;
+        direct.receiving_client_template = None;
+        direct.visual_template_name = "ChinaTankOVERLORD".into();
+        let mut replacement = direct.clone();
+        replacement.visual_template_name = "Truck".into();
+        frame.poses.direct_host_drawables = vec![direct, replacement];
+
+        let projected = |frame: &PresentationFrame| {
+            let mut ids = Vec::new();
+            frame
+                .visit_unit_sources(
+                    || false,
+                    |object, direct| {
+                        if object.id == carrier {
+                            assert_eq!(direct.unwrap().visual_template_name, "Truck");
+                        }
+                        ids.push(object.id);
+                    },
+                )
+                .unwrap();
+            ids
+        };
+        assert_eq!(projected(&frame), [carrier, first]);
+        frame.poses.direct_host_drawables[0].resident = false;
+        assert_eq!(projected(&frame), [carrier]);
+
+        // An omitted carrier can still describe containment. Its first
+        // archived row supplies that fact, even when only the second is resident.
+        frame.objects.remove(0);
+        frame.poses.direct_host_drawables[0]
+            .object
+            .transport
+            .contain_module_kind = crate::game_logic::ContainModuleKind::Parachute;
+        assert_eq!(projected(&frame), [first, second, carrier]);
+        frame.poses.direct_host_drawables[1].resident = false;
+        assert_eq!(projected(&frame), [first, second]);
+        frame.poses.direct_host_drawables.clear();
+        assert!(projected(&frame).is_empty());
+    }
+
+    #[test]
     fn parallel_projection_preserves_serial_rows_and_skips() {
         let mut frame = crowd();
         let seed = frame.objects[0].clone();
