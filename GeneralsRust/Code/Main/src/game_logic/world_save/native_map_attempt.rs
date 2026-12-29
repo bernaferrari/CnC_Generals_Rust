@@ -1,90 +1,48 @@
 //! Candidate effects belong to one complete map attempt, including early failure.
 use super::*;
 
+use super::world_load::{MapProgress, MapRequest, map_effects};
+use crate::game_logic::NativeMapAdmission;
+use generals_sim::terrain::WaterGridState;
+
 impl GameLogic {
-    pub(super) fn load_map_with_definition_source_and_progress<F>(
+    pub(super) fn load_map_attempt(
         &mut self,
-        map_name: &str,
-        definition_source: Option<&str>,
-        map_script_difficulty: Option<generals_game_domain::AIDifficulty>,
-        water_delivery: Option<&mut dyn FnMut(&generals_sim::terrain::WaterGridState)>,
-        mut native: Option<&mut dyn crate::game_logic::NativeMapAdmission>,
-        campaign_context: crate::save_load::CampaignMapContext,
-        mut report_progress: F,
-    ) -> bool
-    where
-        F: FnMut(f32, &str),
-    {
-        self.load_map_with_definition_source_and_progress_checked(
-            map_name,
-            definition_source,
-            map_script_difficulty,
-            water_delivery,
-            native,
-            campaign_context,
-            |_, _audio_policy, value, phase| {
-                report_progress(value, phase);
-                Ok(())
-            },
-        )
-        .unwrap_or_else(|error| {
-            log::error!("Map admission failed: {error}");
-            false
+        request: MapRequest<'_>,
+        water_delivery: Option<&mut dyn FnMut(&WaterGridState)>,
+        native: Option<&mut dyn NativeMapAdmission>,
+        progress: &mut MapProgress<'_>,
+    ) -> Result<bool, String> {
+        self.with_own_services_mut(|world| {
+            world.admit_map_attempt(request, water_delivery, native, progress)
         })
     }
 
-    pub(super) fn load_map_with_definition_source_and_progress_checked<F>(
+    fn admit_map_attempt(
         &mut self,
-        map_name: &str,
-        definition_source: Option<&str>,
-        map_script_difficulty: Option<generals_game_domain::AIDifficulty>,
-        water_delivery: Option<&mut dyn FnMut(&generals_sim::terrain::WaterGridState)>,
-        mut native: Option<&mut dyn crate::game_logic::NativeMapAdmission>,
-        campaign_context: crate::save_load::CampaignMapContext,
-        mut report_progress: F,
-    ) -> Result<bool, String>
-    where
-        F: FnMut(
-            &mut game_engine::common::random_value::RandomState,
-            &game_engine::common::audio::script_policy::ScriptAudioPolicy,
-            f32,
-            &str,
-        ) -> Result<(), String>,
-    {
+        request: MapRequest<'_>,
+        water_delivery: Option<&mut dyn FnMut(&WaterGridState)>,
+        mut native: Option<&mut dyn NativeMapAdmission>,
+        progress: &mut MapProgress<'_>,
+    ) -> Result<bool, String> {
         // A loaned interpreter or missing accepted baseline cannot authorize
         // destructive replacement of any outgoing attempt.
         self.validate_map_replacement_preflight()?;
         let kind = self.begin_map_admission_attempt()?;
         let result = (|| {
-            self.retire_map_attempt_objects(&mut native)?;
-            if let Some(native) = native.as_mut() {
-                native.discard_attempt()?;
-            }
-            let accepted = self.load_map_contents_with_definition_source_and_progress(
-                map_name,
-                definition_source,
-                map_script_difficulty,
-                water_delivery,
-                native
-                    .as_mut()
-                    .map(|native| &mut **native as &mut dyn crate::game_logic::NativeMapAdmission),
-                campaign_context,
-                &mut report_progress,
-            )?;
-            if accepted && kind.is_new() {
-                if let Some(native) = native.as_mut() {
+            self.discard_map_attempt(&mut native)?;
+            let receiver = native
+                .as_mut()
+                .map(|host| &mut **host as &mut dyn NativeMapAdmission);
+            let accepted = self.load_map_contents(request, water_delivery, receiver, progress)?;
+            if accepted {
+                if kind.is_new()
+                    && let Some(native) = native.as_mut()
+                {
                     native.on_level_start(self)?;
                 }
-            }
-            if accepted {
-                // The final presentation belongs inside the attempt: an error
-                // must retire its Objects before discarding native resources.
-                report_progress(
-                    &mut self.view.session_view.audio_random,
-                    self.queued_audio_events.policy(),
-                    1.0,
-                    "Map load complete",
-                )?;
+                // Cancellation at the final milestone must still retire this attempt.
+                self.map_progress(progress, 1.0, "Map load complete")?;
             }
             Ok(accepted)
         })();
@@ -96,29 +54,38 @@ impl GameLogic {
             // Failed content may already own Objects. Their onDelete/native
             // phases precede candidate resource discard, just as on retry.
             // Terminal failure returns before discard and never retries it.
-            self.retire_map_attempt_objects(&mut native).and_then(|()| {
-                if let Some(native) = native.as_mut() {
-                    native.discard_attempt()
-                } else {
-                    Ok(())
-                }
-            })
+            self.discard_map_attempt(&mut native)
         };
         let finish = self.finish_map_admission_attempt(kind);
-        match (result, cleanup, finish) {
-            (Ok(accepted), Ok(()), Ok(())) => Ok(accepted),
-            (Err(error), Ok(()), Ok(())) => Err(error),
+        let outcome = match (result, cleanup, finish) {
+            (result, Ok(()), Ok(())) => result,
             (result, cleanup, finish) => Err(format!(
                 "map admission failed: result={result:?}; cleanup={cleanup:?}; phase={finish:?}"
             )),
+        };
+        // Progress can fail before reset or after activation. Once replacement
+        // began, neither the outgoing nor the rejected map is playable.
+        if !matches!(outcome, Ok(true)) {
+            self.scenario.map_load.map_loaded = false;
         }
+        outcome
     }
 
     pub(crate) fn validate_map_replacement_preflight(&self) -> Result<(), String> {
         if self.has_unregistered_host_objects() {
             return Err("map admission cannot replace an unfinished Object constructor".into());
         }
-        if self.definitions.object_content.receiving_module_content.is_some() && self.definitions.object_content.receiving_template_baseline.is_none() {
+        if self
+            .definitions
+            .object_content
+            .receiving_module_content
+            .is_some()
+            && self
+                .definitions
+                .object_content
+                .receiving_template_baseline
+                .is_none()
+        {
             return Err("Receiving map admission has no accepted host template baseline".into());
         }
         if self.scenario.scripting.session_scripts.is_none() {
@@ -133,20 +100,20 @@ impl GameLogic {
         Ok(())
     }
 
-    fn retire_map_attempt_objects(
+    /// Destroy logical objects before discarding the native resources their
+    /// onDelete callbacks may still need. Empty worlds never borrow effects.
+    fn discard_map_attempt(
         &mut self,
-        native: &mut Option<&mut dyn crate::game_logic::NativeMapAdmission>,
+        native: &mut Option<&mut dyn NativeMapAdmission>,
     ) -> Result<(), String> {
-        if self.objects.registered_is_empty() && !self.has_pending_object_removals() {
-            return Ok(());
+        if !self.objects.registered_is_empty() || self.has_pending_object_removals() {
+            self.destroy_all_objects_immediate_with_effects_checked(&mut map_effects(native))
+                .map_err(|error| error.to_string())?;
         }
-        if let Some(native) = native.as_mut() {
-            self.destroy_all_objects_immediate_with_effects_checked(&mut native.effects())
-                .map_err(|error| error.to_string())
-        } else {
-            self.destroy_all_objects_immediate_with_effects_checked(&mut Default::default())
-                .map_err(|error| error.to_string())
+        if let Some(native) = native {
+            native.discard_attempt()?;
         }
+        Ok(())
     }
 }
 
@@ -190,6 +157,34 @@ mod loading_gate_failure_tests {
             Default::default()
         }
     }
+
+    #[test]
+    fn cancelled_replacement_clears_loaded_map_before_reset_and_after_activation() {
+        for cancel_at in [0.26, 1.0] {
+            let mut world = GameLogic::new();
+            assert!(world.load_map("TestMap"));
+            assert!(world.scenario.map_load.map_loaded);
+
+            let result = world.load_map_with_progress_and_native_checked(
+                "TestMap",
+                |_, _, progress, _| {
+                    if progress == cancel_at {
+                        return Err("cancelled".into());
+                    }
+                    Ok(())
+                },
+                None,
+            );
+            assert_eq!(result, Err("cancelled".into()));
+            assert!(
+                !world.scenario.map_load.map_loaded,
+                "cancelled at {cancel_at}"
+            );
+            assert!(world.objects.registered_is_empty());
+            assert!(!world.is_loading_map());
+        }
+    }
+
     #[test]
     fn failed_native_cleanup_restores_driving_gate_and_preserves_save_outer_gate() {
         for saved in [false, true] {
@@ -202,14 +197,10 @@ mod loading_gate_failure_tests {
                 effects_calls: 0,
                 effects_seen_at_discard: Vec::new(),
             };
-            let result = world.load_map_with_definition_source_and_progress_checked(
+            let result = world.load_map_with_progress_and_native_checked(
                 "unused-after-retirement-rejection",
-                None,
-                None,
-                None,
-                Some(&mut native),
-                crate::save_load::CampaignMapContext::default(),
                 |_, _, _, _| Ok(()),
+                Some(&mut native),
             );
             assert!(
                 result
@@ -249,14 +240,10 @@ mod loading_gate_failure_tests {
             effects_seen_at_discard: Vec::new(),
         };
         let error = owner
-            .load_map_with_definition_source_and_progress_checked(
+            .load_map_with_progress_and_native_checked(
                 "unused-after-discard-rejection",
-                None,
-                None,
-                None,
-                Some(&mut native),
-                crate::save_load::CampaignMapContext::default(),
                 |_, _, _, _| Ok(()),
+                Some(&mut native),
             )
             .unwrap_err();
         assert!(error.contains("receiving retirement rejected"));
@@ -291,6 +278,7 @@ mod loading_gate_failure_tests {
             ObjectId(7),
             Team::USA,
         ));
+        owner.scenario.map_load.map_loaded = true;
         let engine = owner.scenario.scripting.session_scripts.take();
         let mut native = FailedCleanup {
             calls: 0,
@@ -298,17 +286,14 @@ mod loading_gate_failure_tests {
             effects_seen_at_discard: Vec::new(),
         };
         let error = owner
-            .load_map_with_definition_source_and_progress_checked(
+            .load_map_with_progress_and_native_checked(
                 "unused-loaned-script",
-                None,
-                None,
-                None,
-                Some(&mut native),
-                crate::save_load::CampaignMapContext::default(),
                 |_, _, _, _| Ok(()),
+                Some(&mut native),
             )
             .unwrap_err();
         assert!(error.contains("ScriptEngine"));
+        assert!(owner.scenario.map_load.map_loaded);
         assert!(!owner.objects[&ObjectId(7)].status.destroyed);
         assert_eq!((native.effects_calls, native.calls), (0, 0));
         assert!(!owner.has_pending_object_removals());
