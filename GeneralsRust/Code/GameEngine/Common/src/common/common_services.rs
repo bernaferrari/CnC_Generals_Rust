@@ -445,21 +445,40 @@ pub fn uninstall_common_services_if_current(services: &Arc<CommonServices>) -> b
     })
 }
 
+/// Release one installation when a world is retired underneath a newer world.
+/// Leave any intervening owners in their original order.
+pub fn remove_common_services(services: &Arc<CommonServices>) -> bool {
+    ACTIVE_STACK.with(|stack| {
+        let mut active = stack.borrow_mut();
+        let Some(index) = active
+            .iter()
+            .rposition(|owner| Arc::ptr_eq(owner, services))
+        else {
+            return false;
+        };
+        active.remove(index);
+        true
+    })
+}
+
 /// RAII publish of a fresh [`CommonServices`] for unit tests / local scopes.
 pub struct CommonServicesScope {
     services: Arc<CommonServices>,
+    // Drop must remove the binding from the thread that installed it.
+    thread_bound: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
 impl CommonServicesScope {
     pub fn new() -> Self {
-        let services = Arc::new(CommonServices::new());
-        install_common_services(Arc::clone(&services));
-        Self { services }
+        Self::from_services(Arc::new(CommonServices::new()))
     }
 
     pub fn from_services(services: Arc<CommonServices>) -> Self {
         install_common_services(Arc::clone(&services));
-        Self { services }
+        Self {
+            services,
+            thread_bound: std::marker::PhantomData,
+        }
     }
 
     pub fn services(&self) -> &Arc<CommonServices> {
@@ -475,38 +494,45 @@ impl Default for CommonServicesScope {
 
 impl Drop for CommonServicesScope {
     fn drop(&mut self) {
-        uninstall_common_services_if_current(&self.services);
+        remove_common_services(&self.services);
     }
 }
 
 /// Publish `services` for the duration of `f` on **this thread** (nested restore).
 pub fn with_common_services<R>(services: &Arc<CommonServices>, f: impl FnOnce() -> R) -> R {
-    let _prior = install_common_services(Arc::clone(services));
-    struct Pop {
-        services: Arc<CommonServices>,
-        prior: Option<Arc<CommonServices>>,
-    }
-    impl Drop for Pop {
-        fn drop(&mut self) {
-            if uninstall_common_services_if_current(&self.services) {
-                if let Some(prior) = self.prior.take() {
-                    install_common_services(prior);
-                }
-            }
-        }
-    }
-    let _pop = Pop {
-        services: Arc::clone(services),
-        prior: _prior,
-    };
+    let _scope = CommonServicesScope::from_services(Arc::clone(services));
     f()
 }
 
 #[cfg(test)]
 mod independence_tests {
     use super::*;
-    use std::sync::{Barrier, Arc as StdArc};
-    use std::thread;
+
+    #[test]
+    fn nested_common_scopes_release_each_binding_even_on_unwind() {
+        let outer = Arc::new(CommonServices::new());
+        let inner = Arc::new(CommonServices::new());
+        assert!(published_common_services().is_none());
+        with_common_services(&outer, || {
+            let baseline = Arc::strong_count(&outer);
+            for _ in 0..32 {
+                with_common_services(&inner, || {
+                    assert!(Arc::ptr_eq(&inner, &common_services()));
+                });
+                assert!(Arc::ptr_eq(&outer, &common_services()));
+                assert_eq!(Arc::strong_count(&outer), baseline);
+            }
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                with_common_services(&outer, || panic!("unwind inner scope"));
+            }));
+            assert!(result.is_err());
+            assert!(Arc::ptr_eq(&outer, &common_services()));
+            assert_eq!(Arc::strong_count(&outer), baseline);
+        });
+        assert!(published_common_services().is_none());
+        assert_eq!(Arc::strong_count(&outer), 1);
+        assert_eq!(Arc::strong_count(&inner), 1);
+    }
 
     #[cfg(not(feature = "test-ambient-services"))]
     #[test]

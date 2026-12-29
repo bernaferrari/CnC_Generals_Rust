@@ -148,27 +148,32 @@ pub fn uninstall_main_services_if_current(services: &Arc<MainServices>) -> bool 
     })
 }
 
+/// Retire even a buried match. A later pop must not bring it back.
+pub(crate) fn retire_main_services(services: &Arc<MainServices>) {
+    ACTIVE_STACK.with(|stack| {
+        stack.borrow_mut().retain(|entry| !Arc::ptr_eq(entry, services));
+    });
+}
+
 pub fn with_main_services<R>(services: &Arc<MainServices>, f: impl FnOnce() -> R) -> R {
-    install_main_services(Arc::clone(services));
-    struct Guard(Arc<MainServices>);
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            uninstall_main_services_if_current(&self.0);
-        }
-    }
-    let _g = Guard(Arc::clone(services));
+    let _scope = MainServicesScope::bind(Arc::clone(services));
     f()
 }
 
+/// A thread-local binding must be released on its installing thread.
 pub struct MainServicesScope {
     services: Arc<MainServices>,
+    thread_bound: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
 impl MainServicesScope {
     pub fn new() -> Self {
-        let services = Arc::new(MainServices::new());
+        Self::bind(Arc::new(MainServices::new()))
+    }
+
+    fn bind(services: Arc<MainServices>) -> Self {
         install_main_services(Arc::clone(&services));
-        Self { services }
+        Self { services, thread_bound: std::marker::PhantomData }
     }
 
     pub fn services(&self) -> &Arc<MainServices> {
@@ -184,6 +189,32 @@ impl Default for MainServicesScope {
 
 impl Drop for MainServicesScope {
     fn drop(&mut self) {
-        uninstall_main_services_if_current(&self.services);
+        ACTIVE_STACK.with(|stack| {
+            let mut active = stack.borrow_mut();
+            if let Some(index) = active.iter().rposition(|entry| Arc::ptr_eq(entry, &self.services)) {
+                active.remove(index);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retiring_a_buried_match_does_not_restore_it_after_the_newer_match() {
+        let caller = MainServicesScope::new();
+        let first = crate::game_logic::GameLogic::new();
+        let second = crate::game_logic::GameLogic::new();
+        first.install_as_active_stores();
+        let retired = Arc::downgrade(&main_services());
+        second.install_as_active_stores();
+        let active = main_services();
+        drop(first);
+        assert!(Arc::ptr_eq(&main_services(), &active));
+        assert!(retired.upgrade().is_none());
+        drop(second);
+        assert!(Arc::ptr_eq(&main_services(), caller.services()));
     }
 }

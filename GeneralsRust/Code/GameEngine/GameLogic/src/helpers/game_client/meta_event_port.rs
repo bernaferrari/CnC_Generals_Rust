@@ -13,12 +13,9 @@ impl<'a> ClientMetaEventPort<'a> {
         Self { stores }
     }
 
-    fn logic_mutex(&self) -> Option<&'static std::sync::Mutex<crate::system::game_logic::GameLogic>> {
-        self.stores.object_registry().owning_logic()
-    }
-
     fn with_logic<R>(&self, f: impl FnOnce(&crate::system::game_logic::GameLogic) -> R) -> Option<R> {
-        let logic = self.logic_mutex()?.lock().ok()?;
+        let owner = self.stores.object_registry().owning_logic()?;
+        let logic = owner.lock().ok()?;
         Some(f(&logic))
     }
 
@@ -26,7 +23,8 @@ impl<'a> ClientMetaEventPort<'a> {
         &self,
         f: impl FnOnce(&mut crate::system::game_logic::GameLogic) -> R,
     ) -> Option<R> {
-        let mut logic = self.logic_mutex()?.lock().ok()?;
+        let owner = self.stores.object_registry().owning_logic()?;
+        let mut logic = owner.lock().ok()?;
         Some(f(&mut logic))
     }
 

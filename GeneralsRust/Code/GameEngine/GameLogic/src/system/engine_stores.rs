@@ -188,8 +188,9 @@ pub struct WorldServices {
     unit_registry: std::sync::Arc<std::sync::RwLock<crate::object::unit::UnitRegistry>>,
     legacy_object_registry: std::sync::Arc<crate::ai::object_registry::LegacyObjectRegistryFacade>,
     locomotor_store: std::sync::Arc<crate::locomotor::LocomotorStore>,
-    /// Main world-services GameLogic slot (was process PROCESS_LIFETIME Core).
-    main_game_logic: OnceLock<&'static Mutex<crate::system::game_logic::GameLogic>>,
+    /// Core and presentation share one GameLogic for this world. The logic
+    /// and object registry refer back to their owners through weak handles.
+    game_logic: OnceLock<Arc<Mutex<crate::system::game_logic::GameLogic>>>,
     /// Headless GameClient ImageCollection when no live client is registered
     /// (type-erased `Arc<RwLock<ImageCollection>>` owned by the GameClient crate).
     client_image_collection: Mutex<Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>>,
@@ -313,7 +314,7 @@ impl WorldServices {
             object_registry,
             unit_registry: crate::object::unit::new_unit_registry(),
             legacy_object_registry: crate::ai::object_registry::new_legacy_object_registry(),
-            main_game_logic: OnceLock::new(),
+            game_logic: OnceLock::new(),
             client_image_collection: Mutex::new(None),
             damage_over_time_next_id: AtomicU32::new(50000),
             host_script_query: Mutex::new(Default::default()),
@@ -590,17 +591,18 @@ impl WorldServices {
     ) -> &std::sync::Arc<crate::locomotor::LocomotorStore> {
         &self.locomotor_store
     }
-    pub(crate) fn game_logic_mutex(self: &Arc<Self>) -> &'static Mutex<crate::system::game_logic::GameLogic> {
-        *self.main_game_logic.get_or_init(|| {
+    pub(crate) fn game_logic_mutex(
+        self: &Arc<Self>,
+    ) -> Arc<Mutex<crate::system::game_logic::GameLogic>> {
+        Arc::clone(self.game_logic.get_or_init(|| {
             let logic = crate::system::game_logic::GameLogic::new_with_world_services(Arc::clone(self));
             let partition = logic.partition_weak();
-            let logic: &'static Mutex<crate::system::game_logic::GameLogic> =
-                Box::leak(Box::new(Mutex::new(logic)));
-            if let Err(error) = self.object_registry.bind_owning_logic(logic, partition) {
+            let logic = Arc::new(Mutex::new(logic));
+            if let Err(error) = self.object_registry.bind_owning_logic(&logic, partition) {
                 log::warn!("world services GameLogic: {error}");
             }
             logic
-        })
+        }))
     }
     pub fn client_image_collection(
         &self,
@@ -887,8 +889,6 @@ pub struct EngineStores {
     services: Arc<WorldServices>,
     ai: Arc<RwLock<AI>>,
     ai_data: Arc<RwLock<AIDataStore>>,
-    /// Core `GameLogic` singleton for this runtime (was process OnceLock).
-    core_game_logic: OnceLock<&'static Mutex<crate::system::game_logic::GameLogic>>,
 }
 
 use crate::{read_or_recover, write_or_recover};
@@ -906,7 +906,6 @@ impl EngineStores {
             services: Arc::new(services),
             ai,
             ai_data: Arc::new(RwLock::new(snapshot)),
-            core_game_logic: OnceLock::new(),
         }
     }
     pub fn services(&self) -> &Arc<WorldServices> {
@@ -925,21 +924,6 @@ impl EngineStores {
     pub fn ai_data(&self) -> &Arc<RwLock<AIDataStore>> {
         &self.ai_data
     }
-    pub(crate) fn game_logic_mutex(self: &Arc<Self>) -> &'static Mutex<crate::system::game_logic::GameLogic> {
-        self.core_game_logic.get_or_init(|| {
-            let logic = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(self));
-            let partition = logic.partition_weak();
-            // Process-lifetime Core slot: leak so accessors keep `&'static Mutex`.
-            let logic: &'static Mutex<crate::system::game_logic::GameLogic> =
-                Box::leak(Box::new(Mutex::new(logic)));
-            // C++ findObjectByID resolves this Core's own GameLogic.
-            if let Err(error) = self.services.object_registry().bind_owning_logic(logic, partition) {
-                log::warn!("core GameLogic: {error}");
-            }
-            logic
-        })
-    }
-
     pub(crate) fn client_visuals(&self) -> &ClientVisualState {
         self.services.client_visuals()
     }
@@ -966,6 +950,9 @@ impl PublishedOwner {
     }
     fn install_common(&self) {
         common_services::install_common_services(Arc::clone(self.services().common()));
+        self.bind_common_slots();
+    }
+    fn bind_common_slots(&self) {
         self.services().locomotor_store().sync_from_definitions();
         match self {
             Self::Core(core) => {
@@ -990,7 +977,7 @@ impl PublishedOwner {
             common_upgrade::uninstall_upgrade_center_if_current(core.upgrade_center());
             ini_ai_data::uninstall_ai_data_store_if_current(core.ai_data());
         }
-        let _ = common_services::uninstall_common_services_if_current(self.services().common());
+        common_services::remove_common_services(self.services().common());
     }
 }
 
@@ -1020,21 +1007,18 @@ fn stack_head() -> Option<PublishedOwner> {
 fn stack_push(owner: PublishedOwner) {
     SCOPED_ACTIVE.with(|stack| stack.borrow_mut().push(owner));
 }
-fn stack_pop_if_head(owner: &PublishedOwner) -> bool {
-    // Take the popped owner out of the borrow so its drop (which may tear down
-    // a whole world) runs after the stack borrow is released.
-    let popped = SCOPED_ACTIVE.with(|stack| {
+fn stack_remove_last(owner: &PublishedOwner) {
+    // A persistent install inside a callback can outlive the callback.
+    // Release only this binding, after the stack borrow ends.
+    let removed = SCOPED_ACTIVE.with(|stack| {
         let mut active = stack.borrow_mut();
-        if active.last().is_some_and(|head| head.same(owner)) {
-            active.pop()
-        } else {
-            None
-        }
+        let index = active.iter().rposition(|entry| entry.same(owner))?;
+        Some(active.remove(index))
     });
-    popped.is_some()
+    drop(removed);
 }
 fn stack_retain_not(owner: &PublishedOwner) {
-    // Removed owners are dropped after the borrow ends (see `stack_pop_if_head`).
+    // Removed owners are dropped after the borrow ends (see `stack_remove_last`).
     let removed: Vec<PublishedOwner> = SCOPED_ACTIVE.with(|stack| {
         let mut active = stack.borrow_mut();
         let (removed, kept) = std::mem::take(&mut *active)
@@ -1043,7 +1027,9 @@ fn stack_retain_not(owner: &PublishedOwner) {
         *active = kept;
         removed
     });
-    drop(removed);
+    for entry in removed {
+        common_services::remove_common_services(entry.services().common());
+    }
 }
 fn stack_prior_core_ai_data() -> Option<Arc<RwLock<AIDataStore>>> {
     SCOPED_ACTIVE.with(|stack| {
@@ -1157,7 +1143,7 @@ pub fn install_services(services: Arc<WorldServices>) {
 fn uninstall(owner: &PublishedOwner) -> bool {
     let was_head = stack_head().is_some_and(|head| head.same(owner));
     let restored = if was_head {
-        stack_pop_if_head(owner);
+        stack_remove_last(owner);
         stack_head()
     } else {
         stack_retain_not(owner);
@@ -1165,8 +1151,13 @@ fn uninstall(owner: &PublishedOwner) -> bool {
     };
     if was_head {
         owner.uninstall_common();
-        if let Some(restored) = restored {
-            restored.install_common();
+        if let Some(restored) = restored
+            && common_services::published_common_services()
+                .is_some_and(|common| Arc::ptr_eq(&common, restored.services().common()))
+        {
+            // Popping the Common binding already exposed the preceding owner.
+            // Only the parser and upgrade slots need to be rebound.
+            restored.bind_common_slots();
             // Main services do not own the Common AI parser slot. If a Core
             // owner was popped above them, restore the still-installed Core
             // parser below them without selecting/constructing a runtime.
@@ -1187,14 +1178,19 @@ pub fn uninstall_services(services: &Arc<WorldServices>) -> bool {
 fn with_owner<R>(owner: PublishedOwner, f: impl FnOnce() -> R) -> R {
     struct RestoreScope {
         owner: PublishedOwner,
-        prior_common: Option<Arc<CommonServices>>,
         prior_upgrade: Option<Arc<RwLock<UpgradeCenter>>>,
         prior_ai_data: Option<Arc<RwLock<AIDataStore>>>,
     }
     impl Drop for RestoreScope {
         fn drop(&mut self) {
-            stack_pop_if_head(&self.owner);
+            stack_remove_last(&self.owner);
             if let PublishedOwner::Core(core) = &self.owner {
+                // Restore parser slots on the exiting Core, even if a newer
+                // installation is now on top of the Common stack.
+                let common = core.services().common();
+                let _binding = (!common_services::published_common_services()
+                    .is_some_and(|active| Arc::ptr_eq(&active, common)))
+                .then(|| common_services::CommonServicesScope::from_services(Arc::clone(common)));
                 let upgrade = core.upgrade_center();
                 if Arc::ptr_eq(&common_upgrade::get_upgrade_center(), upgrade) {
                     if let Some(previous) = self.prior_upgrade.take() {
@@ -1203,8 +1199,6 @@ fn with_owner<R>(owner: PublishedOwner, f: impl FnOnce() -> R) -> R {
                         common_upgrade::uninstall_upgrade_center_if_current(upgrade);
                     }
                 }
-            }
-            if let PublishedOwner::Core(core) = &self.owner {
                 if Arc::ptr_eq(&ini_ai_data::get_ai_data_store(), core.ai_data()) {
                     if let Some(previous) = self.prior_ai_data.take() {
                         ini_ai_data::install_ai_data_store(previous);
@@ -1213,18 +1207,14 @@ fn with_owner<R>(owner: PublishedOwner, f: impl FnOnce() -> R) -> R {
                     }
                 }
             }
-            // The engine's own upgrade/AIData slots are restored above while
-            // its Common is current; only then is the Common popped.
-            if common_services::uninstall_common_services_if_current(self.owner.services().common()) {
-                if let Some(previous) = self.prior_common.take() {
-                    common_services::install_common_services(previous);
-                }
-            }
         }
     }
     // Publish the world's own Common first: its UpgradeCenter and AIData slots
     // live in that Common (C++ TheUpgradeCenter / TheAI per GameEngine).
-    let prior_common = common_services::install_common_services(Arc::clone(owner.services().common()));
+    // Declared before RestoreScope so the slot restoration runs while this
+    // world's Common is current, including when the callback unwinds.
+    let _common =
+        common_services::CommonServicesScope::from_services(Arc::clone(owner.services().common()));
     let prior_upgrade = match &owner {
         PublishedOwner::Core(core) => {
             common_upgrade::install_upgrade_center(Arc::clone(core.upgrade_center()))
@@ -1240,7 +1230,6 @@ fn with_owner<R>(owner: PublishedOwner, f: impl FnOnce() -> R) -> R {
     stack_push(owner.clone());
     let _restore = RestoreScope {
         owner,
-        prior_common,
         prior_upgrade,
         prior_ai_data,
     };
@@ -1269,4 +1258,121 @@ pub fn shroud_manager() -> Arc<Mutex<ShroudManager>> {
 
 pub fn the_ai() -> Arc<RwLock<AI>> {
     Arc::clone(active().ai())
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use super::*;
+    use game_engine::common::global_data;
+
+    fn assert_current(world: &Arc<WorldServices>) {
+        assert!(is_services_active(world));
+        assert!(Arc::ptr_eq(
+            world.common(),
+            &common_services::common_services()
+        ));
+    }
+
+    #[test]
+    fn nested_world_scopes_restore_both_stacks_on_return_and_unwind() {
+        let first = new_world_services();
+        let second = new_world_services();
+        let base = common_services::CommonServicesScope::new();
+        let depth = stack_depth();
+        let baseline = Arc::strong_count(base.services());
+        with_world_services(&first, || {
+            global_data::write_safe().unwrap().camera.camera_height = 150.0;
+            with_world_services(&second, || {
+                assert_current(&second);
+                global_data::write_safe().unwrap().camera.camera_height = 300.0;
+            });
+            assert_current(&first);
+            assert_eq!(
+                global_data::read_safe().unwrap().camera.camera_height,
+                150.0
+            );
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                with_world_services(&second, || panic!("unwind world callback"));
+            }));
+            assert!(result.is_err());
+            assert_current(&first);
+        });
+        assert_eq!(depth, stack_depth());
+        assert!(Arc::ptr_eq(
+            base.services(),
+            &common_services::common_services()
+        ));
+        assert_eq!(baseline, Arc::strong_count(base.services()));
+        with_world_services(&second, || {
+            assert_eq!(
+                global_data::read_safe().unwrap().camera.camera_height,
+                300.0
+            );
+        });
+    }
+
+    #[test]
+    fn core_and_presentation_share_one_logic_which_retires_with_the_world() {
+        let _base = common_services::CommonServicesScope::new();
+        let core = new_for_world();
+        let retired_core = Arc::downgrade(&core);
+        let registry = Arc::clone(core.services().object_registry());
+        let retired_logic = with_active_stores(&core, || {
+            let logic = crate::system::game_logic::get_game_logic();
+            logic.lock().unwrap().set_current_frame(41);
+            with_world_services(core.services(), || {
+                let view = crate::system::game_logic::get_game_logic();
+                assert!(Arc::ptr_eq(&logic, &view));
+                assert_eq!(view.lock().unwrap().get_current_frame(), 41);
+            });
+            assert!(Arc::ptr_eq(&logic, &registry.owning_logic().unwrap()));
+            Arc::downgrade(&logic)
+        });
+        assert!(retired_logic.upgrade().is_some());
+        drop(core);
+        assert!(retired_core.upgrade().is_none());
+        assert!(retired_logic.upgrade().is_none());
+        assert!(registry.owning_logic().is_none());
+    }
+
+    #[test]
+    fn a_persistent_install_may_outlive_the_enclosing_scope() {
+        let temporary = new_world_services();
+        let persistent = new_world_services();
+        let base = common_services::CommonServicesScope::new();
+        let depth = stack_depth();
+        with_world_services(&temporary, || {
+            install_services(Arc::clone(&persistent));
+        });
+        assert_current(&persistent);
+        assert!(uninstall_services(&persistent));
+        assert_eq!(stack_depth(), depth);
+        assert!(Arc::ptr_eq(base.services(), &common_services::common_services()));
+    }
+
+    #[test]
+    fn retiring_installed_worlds_releases_head_and_buried_common_bindings() {
+        let first = new_world_services();
+        let second = new_world_services();
+        let base = common_services::CommonServicesScope::new();
+        let depth = stack_depth();
+        for retire_first in [false, true] {
+            install_services(Arc::clone(&first));
+            install_services(Arc::clone(&second));
+            if retire_first {
+                assert!(!uninstall_services(&first));
+                assert_current(&second);
+                assert!(uninstall_services(&second));
+            } else {
+                assert!(uninstall_services(&second));
+                assert_current(&first);
+                assert!(uninstall_services(&first));
+            }
+            assert_eq!(depth, stack_depth());
+            assert!(Arc::ptr_eq(
+                base.services(),
+                &common_services::common_services()
+            ));
+        }
+    }
 }

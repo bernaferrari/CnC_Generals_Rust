@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::common::command_line::{DebugSettings, WritableGlobalData};
+use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
 
 /// Runtime value container mirroring the union-style usage in the C++ engine.
 #[derive(Debug, Clone, PartialEq)]
@@ -204,6 +205,8 @@ pub fn global_data_arc() -> Arc<parking_lot::RwLock<GlobalData>> {
 /// Error type for global data access
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GlobalDataError {
+    /// No game owns the current call.
+    MissingOwner,
     /// Lock was poisoned (another thread panicked while holding it)
     PoisonedLock,
     /// Lock acquisition would deadlock
@@ -213,6 +216,9 @@ pub enum GlobalDataError {
 impl std::fmt::Display for GlobalDataError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            GlobalDataError::MissingOwner => {
+                write!(f, "GlobalData requires a bound CommonServices")
+            }
             GlobalDataError::PoisonedLock => write!(f, "GlobalData lock was poisoned"),
             GlobalDataError::WouldBlock => write!(f, "GlobalData lock acquisition would block"),
         }
@@ -221,34 +227,28 @@ impl std::fmt::Display for GlobalDataError {
 
 impl std::error::Error for GlobalDataError {}
 
-/// Safe read access with panic recovery
-pub fn read_safe() -> Result<crate::common::owned_lock::OwnedReadGuard<GlobalData>, GlobalDataError> {
-    let Some(services) = crate::common::common_services::try_common_services() else {
-        // Free/test callers without a published CommonServices: ephemeral bag
-        // for this read only (no process fallback cell).
-        let services = std::sync::Arc::new(crate::common::common_services::CommonServices::new());
-        return crate::common::common_services::with_common_services(&services, read_safe);
-    };
+/// Read the bound game's data without manufacturing an owner on this thread.
+pub fn read_safe() -> Result<OwnedReadGuard<GlobalData>, GlobalDataError> {
+    let services = crate::common::common_services::published_common_services()
+        .ok_or(GlobalDataError::MissingOwner)?;
     Ok(services.system.runtime_global_data.read_arc())
 }
 
-/// Safe write access with panic recovery
-pub fn write_safe() -> Result<crate::common::owned_lock::OwnedWriteGuard<GlobalData>, GlobalDataError> {
-    let Some(services) = crate::common::common_services::try_common_services() else {
-        let services = std::sync::Arc::new(crate::common::common_services::CommonServices::new());
-        return crate::common::common_services::with_common_services(&services, write_safe);
-    };
+/// Write only to an existing game so updates survive the guard's lifetime.
+pub fn write_safe() -> Result<OwnedWriteGuard<GlobalData>, GlobalDataError> {
+    let services = crate::common::common_services::published_common_services()
+        .ok_or(GlobalDataError::MissingOwner)?;
     Ok(services.system.runtime_global_data.write_arc())
 }
 
-/// Legacy convenience functions - now use panic recovery internally
-pub fn read() -> crate::common::owned_lock::OwnedReadGuard<GlobalData> {
-    read_safe().expect("GlobalData lock")
+/// Infallible compatibility access requires an owner (implicit in legacy test fixtures).
+pub fn read() -> OwnedReadGuard<GlobalData> {
+    global_data_arc().read_arc()
 }
 
-/// Legacy convenience functions - now use panic recovery internally
-pub fn write() -> crate::common::owned_lock::OwnedWriteGuard<GlobalData> {
-    write_safe().expect("GlobalData lock")
+/// Infallible compatibility access requires an owner (implicit in legacy test fixtures).
+pub fn write() -> OwnedWriteGuard<GlobalData> {
+    global_data_arc().write_arc()
 }
 
 /// Convenience helpers for the most common operations used by subsystems.
@@ -302,7 +302,27 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::common_services::{CommonServicesScope, published_common_services};
     use std::thread;
+
+    #[test]
+    fn global_data_requires_a_bound_owner_and_resumes_the_outer_game() {
+        assert!(published_common_services().is_none());
+        assert!(matches!(write_safe(), Err(GlobalDataError::MissingOwner)));
+        assert!(matches!(read_safe(), Err(GlobalDataError::MissingOwner)));
+        {
+            let _outer = CommonServicesScope::new();
+            write_safe().unwrap().camera.camera_height = 180.0;
+            {
+                let _inner = CommonServicesScope::new();
+                write_safe().unwrap().camera.camera_height = 230.0;
+                assert_eq!(read_safe().unwrap().camera.camera_height, 230.0);
+            }
+            assert_eq!(read_safe().unwrap().camera.camera_height, 180.0);
+        }
+        assert!(matches!(write_safe(), Err(GlobalDataError::MissingOwner)));
+        assert!(published_common_services().is_none());
+    }
 
     // ============================================================================
     // WEEK 1 PRIORITY 2: GLOBAL DATA SAFETY TESTS (25+ tests for lock poisoning)
@@ -325,6 +345,7 @@ mod tests {
 
     #[test]
     fn test_global_data_read_safe_success() {
+        let _scope = CommonServicesScope::new();
         // Verify safe read API works
         let data = read_safe().expect("read_safe failed");
         assert!(data.camera.camera_height >= 0.0);
@@ -332,6 +353,7 @@ mod tests {
 
     #[test]
     fn test_global_data_write_safe_success() {
+        let _scope = CommonServicesScope::new();
         // Verify safe write API works
         let mut data = write_safe().expect("write_safe failed");
         data.camera.camera_height = 175.0;

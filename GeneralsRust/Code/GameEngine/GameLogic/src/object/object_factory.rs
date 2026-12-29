@@ -402,7 +402,8 @@ impl ObjectFactory {
         let object_id = match saved_id {
             Some(id) => id,
             None => {
-                let mut logic = crate::system::game_logic::get_game_logic()
+                let owner = crate::system::game_logic::get_game_logic();
+                let mut logic = owner
                     .lock()
                     .map_err(|_| "Object creation identity owner poisoned")?;
                 if let Some(prior_head) = borrowed_head.as_deref() {
@@ -523,7 +524,8 @@ impl ObjectFactory {
                 .write()
                 .map_err(|e| format!("object write lock poisoned: {}", e))?
                 .run_on_create();
-            let mut logic = crate::lock_or_recover(crate::system::game_logic::get_game_logic());
+            let owner = crate::system::game_logic::get_game_logic();
+            let mut logic = crate::lock_or_recover(&owner);
             if flags.contains(ObjectCreationFlags::DEFER_CONSTRUCTION_FOOTPRINT) {
                 logic.register_scaffold_with_partition(object_id, &base_object)?;
             } else {

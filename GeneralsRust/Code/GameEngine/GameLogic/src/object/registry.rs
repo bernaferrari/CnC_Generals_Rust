@@ -53,7 +53,7 @@ impl RegistryStore {
 }
 
 struct OwningGameLogic {
-    logic: &'static Mutex<crate::system::game_logic::GameLogic>,
+    logic: Weak<Mutex<crate::system::game_logic::GameLogic>>,
     partition: Weak<RwLock<crate::object::collide::partition_manager::PartitionManager>>,
 }
 
@@ -78,11 +78,15 @@ impl ObjectRegistry {
     /// second, different owner is rejected.
     pub(crate) fn bind_owning_logic(
         &self,
-        logic: &'static Mutex<crate::system::game_logic::GameLogic>,
+        logic: &Arc<Mutex<crate::system::game_logic::GameLogic>>,
         partition: Weak<RwLock<crate::object::collide::partition_manager::PartitionManager>>,
     ) -> Result<(), &'static str> {
-        let bound = self.owning_logic.get_or_init(|| OwningGameLogic { logic, partition });
-        if std::ptr::eq(bound.logic, logic) {
+        let logic = Arc::downgrade(logic);
+        let bound = self.owning_logic.get_or_init(|| OwningGameLogic {
+            logic: logic.clone(),
+            partition,
+        });
+        if Weak::ptr_eq(&bound.logic, &logic) {
             Ok(())
         } else {
             Err("ObjectRegistry already belongs to another GameLogic")
@@ -94,8 +98,8 @@ impl ObjectRegistry {
         let _ = self.owning_scripts.set(scripts.downgrade());
     }
 
-    pub(crate) fn owning_logic(&self) -> Option<&'static Mutex<crate::system::game_logic::GameLogic>> {
-        self.owning_logic.get().map(|owner| owner.logic)
+    pub(crate) fn owning_logic(&self) -> Option<Arc<Mutex<crate::system::game_logic::GameLogic>>> {
+        self.owning_logic.get()?.logic.upgrade()
     }
 
     /// Read the actual GameLogic centre index even during its update. This
@@ -263,7 +267,7 @@ impl ObjectRegistry {
     pub fn get_all_objects(&self) -> Vec<Arc<RwLock<Object>>> {
         // Wave 247: host path short-circuit when both registry and GameLogic empty.
         if self.live_count.load(Ordering::Acquire) == 0 {
-            if let Some(Ok(logic)) = self.owning_logic().map(Mutex::try_lock) {
+            if let Some(Ok(logic)) = self.owning_logic().as_deref().map(Mutex::try_lock) {
                 if logic.get_object_count() == 0 {
                     return Vec::new();
                 }

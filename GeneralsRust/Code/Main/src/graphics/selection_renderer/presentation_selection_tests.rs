@@ -336,31 +336,24 @@ fn blob_discs_hidden_when_use_shadow_decals_off() {
         .expect("unit");
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
 
-    let prev = game_engine::common::global_data::read_safe()
-        .map(|g| g.writable.use_shadow_decals)
-        .unwrap_or(true);
-    let restore = || {
-        if let Ok(mut runtime) = game_engine::common::global_data::write_safe() {
-            runtime.writable.use_shadow_decals = prev;
-        }
-    };
-
-    if let Ok(mut runtime) = game_engine::common::global_data::write_safe() {
-        runtime.writable.use_shadow_decals = true;
-    }
-    assert!(
-        !collect_blob_shadows_from_presentation(&snap).is_empty(),
-        "2D Shadows on still casts a blob"
-    );
-
-    if let Ok(mut runtime) = game_engine::common::global_data::write_safe() {
-        runtime.writable.use_shadow_decals = false;
-    }
-    assert!(
-        collect_blob_shadows_from_presentation(&snap).is_empty(),
-        "C++ addShadow/renderShadows skip unit blobs when !UseShadowDecals"
-    );
-    restore();
+    logic.with_own_services(|| {
+        let set_decals = |enabled| {
+            game_engine::common::global_data::write_safe()
+                .unwrap()
+                .writable
+                .use_shadow_decals = enabled;
+        };
+        set_decals(true);
+        assert!(
+            !collect_blob_shadows_from_presentation(&snap).is_empty(),
+            "2D Shadows on still casts a blob"
+        );
+        set_decals(false);
+        assert!(
+            collect_blob_shadows_from_presentation(&snap).is_empty(),
+            "C++ addShadow/renderShadows skip unit blobs when !UseShadowDecals"
+        );
+    });
 }
 
 #[test]
@@ -407,16 +400,16 @@ fn disabling_volume_shadows_does_not_replace_them_with_discs() {
         none.shadow_type_bits,
         crate::game_logic::host_enum_table_residual::SHADOW_NONE,
     );
-    let set_volumes = |enabled| {
-        let mut runtime = game_engine::common::global_data::write_safe().unwrap();
-        runtime.writable.use_shadow_volumes = enabled;
-    };
-    let previous = game_engine::common::game_lod::use_shadow_volumes();
-    set_volumes(true);
-    let with_volumes = collect_blob_shadows_from_presentation(&snap);
-    set_volumes(false);
-    let without_volumes = collect_blob_shadows_from_presentation(&snap);
-    set_volumes(previous);
+    let (with_volumes, without_volumes) = logic.with_own_services(|| {
+        let collect = |enabled| {
+            game_engine::common::global_data::write_safe()
+                .unwrap()
+                .writable
+                .use_shadow_volumes = enabled;
+            collect_blob_shadows_from_presentation(&snap)
+        };
+        (collect(true), collect(false))
+    });
 
     assert!(volume_shadow_caster_ids(&snap.unit_render_inputs()).contains_key(&tank));
     // SHADOW_DECAL still draws with either stencil setting.

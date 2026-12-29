@@ -268,7 +268,7 @@ impl GameLogic {
         self.pathfinding_owner.as_ref().map(|o| Arc::clone(o.services())).or_else(|| self.world_services.as_ref().and_then(Weak::upgrade))
     }
     pub(crate) fn owned_pathfinder_handle(&self) -> Option<Arc<RwLock<Pathfinder>>> {
-        self.pathfinding_owner.as_ref()?.ai().read().ok()?.pathfinder()
+        self.owning_world_services()?.core_ai()?.read().ok()?.pathfinder()
     }
     pub(crate) fn cave_system(&self) -> &CaveSystem { &self.cave_system }
     pub(crate) fn cave_system_mut(&mut self) -> &mut CaveSystem { &mut self.cave_system }
@@ -372,26 +372,22 @@ impl GameLogic {
     pub(crate) fn run_normal_updates_for_test(&mut self, frame: u32) { self.frame = frame; }
 }
 
-fn try_game_logic_mutex() -> Option<&'static Mutex<GameLogic>> {
-    if let Some(core) = crate::system::engine_stores::published_core_for_game_logic() {
-        Some(core.game_logic_mutex())
-    } else {
-        crate::system::engine_stores::try_active_services().map(|s| s.game_logic_mutex())
-    }
+fn try_game_logic_mutex() -> Option<Arc<Mutex<GameLogic>>> {
+    crate::system::engine_stores::try_active_services().map(|s| s.game_logic_mutex())
 }
 
-fn game_logic_mutex() -> &'static Mutex<GameLogic> {
+fn game_logic_mutex() -> Arc<Mutex<GameLogic>> {
     try_game_logic_mutex().unwrap_or_else(|| {
         panic!("GameLogic mutex requires with_active_stores / with_world_services (no process bag)")
     })
 }
 
-pub fn get_game_logic() -> &'static Mutex<GameLogic> {
+pub fn get_game_logic() -> Arc<Mutex<GameLogic>> {
     crate::system::object_data_provider::ensure_object_data_provider();
     game_logic_mutex()
 }
 
-pub fn try_get_game_logic() -> Option<&'static Mutex<GameLogic>> {
+pub fn try_get_game_logic() -> Option<Arc<Mutex<GameLogic>>> {
     crate::system::object_data_provider::ensure_object_data_provider();
     try_game_logic_mutex()
 }
@@ -414,13 +410,15 @@ pub fn current_frame() -> UnsignedInt {
 }
 
 pub fn init_game_logic() -> Result<(), String> {
-    let mut guard = game_logic_mutex().lock().map_err(|_| "GameLogic mutex poisoned".to_string())?;
+    let logic = game_logic_mutex();
+    let mut guard = logic.lock().map_err(|_| "GameLogic mutex poisoned".to_string())?;
     guard.init();
     Ok(())
 }
 
 pub fn reset_game_logic() -> Result<(), String> {
-    let mut guard = game_logic_mutex().lock().map_err(|_| "GameLogic mutex poisoned".to_string())?;
+    let logic = game_logic_mutex();
+    let mut guard = logic.lock().map_err(|_| "GameLogic mutex poisoned".to_string())?;
     guard.reset();
     Ok(())
 }

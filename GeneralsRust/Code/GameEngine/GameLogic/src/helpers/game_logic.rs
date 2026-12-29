@@ -45,9 +45,8 @@ impl TheGameLogic {
             return Ok(());
         }
 
-        let mut logic = crate::system::game_logic::get_game_logic()
-            .lock()
-            .map_err(|_| "Failed to lock game logic")?;
+        let owner = crate::system::game_logic::get_game_logic();
+        let mut logic = owner.lock().map_err(|_| "Failed to lock game logic")?;
         logic.destroy_object(object_id);
         Ok(())
     }
@@ -67,9 +66,8 @@ impl TheGameLogic {
             return Ok(());
         }
 
-        let mut logic = crate::system::game_logic::get_game_logic()
-            .lock()
-            .map_err(|_| "Failed to lock game logic")?;
+        let owner = crate::system::game_logic::get_game_logic();
+        let mut logic = owner.lock().map_err(|_| "Failed to lock game logic")?;
         logic.destroy_object(object_id);
         Ok(())
     }
@@ -99,6 +97,7 @@ impl TheGameLogic {
     /// Get number of sleepy update modules queued in GameLogic.
     pub fn get_number_sleepy_updates() -> usize {
         crate::system::game_logic::try_get_game_logic()
+            .as_ref()
             .and_then(|m| m.lock().ok())
             .map(|logic| logic.get_number_sleepy_updates())
             .unwrap_or(0)
@@ -107,6 +106,7 @@ impl TheGameLogic {
     /// Get the next object-id counter value from GameLogic.
     pub fn get_object_id_counter() -> ObjectID {
         crate::system::game_logic::try_get_game_logic()
+            .as_ref()
             .and_then(|m| m.lock().ok())
             .map(|logic| logic.get_object_id_counter())
             .unwrap_or(1)
@@ -115,6 +115,7 @@ impl TheGameLogic {
     /// Get whether draw icon UI indicators are enabled.
     pub fn get_draw_icon_ui() -> Bool {
         crate::system::game_logic::try_get_game_logic()
+            .as_ref()
             .and_then(|m| m.lock().ok())
             .map(|logic| logic.get_draw_icon_ui())
             .unwrap_or(true)
@@ -123,6 +124,7 @@ impl TheGameLogic {
     /// Get whether behind-building markers are enabled.
     pub fn get_show_behind_building_markers() -> Bool {
         crate::system::game_logic::try_get_game_logic()
+            .as_ref()
             .and_then(|m| m.lock().ok())
             .map(|logic| logic.get_show_behind_building_markers())
             .unwrap_or(true)
@@ -130,14 +132,18 @@ impl TheGameLogic {
 
     /// Set whether behind-building markers are enabled.
     pub fn set_show_behind_building_markers(enabled: Bool) {
-        if let Some(Ok(mut logic)) = crate::system::game_logic::try_get_game_logic().map(|m| m.lock()) {
+        if let Some(owner) = crate::system::game_logic::try_get_game_logic()
+            && let Ok(mut logic) = owner.lock()
+        {
             logic.set_show_behind_building_markers(enabled);
         }
     }
 
     /// Set whether draw icon UI indicators are enabled.
     pub fn set_draw_icon_ui(enabled: Bool) {
-        if let Some(Ok(mut logic)) = crate::system::game_logic::try_get_game_logic().map(|m| m.lock()) {
+        if let Some(owner) = crate::system::game_logic::try_get_game_logic()
+            && let Ok(mut logic) = owner.lock()
+        {
             logic.set_draw_icon_ui(enabled);
         }
     }
@@ -145,6 +151,7 @@ impl TheGameLogic {
     /// Get whether scoring is enabled.
     pub fn is_scoring_enabled() -> Bool {
         crate::system::game_logic::try_get_game_logic()
+            .as_ref()
             .and_then(|m| m.lock().ok())
             .map(|logic| logic.is_scoring_enabled())
             .unwrap_or(true)

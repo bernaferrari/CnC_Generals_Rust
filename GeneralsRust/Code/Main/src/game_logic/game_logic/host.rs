@@ -443,7 +443,7 @@ impl Drop for GameLogic {
         // died while a newer one was live only drops its buried entry so no
         // later pop can reinstate it.
         gamelogic::system::engine_stores::uninstall_services(&self.services.world_services);
-        crate::main_services::uninstall_main_services_if_current(&self.services.main_services);
+        crate::main_services::retire_main_services(&self.services.main_services);
     }
 }
 

@@ -582,7 +582,7 @@ impl Object {
             .and_then(|world| world.object_registry().owning_logic());
         move |id| {
             if id != INVALID_ID
-                && let Some(logic) = logic
+                && let Some(logic) = &logic
                 && let Ok(mut logic) = logic.lock()
             {
                 logic.queue_objects_changed_trigger_areas(id);
