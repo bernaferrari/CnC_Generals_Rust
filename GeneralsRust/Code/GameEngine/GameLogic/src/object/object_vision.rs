@@ -77,51 +77,38 @@ impl Object {
     }
 
     pub(super) fn add_value(&mut self) {
-        self.with_active_world_vision(|object, services| {
-            object.partition_add_value(services)
-        });
+        self.with_active_world_vision(|object, services| object.partition_add_value(services));
     }
 
     pub(super) fn add_threat(&mut self) {
-        self.with_active_world_vision(|object, services| {
-            object.partition_add_threat(services)
-        });
+        self.with_active_world_vision(|object, services| object.partition_add_threat(services));
     }
 
     /// Handle partition cell maintenance
     /// Called when object position/visibility changes to refresh shroud and influence maps.
     pub fn handle_partition_cell_maintenance(&mut self) {
-        self.with_active_world_vision(|object, services| {
-            object.partition_maintenance(services)
-        });
+        self.with_active_world_vision(|object, services| object.partition_maintenance(services));
     }
 
     /// Update visibility flags for all players based on current ShroudManager state
     /// Called periodically by rendering system for efficiency
     pub fn update_visibility_for_all_players(&mut self, frame: UnsignedInt) -> Result<(), String> {
-        use crate::object_manager::get_object_manager;
-        use crate::system::shroud_manager::get_shroud_manager;
-
         // Skip if already updated this frame
-        if self.last_visibility_update_frame == frame {
+        if self.last_visibility_update_frame == Some(frame) {
             return Ok(());
         }
 
-        let shroud = get_shroud_manager();
-        let shroud_mgr = shroud
+        let services = self
+            .observation_services()
+            .ok_or_else(|| "Object visibility requires a live world".to_owned())?;
+        let shroud_mgr = services
+            .shroud()
             .lock()
             .map_err(|_| "ShroudManager poisoned".to_string())?;
 
-        // Update visibility for all players
-        for player_id in 0..MAX_PLAYER_COUNT {
-            let visible = shroud_mgr.can_see_object(player_id as UnsignedInt, self.id);
-            self.visibility_flags[player_id] = visible;
-            // Default alpha: fully visible if seen, invisible otherwise
-            self.visibility_alpha[player_id] = if visible { 1.0 } else { 0.0 };
-        }
-
-        self.last_visibility_update_frame = frame;
+        self.visibility_flags =
+            std::array::from_fn(|player| shroud_mgr.can_see_object(player as UnsignedInt, self.id));
+        self.last_visibility_update_frame = Some(frame);
         Ok(())
     }
-
 }

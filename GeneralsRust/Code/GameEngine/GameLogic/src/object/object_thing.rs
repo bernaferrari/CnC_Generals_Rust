@@ -100,6 +100,16 @@ impl Object {
             .or_else(|| self.pathfinding_owner.as_ref().map(|owner| Arc::clone(owner.services())))
     }
 
+    /// Only detached compatibility objects may borrow a published world.
+    /// Losing a previously bound owner must never select a same-ID peer.
+    pub(super) fn observation_services(&self) -> Option<Arc<crate::system::engine_stores::WorldServices>> {
+        if self.owner_world.is_some() || self.pathfinding_owner.is_some() {
+            self.owning_world_services()
+        } else {
+            crate::system::engine_stores::try_active_services()
+        }
+    }
+
     /// Core runtime that admitted this object, if it is a Core-owned object.
     pub(crate) fn owning_pathfinding_runtime(
         &self,

@@ -912,26 +912,6 @@ fn disabled_type_from_index(index: usize) -> Option<DisabledType> {
     }
 }
 
-/// Trigger area information structure
-#[derive(Debug, Clone)]
-pub struct TriggerInfo {
-    pub trigger: Option<Arc<PolygonTrigger>>,
-    pub entered: bool,
-    pub exited: bool,
-    pub is_inside: bool,
-}
-
-impl Default for TriggerInfo {
-    fn default() -> Self {
-        Self {
-            trigger: None,
-            entered: false,
-            exited: false,
-            is_inside: false,
-        }
-    }
-}
-
 /// Sighting information for partition management
 #[derive(Debug, Clone)]
 pub struct SightingInfo {
@@ -1094,8 +1074,7 @@ struct PartitionSightings {
     value: SightingInfo,
 }
 
-/// Main Object struct - the core game entity
-#[allow(dead_code)]
+/// GameLogic entity and its installed behaviors.
 pub struct Object {
     // Core identification
     id: ObjectID,
@@ -1109,11 +1088,6 @@ pub struct Object {
     name: AsciiString,
     thing_template: Arc<dyn ThingTemplate>,
 
-    // Intrusive list shadow links for efficient iteration.
-    // C++ stores raw pointers here; Rust keeps IDs and resolves through the registry.
-    next_object_id: Option<ObjectID>,
-    prev_object_id: Option<ObjectID>,
-
     // Status and state
     status: ObjectStatusMaskType,
     private_status: u8,
@@ -1125,7 +1099,6 @@ pub struct Object {
     transform_matrix: Matrix3D,
     geometry_info: GeometryInfo,
     health_box_offset: Coord3D,
-    i_pos: ICoord3D,
 
     // Team and ownership (ID-first; pin only when team is not factory-registered)
     team_id: Option<TeamID>,
@@ -1179,50 +1152,31 @@ pub struct Object {
 
     // Experience and combat
     experience_tracker: Option<Box<ExperienceTracker>>,
-    captured: bool,
     veterancy_level: VeterancyLevel,
-    experience_points: Real,
 
     // Weapons and combat
     pub weapon_set: WeaponSet,
-    /// Multiplicative weapon bonus (e.g., upgrades/veterancy). 1.0 = none.
-    weapon_bonus_multiplier: f32,
-    cur_weapon_set_flags: WeaponSetFlags,
-    armor_set_flags: ArmorSetFlagBits,
     weapon_bonus_condition: WeaponBonusConditionFlags,
     last_weapon_condition: [u8; WEAPONSLOT_COUNT],
     special_power_bits: SpecialPowerMask,
-
-    // Healing tracking (for non-stacking healers)
-    sole_healing_benefactor_id: ObjectID,
-    sole_healing_benefactor_expiration_frame: UnsignedInt,
 
     // Disabled states
     disabled_mask: DisabledMaskType,
     disabled_till_frame: [UnsignedInt; DISABLED_COUNT],
     smc_until: UnsignedInt,
     special_model_condition_flag: ModelConditionFlags,
-    invulnerable_until_frame: UnsignedInt,
 
     // Trigger areas
-    trigger_info: [TriggerInfo; MAX_TRIGGER_AREA_INFOS],
-    entered_or_exited_frame: UnsignedInt,
-    num_trigger_areas_active: u8,
+    trigger_areas: trigger_areas::TriggerAreas,
 
     // Pathfinding
     layer: PathfindLayerEnum,
-    destination_layer: PathfindLayerEnum,
 
     // Formation
     formation_id: FormationID,
-    formation_offset: Coord2D,
 
     // Command overrides
     command_set_string_override: AsciiString,
-
-    // Rendering
-    safe_occlusion_frame: UnsignedInt,
-    carrier_deck_height: Real,
 
     // Drawable association. NOT single-owner: this is a shared handle, not the
     // owner. The authoritative owner is the client-side registry
@@ -1239,8 +1193,7 @@ pub struct Object {
     // Visibility flags for rendering (per-player fog-of-war)
     // Track which players can see this object for rendering optimization
     visibility_flags: [bool; MAX_PLAYER_COUNT],
-    visibility_alpha: [f32; MAX_PLAYER_COUNT], // Alpha blending for partial visibility
-    last_visibility_update_frame: UnsignedInt,
+    last_visibility_update_frame: Option<UnsignedInt>,
 
     // Flags
     is_selectable: bool,
@@ -1269,23 +1222,6 @@ impl fmt::Debug for Object {
             .field("name", &self.name)
             .field("template", &self.thing_template.get_name())
             .finish()
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-struct ArmorSetFlagBits(u32);
-
-impl ArmorSetFlagBits {
-    fn set(&mut self, flag: ArmorSetFlag) {
-        self.0 |= 1 << (flag as u8);
-    }
-
-    fn clear(&mut self, flag: ArmorSetFlag) {
-        self.0 &= !(1 << (flag as u8));
-    }
-
-    fn test(&self, flag: ArmorSetFlag) -> bool {
-        (self.0 & (1 << (flag as u8))) != 0
     }
 }
 
@@ -1324,6 +1260,7 @@ mod object_status;
 mod object_tests;
 mod object_thing;
 mod object_triggers;
+mod trigger_areas;
 mod object_update;
 mod object_upgrade;
 pub use object_partition_services::ObjectPartitionServices;

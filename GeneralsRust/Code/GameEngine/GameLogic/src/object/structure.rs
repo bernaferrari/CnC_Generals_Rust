@@ -11,7 +11,7 @@ use crate::common::UpgradeMaskType;
 use crate::common::*;
 use crate::economy::{ResourceProduction, ResourceType};
 use crate::object::object_factory::{ObjectCreationFlags, get_object_factory};
-use crate::object::{Object, TriggerInfo};
+use crate::object::Object;
 use crate::player::{Player, PlayerIndex, player_list};
 use crate::special_power::{SpecialPowerTemplate, SpecialPowerType};
 use crate::system::game_logic::current_frame;

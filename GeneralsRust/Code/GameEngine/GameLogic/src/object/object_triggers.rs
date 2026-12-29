@@ -4,9 +4,9 @@
 
 #![allow(unused_imports)]
 
-use generals_game_domain::math::PortableMath as _;
 use super::object_impl_imports::*;
 use super::*;
+use generals_game_domain::math::PortableMath as _;
 
 // Matrix3D.cpp:226 / WWMath::Atan2 promotes both float components to the
 // double libm call and casts its result back to float. atan2f can differ by
@@ -30,9 +30,7 @@ pub(super) fn normalize_orientation_angle(mut angle: Real) -> Real {
 
 /// Object.cpp:1683-1697 uses a strict per-axis threshold.
 fn is_position_different(old: Coord3D, next: Coord3D) -> bool {
-    (old.x - next.x).abs() > 0.01
-        || (old.y - next.y).abs() > 0.01
-        || (old.z - next.z).abs() > 0.01
+    (old.x - next.x).abs() > 0.01 || (old.y - next.y).abs() > 0.01 || (old.z - next.z).abs() > 0.01
 }
 
 fn active_compatibility_extent(terrain: &crate::terrain::TerrainLogic) -> crate::common::Region3D {
@@ -56,10 +54,7 @@ fn active_compatibility_extent(terrain: &crate::terrain::TerrainLogic) -> crate:
 fn checked_receiving_terrain_extent(
     object: &Object,
 ) -> Result<Option<crate::common::Region3D>, String> {
-    let Some(services) = object
-        .owning_world_services()
-        .or_else(crate::system::engine_stores::try_active_services)
-    else {
+    let Some(services) = object.observation_services() else {
         return Ok(None);
     };
     let terrain = services
@@ -107,9 +102,11 @@ impl Object {
     /// C++ Thing::setTransformMatrix. Detached compatibility callers retain
     /// the current facade, with rejected terrain borrows reported at the edge.
     pub fn set_transform_matrix(&mut self, matrix: &Matrix3D) {
-        if let Err(error) = self.set_transform_matrix_with_trigger_context(matrix, None, &mut |id| {
-            crate::helpers::TheGameLogic::queue_objects_changed_trigger_areas(id);
-        }) {
+        if let Err(error) = self.set_transform_matrix_with_trigger_context(
+            matrix,
+            None,
+            &mut self.trigger_notifier(),
+        ) {
             warn!("Object {} transform rejected: {error}", self.id);
         }
     }
@@ -123,9 +120,7 @@ impl Object {
         changed: &mut dyn FnMut(ObjectID),
     ) -> Result<(), String> {
         let position = matrix.w_axis.truncate();
-        let services = self
-            .owning_world_services()
-            .or_else(crate::system::engine_stores::try_active_services);
+        let services = self.observation_services();
         let (height, extent) = if let Some(services) = services {
             let terrain = services
                 .terrain()
@@ -140,7 +135,9 @@ impl Object {
         } else {
             (position.z, None)
         };
-        self.set_transform_matrix_with_pose_and_extent(matrix, None, frame, changed, height, extent);
+        self.set_transform_matrix_with_pose_and_extent(
+            matrix, None, frame, changed, height, extent,
+        );
         Ok(())
     }
 
@@ -169,14 +166,15 @@ impl Object {
 
     /// Object.cpp:1740–1772 dirties the moving actor's own partition membership.
     fn sync_compatibility_collision_pose(&self, angle: Option<Real>) {
-        let world = self
-            .owning_world_services()
-            .unwrap_or_else(crate::system::engine_stores::active_services);
+        let Some(world) = self.observation_services() else {
+            return;
+        };
         let Ok(mut collision) = world.logic_managers().collision.write() else {
             return;
         };
         let position = self.geometry_info.position;
-        let collision_pos = crate::object::collide::Coord3D::new(position.x, position.y, position.z);
+        let collision_pos =
+            crate::object::collide::Coord3D::new(position.x, position.y, position.z);
         let result = match angle {
             Some(angle) => collision.update_object_pose(self.id, collision_pos, angle),
             None => collision.update_object_position(self.id, collision_pos),
@@ -357,10 +355,7 @@ impl Object {
     /// C++ Object::calculateHeightAboveTerrain (Object.cpp:2751).
     pub fn calculate_height_above_terrain(&self) -> Real {
         let pos = self.get_position();
-        let Some(world) = self
-            .owning_world_services()
-            .or_else(crate::system::engine_stores::try_active_services)
-        else {
+        let Some(world) = self.observation_services() else {
             return pos.z;
         };
         let Ok(terrain) = world.terrain().try_read() else {
@@ -403,21 +398,19 @@ impl Object {
         let moved = is_position_different(self.geometry_info.position, *position);
 
         let services = self
-            .owning_world_services()
-            .or_else(crate::system::engine_stores::try_active_services);
-        let terrain_handle = services
-            .as_ref()
-            .map(|services| Arc::clone(services.terrain()))
-            .unwrap_or_else(crate::terrain::get_terrain_logic);
+            .observation_services()
+            .ok_or("Object pose requires a live world")?;
         // Bounds and altitude describe the same receiving terrain, and both
         // must be available before pose or any transform callbacks change.
-        let terrain = terrain_handle
+        let terrain = services
+            .terrain()
             .try_read()
             .map_err(|_| "Object position terrain is already borrowed")?;
         let height_at_pose = |position: Coord3D| {
-            position.z - crate::helpers::TheTerrainLogic::get_layer_height_in(
-                &terrain, position.x, position.y, self.layer,
-            )
+            position.z
+                - crate::helpers::TheTerrainLogic::get_layer_height_in(
+                    &terrain, position.x, position.y, self.layer,
+                )
         };
         if self.is_kind_of(KindOf::StickToTerrainSlope) {
             let mut matrix = Matrix3D::IDENTITY;
@@ -429,14 +422,14 @@ impl Object {
                 &matrix,
                 None,
                 None,
-                &mut |id| crate::helpers::TheGameLogic::queue_objects_changed_trigger_areas(id),
+                &mut self.trigger_notifier(),
                 height,
                 Some(extent),
             );
             return Ok(());
         }
         // Object.cpp only refreshes OFF_MAP after a component crosses 0.01.
-        let extent = (moved && services.is_some()).then(|| active_compatibility_extent(&terrain));
+        let extent = moved.then(|| active_compatibility_extent(&terrain));
         let height = height_at_pose(*position);
         drop(terrain);
         self.transform_matrix.w_axis = position.extend(1.0);
@@ -543,13 +536,26 @@ impl Object {
     ///
     /// This method:
     /// - Skips projectiles and inert objects (they don't trigger areas)
-    /// - Updates pathfinding position
     /// - Checks for exited/entered trigger areas
     /// - Updates integer position tracking for efficient trigger checks
     pub(super) fn set_trigger_area_flags_for_change_in_position(&mut self) {
-        self.set_trigger_area_flags_with_context(None, &mut |id| {
-            crate::helpers::TheGameLogic::queue_objects_changed_trigger_areas(id);
-        });
+        self.set_trigger_area_flags_with_context(None, &mut self.trigger_notifier());
+    }
+
+    /// Loading supplies its own callback while it already holds the logic lock.
+    /// Ordinary movement notifies the world that owns the trigger list.
+    fn trigger_notifier(&self) -> impl FnMut(ObjectID) + use<> {
+        let logic = self
+            .observation_services()
+            .and_then(|world| world.object_registry().owning_logic());
+        move |id| {
+            if id != INVALID_ID
+                && let Some(logic) = logic
+                && let Ok(mut logic) = logic.lock()
+            {
+                logic.queue_objects_changed_trigger_areas(id);
+            }
+        }
     }
 
     fn set_trigger_area_flags_with_context(
@@ -557,27 +563,6 @@ impl Object {
         frame: Option<UnsignedInt>,
         changed: &mut dyn FnMut(ObjectID),
     ) {
-        self.set_trigger_area_flags_with_observations(
-            frame,
-            changed,
-            &mut |object| {
-                if let Some(client) = crate::helpers::TheGameClient::get() {
-                    client.notify_terrain_object_moved_from(object);
-                }
-            },
-            None,
-        );
-    }
-
-    fn set_trigger_area_flags_with_observations(
-        &mut self,
-        frame: Option<UnsignedInt>,
-        changed: &mut dyn FnMut(ObjectID),
-        notify_terrain_moved: &mut dyn FnMut(&Object),
-        triggers: Option<Vec<Arc<PolygonTrigger>>>,
-    ) {
-        // projectiles cannot trigger areas. (jkmcd)
-        // neither can inert objects, like the radar ping, etc. (jkmcd)
         if self.is_kind_of(KindOf::Projectile) || self.is_kind_of(KindOf::Inert) {
             return;
         }
@@ -590,193 +575,61 @@ impl Object {
         };
 
         // C++ lines 2554-2556: Didn't move enough to change integer position
-        if self.i_pos.x == new_i_pos.x && self.i_pos.y == new_i_pos.y {
+        if self.trigger_areas.at(new_i_pos) {
             return;
         }
 
         // C++ Object.cpp:2580-2583 notifyTerrainObjectMoved for infantry/vehicle.
         if !self.is_kind_of(KindOf::Immobile)
             && (self.is_kind_of(KindOf::Infantry) || self.is_kind_of(KindOf::Vehicle))
+            && let Some(client) = crate::helpers::TheGameClient::get()
         {
-            notify_terrain_moved(self);
+            client.notify_terrain_object_moved_from(self);
         }
 
-        // C++ lines 2565-2568: Update pathfinder position
-        if self.get_ai_update_interface().is_some() {
-            // TheAI->pathfinder()->updatePos(this, getPosition()) - handled by AI system
-        }
-
-        let now = frame.unwrap_or_else(crate::helpers::TheGameLogic::get_frame);
-
-        // C++ lines 2570-2572: Update trigger area flags if not current frame
-        if self.entered_or_exited_frame != 0 && self.entered_or_exited_frame != now {
-            self.update_trigger_area_flags();
-        }
-
-        // C++ lines 2574-2590: Check for exited trigger areas.
-        // C++ Object.cpp:2599 uses the *old* m_iPos, not the new cell.
-        let old_i_pos = self.i_pos;
-        for i in 0..(self.num_trigger_areas_active as usize) {
-            if self.num_trigger_areas_active as usize >= MAX_TRIGGER_AREA_INFOS {
-                break;
-            }
-            let trigger = &self.trigger_info[i].trigger;
-            if let Some(trigger_arc) = trigger {
-                let inside = trigger_arc.point_in_trigger_int(&old_i_pos);
-                if !inside {
-                    self.trigger_info[i].is_inside = false;
-                    self.trigger_info[i].exited = true;
-                    self.entered_or_exited_frame = now;
-                    if let Some(team) = self.get_team() {
-                        if let Ok(mut team_guard) = team.write() {
-                            team_guard.set_entered_exited();
-                        }
-                    }
-                    changed(self.id);
-                }
-            }
-        }
-
-        // C++ line 2593: Update integer position
-        self.i_pos = new_i_pos;
-
-        // C++ lines 2595-2651: Check for newly entered trigger areas.
-        // Iterate every PolygonTrigger, not only already-tracked ones.
-        match triggers {
-            Some(triggers) => self.enter_polygon_triggers(now, changed, triggers),
-            None => self.enter_untracked_polygon_triggers(now, changed),
-        }
-    }
-
-    /// C++ Object.cpp:2615-2657 — walk `PolygonTrigger::getFirstPolygonTrigger()`.
-    fn enter_untracked_polygon_triggers(
-        &mut self,
-        now: UnsignedInt,
-        changed: &mut dyn FnMut(ObjectID),
-    ) {
-        let terrain_owner_handle = crate::terrain::get_terrain_logic();
-        let Ok(terrain) = terrain_owner_handle.read() else {
+        let Some(services) = self.observation_services() else {
             return;
         };
-        let triggers: Vec<Arc<PolygonTrigger>> = terrain
-            .get_trigger_areas()
-            .get_triggers()
-            .iter()
-            .cloned()
-            .map(Arc::new)
-            .collect();
-        drop(terrain);
+        let now = frame.unwrap_or_else(|| services.logic_frame());
+        for _ in 0..self.trigger_areas.move_to(new_i_pos, now) {
+            self.notify_trigger_change(changed);
+        }
 
-        self.enter_polygon_triggers(now, changed, triggers);
-    }
-
-    fn enter_polygon_triggers(
-        &mut self,
-        now: UnsignedInt,
-        changed: &mut dyn FnMut(ObjectID),
-        triggers: Vec<Arc<PolygonTrigger>>,
-    ) {
-        for trigger_arc in triggers {
-            let already_tracked = (0..(self.num_trigger_areas_active as usize)).any(|i| {
-                self.trigger_info[i]
-                    .trigger
-                    .as_ref()
-                    .is_some_and(|tracked| tracked.get_id() == trigger_arc.get_id())
-            });
-            if already_tracked {
-                continue;
-            }
-            if !trigger_arc.point_in_trigger_int(&self.i_pos) {
-                continue;
-            }
-            let slot = self.num_trigger_areas_active as usize;
-            if slot >= MAX_TRIGGER_AREA_INFOS {
-                break;
-            }
-            self.trigger_info[slot].is_inside = true;
-            self.trigger_info[slot].entered = true;
-            self.trigger_info[slot].exited = false;
-            self.trigger_info[slot].trigger = Some(trigger_arc);
-            self.entered_or_exited_frame = now;
-            if let Some(team) = self.get_team() {
-                if let Ok(mut team_guard) = team.write() {
-                    team_guard.set_entered_exited();
-                }
-            }
-            changed(self.id);
-            self.num_trigger_areas_active += 1;
+        // Only copy polygons on entry. Drop the read guard before callbacks.
+        let entries = {
+            let Ok(terrain) = services.terrain().read() else {
+                return;
+            };
+            self.trigger_areas
+                .enter_all(terrain.get_trigger_areas().get_triggers(), now)
+        };
+        for _ in 0..entries {
+            self.notify_trigger_change(changed);
         }
     }
 
-    /// Update trigger area flags, clearing entered/exited markers.
-    /// C++ Reference: Object.cpp lines 2351-2365
-    pub(super) fn update_trigger_area_flags(&mut self) {
-        let mut j = 0;
-        for i in 0..(self.num_trigger_areas_active as usize) {
-            if !self.trigger_info[i].is_inside {
-                continue;
-            }
-            self.trigger_info[j].entered = false;
-            self.trigger_info[j].exited = false;
-            self.trigger_info[j].is_inside = self.trigger_info[i].is_inside;
-            self.trigger_info[j].trigger = self.trigger_info[i].trigger.clone();
-            j += 1;
+    fn notify_trigger_change(&self, changed: &mut dyn FnMut(ObjectID)) {
+        if let Some(team) = self.get_team()
+            && let Ok(mut team) = team.write()
+        {
+            team.set_entered_exited();
         }
-        self.num_trigger_areas_active = j as u8;
+        changed(self.id);
     }
 
-    /// Returns whether an object entered or exited an area.
-    /// C++ Reference: Object.cpp lines 2467-2478
     pub fn did_enter_or_exit(&self) -> bool {
-        if self.is_kind_of(KindOf::Inert) {
-            return false;
-        }
-        // note that this needs to return true if we
-        // entered or exited on the current frame OR
-        // the previous frame... since the current execution
-        // order is ScriptEngine, then ObjectUpdates,
-        // enter/exits detected in ObjectUpdate on frame N
-        // won't be noticed by the ScriptEngine till frame N+1.
-        let now = crate::helpers::TheGameLogic::get_frame();
-        self.entered_or_exited_frame == now || self.entered_or_exited_frame == now - 1
+        !self.is_kind_of(KindOf::Inert)
+            && self
+                .observation_services()
+                .is_some_and(|world| self.trigger_areas.changed_recently(world.logic_frame()))
     }
 
-    /// Returns whether an object entered a specific trigger area.
-    /// C++ Reference: Object.cpp lines 2483-2496
     pub fn did_enter(&self, trigger: &PolygonTrigger) -> bool {
-        if !self.did_enter_or_exit() {
-            return false;
-        }
-
-        for i in 0..(self.num_trigger_areas_active as usize) {
-            if self.trigger_info[i].entered {
-                if let Some(t) = &self.trigger_info[i].trigger {
-                    if t.same_list_node(trigger) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
+        self.did_enter_or_exit() && self.trigger_areas.entered(trigger)
     }
 
-    /// Returns whether an object exited a specific trigger area.
-    /// C++ Reference: Object.cpp lines 2501-2514
     pub fn did_exit(&self, trigger: &PolygonTrigger) -> bool {
-        if !self.did_enter_or_exit() {
-            return false;
-        }
-
-        for i in 0..(self.num_trigger_areas_active as usize) {
-            if self.trigger_info[i].exited {
-                if let Some(t) = &self.trigger_info[i].trigger {
-                    if t.same_list_node(trigger) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
+        self.did_enter_or_exit() && self.trigger_areas.exited(trigger)
     }
 
     pub(crate) fn collision_geometry_from_bounds(
@@ -829,13 +682,10 @@ impl Object {
         let position_changed = is_position_different(self.geometry_info.position, position);
         let extent = if self.is_kind_of(KindOf::StickToTerrainSlope) {
             let services = self
-                .owning_world_services()
-                .or_else(crate::system::engine_stores::try_active_services);
-            let terrain_handle = services
-                .as_ref()
-                .map(|services| Arc::clone(services.terrain()))
-                .unwrap_or_else(crate::terrain::get_terrain_logic);
-            let terrain = terrain_handle
+                .observation_services()
+                .ok_or("Object pose requires a live world")?;
+            let terrain = services
+                .terrain()
                 .try_read()
                 .map_err(|_| "Object orientation terrain is already borrowed")?;
             terrain.align_on_terrain(angle, &position, true, &mut matrix);
@@ -852,7 +702,7 @@ impl Object {
             &matrix,
             Some((position, normalize_orientation_angle(angle))),
             None,
-            &mut |id| crate::helpers::TheGameLogic::queue_objects_changed_trigger_areas(id),
+            &mut self.trigger_notifier(),
             height,
             extent,
         );
@@ -938,19 +788,77 @@ impl Object {
         if remove_only {
             pf.remove_pos_cells(self.get_id(), 0, true, astar_layer);
         } else {
-            let terrain_owner_handle = crate::terrain::get_terrain_logic();
-            let interacts = terrain_owner_handle
-                .read()
-                .ok()
-                .map(|t| {
-                    t.object_interacts_with_bridge_end(
+            let interacts = self.observation_services().is_some_and(|world| {
+                world.terrain().read().is_ok_and(|terrain| {
+                    terrain.object_interacts_with_bridge_end(
                         self,
                         crate::path::PathfindLayerEnum::from_u32(self.layer as u32),
                     )
                 })
-                .unwrap_or(false);
+            });
             pf.update_pos_cells(cell, self.get_id(), astar_layer, 0, true, interacts);
         }
     }
+}
 
+#[cfg(test)]
+mod observation_tests {
+    use super::*;
+    use crate::system::engine_stores::{new_world_services, with_world_services};
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn same_id_peer_cannot_supply_trigger_time_terrain_or_visibility() {
+        let owner = new_world_services();
+        let peer = new_world_services();
+        let mut object = Object::new_raw(
+            Arc::new(DefaultThingTemplate::new("Observer".to_owned())),
+            41,
+            ObjectStatusMaskType::none(),
+            None,
+        );
+        object.bind_owner_world_for_test(&owner);
+        owner.shroud().lock().unwrap().mark_host_object_seen(1, 41);
+        peer.shroud().lock().unwrap().mark_host_object_seen(2, 41);
+        let zone = PolygonTrigger::new(
+            7,
+            "OwnerZone".into(),
+            vec![
+                ICoord3D::new(0, 0, 0),
+                ICoord3D::new(10, 0, 0),
+                ICoord3D::new(10, 10, 0),
+                ICoord3D::new(0, 10, 0),
+            ],
+        );
+        owner
+            .terrain()
+            .write()
+            .unwrap()
+            .regions_mut()
+            .add_trigger(zone.clone());
+        owner
+            .session_flags()
+            .in_update_frame_plus_one
+            .store(8, Ordering::Relaxed);
+        object.set_prepared_position(&Coord3D::new(5., 5., 0.));
+        with_world_services(&peer, || {
+            let mut changes = Vec::new();
+            object.set_trigger_area_flags_with_context(None, &mut |id| changes.push(id));
+            assert_eq!(changes, [41]);
+            assert!(object.did_enter(&zone));
+            owner
+                .session_flags()
+                .in_update_frame_plus_one
+                .store(10, Ordering::Relaxed);
+            assert!(!object.did_enter(&zone));
+            object.update_visibility_for_all_players(0).unwrap();
+            assert!(object.is_visible_to_player(1));
+            assert!(!object.is_visible_to_player(2));
+            drop(owner);
+            assert!(object.set_position(&Coord3D::new(20., 20., 0.)).is_err());
+            assert_eq!(*object.get_position(), Coord3D::new(5., 5., 0.));
+            assert!(object.update_visibility_for_all_players(10).is_err());
+            assert!(!object.did_enter_or_exit());
+        });
+    }
 }

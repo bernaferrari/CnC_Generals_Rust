@@ -280,9 +280,6 @@ impl Object {
             name: AsciiString::new(),
             thing_template: Arc::clone(&thing_template),
 
-            next_object_id: None,
-            prev_object_id: None,
-
             status: object_status_mask,
             private_status: 0,
             script_status: 0,
@@ -290,7 +287,6 @@ impl Object {
             transform_matrix,
             geometry_info,
             health_box_offset: Coord3D::new(0.0, 0.0, 0.0),
-            i_pos: ICoord3D::ZERO,
 
             team_id,
             team_pin: team,
@@ -336,46 +332,30 @@ impl Object {
 
             group_id: None,
             experience_tracker: None,
-            captured: false,
             veterancy_level: VeterancyLevel::Regular,
-            experience_points: 0.0,
 
             weapon_set: WeaponSet::new(),
-            weapon_bonus_multiplier: 1.0,
-            cur_weapon_set_flags: WeaponSetFlags::new(),
-            armor_set_flags: ArmorSetFlagBits::default(),
             weapon_bonus_condition: WeaponBonusConditionFlags::empty(),
             last_weapon_condition: [0; WEAPONSLOT_COUNT],
             special_power_bits: SpecialPowerMask::default(),
-
-            sole_healing_benefactor_id: INVALID_ID,
-            sole_healing_benefactor_expiration_frame: 0,
 
             disabled_mask: DisabledMaskType::none(),
             disabled_till_frame: [NEVER; DISABLED_COUNT],
             smc_until: NEVER,
             special_model_condition_flag: ModelConditionFlags::empty(),
-            invulnerable_until_frame: 0,
 
-            trigger_info: Default::default(),
-            entered_or_exited_frame: 0,
-            num_trigger_areas_active: 0,
+            trigger_areas: Default::default(),
 
             layer: PathfindLayerEnum::Ground,
-            destination_layer: PathfindLayerEnum::Ground,
 
             formation_id: FormationID::NONE,
-            formation_offset: Coord2D::ZERO,
 
             command_set_string_override: AsciiString::new(),
-            safe_occlusion_frame: 0,
-            carrier_deck_height: 0.0,
             drawable: None,
 
             // Initialize visibility flags - by default all players see the object (will be updated by rendering)
             visibility_flags: [true; MAX_PLAYER_COUNT],
-            visibility_alpha: [1.0; MAX_PLAYER_COUNT],
-            last_visibility_update_frame: 0,
+            last_visibility_update_frame: None,
 
             is_selectable: thing_template.is_kind_of(KindOf::Selectable),
             modules_ready: false,
