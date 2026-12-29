@@ -1,6 +1,6 @@
 //! Exact controlling-player pause authority through normal host commands/ticks.
 //! C++ AIGroup.cpp:238-259 and AIUpdate.cpp:4287-4327 use the object's controller.
-//! Missing host AI registration intentionally retains the existing inactive policy.
+//! Only an explicitly paused AI controller holds fire.
 use generals_main::ai::AIDifficulty;
 use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
 use generals_main::game_logic::{
@@ -107,54 +107,68 @@ fn combat(logic: &GameLogic, id: ObjectId) -> Value {
         "movement":format!("{:?}",o.movement),"queue":o.work.building_data.as_ref().map(|b| &b.production_queue)})
 }
 
-#[test]
-fn human_orders_survive_same_faction_unregistered_active_and_paused_ai() {
-    for state in [None, Some(true), Some(false)] {
-        let mut logic = world();
-        if let Some(active) = state {
-            register(&mut logic, 1, active);
+// This weapon has zero reload time. Each unpaused attacker fires once per tick.
+fn assert_two_ticks_of_fire(
+    logic: &mut GameLogic,
+    target: ObjectId,
+    attackers: &[(ObjectId, bool)],
+) {
+    let starting_health = logic
+        .host_object(target)
+        .unwrap()
+        .active_body_ledger
+        .health
+        .current;
+    let firing_count = attackers.iter().filter(|(_, fires)| *fires).count();
+    for tick in 1..=2 {
+        logic.update();
+        for &(id, fires) in attackers {
+            let unit = logic.host_object(id).unwrap();
+            assert_eq!(
+                unit.weapon_discharge_marker().sequence,
+                if fires { tick } else { 0 }
+            );
+            assert_eq!(unit.targeting.target, fires.then_some(target));
+            if fires {
+                assert_eq!(unit.ai_state(), AIState::Attacking);
+            }
         }
-        let attacker = create(&mut logic, UNIT, 0, 0.0);
-        let target = create(&mut logic, TARGET, 3, 10.0);
-        attack(&mut logic, 0, attacker, target);
-        assert_eq!(logic.host_object(attacker).unwrap().targeting.target, Some(target));
-        for _ in 0..2 {
-            logic.update();
-        }
-        let a = logic.host_object(attacker).unwrap();
-        assert_eq!(a.targeting.target, Some(target), "foreign AI state={state:?}");
-        assert_eq!(a.ai_state(), AIState::Attacking);
-        assert_eq!(a.weapon_discharge_marker().sequence, 1);
-        assert_eq!(logic.host_object(target).unwrap().active_body_ledger.health.current, 975.0);
+        let damage = tick as f32 * firing_count as f32 * weapon().damage;
+        assert_eq!(
+            logic
+                .host_object(target)
+                .unwrap()
+                .active_body_ledger
+                .health
+                .current,
+            starting_health - damage
+        );
     }
 }
 
 #[test]
-fn exact_nonlocal_owner_preserves_active_inactive_and_missing_registration_policy() {
-    for state in [None, Some(true), Some(false)] {
-        let mut logic = world();
-        // An unrelated unregistered USA player must not suppress active owner1.
-        if let Some(active) = state {
-            register(&mut logic, 1, active);
+fn only_an_explicit_pause_on_the_attackers_own_controller_holds_fire() {
+    for owner in [0, 1] {
+        for state in [None, Some(true), Some(false)] {
+            let mut logic = world();
+            if let Some(active) = state {
+                register(&mut logic, 1, active);
+            }
+            let attacker = create(&mut logic, UNIT, owner, 0.0);
+            let target = create(&mut logic, TARGET, 3, 10.0);
+            attack(&mut logic, owner, attacker, target);
+            assert_eq!(
+                logic.host_object(attacker).unwrap().targeting.target,
+                Some(target)
+            );
+            let paused = owner == 1 && state == Some(false);
+            assert_eq!(
+                paused_for(&logic, attacker),
+                paused,
+                "owner={owner}, AI={state:?}"
+            );
+            assert_two_ticks_of_fire(&mut logic, target, &[(attacker, !paused)]);
         }
-        let attacker = create(&mut logic, UNIT, 1, 0.0);
-        let target = create(&mut logic, TARGET, 3, 10.0);
-        attack(&mut logic, 1, attacker, target);
-        assert_eq!(logic.host_object(attacker).unwrap().targeting.target, Some(target));
-        for _ in 0..2 {
-            logic.update();
-        }
-        let a = logic.host_object(attacker).unwrap();
-        let active = state == Some(true);
-        assert_eq!(a.targeting.target, active.then_some(target), "own AI state={state:?}");
-        assert_eq!(
-            a.weapon_discharge_marker().sequence,
-            u32::from(active) as u64
-        );
-        assert_eq!(
-            logic.host_object(target).unwrap().active_body_ledger.health.current,
-            if active { 975.0 } else { 1000.0 }
-        );
     }
 }
 
@@ -171,51 +185,29 @@ fn two_same_faction_ai_players_pause_independently_in_both_orders() {
         attack(&mut logic, active, second, target);
         logic.pause_skirmish_ai_and_clear_combat(paused);
         assert_eq!(logic.host_object(first).unwrap().targeting.target, None);
-        assert_eq!(logic.host_object(second).unwrap().targeting.target, Some(target));
-        for _ in 0..2 {
-            logic.update();
-        }
         assert_eq!(
-            logic
-                .host_object(second)
-                .unwrap()
-                .weapon_discharge_marker()
-                .sequence,
-            1
+            logic.host_object(second).unwrap().targeting.target,
+            Some(target)
         );
-        assert_eq!(
-            logic
-                .host_object(first)
-                .unwrap()
-                .weapon_discharge_marker()
-                .sequence,
-            0
-        );
-        assert_eq!(logic.host_object(target).unwrap().active_body_ledger.health.current, 975.0);
+        assert_two_ticks_of_fire(&mut logic, target, &[(first, false), (second, true)]);
         logic.pause_skirmish_ai_and_clear_combat(active);
         assert_eq!(logic.host_object(second).unwrap().targeting.target, None);
     }
 }
 
 #[test]
-fn local_registered_inactive_ai_does_not_pause_human() {
+fn selecting_an_ai_locally_does_not_override_its_pause() {
     let mut logic = world();
-    register(&mut logic, 0, false);
-    let attacker = create(&mut logic, UNIT, 0, 0.0);
+    register(&mut logic, 1, false);
+    let attacker = create(&mut logic, UNIT, 1, 0.0);
+    let human = create(&mut logic, UNIT, 0, 0.0);
     let target = create(&mut logic, TARGET, 3, 10.0);
-    assert!(!paused_for(&logic, attacker));
-    attack(&mut logic, 0, attacker, target);
-    for _ in 0..2 {
-        logic.update();
-    }
-    assert_eq!(
-        logic
-            .host_object(attacker)
-            .unwrap()
-            .weapon_discharge_marker()
-            .sequence,
-        1
-    );
+    assert!(logic.select_local_player(Some(1)));
+    assert!(paused_for(&logic, attacker));
+    assert!(!paused_for(&logic, human));
+    attack(&mut logic, 1, attacker, target);
+    attack(&mut logic, 0, human, target);
+    assert_two_ticks_of_fire(&mut logic, target, &[(attacker, false), (human, true)]);
 }
 
 #[test]
@@ -542,6 +534,10 @@ Object AmericaVehicleHumvee
  Body = ActiveBody MasterBody
   MaxHealth = 1000
   InitialHealth = 1000
+ End
+ Behavior = ObjectCreationUpgrade MasterDrone
+  TriggeredBy = Upgrade_AmericaHellfireDrone
+  UpgradeObject = OCL_AmericanHellfireDrone
  End
 End
 Object PauseTarget

@@ -50,8 +50,7 @@ fn map_with_mutual_allies(root: &std::path::Path) -> std::path::PathBuf {
     path
 }
 
-#[test]
-fn self_destruct_transfers_dead_and_live_assets_before_source_death() {
+fn owners_after_self_destruct(ally_has_unit: bool) -> [Option<u32>; 2] {
     let map_root = tempfile::tempdir().unwrap();
     let map = map_with_mutual_allies(map_root.path());
     let mut world = GameLogic::new();
@@ -75,7 +74,8 @@ fn self_destruct_transfers_dead_and_live_assets_before_source_death() {
         .unwrap();
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(map.to_str().unwrap()));
-    assert_eq!(world.player_relationship(1, 2),
+    assert_eq!(
+        world.player_relationship(1, 2),
         game_engine::common::game_common::Relationship::Allies
     );
     assert_eq!(
@@ -83,6 +83,11 @@ fn self_destruct_transfers_dead_and_live_assets_before_source_death() {
         game_engine::common::game_common::Relationship::Allies
     );
 
+    if ally_has_unit {
+        world
+            .create_object_for_player("TransferWitness", 2, glam::Vec3::Z)
+            .expect("surviving ally unit");
+    }
     let live = world
         .create_object_for_player("TransferWitness", 1, glam::Vec3::ZERO)
         .expect("live source asset");
@@ -93,14 +98,16 @@ fn self_destruct_transfers_dead_and_live_assets_before_source_death() {
         !world
             .host_object(live)
             .unwrap()
-            .identity.team_instance_name
+            .identity
+            .team_instance_name
             .is_empty()
     );
     assert!(
         !world
             .host_object(dead)
             .unwrap()
-            .identity.team_instance_name
+            .identity
+            .team_instance_name
             .is_empty()
     );
     world.host_object_mut(dead).unwrap().status.effectively_dead = true;
@@ -121,6 +128,15 @@ fn self_destruct_transfers_dead_and_live_assets_before_source_death() {
 
     assert_eq!(result, CommandResult::Success);
     assert!(!world.get_player(1).unwrap().is_alive);
-    assert_eq!(world.host_object(live).unwrap().owner_player_id, Some(2));
-    assert_eq!(world.host_object(dead).unwrap().owner_player_id, Some(2));
+    [live, dead].map(|id| world.host_object(id).unwrap().owner_player_id)
+}
+
+#[test]
+fn self_destruct_transfers_dead_and_live_assets_before_source_death() {
+    assert_eq!(owners_after_self_destruct(true), [Some(2); 2]);
+}
+
+#[test]
+fn self_destruct_skips_an_ally_with_no_surviving_army() {
+    assert_eq!(owners_after_self_destruct(false), [Some(1); 2]);
 }
