@@ -209,8 +209,6 @@ pub(super) fn render_bar_chrome(
     let BarLayout {
         width,
         height,
-        compact,
-        low,
         font,
         tips,
         replay,
@@ -223,7 +221,7 @@ pub(super) fn render_bar_chrome(
     let backing = side
         .is_none()
         .then(|| dock_housing.backing(dock, frame.local_team(), window));
-    let mut strip = div()
+    let strip = div()
         .absolute()
         .bottom_0()
         .left(px(side.map_or(0., |s| s.x)))
@@ -258,535 +256,18 @@ pub(super) fn render_bar_chrome(
         .border_color(rgba(console.rim))
         .text_size(px(font))
         .text_color(rgba(0xe4f0fbff));
-    let button = |id: &'static str,
-                  label: &'static str,
-                  count: Option<u32>,
-                  help: &'static str,
-                  action: fn(&mut CnCGameEngine)| {
-        let accent = count.is_some_and(|n| n > 0);
-        let tip = HudTip::new(label.into(), help.into(), "");
-        // The primary action is always written out. Only add a symbol
-        // alongside it when it leaves room for the count.
-        let docked = side.is_none() && !compact;
-        let icon = match id {
-            "hud-rank" if docked || side.is_some_and(|s| s.width >= 208.) => {
-                Some("icons/star.svg")
-            }
-            "hud-idle" if docked || side.is_some() => Some("icons/hard-hat.svg"),
-            "hud-menu" if docked => Some("icons/pause.svg"),
-            "hud-briefing" if docked => Some("icons/users.svg"),
-            _ => None,
-        };
-        let pressed = steel(console.recess, console.key);
-        let idle = if accent {
-            steel(0x936327ff, 0x382214ff)
-        } else {
-            steel(console.reflection, console.recess)
-        };
-        let highlighted = steel(console.reflection, console.key);
-        div()
-            .id(id)
-            .h(px(side.map_or(24., |s| s.action_h())))
-            .when_some(side, |d, s| {
-                d.flex_1()
-                    .justify_center()
-                    .text_size(px(if s.width < 170. { 10. } else { font }))
-                    .whitespace_nowrap()
+
+    let activity = (!replay).then(|| ProductionSummary::read(engine, frame, modern));
+    let cash = activity
+        .as_ref()
+        .map(|activity| cash_readout(frame, layout, activity, rate, economy_open, cx));
+    if let Some(s) = side {
+        return strip
+            .child(side_home(s, layout, cx))
+            .children(cash)
+            .when_some(activity, |d, activity| {
+                d.child(side_actions(s, layout, frame, activity.idle, cx))
             })
-            .rounded(px(3.))
-            .flex()
-            .items_center()
-            .gap_1()
-            .px(px(if side.is_some() {
-                1.
-            } else if compact {
-                5.
-            } else {
-                9.
-            }))
-            .cursor_pointer()
-            .font_weight(FontWeight::SEMIBOLD)
-            .when(side.is_none(), |d| d.shadow_sm())
-            .map(|d| {
-                d.relative()
-                    .border_1()
-                    .border_color(rgba(if accent { 0xc8a467ff } else { console.rim }))
-                    .bg(idle)
-                    .text_color(rgba(if accent { 0xffdd94ff } else { console.light }))
-                    .hover(move |d| {
-                        d.bg(highlighted)
-                            .border_color(rgba(console.light))
-                            .text_color(rgba(0xffffffff))
-                    })
-                    .active(move |d| {
-                        d.bg(pressed)
-                            .border_color(rgba(console.panel))
-                            .text_color(rgba(console.light))
-                    })
-            })
-            .when_some(icon, |d, path| {
-                d.child(
-                    gpui_kit::component::Icon::default()
-                        .path(path)
-                        .size(px(if side.is_some() { font + 3. } else { font })),
-                )
-            })
-            .child(label)
-            .children(count.map(|value| {
-                div()
-                    .min_w(px(15.))
-                    .map(|d| {
-                        d.px(px(3.))
-                            .rounded(px(2.))
-                            .bg(rgba(0x05121bd1))
-                            .line_height(px(font + 3.))
-                    })
-                    .flex()
-                    .justify_center()
-                    .text_color(rgba(if accent { 0xffd184ff } else { 0x94aec4ff }))
-                    .child(value.to_string())
-            }))
-            .when(tips, |b| {
-                b.tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
-            })
-            .on_click(cx.listener(move |view, _, _, cx| {
-                if let Some(engine) = view.engine.as_mut() {
-                    action(engine);
-                    cx.notify();
-                }
-            }))
-    };
-    // Bottom dock: icon keys stacked beside the radar, like the retail
-    // Options / Idle Worker / Beacon / Communicator column.
-    let utility = dock.utility();
-    let key_gap = 4.;
-    let key_h = |n: usize| ((utility[3] - key_gap * (n as f32 - 1.)) / n as f32).floor();
-    let key = |id: &'static str,
-               icon: &'static str,
-               title: &'static str,
-               count: Option<u32>,
-               help: &'static str,
-               action: fn(&mut CnCGameEngine)| {
-        let accent = count.is_some_and(|n| n > 0);
-        let tip = HudTip::new(title.into(), help.into(), "");
-        div()
-            .id(id)
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(7.))
-            .bg(rgba(if accent { 0xffc24a2e } else { 0xffffff0d }))
-            .cursor_pointer()
-            .text_color(rgba(if accent { 0xffdd94ff } else { 0xc9d6deff }))
-            .hover(move |d| d.bg(rgba(0xffffff26)).text_color(rgba(0xffffffff)))
-            .active(move |d| d.bg(rgba(0xffffff14)))
-            .child(
-                gpui_kit::component::Icon::default()
-                    .path(icon)
-                    .size(px((utility[2] * 0.5).clamp(13., 20.).round())),
-            )
-            .children(count.filter(|&n| n > 0).map(|value| {
-                // The count is written in the key's corner, inside its
-                // edge, rather than a tag hanging off it.
-                div()
-                    .absolute()
-                    .bottom(px(1.))
-                    .right(px(4.))
-                    .text_size(px(10.))
-                    .line_height(px(12.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgba(0xffd184ff))
-                    .child(value.to_string())
-            }))
-            .when(tips, |b| {
-                b.tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
-            })
-            .on_click(cx.listener(move |view, _, _, cx| {
-                if let Some(engine) = view.engine.as_mut() {
-                    action(engine);
-                    cx.notify();
-                }
-            }))
-            .into_any_element()
-    };
-    let mut column: Vec<gpui::AnyElement> = Vec::new();
-    if side.is_none() {
-        column.push(key(
-            "hud-menu",
-            "icons/pause.svg",
-            "Menu",
-            None,
-            "Open the pause menu",
-            |e| {
-                if let Err(err) = e.host_toggle_retail_quit_menu() {
-                    warn!("Cannot open pause menu: {err}");
-                }
-            },
-        ));
-        column.push(key(
-            "hud-briefing",
-            "icons/users.svg",
-            if frame.match_info.game_mode == crate::game_logic::GameMode::SinglePlayer {
-                "Briefing"
-            } else {
-                "Roster"
-            },
-            None,
-            "View mission and player information",
-            CnCGameEngine::toggle_diplomacy_panel_hotkey,
-        ));
-    }
-    let mut actions = div().flex().items_center().gap(px(2.));
-    let mut right = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .justify_end()
-        .gap(px(if compact { 6. } else { 14. }))
-        .when_some(side, |d, s| {
-            d.absolute()
-                .left_0()
-                .top(px(s.cash_y + s.cash_h))
-                .w_full()
-                .h(px(s.actions_h))
-                .flex_col()
-                .gap_0()
-                .px(px(6.))
-        });
-    let mut energy = None;
-    let mut queued = 0;
-    let mut producers = 0;
-    let mut furthest = 0_f32;
-    if !replay {
-        let mut idle = 0;
-        let idle_worker = engine.idle_worker_picker(frame, modern);
-        for object in &frame.objects {
-            if idle_worker(object).is_some() {
-                idle += 1;
-            }
-            if modern && active_producer(frame, object) {
-                queued += object.production.queue.len();
-                producers += 1;
-                furthest = furthest.max(object.production.queue[0].progress_ratio.clamp(0., 1.));
-            }
-        }
-        let idle_button = button(
-            "hud-idle",
-            if compact || side.is_some() {
-                "Idle"
-            } else {
-                "Idle builders"
-            },
-            Some(idle as u32),
-            if modern {
-                "Select the next idle builder (.) or the previous one (,)"
-            } else {
-                "Select the next idle builder"
-            },
-            CnCGameEngine::host_select_next_idle_worker_from_control_bar,
-        );
-        if side.is_some() {
-            actions = actions.child(idle_button);
-        } else {
-            column.push(key(
-                "hud-idle",
-                "icons/hard-hat.svg",
-                "Idle builders",
-                Some(idle as u32),
-                if modern {
-                    "Select the next idle builder (.) or the previous one (,)"
-                } else {
-                    "Select the next idle builder"
-                },
-                CnCGameEngine::host_select_next_idle_worker_from_control_bar,
-            ));
-        }
-        if side.is_none() && engine.can_rewind() {
-            column.push(key(
-                "hud-moments",
-                "icons/rotate-ccw.svg",
-                "Watch again",
-                None,
-                "Watch the last half minute again from any angle (Backspace)",
-                |e| {
-                    if let Err(why) = e.start_rewind() {
-                        e.host_push_info_message(&why);
-                    }
-                },
-            ));
-        }
-        if side.is_none() && (modern || low) {
-            column.push(key(
-                "hud-density",
-                if low {
-                    "icons/maximize-2.svg"
-                } else {
-                    "icons/minimize-2.svg"
-                },
-                if low {
-                    "Expand the command bar"
-                } else {
-                    "Compact command bar"
-                },
-                None,
-                if low {
-                    "Show the full console"
-                } else {
-                    "Shrink the console to a single strip"
-                },
-                |e| {
-                    e.control.control_bar
-                        .toggle_native_density(&mut e.game_logic.view.session_view.camera)
-                },
-            ));
-        }
-        if side.is_none() {
-            energy = Some(power_readout(dock.power_slot(), frame.local.power_consumed, frame.local.power_produced, tips).into_any_element());
-        }
-        let rank = button(
-            "hud-rank",
-            if side.is_some_and(|s| s.width < 285.) {
-                "Promote"
-            } else {
-                "Promotions"
-            },
-            Some(frame.local.science_purchase_points.max(0) as u32),
-            "Spend available promotion points",
-            CnCGameEngine::try_purchase_next_generals_science,
-        );
-        right = if side.is_some() {
-            right.justify_center().child(actions.w_full().child(rank))
-        } else {
-            right.child(rank)
-        };
-    }
-    let mut side_cash = None;
-    let mut slot_cash = None;
-    if !replay {
-        let money = formatted_supplies(frame.local.supplies as u64);
-        // Reserve the full balance and income first on narrow docks.
-        let mut balance_width = money.len() as f32 * (font + 2.) * 0.69;
-        let mut balance = div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .font_weight(FontWeight::BOLD)
-            .text_size(px(if side.is_none() { font } else { font + 2. }))
-            .line_height(px(font + if side.is_none() { 1. } else { 3. }))
-            .text_color(rgba(if side.is_none() {
-                0xd6f6ffff
-            } else {
-                0xffd188ff
-            }))
-            .child(money);
-        if let Some(rate) = rate.filter(|&value| value > 0) {
-            let income = format!("+{}/min", formatted_supplies(u64::from(rate)));
-            balance_width = balance_width.max(income.len() as f32 * font * 0.66);
-            balance = balance.child(
-                div()
-                    .text_size(px(side.map_or(10.5, |_| (font - 1.).max(10.))))
-                    .line_height(px(side.map_or(11., |_| font)))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgba(0x82d8baff))
-                    .child(income),
-            );
-        }
-        let badge_width = (font * 3.5).clamp(42., 64.);
-        let show_badge = modern
-            && queued > 0
-            && side.map_or(width >= 1240., |s| {
-                s.width - s.cash_h - 28. >= balance_width + badge_width
-            });
-        let cash = div()
-            .h_full()
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .min_w(px(if compact { 96. } else { 150. }))
-            .px_3()
-            .gap_2()
-            .when(side.is_none(), |d| {
-                // Fills the money slot of the header.
-                d.size_full()
-                    .min_w_0()
-                    .when(economy_open, |d| d.bg(rgba(0x3fb9d628)))
-            })
-            .when(side.is_some(), |d| {
-                d.border_color(rgba(0x365169ff)).bg(rgba(if economy_open {
-                    console.key
-                } else {
-                    console.recess
-                }))
-            })
-            .child(balance)
-            .when(show_badge, |d| {
-                let count = if queued > 99 {
-                    "99+".into()
-                } else {
-                    queued.to_string()
-                };
-                d.child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .flex_col()
-                        .w(px(badge_width))
-                        .text_color(rgba(console.light))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .gap(px(3.))
-                                .text_size(px(font.min(15.)))
-                                .line_height(px(font.min(15.) + 3.))
-                                .child(
-                                    gpui_kit::component::Icon::default()
-                                        .path("icons/clock.svg")
-                                        .size(px(font.min(15.))),
-                                )
-                                .child(count),
-                        )
-                        // The dock's slot is one line tall; the grid
-                        // buttons already show production progress.
-                        .when(side.is_some(), |d| d.child(meter(furthest, console.light))),
-                )
-            })
-            .when_some(side, |d, s| {
-                d.absolute()
-                    .top(px(s.cash_y))
-                    .left(px(8. + s.cash_h))
-                    .w(px(s.width - 14. - s.cash_h))
-                    .px(px(3.))
-                    .gap(px(4.))
-                    .h(px(s.cash_h))
-                    .rounded(px(3.))
-                    .border_1()
-                    .when(!economy_open, |d| {
-                        d.bg(steel(console.recess, console.panel))
-                    })
-            });
-        let cash = if modern {
-            let activity = if queued == 0 {
-                "No active orders".into()
-            } else {
-                format!(
-                    "Active producers {producers} · Furthest order {:.0}%",
-                    furthest * 100.
-                )
-            };
-            let hint = HudTip::new(
-                format!("Production overview · {queued} queued"),
-                format!(
-                    "{activity}\nIncome is estimated from money earned over the last minute of game time."
-                ),
-                "Locate producers, repeat units or manage waiting orders",
-            );
-            cash.id("production-overview")
-                .cursor_pointer()
-                .hover(move |d| d.bg(rgba(console.reflection)))
-                .when(tips, |b| {
-                    b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
-                })
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.economy.open = !view.economy.open;
-                    cx.notify();
-                }))
-                .into_any_element()
-        } else {
-            cash.into_any_element()
-        };
-        if side.is_some() {
-            side_cash = Some(cash);
-        } else {
-            let [x, y, w, h] = dock.cash_slot();
-            slot_cash = Some(
-                div()
-                    .absolute()
-                    .left(px(x + 3.))
-                    .top(px(RAIL_H + y + 3.))
-                    .w(px(w - 6.))
-                    .h(px(h - 6.))
-                    .child(cash),
-            );
-        }
-    }
-    strip = if let Some(s) = side {
-        let home = div()
-            .id("hud-home")
-            .absolute()
-            .top(px(s.cash_y))
-            .left(px(6.))
-            .size(px(s.cash_h))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(3.))
-            .border_1()
-            .border_color(rgba(console.rim))
-            .bg(steel(console.reflection, console.recess))
-            .text_color(rgba(console.light))
-            .cursor_pointer()
-            .hover(|d| {
-                d.border_color(rgba(0xffdf8aff))
-                    .text_color(rgba(0xffdf8aff))
-            })
-            .active(|d| d.bg(rgba(0x081826ff)))
-            .child(
-                gpui_kit::component::Icon::default()
-                    .path("icons/house.svg")
-                    .size(px(font + 5.)),
-            )
-            .when(modern || low, |d| {
-                d.on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|view, _, _, cx| {
-                        if let Some(engine) = view.engine.as_mut() {
-                            engine
-                                .control.control_bar
-                                .toggle_native_density(&mut engine.game_logic.view.session_view.camera);
-                        }
-                        cx.stop_propagation();
-                        cx.notify();
-                    }),
-                )
-            })
-            .when(tips, |d| {
-                d.tooltip(move |_, cx| {
-                    cx.new(move |_| {
-                        HudTip::new(
-                            "Home".into(),
-                            "Return to your base and keep the current selection.".into(),
-                            if low {
-                                "Right-click to expand the HUD"
-                            } else if modern {
-                                "Right-click for a compact HUD"
-                            } else {
-                                ""
-                            },
-                        )
-                    })
-                    .into()
-                })
-            })
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.economy.open = false;
-                if let Some(engine) = view.engine.as_mut() {
-                    engine.issue_view_command_center_from_ui();
-                }
-                cx.notify();
-            }));
-        strip
-            .child(home)
-            .children(side_cash)
-            .child(right)
             .when(s.power_w > 0., |d| {
                 d.child(power_rail(
                     s,
@@ -794,116 +275,713 @@ pub(super) fn render_bar_chrome(
                     frame.local.power_consumed,
                     tips,
                 ))
-            })
-    } else {
-        let n = column.len().max(1);
-        log::trace!(target: "presentation_clock",
-            "dock tick={} worker={} modern={} keys={} selected={}",
-            frame.frame.0, engine.game_logic.is_simulating(), modern, n, frame.selected.len());
-        let keys = div()
-            .absolute()
-            .left(px(utility[0]))
-            .top(px(RAIL_H + utility[1]))
-            .w(px(utility[2]))
-            .h(px(key_h(n) * n as f32 + key_gap * (n as f32 - 1.)))
-            .flex()
-            .flex_col()
-            .gap(px(key_gap))
-            .children(column);
-        // Tab above the unit card: the selected unit's name, as in Red
-        // Alert 3, and one rank badge. Details live in the tooltip.
-        let level = (frame.local.rank_level as i64).clamp(1, 5);
-        let points = frame.local.science_purchase_points.max(0);
-        let ready = points > 0;
-        let tip = HudTip::new(
-            format!("General rank {level}"),
-            if level >= 5 {
-                "Highest rank reached".into()
-            } else {
-                format!(
-                    "{}% of the way to rank {}",
-                    frame.local_rank_progress_percent(),
-                    level + 1
-                )
-            },
-            if ready {
-                "Click to spend a promotion point"
-            } else {
-                ""
-            },
-        );
-        let title = match frame.selected.as_slice() {
-            [] => None,
-            [id] => engine
-                .presentation_ro(*id)
-                .map(|o| engine.hud_template_label(&o.template_name)),
-            many => {
-                let kind = |id: &crate::game_logic::ObjectId| engine.presentation_ro(*id).map(|o| o.template_name.clone());
-                let first = kind(&many[0]);
-                Some(match first.filter(|name| many.iter().all(|id| kind(id).as_ref() == Some(name))) {
-                    Some(name) => format!("{} × {}", engine.hud_template_label(&name), many.len()),
-                    None => format!("{} units", many.len()),
-                })
+            });
+    }
+    strip
+        .children(cash)
+        .when(!replay, |d| {
+            d.child(rank_badge(frame, layout, cx)).child(power_readout(
+                dock.power_slot(),
+                frame.local.power_consumed,
+                frame.local.power_produced,
+                tips,
+            ))
+        })
+        .child(dock_keys(
+            engine,
+            frame,
+            layout,
+            activity.map(|a| a.idle),
+            cx,
+        ))
+        .when(!replay && dock.card, |d| {
+            d.child(selection_plaque(engine, frame, layout))
+        })
+}
+
+/// One pass over the frozen frame feeds both the builder key and the cash display.
+#[derive(Default)]
+struct ProductionSummary {
+    idle: u32,
+    queued: usize,
+    producers: usize,
+    furthest: f32,
+}
+
+impl ProductionSummary {
+    fn read(engine: &CnCGameEngine, frame: &PresentationFrame, modern: bool) -> Self {
+        let mut summary = Self::default();
+        let idle_worker = engine.idle_worker_picker(frame, modern);
+        for object in &frame.objects {
+            summary.idle += u32::from(idle_worker(object).is_some());
+            if modern && active_producer(frame, object) {
+                summary.queued += object.production.queue.len();
+                summary.producers += 1;
+                summary.furthest = summary
+                    .furthest
+                    .max(object.production.queue[0].progress_ratio.clamp(0., 1.));
             }
-        };
-        let [nx, ny, nw, nh] = dock.name_slot();
-        let plaque = div()
-            .absolute()
-            .left(px(nx + 8.))
-            .top(px(RAIL_H + ny))
-            .w(px(nw - 14.))
-            .h(px(nh))
-            .flex()
-            .items_center()
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgba(0xd6f6ffff))
-                    .children(title),
-            );
-        let [rx, ry, rw, rh] = dock.rank_slot();
-        let rank = div()
-            .id("hud-rank")
-            .absolute()
-            .left(px(rx + 3.))
-            .top(px(RAIL_H + ry + 3.))
-            .w(px(rw - 6.))
-            .h(px(rh - 6.))
-            .rounded_full()
-            .when(ready, |d| {
-                d.border_1()
-                    .border_color(rgba(0xffd36cff))
-                    .bg(rgba(0xffc23a30))
-            })
+        }
+        summary
+    }
+}
+
+fn toggle_density(engine: &mut CnCGameEngine) {
+    engine
+        .control
+        .control_bar
+        .toggle_native_density(&mut engine.game_logic.view.session_view.camera);
+}
+
+struct BarKey {
+    id: &'static str,
+    icon: &'static str,
+    label: &'static str,
+    count: Option<u32>,
+    help: &'static str,
+    action: fn(&mut CnCGameEngine),
+}
+impl BarKey {
+    fn idle(count: u32, layout: &BarLayout) -> Self {
+        Self {
+            id: "hud-idle",
+            icon: "icons/hard-hat.svg",
+            label: if layout.side.is_some() {
+                "Idle"
+            } else {
+                "Idle builders"
+            },
+            count: Some(count),
+            help: if layout.modern {
+                "Select the next idle builder (.) or the previous one (,)"
+            } else {
+                "Select the next idle builder"
+            },
+            action: CnCGameEngine::host_select_next_idle_worker_from_control_bar,
+        }
+    }
+
+    fn render(
+        self,
+        layout: &BarLayout,
+        cx: &mut Context<GeneralsGpuiHostView>,
+    ) -> gpui::AnyElement {
+        let Self {
+            id,
+            icon,
+            label,
+            count,
+            help,
+            action,
+        } = self;
+        let BarLayout {
+            side,
+            font,
+            console,
+            tips,
+            ..
+        } = *layout;
+        let accent = count.is_some_and(|n| n > 0);
+        let key = div()
+            .id(id)
+            .relative()
+            .flex_1()
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(((rh - 6.) * 0.72).round()))
-            .font_weight(FontWeight::BOLD)
-            .text_color(rgba(if ready { 0xffe7a8ff } else { 0xe6c27aff }))
+            .cursor_pointer();
+        let key = if let Some(s) = side {
+            let pressed = steel(console.recess, console.key);
+            let idle = if accent {
+                steel(0x936327ff, 0x382214ff)
+            } else {
+                steel(console.reflection, console.recess)
+            };
+            let highlighted = steel(console.reflection, console.key);
+
+            key.h(px(s.action_h()))
+                .text_size(px(if s.width < 170. { 10. } else { font }))
+                .whitespace_nowrap()
+                .rounded(px(3.))
+                .gap_1()
+                .px(px(1.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .border_1()
+                .border_color(rgba(if accent { 0xc8a467ff } else { console.rim }))
+                .bg(idle)
+                .text_color(rgba(if accent { 0xffdd94ff } else { console.light }))
+                .hover(move |d| {
+                    d.bg(highlighted)
+                        .border_color(rgba(console.light))
+                        .text_color(rgba(0xffffffff))
+                })
+                .active(move |d| {
+                    d.bg(pressed)
+                        .border_color(rgba(console.panel))
+                        .text_color(rgba(console.light))
+                })
+                .when(!icon.is_empty(), |d| {
+                    d.child(
+                        gpui_kit::component::Icon::default()
+                            .path(icon)
+                            .size(px(font + 3.)),
+                    )
+                })
+                .child(label)
+                .children(count.map(|value| {
+                    div()
+                        .min_w(px(15.))
+                        .map(|d| {
+                            d.px(px(3.))
+                                .rounded(px(2.))
+                                .bg(rgba(0x05121bd1))
+                                .line_height(px(font + 3.))
+                        })
+                        .flex()
+                        .justify_center()
+                        .text_color(rgba(if accent { 0xffd184ff } else { 0x94aec4ff }))
+                        .child(value.to_string())
+                }))
+        } else {
+            let utility = layout.dock.utility();
+            key.min_h_0()
+                .w_full()
+                .rounded(px(7.))
+                .bg(rgba(if accent { 0xffc24a2e } else { 0xffffff0d }))
+                .text_color(rgba(if accent { 0xffdd94ff } else { 0xc9d6deff }))
+                .hover(move |d| d.bg(rgba(0xffffff26)).text_color(rgba(0xffffffff)))
+                .active(move |d| d.bg(rgba(0xffffff14)))
+                .child(
+                    gpui_kit::component::Icon::default()
+                        .path(icon)
+                        .size(px((utility[2] * 0.5).clamp(13., 20.).round())),
+                )
+                .children(count.filter(|&n| n > 0).map(|value| {
+                    // The count is written in the key's corner, inside its
+                    // edge, rather than a tag hanging off it.
+                    div()
+                        .absolute()
+                        .bottom(px(1.))
+                        .right(px(4.))
+                        .text_size(px(10.))
+                        .line_height(px(12.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(0xffd184ff))
+                        .child(value.to_string())
+                }))
+        };
+        key.when(tips, |b| {
+            let tip = HudTip::new(label.into(), help.into(), "");
+            b.tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
+        })
+        .on_click(cx.listener(move |view, _, _, cx| {
+            if let Some(engine) = view.engine.as_mut() {
+                action(engine);
+                cx.notify();
+            }
+        }))
+        .into_any_element()
+    }
+}
+
+fn side_actions(
+    s: SideHud,
+    layout: &BarLayout,
+    frame: &PresentationFrame,
+    idle: u32,
+    cx: &mut Context<GeneralsGpuiHostView>,
+) -> gpui::Div {
+    let rank = BarKey {
+        id: "hud-rank",
+        icon: if s.width >= 208. {
+            "icons/star.svg"
+        } else {
+            ""
+        },
+        label: if s.width < 285. {
+            "Promote"
+        } else {
+            "Promotions"
+        },
+        count: Some(frame.local.science_purchase_points.max(0) as u32),
+        help: "Spend available promotion points",
+        action: CnCGameEngine::try_purchase_next_generals_science,
+    };
+    div()
+        .absolute()
+        .left_0()
+        .top(px(s.cash_y + s.cash_h))
+        .w_full()
+        .h(px(s.actions_h))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .px(px(6.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .w_full()
+                .child(BarKey::idle(idle, layout).render(layout, cx))
+                .child(rank.render(layout, cx)),
+        )
+}
+
+fn dock_keys(
+    engine: &CnCGameEngine,
+    frame: &PresentationFrame,
+    layout: &BarLayout,
+    idle: Option<u32>,
+    cx: &mut Context<GeneralsGpuiHostView>,
+) -> gpui::Div {
+    let BarLayout {
+        dock, modern, low, ..
+    } = *layout;
+    // Bottom dock: icon keys stacked beside the radar, like the retail
+    // Options / Idle Worker / Beacon / Communicator column.
+    let utility = dock.utility();
+    let key_gap = 4.;
+    let key_h = |n: usize| ((utility[3] - key_gap * (n as f32 - 1.)) / n as f32).floor();
+
+    let mut column = Vec::with_capacity(5);
+    let mut add = |key: BarKey| column.push(key.render(layout, cx));
+    add(BarKey {
+        id: "hud-menu",
+        icon: "icons/pause.svg",
+        label: "Menu",
+        count: None,
+        help: "Open the pause menu",
+        action: |e| {
+            if let Err(err) = e.host_toggle_retail_quit_menu() {
+                warn!("Cannot open pause menu: {err}");
+            }
+        },
+    });
+    add(BarKey {
+        id: "hud-briefing",
+        icon: "icons/users.svg",
+        label: if frame.match_info.game_mode == crate::game_logic::GameMode::SinglePlayer {
+            "Briefing"
+        } else {
+            "Roster"
+        },
+
+        count: None,
+        help: "View mission and player information",
+        action: CnCGameEngine::toggle_diplomacy_panel_hotkey,
+    });
+    if let Some(idle) = idle {
+        add(BarKey::idle(idle, layout));
+        if engine.can_rewind() {
+            add(BarKey {
+                id: "hud-moments",
+                icon: "icons/rotate-ccw.svg",
+                label: "Watch again",
+                count: None,
+                help: "Watch the last half minute again from any angle (Backspace)",
+                action: |e| {
+                    if let Err(why) = e.start_rewind() {
+                        e.host_push_info_message(&why);
+                    }
+                },
+            });
+        }
+        if modern || low {
+            add(BarKey {
+                id: "hud-density",
+                icon: if low {
+                    "icons/maximize-2.svg"
+                } else {
+                    "icons/minimize-2.svg"
+                },
+                label: if low {
+                    "Expand the command bar"
+                } else {
+                    "Compact command bar"
+                },
+                count: None,
+                help: if low {
+                    "Show the full console"
+                } else {
+                    "Shrink the console to a single strip"
+                },
+                action: toggle_density,
+            });
+        }
+    }
+    let n = column.len().max(1);
+    log::trace!(target: "presentation_clock",
+            "dock tick={} worker={} modern={} keys={} selected={}",
+            frame.frame.0, engine.game_logic.is_simulating(), modern, n, frame.selected.len());
+    div()
+        .absolute()
+        .left(px(utility[0]))
+        .top(px(RAIL_H + utility[1]))
+        .w(px(utility[2]))
+        .h(px(key_h(n) * n as f32 + key_gap * (n as f32 - 1.)))
+        .flex()
+        .flex_col()
+        .gap(px(key_gap))
+        .children(column)
+}
+
+fn cash_readout(
+    frame: &PresentationFrame,
+    layout: &BarLayout,
+    activity: &ProductionSummary,
+    rate: Option<u32>,
+    economy_open: bool,
+    cx: &mut Context<GeneralsGpuiHostView>,
+) -> gpui::AnyElement {
+    let BarLayout {
+        font,
+        modern,
+        compact,
+        width,
+        side,
+        console,
+        dock,
+        tips,
+        ..
+    } = *layout;
+    let ProductionSummary {
+        queued,
+        producers,
+        furthest,
+        ..
+    } = *activity;
+    let money = formatted_supplies(frame.local.supplies as u64);
+    // Reserve the full balance and income first on narrow docks.
+    let mut balance_width = money.len() as f32 * (font + 2.) * 0.69;
+    let mut balance = div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(if side.is_none() { font } else { font + 2. }))
+        .line_height(px(font + if side.is_none() { 1. } else { 3. }))
+        .text_color(rgba(if side.is_none() {
+            0xd6f6ffff
+        } else {
+            0xffd188ff
+        }))
+        .child(money);
+    if let Some(rate) = rate.filter(|&value| value > 0) {
+        let income = format!("+{}/min", formatted_supplies(u64::from(rate)));
+        balance_width = balance_width.max(income.len() as f32 * font * 0.66);
+        balance = balance.child(
+            div()
+                .text_size(px(side.map_or(10.5, |_| (font - 1.).max(10.))))
+                .line_height(px(side.map_or(11., |_| font)))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba(0x82d8baff))
+                .child(income),
+        );
+    }
+    let badge_width = (font * 3.5).clamp(42., 64.);
+    let show_badge = modern
+        && queued > 0
+        && side.map_or(width >= 1240., |s| {
+            s.width - s.cash_h - 28. >= balance_width + badge_width
+        });
+    let cash = div()
+        .h_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_w(px(if compact { 96. } else { 150. }))
+        .px_3()
+        .gap_2()
+        .when(side.is_none(), |d| {
+            // Fills the money slot of the header.
+            d.size_full()
+                .min_w_0()
+                .when(economy_open, |d| d.bg(rgba(0x3fb9d628)))
+        })
+        .when(side.is_some(), |d| {
+            d.border_color(rgba(0x365169ff)).bg(rgba(if economy_open {
+                console.key
+            } else {
+                console.recess
+            }))
+        })
+        .child(balance)
+        .when(show_badge, |d| {
+            let count = if queued > 99 {
+                "99+".into()
+            } else {
+                queued.to_string()
+            };
+            d.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .w(px(badge_width))
+                    .text_color(rgba(console.light))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(3.))
+                            .text_size(px(font.min(15.)))
+                            .line_height(px(font.min(15.) + 3.))
+                            .child(
+                                gpui_kit::component::Icon::default()
+                                    .path("icons/clock.svg")
+                                    .size(px(font.min(15.))),
+                            )
+                            .child(count),
+                    )
+                    // The dock's slot is one line tall; the grid
+                    // buttons already show production progress.
+                    .when(side.is_some(), |d| d.child(meter(furthest, console.light))),
+            )
+        })
+        .when_some(side, |d, s| {
+            d.absolute()
+                .top(px(s.cash_y))
+                .left(px(8. + s.cash_h))
+                .w(px(s.width - 14. - s.cash_h))
+                .px(px(3.))
+                .gap(px(4.))
+                .h(px(s.cash_h))
+                .rounded(px(3.))
+                .border_1()
+                .when(!economy_open, |d| {
+                    d.bg(steel(console.recess, console.panel))
+                })
+        });
+    let cash = if modern {
+        let activity = if queued == 0 {
+            "No active orders".into()
+        } else {
+            format!(
+                "Active producers {producers} · Furthest order {:.0}%",
+                furthest * 100.
+            )
+        };
+        let hint = HudTip::new(
+            format!("Production overview · {queued} queued"),
+            format!(
+                "{activity}\nIncome is estimated from money earned over the last minute of game time."
+            ),
+            "Locate producers, repeat units or manage waiting orders",
+        );
+        cash.id("production-overview")
             .cursor_pointer()
-            .hover(|d| d.bg(rgba(0xffd36c24)))
-            .child(level.to_string())
+            .hover(move |d| d.bg(rgba(console.reflection)))
             .when(tips, |b| {
-                b.tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
+                b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
             })
             .on_click(cx.listener(|view, _, _, cx| {
-                if let Some(engine) = view.engine.as_mut() {
-                    engine.try_purchase_next_generals_science();
-                    cx.notify();
-                }
-            }));
-        strip
-            .children(slot_cash)
-            .when(!replay, |d| d.child(rank))
-            .children(energy)
-            .child(keys)
-            .when(!replay && dock.card, |d| d.child(plaque))
+                view.economy.open = !view.economy.open;
+                cx.notify();
+            }))
+            .into_any_element()
+    } else {
+        cash.into_any_element()
     };
-    strip
+
+    if side.is_some() {
+        return cash;
+    }
+    let [x, y, w, h] = dock.cash_slot();
+    div()
+        .absolute()
+        .left(px(x + 3.))
+        .top(px(RAIL_H + y + 3.))
+        .w(px(w - 6.))
+        .h(px(h - 6.))
+        .child(cash)
+        .into_any_element()
+}
+
+fn side_home(
+    s: SideHud,
+    layout: &BarLayout,
+    cx: &mut Context<GeneralsGpuiHostView>,
+) -> gpui::AnyElement {
+    let BarLayout {
+        font,
+        modern,
+        low,
+        tips,
+        console,
+        ..
+    } = *layout;
+    div()
+        .id("hud-home")
+        .absolute()
+        .top(px(s.cash_y))
+        .left(px(6.))
+        .size(px(s.cash_h))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(3.))
+        .border_1()
+        .border_color(rgba(console.rim))
+        .bg(steel(console.reflection, console.recess))
+        .text_color(rgba(console.light))
+        .cursor_pointer()
+        .hover(|d| {
+            d.border_color(rgba(0xffdf8aff))
+                .text_color(rgba(0xffdf8aff))
+        })
+        .active(|d| d.bg(rgba(0x081826ff)))
+        .child(
+            gpui_kit::component::Icon::default()
+                .path("icons/house.svg")
+                .size(px(font + 5.)),
+        )
+        .when(modern || low, |d| {
+            d.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|view, _, _, cx| {
+                    if let Some(engine) = view.engine.as_mut() {
+                        toggle_density(engine);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+        })
+        .when(tips, |d| {
+            d.tooltip(move |_, cx| {
+                cx.new(move |_| {
+                    HudTip::new(
+                        "Home".into(),
+                        "Return to your base and keep the current selection.".into(),
+                        if low {
+                            "Right-click to expand the HUD"
+                        } else if modern {
+                            "Right-click for a compact HUD"
+                        } else {
+                            ""
+                        },
+                    )
+                })
+                .into()
+            })
+        })
+        .on_click(cx.listener(|view, _, _, cx| {
+            view.economy.open = false;
+            if let Some(engine) = view.engine.as_mut() {
+                engine.issue_view_command_center_from_ui();
+            }
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+fn selection_plaque(
+    engine: &CnCGameEngine,
+    frame: &PresentationFrame,
+    layout: &BarLayout,
+) -> gpui::Div {
+    let dock = layout.dock;
+    let kind = |id: &crate::game_logic::ObjectId| {
+        frame.objects.by_id(*id).map(|o| o.template_name.as_str())
+    };
+    let title = match frame.selected.as_slice() {
+        [] => None,
+        [id] => kind(id).map(|name| engine.hud_template_label(name)),
+        [head, rest @ ..] => Some(
+            match kind(head).filter(|name| rest.iter().all(|id| kind(id) == Some(*name))) {
+                Some(name) => format!(
+                    "{} × {}",
+                    engine.hud_template_label(name),
+                    frame.selected.len()
+                ),
+                None => format!("{} units", frame.selected.len()),
+            },
+        ),
+    };
+    let [nx, ny, nw, nh] = dock.name_slot();
+    div()
+        .absolute()
+        .left(px(nx + 8.))
+        .top(px(RAIL_H + ny))
+        .w(px(nw - 14.))
+        .h(px(nh))
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba(0xd6f6ffff))
+                .children(title),
+        )
+}
+
+fn rank_badge(
+    frame: &PresentationFrame,
+    layout: &BarLayout,
+    cx: &mut Context<GeneralsGpuiHostView>,
+) -> gpui::AnyElement {
+    let BarLayout { dock, tips, .. } = *layout;
+    let level = (frame.local.rank_level as i64).clamp(1, 5);
+    let points = frame.local.science_purchase_points.max(0);
+    let ready = points > 0;
+    let tip = HudTip::new(
+        format!("General rank {level}"),
+        if level >= 5 {
+            "Highest rank reached".into()
+        } else {
+            format!(
+                "{}% of the way to rank {}",
+                frame.local_rank_progress_percent(),
+                level + 1
+            )
+        },
+        if ready {
+            "Click to spend a promotion point"
+        } else {
+            ""
+        },
+    );
+    let [rx, ry, rw, rh] = dock.rank_slot();
+    div()
+        .id("hud-rank")
+        .absolute()
+        .left(px(rx + 3.))
+        .top(px(RAIL_H + ry + 3.))
+        .w(px(rw - 6.))
+        .h(px(rh - 6.))
+        .rounded_full()
+        .when(ready, |d| {
+            d.border_1()
+                .border_color(rgba(0xffd36cff))
+                .bg(rgba(0xffc23a30))
+        })
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(((rh - 6.) * 0.72).round()))
+        .font_weight(FontWeight::BOLD)
+        .text_color(rgba(if ready { 0xffe7a8ff } else { 0xe6c27aff }))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgba(0xffd36c24)))
+        .child(level.to_string())
+        .when(tips, |b| {
+            b.tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
+        })
+        .on_click(cx.listener(|view, _, _, cx| {
+            if let Some(engine) = view.engine.as_mut() {
+                engine.try_purchase_next_generals_science();
+                cx.notify();
+            }
+        }))
+        .into_any_element()
 }
 
 #[cfg(test)]

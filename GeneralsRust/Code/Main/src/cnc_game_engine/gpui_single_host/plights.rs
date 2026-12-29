@@ -43,11 +43,35 @@ impl Field {
         })
     }
 
-    pub(super) fn project(&self, point: Vec3) -> Option<(f32, f32)> {
+    fn clip(&self, point: Vec3) -> Option<glam::Vec4> {
         let q = self.transform * point.extend(1.);
-        if !q.is_finite() || q.w <= 0. || q.z < 0. || q.z > q.w || q.x.abs() > q.w || q.y.abs() > q.w { return None; }
+        (q.is_finite() && q.w > 0. && q.z >= 0. && q.z <= q.w
+            && q.x.abs() <= q.w && q.y.abs() <= q.w).then_some(q)
+    }
+
+    fn window_point(&self, q: glam::Vec4) -> (f32, f32) {
         let [left, top, right, bottom] = self.area;
-        Some((left + (right - left) * 0.5 * (1. + q.x / q.w), top + (bottom - top) * 0.5 * (1. - q.y / q.w)))
+        (left + (right - left) * 0.5 * (1. + q.x / q.w),
+         top + (bottom - top) * 0.5 * (1. - q.y / q.w))
+    }
+
+    pub(super) fn project(&self, point: Vec3) -> Option<(f32, f32)> {
+        self.clip(point).map(|q| self.window_point(q))
+    }
+
+    /// Project the tangent at the same depth as its anchor. Perspective and
+    /// non-uniform display scaling both affect the on-screen facing.
+    pub(super) fn project_with_heading(
+        &self, point: Vec3, tangent: Vec3,
+    ) -> Option<((f32, f32), glam::Vec2)> {
+        let q = self.clip(point)?;
+        let front = self.transform * tangent.extend(0.);
+        let [left, top, right, bottom] = self.area;
+        let heading = glam::Vec2::new(
+            (front.x * q.w - q.x * front.w) * (right - left),
+            (q.y * front.w - front.y * q.w) * (bottom - top),
+        ).normalize_or_zero();
+        Some((self.window_point(q), heading))
     }
 }
 
@@ -107,6 +131,23 @@ impl GeneralsGpuiHostView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plan_headings_and_plain_markers_share_clipping_and_window_coordinates() {
+        let field = Field {
+            transform: glam::Mat4::IDENTITY,
+            area: [20., 10., 220., 110.],
+        };
+        let point = Vec3::new(0.5, 0.5, 0.5);
+        let (anchor, heading) = field.project_with_heading(point, Vec3::ONE).unwrap();
+        assert_eq!(anchor, (170., 35.));
+        assert_eq!(field.project(point), Some(anchor));
+        assert!(heading.abs_diff_eq(glam::Vec2::new(2., -1.).normalize(), 1e-6));
+        for hidden in [Vec3::NAN, Vec3::X * 2., -Vec3::Z] {
+            assert!(field.project(hidden).is_none());
+            assert!(field.project_with_heading(hidden, Vec3::X).is_none());
+        }
+    }
 
     #[test]
     fn a_squad_shares_a_badge_and_two_sides_never_do() {
