@@ -7,13 +7,7 @@ pub(super) fn draw_tabcontrol_background(
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
     let (draw_data, _text_colors) =
-        if inst_data.state.contains(WindowState::DISABLED) || !window.is_enabled() {
-            (&inst_data.disabled_draw_data, &inst_data.disabled_text)
-        } else if inst_data.state.contains(WindowState::HILITED) {
-            (&inst_data.hilite_draw_data, &inst_data.hilite_text)
-        } else {
-            (&inst_data.enabled_draw_data, &inst_data.enabled_text)
-        };
+        DrawBank::for_state(inst_data.state, window.is_enabled()).data(inst_data);
 
     let back = &draw_data[0];
     let (x, y) = window.get_screen_position();
@@ -296,13 +290,7 @@ pub fn w3d_gadget_combo_box_draw(
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
     let (draw_data, text_colors) =
-        if inst_data.state.contains(WindowState::DISABLED) || !window.is_enabled() {
-            (&inst_data.disabled_draw_data, &inst_data.disabled_text)
-        } else if inst_data.state.contains(WindowState::HILITED) {
-            (&inst_data.hilite_draw_data, &inst_data.hilite_text)
-        } else {
-            (&inst_data.enabled_draw_data, &inst_data.enabled_text)
-        };
+        DrawBank::for_state(inst_data.state, window.is_enabled()).data(inst_data);
 
     let (mut x, mut y) = window.get_screen_position();
     let (mut width, mut height) = window.get_size();
@@ -360,13 +348,7 @@ pub fn w3d_gadget_combo_box_image_draw(
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
     let (draw_data, text_colors) =
-        if inst_data.state.contains(WindowState::DISABLED) || !window.is_enabled() {
-            (&inst_data.disabled_draw_data, &inst_data.disabled_text)
-        } else if inst_data.state.contains(WindowState::HILITED) {
-            (&inst_data.hilite_draw_data, &inst_data.hilite_text)
-        } else {
-            (&inst_data.enabled_draw_data, &inst_data.enabled_text)
-        };
+        DrawBank::for_state(inst_data.state, window.is_enabled()).data(inst_data);
 
     let (mut x, mut y) = window.get_screen_position();
     let (mut width, mut height) = window.get_size();

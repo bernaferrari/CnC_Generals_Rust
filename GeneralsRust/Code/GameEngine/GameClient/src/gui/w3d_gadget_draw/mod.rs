@@ -1,4 +1,4 @@
-//! W3D gadget draw callbacks (push button) for device-style rendering.
+//! W3D gadget draw callbacks for device-style rendering.
 
 // Restricted re-exports so impl submodules can `use super::*;`
 // without dumping the parent crate surface through `pub use`.
@@ -38,6 +38,36 @@ pub(in crate::gui::w3d_gadget_draw) use gamelogic::player::{RankProgressInfo, Th
 pub(in crate::gui::w3d_gadget_draw) use std::sync::atomic::{AtomicU8, Ordering};
 pub(in crate::gui::w3d_gadget_draw) use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 pub(in crate::gui::w3d_gadget_draw) use crate::ClientInstant as Instant;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DrawBank {
+    Enabled,
+    Disabled,
+    Hilite,
+}
+
+impl DrawBank {
+    fn for_state(state: WindowState, enabled: bool) -> Self {
+        if !enabled || state.contains(WindowState::DISABLED) {
+            Self::Disabled
+        } else if state.contains(WindowState::HILITED) {
+            Self::Hilite
+        } else {
+            Self::Enabled
+        }
+    }
+
+    fn data(self, data: &WindowInstanceData) -> (
+        &[crate::gui::game_window::WindowDrawData],
+        &crate::gui::game_window::WindowTextColors,
+    ) {
+        match self {
+            Self::Enabled => (&data.enabled_draw_data, &data.enabled_text),
+            Self::Disabled => (&data.disabled_draw_data, &data.disabled_text),
+            Self::Hilite => (&data.hilite_draw_data, &data.hilite_text),
+        }
+    }
+}
 
 mod common;
 pub use common::*;

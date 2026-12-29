@@ -15,7 +15,10 @@ pub(crate) struct LoadScreenMapPreview {
 /// the loading layout, even when a different world is already being admitted.
 pub fn load_screen_map_rect(window: &GameWindow) -> Option<(i32, i32, i32, i32)> {
     let (width, height) = window.get_size();
-    let metadata = window.get_user_data::<LoadScreenMapPreview>()?.metadata.as_ref()?;
+    let metadata = window
+        .get_user_data::<LoadScreenMapPreview>()?
+        .metadata
+        .as_ref()?;
     let extent = metadata.extent;
     if width <= 0 || height <= 0 || extent.hi.x <= extent.lo.x || extent.hi.y <= extent.lo.y {
         return None;
@@ -24,184 +27,87 @@ pub fn load_screen_map_rect(window: &GameWindow) -> Option<(i32, i32, i32, i32)>
     (lr.x > ul.x && lr.y > ul.y).then_some((ul.x, ul.y, lr.x - ul.x, lr.y - ul.y))
 }
 
-pub(super) fn draw_skinny_border(
-    pixel_x: i32,
-    pixel_y: i32,
+const TILE: i32 = 5;
+
+/// W3D's frame art repeats every two pixels. The last half tile may extend
+/// one pixel under the corner, which is painted after both edges.
+fn tile_edge(mut start: i32, end: i32, mut draw: impl FnMut(i32, i32)) {
+    while start <= end - TILE {
+        draw(start, TILE);
+        start += TILE;
+    }
+    let half = TILE / 2;
+    if end - start >= half {
+        draw(start, half);
+        start += half;
+    }
+    if start < end {
+        draw(start, half);
+    }
+}
+
+fn draw_skinny_border(
+    x: i32,
+    y: i32,
     width: i32,
     height: i32,
-    draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
+    draw_context: &mut WindowDrawContext<'_>,
 ) {
-    pub(super) const BORDER_LINE_SIZE: i32 = 5;
-    pub(super) const SIZE: i32 = 5;
-    pub(super) const HALF_SIZE: i32 = SIZE / 2;
-    pub(super) const OFFSET: i32 = 2;
-    pub(super) const OFFSET_LOWER: i32 = 5;
-
-    let max_x = pixel_x + width;
-    let max_y = pixel_y + height;
+    let left = x - 2;
+    let top = y - 2;
+    let right = x + width - TILE;
+    let bottom = y + height - TILE;
 
     crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
-        let top = manager.win_find_image("FrameT");
-        let bottom = manager.win_find_image("FrameB");
-        if let (Some(top), Some(bottom)) = (top, bottom) {
-            let top_y = pixel_y - OFFSET;
-            let bottom_y = max_y - OFFSET_LOWER;
-            let mut x = pixel_x + 3;
-            let x_limit = max_x - (OFFSET_LOWER + SIZE);
-            while x <= x_limit {
-                manager.win_draw_image(
-                    &top,
-                    x,
-                    top_y,
-                    x + SIZE,
-                    top_y + SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                manager.win_draw_image(
-                    &bottom,
-                    x,
-                    bottom_y,
-                    x + SIZE,
-                    bottom_y + SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                x += SIZE;
-            }
-            let border_end = max_x - SIZE;
-            if (border_end - x) >= (BORDER_LINE_SIZE / 2) {
-                manager.win_draw_image(
-                    &top,
-                    x,
-                    top_y,
-                    x + HALF_SIZE,
-                    top_y + SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                manager.win_draw_image(
-                    &bottom,
-                    x,
-                    bottom_y,
-                    x + HALF_SIZE,
-                    bottom_y + SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                x += BORDER_LINE_SIZE / 2;
-            }
-            if x < border_end {
-                let adjust = (BORDER_LINE_SIZE / 2) - (((border_end - x) + 1) & !1);
-                x -= adjust;
-                manager.win_draw_image(
-                    &top,
-                    x,
-                    top_y,
-                    x + HALF_SIZE,
-                    top_y + SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                manager.win_draw_image(
-                    &bottom,
-                    x,
-                    bottom_y,
-                    x + HALF_SIZE,
-                    bottom_y + SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-            }
+        if let (Some(upper), Some(lower)) = (
+            manager.win_find_image("FrameT"),
+            manager.win_find_image("FrameB"),
+        ) {
+            tile_edge(left + TILE, right, |x, length| {
+                for (image, y) in [(&upper, top), (&lower, bottom)] {
+                    manager.win_draw_image(
+                        image,
+                        x,
+                        y,
+                        x + length,
+                        y + TILE,
+                        WIN_COLOR_UNDEFINED,
+                        draw_context,
+                    );
+                }
+            });
         }
-
-        let left = manager.win_find_image("FrameL");
-        let right = manager.win_find_image("FrameR");
-        if let (Some(left), Some(right)) = (left, right) {
-            let left_x = pixel_x - OFFSET;
-            let right_x = max_x - OFFSET_LOWER;
-            let mut y = pixel_y + 3;
-            let y_limit = max_y - (OFFSET_LOWER + SIZE);
-            while y <= y_limit {
-                manager.win_draw_image(
-                    &left,
-                    left_x,
-                    y,
-                    left_x + SIZE,
-                    y + SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                manager.win_draw_image(
-                    &right,
-                    right_x,
-                    y,
-                    right_x + SIZE,
-                    y + SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                y += SIZE;
-            }
-            let border_end = max_y - OFFSET_LOWER;
-            if (border_end - y) >= (BORDER_LINE_SIZE / 2) {
-                manager.win_draw_image(
-                    &left,
-                    left_x,
-                    y,
-                    left_x + SIZE,
-                    y + HALF_SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                manager.win_draw_image(
-                    &right,
-                    right_x,
-                    y,
-                    right_x + SIZE,
-                    y + HALF_SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                y += BORDER_LINE_SIZE / 2;
-            }
-            if y < border_end {
-                let adjust = (BORDER_LINE_SIZE / 2) - (((border_end - y) + 1) & !1);
-                y -= adjust;
-                manager.win_draw_image(
-                    &left,
-                    left_x,
-                    y,
-                    left_x + SIZE,
-                    y + HALF_SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                manager.win_draw_image(
-                    &right,
-                    right_x,
-                    y,
-                    right_x + SIZE,
-                    y + HALF_SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-            }
+        if let (Some(lhs), Some(rhs)) = (
+            manager.win_find_image("FrameL"),
+            manager.win_find_image("FrameR"),
+        ) {
+            tile_edge(top + TILE, bottom, |y, length| {
+                for (image, x) in [(&lhs, left), (&rhs, right)] {
+                    manager.win_draw_image(
+                        image,
+                        x,
+                        y,
+                        x + TILE,
+                        y + length,
+                        WIN_COLOR_UNDEFINED,
+                        draw_context,
+                    );
+                }
+            });
         }
-
         for (name, x, y) in [
-            ("FrameCornerUL", pixel_x - 2, pixel_y - 2),
-            ("FrameCornerUR", max_x - 5, pixel_y - 2),
-            ("FrameCornerLL", pixel_x - 2, max_y - 5),
-            ("FrameCornerLR", max_x - 5, max_y - 5),
+            ("FrameCornerUL", left, top),
+            ("FrameCornerUR", right, top),
+            ("FrameCornerLL", left, bottom),
+            ("FrameCornerLR", right, bottom),
         ] {
             if let Some(image) = manager.win_find_image(name) {
                 manager.win_draw_image(
                     &image,
                     x,
                     y,
-                    x + SIZE,
-                    y + SIZE,
+                    x + TILE,
+                    y + TILE,
                     WIN_COLOR_UNDEFINED,
                     draw_context,
                 );
@@ -210,10 +116,44 @@ pub(super) fn draw_skinny_border(
     });
 }
 
+pub fn draw_skirmish_map_preview(
+    window: &GameWindow,
+    inst_data: &WindowInstanceData,
+    draw_context: &mut WindowDrawContext<'_>,
+) {
+    let draw = &window.instance_data().enabled_draw_data[0];
+    draw_preview(
+        window,
+        inst_data,
+        draw_context,
+        None,
+        draw.color,
+        0xFFFF_FFFF,
+    );
+}
+
 pub fn w3d_draw_map_preview(
     window: &GameWindow,
     inst_data: &WindowInstanceData,
-    draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
+    draw_context: &mut WindowDrawContext<'_>,
+) {
+    draw_preview(
+        window,
+        inst_data,
+        draw_context,
+        window.get_user_data::<LoadScreenMapPreview>(),
+        WIN_COLOR_UNDEFINED,
+        WIN_COLOR_UNDEFINED,
+    );
+}
+
+fn draw_preview(
+    window: &GameWindow,
+    inst_data: &WindowInstanceData,
+    draw_context: &mut WindowDrawContext<'_>,
+    load_preview: Option<&LoadScreenMapPreview>,
+    image_color: u32,
+    marker_color: u32,
 ) {
     let (x, y) = window.get_screen_position();
     let (w, h) = window.get_size();
@@ -221,7 +161,6 @@ pub fn w3d_draw_map_preview(
         return;
     }
 
-    let load_preview = window.get_user_data::<LoadScreenMapPreview>();
     let meta = match load_preview {
         Some(preview) => preview.metadata.as_ref(),
         None => window
@@ -255,13 +194,13 @@ pub fn w3d_draw_map_preview(
     });
 
     crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
-        let image = window
-            .get_enabled_draw_data(0)
-            .and_then(|data| data.image)
+        let image = window.instance_data().enabled_draw_data[0]
+            .image
+            .as_ref()
             .filter(|_| window.get_status().contains(WindowStatus::IMAGE));
         if let Some(image) = image {
             let draw_image = |draw: &mut WindowDrawContext<'_>| {
-                manager.win_draw_image(&image, ul.x, ul.y, lr.x, lr.y, WIN_COLOR_UNDEFINED, draw);
+                manager.win_draw_image(image, ul.x, ul.y, lr.x, lr.y, image_color, draw);
             };
             if let Some(images) = load_preview.and_then(|preview| preview.images.as_ref()) {
                 let mut images = images.write();
@@ -283,40 +222,57 @@ pub fn w3d_draw_map_preview(
         manager.win_fill_rect(line_color, 1.0, ul.x, ul.y, lr.x, lr.y, draw_context);
     });
 
-    pub(super) const SUPPLY_TECH_SIZE: i32 = 15;
+    draw_markers(x, y, marker_color, draw_context);
+    draw_skinny_border(x - 1, y - 1, w + 2, h + 2, draw_context);
+}
+
+fn draw_markers(x: i32, y: i32, color: u32, draw_context: &mut WindowDrawContext<'_>) {
+    const SUPPLY_TECH_SIZE: i32 = 15;
     let supply_and_tech = get_supply_and_tech_image_locations();
-    let overlay = match supply_and_tech.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    };
+    let overlay = supply_and_tech.lock().unwrap_or_else(|e| e.into_inner());
     crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
-        if let Some(image) = manager.win_find_image("TecBuilding") {
-            for pos in &overlay.tech_positions {
+        for (name, positions) in [
+            ("TecBuilding", &overlay.tech_positions),
+            ("Cash", &overlay.supply_positions),
+        ] {
+            let Some(image) = manager.win_find_image(name) else {
+                continue;
+            };
+            for pos in positions {
+                let (x, y) = (x + pos.x, y + pos.y);
                 manager.win_draw_image(
                     &image,
-                    x + pos.x,
-                    y + pos.y,
-                    x + pos.x + SUPPLY_TECH_SIZE,
-                    y + pos.y + SUPPLY_TECH_SIZE,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-            }
-        }
-        if let Some(image) = manager.win_find_image("Cash") {
-            for pos in &overlay.supply_positions {
-                manager.win_draw_image(
-                    &image,
-                    x + pos.x,
-                    y + pos.y,
-                    x + pos.x + SUPPLY_TECH_SIZE,
-                    y + pos.y + SUPPLY_TECH_SIZE,
-                    WIN_COLOR_UNDEFINED,
+                    x,
+                    y,
+                    x + SUPPLY_TECH_SIZE,
+                    y + SUPPLY_TECH_SIZE,
+                    color,
                     draw_context,
                 );
             }
         }
     });
+}
 
-    draw_skinny_border(x - 1, y - 1, w + 2, h + 2, draw_context);
+#[cfg(test)]
+mod tests {
+    use super::tile_edge;
+
+    #[test]
+    fn map_preview_border_tiles_cover_every_remainder_and_stop_under_the_corner() {
+        for (length, expected) in [
+            (-1, &[][..]),
+            (0, &[]),
+            (1, &[(7, 2)]),
+            (2, &[(7, 2)]),
+            (3, &[(7, 2), (9, 2)]),
+            (4, &[(7, 2), (9, 2)]),
+            (5, &[(7, 5)]),
+            (11, &[(7, 5), (12, 5), (17, 2)]),
+        ] {
+            let mut tiles = Vec::new();
+            tile_edge(7, 7 + length, |start, size| tiles.push((start, size)));
+            assert_eq!(tiles, expected, "edge length {length}");
+        }
+    }
 }

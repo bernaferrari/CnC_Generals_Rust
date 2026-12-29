@@ -57,14 +57,8 @@ pub fn w3d_gadget_horizontal_slider_draw(
     inst_data: &WindowInstanceData,
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
-    let (draw_data, _) = if inst_data.state.contains(WindowState::DISABLED) || !window.is_enabled()
-    {
-        (&inst_data.disabled_draw_data, &inst_data.disabled_text)
-    } else if inst_data.state.contains(WindowState::HILITED) {
-        (&inst_data.hilite_draw_data, &inst_data.hilite_text)
-    } else {
-        (&inst_data.enabled_draw_data, &inst_data.enabled_text)
-    };
+    let (draw_data, _) =
+        DrawBank::for_state(inst_data.state, window.is_enabled()).data(inst_data);
     let back = &draw_data[0];
     let (origin_x, origin_y) = window.get_screen_position();
     let (size_x, size_y) = window.get_size();
@@ -106,28 +100,28 @@ pub(super) fn horizontal_slider_image_draw_b_sources() -> (usize, usize, usize) 
 
 pub(super) fn horizontal_slider_image_draw_a_sources(
     enabled: bool,
-) -> [(PushButtonDrawBank, usize); 8] {
+) -> [(DrawBank, usize); 8] {
     if enabled {
         [
-            (PushButtonDrawBank::Hilite, 0),
-            (PushButtonDrawBank::Hilite, 1),
-            (PushButtonDrawBank::Hilite, 2),
-            (PushButtonDrawBank::Hilite, 3),
-            (PushButtonDrawBank::Enabled, 0),
-            (PushButtonDrawBank::Enabled, 1),
-            (PushButtonDrawBank::Enabled, 2),
-            (PushButtonDrawBank::Enabled, 3),
+            (DrawBank::Hilite, 0),
+            (DrawBank::Hilite, 1),
+            (DrawBank::Hilite, 2),
+            (DrawBank::Hilite, 3),
+            (DrawBank::Enabled, 0),
+            (DrawBank::Enabled, 1),
+            (DrawBank::Enabled, 2),
+            (DrawBank::Enabled, 3),
         ]
     } else {
         [
-            (PushButtonDrawBank::Disabled, 0),
-            (PushButtonDrawBank::Disabled, 1),
-            (PushButtonDrawBank::Disabled, 2),
-            (PushButtonDrawBank::Disabled, 3),
-            (PushButtonDrawBank::Disabled, 0),
-            (PushButtonDrawBank::Disabled, 1),
-            (PushButtonDrawBank::Disabled, 2),
-            (PushButtonDrawBank::Disabled, 3),
+            (DrawBank::Disabled, 0),
+            (DrawBank::Disabled, 1),
+            (DrawBank::Disabled, 2),
+            (DrawBank::Disabled, 3),
+            (DrawBank::Disabled, 0),
+            (DrawBank::Disabled, 1),
+            (DrawBank::Disabled, 2),
+            (DrawBank::Disabled, 3),
         ]
     }
 }
@@ -264,8 +258,8 @@ pub fn w3d_gadget_horizontal_slider_image_draw_a(
 ) {
     let source_enabled = !inst_data.state.contains(WindowState::DISABLED) && window.is_enabled();
     let sources = horizontal_slider_image_draw_a_sources(source_enabled);
-    let resolve_image = |(bank, index): (PushButtonDrawBank, usize)| {
-        let (draw_data, _) = push_button_bank_data(inst_data, bank);
+    let resolve_image = |(bank, index): (DrawBank, usize)| {
+        let (draw_data, _) = bank.data(inst_data);
         draw_data.get(index).and_then(|entry| entry.image.as_ref())
     };
 

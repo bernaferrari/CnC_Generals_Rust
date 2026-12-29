@@ -162,66 +162,38 @@ pub(super) fn draw_button_style_overlay(
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PushButtonDrawBank {
-    Enabled,
-    Disabled,
-    Hilite,
-}
-
 pub(super) fn push_button_is_selected(state: WindowState) -> bool {
     state.contains(WindowState::SELECTED)
-}
-
-pub(super) fn push_button_bank_data(
-    inst_data: &WindowInstanceData,
-    bank: PushButtonDrawBank,
-) -> (
-    &[crate::gui::game_window::WindowDrawData],
-    &crate::gui::game_window::WindowTextColors,
-) {
-    match bank {
-        PushButtonDrawBank::Enabled => (&inst_data.enabled_draw_data, &inst_data.enabled_text),
-        PushButtonDrawBank::Disabled => (&inst_data.disabled_draw_data, &inst_data.disabled_text),
-        PushButtonDrawBank::Hilite => (&inst_data.hilite_draw_data, &inst_data.hilite_text),
-    }
 }
 
 pub(super) fn push_button_color_entry_index(
     status: WindowStatus,
     state: WindowState,
     enabled: bool,
-) -> (PushButtonDrawBank, usize) {
-    let selected = push_button_is_selected(state);
-    if !enabled || state.contains(WindowState::DISABLED) || !status.contains(WindowStatus::ENABLED)
-    {
-        (PushButtonDrawBank::Disabled, usize::from(selected))
-    } else if state.contains(WindowState::HILITED) {
-        (PushButtonDrawBank::Hilite, usize::from(selected))
-    } else {
-        (PushButtonDrawBank::Enabled, usize::from(selected))
-    }
+) -> (DrawBank, usize) {
+    let bank = DrawBank::for_state(state, enabled && status.contains(WindowStatus::ENABLED));
+    (bank, usize::from(push_button_is_selected(state)))
 }
 
 pub(super) fn push_button_one_image_source(
     status: WindowStatus,
     state: WindowState,
     enabled: bool,
-) -> (PushButtonDrawBank, usize) {
+) -> (DrawBank, usize) {
     if status.contains(WindowStatus::USE_OVERLAY_STATES) {
-        return (PushButtonDrawBank::Enabled, 0);
+        return (DrawBank::Enabled, 0);
     }
 
     let selected = push_button_is_selected(state);
     if !enabled || state.contains(WindowState::DISABLED) || !status.contains(WindowStatus::ENABLED)
     {
-        (PushButtonDrawBank::Disabled, usize::from(selected))
+        (DrawBank::Disabled, usize::from(selected))
     } else if state.contains(WindowState::HILITED) {
-        (PushButtonDrawBank::Hilite, usize::from(selected))
+        (DrawBank::Hilite, usize::from(selected))
     } else if selected {
-        (PushButtonDrawBank::Hilite, 1)
+        (DrawBank::Hilite, 1)
     } else {
-        (PushButtonDrawBank::Enabled, 0)
+        (DrawBank::Enabled, 0)
     }
 }
 
@@ -234,7 +206,7 @@ pub(super) fn current_push_button_draw_data<'a>(
 ) {
     let (bank, _) =
         push_button_color_entry_index(window.get_status(), inst_data.state, window.is_enabled());
-    push_button_bank_data(inst_data, bank)
+    bank.data(inst_data)
 }
 
 pub(super) fn button_draw_entry_image(
@@ -251,7 +223,7 @@ pub(super) fn draw_push_button_image_one(
 ) {
     let (bank, index) =
         push_button_one_image_source(window.get_status(), inst_data.state, window.is_enabled());
-    let (draw_data, _) = push_button_bank_data(inst_data, bank);
+    let (draw_data, _) = bank.data(inst_data);
     let image = button_draw_entry_image(draw_data, index);
 
     let Some(image) = image else {
@@ -520,7 +492,7 @@ pub(super) fn draw_push_button_image_base(
 
     let (one_bank, one_index) =
         push_button_one_image_source(window.get_status(), inst_data.state, window.is_enabled());
-    let (one_draw_data, _) = push_button_bank_data(inst_data, one_bank);
+    let (one_draw_data, _) = one_bank.data(inst_data);
     if button_draw_entry_image(one_draw_data, one_index).is_some() {
         draw_push_button_image_one(window, inst_data, draw_context);
         let _ = text_colors;

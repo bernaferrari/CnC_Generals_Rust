@@ -1,5 +1,5 @@
 use super::{
-    PushButtonDrawBank, push_button_color_entry_index, push_button_one_image_source,
+    DrawBank, push_button_color_entry_index, push_button_one_image_source,
     w3d_gadget_push_button_draw,
 };
 use super::{
@@ -22,7 +22,7 @@ use super::{
     radio_button_image_sources, radio_button_solid_box_source, solid_check_box_mark_color,
 };
 use super::{
-    list_box_image_content_width, list_box_selected_image_rect, list_box_selected_image_slots,
+    list_box_image_content_width, list_box_selected_image_rect, list_box_selected_images,
     list_box_solid_content_width, list_box_solid_frame_and_content_widths,
 };
 use crate::gui::gadgets::{
@@ -150,7 +150,7 @@ fn push_button_one_image_enabled_selected_uses_hilite_selected() {
     crate::test_support::ensure_ambient_host();
     assert_eq!(
         push_button_one_image_source(WindowStatus::ENABLED, WindowState::SELECTED, true,),
-        (PushButtonDrawBank::Hilite, 1)
+        (DrawBank::Hilite, 1)
     );
 }
 
@@ -163,7 +163,7 @@ fn push_button_one_image_overlay_uses_enabled_base() {
             WindowState::HILITED | WindowState::SELECTED,
             true,
         ),
-        (PushButtonDrawBank::Enabled, 0)
+        (DrawBank::Enabled, 0)
     );
 }
 
@@ -172,7 +172,7 @@ fn push_button_color_selected_uses_current_bank_selected_slot() {
     crate::test_support::ensure_ambient_host();
     assert_eq!(
         push_button_color_entry_index(WindowStatus::ENABLED, WindowState::SELECTED, true),
-        (PushButtonDrawBank::Enabled, 1)
+        (DrawBank::Enabled, 1)
     );
     assert_eq!(
         push_button_color_entry_index(
@@ -180,11 +180,11 @@ fn push_button_color_selected_uses_current_bank_selected_slot() {
             WindowState::HILITED | WindowState::SELECTED,
             true,
         ),
-        (PushButtonDrawBank::Hilite, 1)
+        (DrawBank::Hilite, 1)
     );
     assert_eq!(
         push_button_color_entry_index(WindowStatus::empty(), WindowState::SELECTED, false),
-        (PushButtonDrawBank::Disabled, 1)
+        (DrawBank::Disabled, 1)
     );
 }
 
@@ -193,11 +193,11 @@ fn push_button_solid_draw_keeps_color_slot_separate_from_image_draw() {
     crate::test_support::ensure_ambient_host();
     assert_eq!(
         push_button_color_entry_index(WindowStatus::ENABLED, WindowState::SELECTED, true),
-        (PushButtonDrawBank::Enabled, 1)
+        (DrawBank::Enabled, 1)
     );
     assert_eq!(
         push_button_one_image_source(WindowStatus::ENABLED, WindowState::SELECTED, true),
-        (PushButtonDrawBank::Hilite, 1)
+        (DrawBank::Hilite, 1)
     );
 }
 
@@ -239,15 +239,85 @@ fn push_button_three_piece_tail_skips_exact_fit_like_cpp() {
 }
 
 #[test]
-fn list_box_selected_image_slots_require_all_cpp_images() {
+fn list_box_draw_variants_share_rows_but_only_image_reserves_the_content_inset() {
+    use super::{w3d_gadget_list_box_draw, w3d_gadget_list_box_image_draw};
+    use crate::gui::game_window::WindowEventEffects;
+    use crate::gui::window_draw_context::WindowDrawContext;
+
     crate::test_support::ensure_ambient_host();
+    let mut window = GameWindow::new();
+    let mut messages = Vec::new();
+    window
+        .set_size(120, 40, &mut WindowEventEffects::new(&mut messages))
+        .unwrap();
+    let mut listbox = ListBox::new(3, 0, 0, 120, 40);
+    listbox.add_item("Alpha");
+    window.set_widget(WindowWidget::ListBox(listbox));
+
+    let draws = |window: &GameWindow| {
+        let mut solid = WindowDrawContext::default();
+        let mut image = WindowDrawContext::default();
+        w3d_gadget_list_box_draw(window, window.instance_data(), &mut solid);
+        w3d_gadget_list_box_image_draw(window, window.instance_data(), &mut image);
+        (
+            solid.shipped_ui_draw_commands,
+            image.shipped_ui_draw_commands,
+        )
+    };
+    // Both callbacks draw the fallback fill, border and one text row.
+    assert_eq!(draws(&window), (3, 3));
+    let Some(WindowWidget::ListBox(listbox)) = window.widget_mut() else {
+        unreachable!();
+    };
+    listbox.set_content_top_inset(40);
+    assert_eq!(draws(&window), (3, 2));
+}
+
+#[test]
+fn list_box_selected_image_slots_require_all_cpp_images() {
+    use crate::gui::game_window::{Image, WindowDrawData};
+    let mut data: [WindowDrawData; 5] = std::array::from_fn(|slot| WindowDrawData {
+        image: Some(Image {
+            name: slot.to_string(),
+            width: 5,
+            height: 5,
+        }),
+        ..Default::default()
+    });
+    let images = list_box_selected_images(&data).unwrap();
     assert_eq!(
-        list_box_selected_image_slots([true, true, true, true]),
-        Some([1, 2, 3, 4])
+        images.map(|image| image.name.as_str()),
+        ["1", "2", "3", "4"]
+    );
+    assert!(list_box_selected_images(&data[..4]).is_none());
+    for slot in 1..=4 {
+        let image = data[slot].image.take();
+        assert!(list_box_selected_images(&data).is_none());
+        data[slot].image = image;
+    }
+}
+
+#[test]
+fn list_box_cell_images_center_and_leave_room_for_the_left_border() {
+    use super::list_box_cell_image_rect;
+    let cell = super::region_from_corners(10, 20, 30, 36);
+    // A zero dimension inherits the column width or row height.
+    assert_eq!(
+        list_box_cell_image_rect(&cell, 11, 0, 0, 0),
+        (11, 21, 30, 37)
     );
     assert_eq!(
-        list_box_selected_image_slots([true, true, false, true]),
-        None
+        list_box_cell_image_rect(&cell, 11, 0, 9, 10),
+        (16, 24, 24, 34)
+    );
+    assert_eq!(
+        list_box_cell_image_rect(&cell, 11, 1, 9, 10),
+        (15, 24, 24, 34)
+    );
+    // Oversized art is anchored and left for the renderer to clip.
+    assert_eq!(
+        list_box_cell_image_rect(&cell, 11, 0, 32, 32),
+        (11, 21, 42, 53)
     );
 }
 
@@ -315,14 +385,14 @@ fn horizontal_slider_image_draw_a_sources_match_cpp_enabled_path() {
     assert_eq!(
         horizontal_slider_image_draw_a_sources(true),
         [
-            (PushButtonDrawBank::Hilite, 0),
-            (PushButtonDrawBank::Hilite, 1),
-            (PushButtonDrawBank::Hilite, 2),
-            (PushButtonDrawBank::Hilite, 3),
-            (PushButtonDrawBank::Enabled, 0),
-            (PushButtonDrawBank::Enabled, 1),
-            (PushButtonDrawBank::Enabled, 2),
-            (PushButtonDrawBank::Enabled, 3),
+            (DrawBank::Hilite, 0),
+            (DrawBank::Hilite, 1),
+            (DrawBank::Hilite, 2),
+            (DrawBank::Hilite, 3),
+            (DrawBank::Enabled, 0),
+            (DrawBank::Enabled, 1),
+            (DrawBank::Enabled, 2),
+            (DrawBank::Enabled, 3),
         ]
     );
 }
@@ -333,14 +403,14 @@ fn horizontal_slider_image_draw_a_sources_share_disabled_images() {
     assert_eq!(
         horizontal_slider_image_draw_a_sources(false),
         [
-            (PushButtonDrawBank::Disabled, 0),
-            (PushButtonDrawBank::Disabled, 1),
-            (PushButtonDrawBank::Disabled, 2),
-            (PushButtonDrawBank::Disabled, 3),
-            (PushButtonDrawBank::Disabled, 0),
-            (PushButtonDrawBank::Disabled, 1),
-            (PushButtonDrawBank::Disabled, 2),
-            (PushButtonDrawBank::Disabled, 3),
+            (DrawBank::Disabled, 0),
+            (DrawBank::Disabled, 1),
+            (DrawBank::Disabled, 2),
+            (DrawBank::Disabled, 3),
+            (DrawBank::Disabled, 0),
+            (DrawBank::Disabled, 1),
+            (DrawBank::Disabled, 2),
+            (DrawBank::Disabled, 3),
         ]
     );
 }
@@ -371,7 +441,7 @@ fn progress_bar_image_draw_a_sources_match_cpp_enabled_slots() {
     assert_eq!(progress_bar_image_draw_a_sources(), (6, 5, 0, 1, 2));
     assert_eq!(
         progress_bar_image_draw_a_bank(),
-        PushButtonDrawBank::Enabled
+        DrawBank::Enabled
     );
 }
 
@@ -495,23 +565,23 @@ fn check_box_image_source_uses_cpp_checked_slots() {
     crate::test_support::ensure_ambient_host();
     assert_eq!(
         check_box_image_source(WindowState::empty(), true),
-        (PushButtonDrawBank::Enabled, 1)
+        (DrawBank::Enabled, 1)
     );
     assert_eq!(
         check_box_image_source(WindowState::SELECTED, true),
-        (PushButtonDrawBank::Enabled, 2)
+        (DrawBank::Enabled, 2)
     );
     assert_eq!(
         check_box_image_source(WindowState::HILITED | WindowState::SELECTED, true),
-        (PushButtonDrawBank::Hilite, 2)
+        (DrawBank::Hilite, 2)
     );
     assert_eq!(
         check_box_image_source(WindowState::DISABLED | WindowState::SELECTED, true),
-        (PushButtonDrawBank::Disabled, 2)
+        (DrawBank::Disabled, 2)
     );
     assert_eq!(
         check_box_image_source(WindowState::SELECTED, false),
-        (PushButtonDrawBank::Disabled, 2)
+        (DrawBank::Disabled, 2)
     );
 }
 
@@ -527,23 +597,23 @@ fn radio_button_image_sources_match_cpp_branch_order() {
     crate::test_support::ensure_ambient_host();
     assert_eq!(
         radio_button_image_sources(WindowState::SELECTED, true),
-        (PushButtonDrawBank::Hilite, [3, 4, 5])
+        (DrawBank::Hilite, [3, 4, 5])
     );
     assert_eq!(
         radio_button_image_sources(WindowState::SELECTED | WindowState::DISABLED, false),
-        (PushButtonDrawBank::Hilite, [3, 4, 5])
+        (DrawBank::Hilite, [3, 4, 5])
     );
     assert_eq!(
         radio_button_image_sources(WindowState::DISABLED, true),
-        (PushButtonDrawBank::Disabled, [0, 1, 2])
+        (DrawBank::Disabled, [0, 1, 2])
     );
     assert_eq!(
         radio_button_image_sources(WindowState::HILITED, true),
-        (PushButtonDrawBank::Hilite, [0, 1, 2])
+        (DrawBank::Hilite, [0, 1, 2])
     );
     assert_eq!(
         radio_button_image_sources(WindowState::empty(), true),
-        (PushButtonDrawBank::Enabled, [0, 1, 2])
+        (DrawBank::Enabled, [0, 1, 2])
     );
 }
 
@@ -552,23 +622,23 @@ fn radio_button_solid_box_source_uses_selected_slot_like_cpp() {
     crate::test_support::ensure_ambient_host();
     assert_eq!(
         radio_button_solid_box_source(WindowState::empty(), true),
-        (PushButtonDrawBank::Enabled, 1)
+        (DrawBank::Enabled, 1)
     );
     assert_eq!(
         radio_button_solid_box_source(WindowState::SELECTED, true),
-        (PushButtonDrawBank::Enabled, 2)
+        (DrawBank::Enabled, 2)
     );
     assert_eq!(
         radio_button_solid_box_source(WindowState::HILITED | WindowState::SELECTED, true),
-        (PushButtonDrawBank::Hilite, 2)
+        (DrawBank::Hilite, 2)
     );
     assert_eq!(
         radio_button_solid_box_source(WindowState::DISABLED | WindowState::SELECTED, true),
-        (PushButtonDrawBank::Disabled, 2)
+        (DrawBank::Disabled, 2)
     );
     assert_eq!(
         radio_button_solid_box_source(WindowState::SELECTED, false),
-        (PushButtonDrawBank::Disabled, 2)
+        (DrawBank::Disabled, 2)
     );
 }
 

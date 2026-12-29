@@ -55,14 +55,8 @@ pub(super) fn is_check_box_checked(window: &GameWindow) -> bool {
 pub(super) fn check_box_image_source(
     state: WindowState,
     enabled: bool,
-) -> (PushButtonDrawBank, usize) {
-    let bank = if !enabled || state.contains(WindowState::DISABLED) {
-        PushButtonDrawBank::Disabled
-    } else if state.contains(WindowState::HILITED) {
-        PushButtonDrawBank::Hilite
-    } else {
-        PushButtonDrawBank::Enabled
-    };
+) -> (DrawBank, usize) {
+    let bank = DrawBank::for_state(state, enabled);
     let image_index = if state.contains(WindowState::SELECTED) {
         2
     } else {
@@ -80,14 +74,8 @@ pub fn w3d_gadget_check_box_draw(
     inst_data: &WindowInstanceData,
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
-    let (draw_data, _) = if inst_data.state.contains(WindowState::DISABLED) || !window.is_enabled()
-    {
-        (&inst_data.disabled_draw_data, &inst_data.disabled_text)
-    } else if inst_data.state.contains(WindowState::HILITED) {
-        (&inst_data.hilite_draw_data, &inst_data.hilite_text)
-    } else {
-        (&inst_data.enabled_draw_data, &inst_data.enabled_text)
-    };
+    let (draw_data, _) =
+        DrawBank::for_state(inst_data.state, window.is_enabled()).data(inst_data);
     let back = &draw_data[0];
     let checked = is_check_box_checked(window);
     let check_box = if checked {
@@ -180,7 +168,7 @@ pub fn w3d_gadget_check_box_image_draw(
         inst_data.state & !WindowState::SELECTED
     };
     let (bank, image_index) = check_box_image_source(state, window.is_enabled());
-    let (draw_data, _) = push_button_bank_data(inst_data, bank);
+    let (draw_data, _) = bank.data(inst_data);
     let Some(check_box) = draw_data.get(image_index) else {
         draw_check_box_text(window, inst_data, draw_context);
         return;
@@ -262,28 +250,28 @@ pub(super) fn is_radio_selected(window: &GameWindow) -> bool {
 pub(super) fn radio_button_image_sources(
     state: WindowState,
     enabled: bool,
-) -> (PushButtonDrawBank, [usize; 3]) {
+) -> (DrawBank, [usize; 3]) {
     if state.contains(WindowState::SELECTED) {
-        (PushButtonDrawBank::Hilite, [3, 4, 5])
+        (DrawBank::Hilite, [3, 4, 5])
     } else if !enabled || state.contains(WindowState::DISABLED) {
-        (PushButtonDrawBank::Disabled, [0, 1, 2])
+        (DrawBank::Disabled, [0, 1, 2])
     } else if state.contains(WindowState::HILITED) {
-        (PushButtonDrawBank::Hilite, [0, 1, 2])
+        (DrawBank::Hilite, [0, 1, 2])
     } else {
-        (PushButtonDrawBank::Enabled, [0, 1, 2])
+        (DrawBank::Enabled, [0, 1, 2])
     }
 }
 
 pub(super) fn radio_button_solid_box_source(
     state: WindowState,
     enabled: bool,
-) -> (PushButtonDrawBank, usize) {
+) -> (DrawBank, usize) {
     let bank = if !enabled || state.contains(WindowState::DISABLED) {
-        PushButtonDrawBank::Disabled
+        DrawBank::Disabled
     } else if state.contains(WindowState::HILITED) {
-        PushButtonDrawBank::Hilite
+        DrawBank::Hilite
     } else {
-        PushButtonDrawBank::Enabled
+        DrawBank::Enabled
     };
     let box_index = if state.contains(WindowState::SELECTED) {
         2
@@ -304,7 +292,7 @@ pub fn w3d_gadget_radio_button_draw(
         inst_data.state & !WindowState::SELECTED
     };
     let (bank, box_index) = radio_button_solid_box_source(state, window.is_enabled());
-    let (draw_data, _) = push_button_bank_data(inst_data, bank);
+    let (draw_data, _) = bank.data(inst_data);
     let back = &draw_data[0];
     let radio_box = draw_data.get(box_index).unwrap_or(&draw_data[1]);
 
@@ -462,7 +450,7 @@ pub fn w3d_gadget_radio_button_image_draw(
     };
     let (bank, [left_index, center_index, right_index]) =
         radio_button_image_sources(state, window.is_enabled());
-    let (draw_data, _) = push_button_bank_data(inst_data, bank);
+    let (draw_data, _) = bank.data(inst_data);
     let image_set = (
         draw_data
             .get(left_index)

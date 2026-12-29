@@ -298,13 +298,7 @@ pub fn w3d_gadget_text_entry_draw(
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
     let (draw_data, text_colors) =
-        if inst_data.state.contains(WindowState::DISABLED) || !window.is_enabled() {
-            (&inst_data.disabled_draw_data, &inst_data.disabled_text)
-        } else if inst_data.state.contains(WindowState::HILITED) {
-            (&inst_data.hilite_draw_data, &inst_data.hilite_text)
-        } else {
-            (&inst_data.enabled_draw_data, &inst_data.enabled_text)
-        };
+        DrawBank::for_state(inst_data.state, window.is_enabled()).data(inst_data);
     let back = &draw_data[0];
     let (origin_x, origin_y) = window.get_screen_position();
     let (size_x, size_y) = window.get_size();
@@ -379,13 +373,7 @@ pub fn w3d_gadget_text_entry_image_draw(
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
     let (draw_data, text_colors) =
-        if inst_data.state.contains(WindowState::DISABLED) || !window.is_enabled() {
-            (&inst_data.disabled_draw_data, &inst_data.disabled_text)
-        } else if inst_data.state.contains(WindowState::HILITED) {
-            (&inst_data.hilite_draw_data, &inst_data.hilite_text)
-        } else {
-            (&inst_data.enabled_draw_data, &inst_data.enabled_text)
-        };
+        DrawBank::for_state(inst_data.state, window.is_enabled()).data(inst_data);
     let (origin_x, origin_y) = window.get_screen_position();
     let (size_x, size_y) = window.get_size();
 

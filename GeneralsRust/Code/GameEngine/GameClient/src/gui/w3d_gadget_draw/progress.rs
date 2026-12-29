@@ -242,8 +242,8 @@ pub(super) fn progress_bar_image_draw_a_sources() -> (usize, usize, usize, usize
     (6, 5, 0, 1, 2)
 }
 
-pub(super) fn progress_bar_image_draw_a_bank() -> PushButtonDrawBank {
-    PushButtonDrawBank::Enabled
+pub(super) fn progress_bar_image_draw_a_bank() -> DrawBank {
+    DrawBank::Enabled
 }
 
 pub fn w3d_gadget_progress_bar_draw(
@@ -251,14 +251,8 @@ pub fn w3d_gadget_progress_bar_draw(
     inst_data: &WindowInstanceData,
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
-    let (draw_data, _) = if inst_data.state.contains(WindowState::DISABLED) || !window.is_enabled()
-    {
-        (&inst_data.disabled_draw_data, &inst_data.disabled_text)
-    } else if inst_data.state.contains(WindowState::HILITED) {
-        (&inst_data.hilite_draw_data, &inst_data.hilite_text)
-    } else {
-        (&inst_data.enabled_draw_data, &inst_data.enabled_text)
-    };
+    let (draw_data, _) =
+        DrawBank::for_state(inst_data.state, window.is_enabled()).data(inst_data);
     let (back_index, bar_index) = progress_bar_solid_sources();
     let (Some(back), Some(bar)) = (draw_data.get(back_index), draw_data.get(bar_index)) else {
         draw_progress_bar_fallback(window, inst_data, draw_context);
@@ -273,14 +267,8 @@ pub fn w3d_gadget_progress_bar_image_draw(
     inst_data: &WindowInstanceData,
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
-    let (draw_data, _) = if inst_data.state.contains(WindowState::DISABLED) || !window.is_enabled()
-    {
-        (&inst_data.disabled_draw_data, &inst_data.disabled_text)
-    } else if inst_data.state.contains(WindowState::HILITED) {
-        (&inst_data.hilite_draw_data, &inst_data.hilite_text)
-    } else {
-        (&inst_data.enabled_draw_data, &inst_data.enabled_text)
-    };
+    let (draw_data, _) =
+        DrawBank::for_state(inst_data.state, window.is_enabled()).data(inst_data);
     let (back_left_index, back_right_index, back_center_index, bar_right_index, bar_center_index) =
         progress_bar_image_sources();
     let back_left = draw_data
@@ -323,7 +311,7 @@ pub fn w3d_gadget_progress_bar_image_draw_a(
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
     let progress = progress_percent(window);
-    let (draw_data, _) = push_button_bank_data(inst_data, progress_bar_image_draw_a_bank());
+    let (draw_data, _) = progress_bar_image_draw_a_bank().data(inst_data);
 
     let (bar_center_index, bar_right_index, left_index, right_index, center_index) =
         progress_bar_image_draw_a_sources();
