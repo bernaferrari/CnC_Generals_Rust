@@ -346,7 +346,7 @@ impl GameLogic {
         // A direct capture can bypass team membership. Already observed
         // gains have no effect here, including transfers within one player.
         if capture_context.is_none() {
-            self.observe_derrick_owner(object_id);
+            self.observe_auto_deposit_owner(object_id);
         }
 
         // C++ TechBuildingBehavior MODELCONDITION_CAPTURED:

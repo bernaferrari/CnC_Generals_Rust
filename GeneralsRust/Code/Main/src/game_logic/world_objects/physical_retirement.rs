@@ -182,6 +182,11 @@ impl GameLogic {
 
         self.retire_railroad_car(&object);
 
+        // AutoDepositUpdate state belongs to this birth, including the
+        // one-time award. Object IDs can be reused before the next tick.
+        self.economy.income.black_markets.forget(id);
+        self.economy.income.oil_derricks.forget(id);
+
         // Retire the host CrateCollide entry with its Object.
         self.economy.income.host_money_crates.forget(id);
 

@@ -168,7 +168,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         if entering {
             // Player.cpp:1039-1048 runs before battle-plan bonuses. Even a
             // new team with the same controller restarts the deposit clock.
-            self.world.derrick_joined_team(ObjectId(object_id));
+            self.world.auto_deposit_joined_team(ObjectId(object_id));
             self.world
                 .apply_battle_plan_bonuses_for_object(ObjectId(object_id));
         } else {

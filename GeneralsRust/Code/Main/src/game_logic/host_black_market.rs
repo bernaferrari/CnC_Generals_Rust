@@ -224,7 +224,7 @@ impl HostBlackMarketRegistry {
         amount
     }
 
-    pub(crate) fn retain_sources(&mut self, valid: impl Fn(&ObjectId) -> bool) {
+    pub(crate) fn retain_sources(&mut self, mut valid: impl FnMut(&ObjectId) -> bool) {
         self.next_deposit_frame.retain(|id, _| valid(id));
     }
 

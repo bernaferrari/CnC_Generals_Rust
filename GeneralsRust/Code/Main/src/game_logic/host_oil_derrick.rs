@@ -274,7 +274,7 @@ impl DepositDisplay<'_> {
         }
     }
 
-    fn push(self, text: HostAutoDepositFloatingText) {
+    pub(crate) fn push(self, text: HostAutoDepositFloatingText) {
         *self.total = self.total.saturating_add(1);
         self.rows.push(text);
         self.rows.drain(..self.rows.len().saturating_sub(32));
@@ -335,7 +335,10 @@ pub struct HostOilDerrickRegistry {
     pub geometry_scatter_applications: u32,
     /// Next absolute logic frame each derrick may deposit.
     next_deposit_frame: BTreeMap<ObjectId, u32>,
-    /// Derricks that have already received InitialCaptureBonus this instance life.
+    // Capture state belongs to every AutoDepositUpdate. Keep these fields
+    // in their historical save positions, including when a non-tech building
+    // authors InitialCaptureBonus. Only the periodic clocks are separate.
+    /// Objects that have already received InitialCaptureBonus this lifetime.
     capture_bonus_awarded: BTreeSet<ObjectId>,
     /// Last non-neutral owner player id. C++ becomingTeamMember / awardInitialCaptureBonus
     /// always re-arms depositOnFrame on recapture even when the $1000 bonus is spent.
@@ -348,7 +351,10 @@ pub struct HostOilDerrickRegistry {
 }
 
 impl HostOilDerrickRegistry {
-    pub(crate) fn validate_save_state(&self) -> Result<(), &'static str> {
+    pub(crate) fn validate_save_state(
+        &self,
+        markets: &super::host_black_market::HostBlackMarketRegistry,
+    ) -> Result<(), &'static str> {
         if self
             .floating_texts
             .iter()
@@ -363,7 +369,8 @@ impl HostOilDerrickRegistry {
             return Err("invalid oil-derrick object id");
         }
         if self.capture_bonus_armed.iter().any(|id| {
-            !self.next_deposit_frame.contains_key(id) || self.capture_bonus_awarded.contains(id)
+            (!self.next_deposit_frame.contains_key(id) && markets.peek_next_deposit(*id).is_none())
+                || self.capture_bonus_awarded.contains(id)
         }) {
             return Err("invalid oil-derrick capture eligibility");
         }
@@ -450,9 +457,7 @@ impl HostOilDerrickRegistry {
         }
         // AutoDepositUpdate.cpp:126-141 initializes even a neutral or
         // unfinished structure before testing whether it can pay income.
-        if !self.capture_bonus_awarded.contains(&derrick_id) {
-            self.capture_bonus_armed.insert(derrick_id);
-        }
+        self.arm_capture_bonus(derrick_id);
         self.next_deposit_frame.insert(
             derrick_id,
             current_frame.saturating_add(deposit_interval_frames),
@@ -501,13 +506,25 @@ impl HostOilDerrickRegistry {
     /// re-armed separately via `note_non_neutral_gain` (C++ always resets
     /// `m_depositOnFrame` before the bonus early-out).
     pub fn try_capture_bonus(&mut self, derrick_id: ObjectId, amount: u32) -> u32 {
-        if amount == 0 || !self.capture_bonus_armed.remove(&derrick_id) {
+        if !self.take_capture_bonus(derrick_id, amount) {
             return 0;
         }
-        self.capture_bonus_awarded.insert(derrick_id);
         self.capture_bonuses = self.capture_bonuses.saturating_add(1);
         self.capture_bonus_cash_total = self.capture_bonus_cash_total.saturating_add(amount);
         amount
+    }
+
+    pub(crate) fn arm_capture_bonus(&mut self, id: ObjectId) {
+        if !self.capture_bonus_awarded.contains(&id) {
+            self.capture_bonus_armed.insert(id);
+        }
+    }
+
+    pub(crate) fn take_capture_bonus(&mut self, id: ObjectId, amount: u32) -> bool {
+        if amount == 0 || !self.capture_bonus_armed.remove(&id) {
+            return false;
+        }
+        self.capture_bonus_awarded.insert(id)
     }
 
     /// Whether a non-neutral gain has already spent the bonus.

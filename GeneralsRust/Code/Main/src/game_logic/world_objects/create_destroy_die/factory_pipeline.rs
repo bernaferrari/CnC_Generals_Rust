@@ -82,14 +82,10 @@ impl GameLogic {
                 object.sensors.vision.vision_range,
             ),
         };
-        let derrick = object.plays(crate::game_logic::Role::OilDerrick);
         let receipt = self.begin_host_object_constructor(object)?;
-        if derrick {
-            // AutoDepositUpdate.cpp:83-85 starts its clock at construction,
-            // including on neutral map structures and before create callbacks.
-            self.economy.income.oil_derricks.forget(id);
-            self.observe_derrick_owner(id);
-        }
+        // AutoDepositUpdate.cpp:83-85 starts its clock even for neutral or
+        // unfinished structures, before create callbacks can change teams.
+        self.initialize_auto_deposit(id);
         self.objects.replace_proximity_updates(id, proximity);
         // C++ AIUpdateInterface ctor chooses the NORMAL Locomotor set and
         // its current member before any onCreate callback (AIUpdate.cpp:278).

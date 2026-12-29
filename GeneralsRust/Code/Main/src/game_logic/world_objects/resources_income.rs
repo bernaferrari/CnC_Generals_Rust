@@ -16,10 +16,37 @@ use crate::game_logic::host_oil_derrick::{
 };
 use crate::game_logic::{ActorHandle, HackInternetAIUpdateMetadata, ScriptPresentationEffects};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum DepositSource {
     Market,
     Derrick,
+}
+
+impl DepositSource {
+    fn for_object(obj: &Object) -> Option<Self> {
+        use crate::game_logic::Role;
+        if obj.plays(Role::OilDerrick) {
+            Some(Self::Derrick)
+        } else if obj.is_kind_of(KindOf::FSBlackMarket)
+            || obj.plays(Role::BlackMarket)
+            || obj.plays(Role::FakeBlackMarket)
+        {
+            Some(Self::Market)
+        } else {
+            None
+        }
+    }
+
+    fn values(self, obj: &Object) -> AutoDepositValues {
+        use crate::game_logic::host_black_market::legacy_black_market_auto_deposit_values;
+        let fallback = match self {
+            Self::Derrick => LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
+            Self::Market => legacy_black_market_auto_deposit_values(
+                !obj.plays(crate::game_logic::Role::FakeBlackMarket),
+            ),
+        };
+        auto_deposit_values(obj.get_template(), fallback)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -321,19 +348,9 @@ impl GameLogic {
         }
     }
 
-    /// Disabled markets keep their existing deadline. Dead, neutral or
-    /// incomplete ones get a fresh deadline if they later become eligible.
+    // Construction and neutrality only gate payment. The timer keeps running.
     pub(in crate::game_logic) fn market_income_source(obj: &Object) -> bool {
-        use crate::game_logic::Role;
-        (obj.is_kind_of(KindOf::FSBlackMarket)
-            || obj.plays(Role::BlackMarket)
-            || obj.plays(Role::FakeBlackMarket))
-            && crate::game_logic::host_black_market::is_legal_black_market_income_source(
-                obj.is_alive(),
-                obj.is_constructed() && !obj.status.under_construction,
-                obj.team == Team::Neutral,
-                false,
-            )
+        DepositSource::for_object(obj) == Some(DepositSource::Market) && obj.is_alive()
     }
 
     #[cfg(test)]
@@ -348,31 +365,63 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) fn update_market_deposits_for(&mut self, ids: &[ObjectId]) {
-        use crate::game_logic::host_black_market::legacy_black_market_auto_deposit_values;
         let objects = &self.objects;
-        self.economy.income.black_markets.retain_sources(|id| {
-            objects
+        let income = &mut self.economy.income;
+        income.black_markets.retain_sources(|id| {
+            if objects
                 .get_registered(id)
                 .is_some_and(Self::market_income_source)
+            {
+                return true;
+            }
+            // Discard shared capture state with the retired market.
+            income.oil_derricks.forget(*id);
+            false
         });
         for &id in ids {
-            let Some(object) = self.objects.get_registered(&id) else {
-                continue;
-            };
-            let real = !object.plays(crate::game_logic::Role::FakeBlackMarket);
-            let values = auto_deposit_values(
-                object.get_template(),
-                legacy_black_market_auto_deposit_values(real),
-            );
-            let due = self.economy.income.black_markets.ensure_scheduled(
-                id,
-                self.timing.frame,
-                values.deposit_interval_frames,
-            );
-            if !object.is_disabled() && self.timing.frame >= due {
-                self.pay_auto_deposit(id, DepositSource::Market, values);
-            }
+            self.update_auto_deposit(id, DepositSource::Market);
         }
+    }
+
+    fn update_auto_deposit(&mut self, id: ObjectId, source: DepositSource) {
+        let Some(obj) = self.objects.get_registered(&id) else {
+            return;
+        };
+        // GameLogic.cpp checks the disabled mask before invoking the module.
+        // Construction blocks payment inside the module, after the clock advances.
+        if !obj.is_alive() || obj.has_disabled_type() {
+            return;
+        }
+        let values = source.values(obj);
+        let frame = self.timing.frame;
+        let interval = values.deposit_interval_frames;
+        let income = &mut self.economy.income;
+        let due = match source {
+            DepositSource::Market => income.black_markets.ensure_scheduled(id, frame, interval),
+            DepositSource::Derrick => income.oil_derricks.ensure_scheduled(id, frame, interval),
+        };
+        if frame < due {
+            return;
+        }
+        // AutoDepositUpdate.cpp:126-141 arms eligibility and advances the
+        // clock before checking whether the structure can pay this interval.
+        if source == DepositSource::Market && values.initial_capture_bonus > 0 {
+            income.oil_derricks.arm_capture_bonus(id);
+        }
+        if obj.team == Team::Neutral
+            || !obj.is_constructed()
+            || self.player_owner_for_host_object(obj).is_none()
+        {
+            let income = &mut self.economy.income;
+            match source {
+                DepositSource::Market => income.black_markets.try_deposit(id, frame, interval, 0),
+                DepositSource::Derrick => {
+                    income.oil_derricks.try_deposit(id, frame, interval, 0, 0)
+                }
+            };
+            return;
+        }
+        self.pay_auto_deposit(id, source, values);
     }
 
     /// AutoDepositUpdate.cpp:126-172. The authored base drives the score,
@@ -449,46 +498,92 @@ impl GameLogic {
         }
     }
 
-    pub(in crate::game_logic) fn derrick_joined_team(&mut self, id: ObjectId) {
-        if self.objects.get(&id).is_some_and(|o| o.plays(crate::game_logic::Role::OilDerrick)) {
-            self.economy.income.oil_derricks.mark_neutral_owner(id);
-            self.observe_derrick_owner(id);
+    pub(in crate::game_logic) fn initialize_auto_deposit(&mut self, id: ObjectId) {
+        let Some(obj) = self.objects.get(&id) else {
+            return;
+        };
+        let Some(source) = DepositSource::for_object(obj) else {
+            return;
+        };
+        let interval = source.values(obj).deposit_interval_frames;
+        let income = &mut self.economy.income;
+        income.black_markets.forget(id);
+        income.oil_derricks.forget(id);
+        let due = self.timing.frame.saturating_add(interval);
+        match source {
+            DepositSource::Market => income.black_markets.set_next_deposit(id, due),
+            DepositSource::Derrick => income.oil_derricks.set_next_deposit(id, due),
+        }
+        if let Some(owner) = obj.owner_player_id.filter(|_| obj.team != Team::Neutral) {
+            income.oil_derricks.note_non_neutral_gain(id, owner);
         }
     }
 
-    /// Player.cpp:1039-1048 and AutoDepositUpdate.cpp:96-118. This also
-    /// observes ownership changes made directly by map and scenario code.
-    pub(in crate::game_logic) fn observe_derrick_owner(&mut self, id: ObjectId) {
-        let Some(object) = self.objects.get(&id).filter(|o| o.plays(crate::game_logic::Role::OilDerrick)) else {
+    pub(in crate::game_logic) fn auto_deposit_joined_team(&mut self, id: ObjectId) {
+        // A new team under the same player is still a real membership edge.
+        self.economy.income.oil_derricks.mark_neutral_owner(id);
+        self.observe_auto_deposit_owner(id);
+    }
+
+    /// Player.cpp:1039-1048 and AutoDepositUpdate.cpp:96-118. Direct script
+    /// captures can also arrive here without a team membership callback.
+    pub(in crate::game_logic) fn observe_auto_deposit_owner(&mut self, id: ObjectId) {
+        let Some(obj) = self.objects.get(&id) else {
             return;
         };
-        let values = auto_deposit_values(object.get_template(), LEGACY_OIL_DERRICK_AUTO_DEPOSIT);
-        let interval = values.deposit_interval_frames;
-        self.economy.income.oil_derricks.ensure_scheduled(id, self.timing.frame, interval);
-        let Some(owner) = object.owner_player_id.filter(|owner| {
-            object.team != Team::Neutral && self.roster.players.contains_key(owner)
-        }) else {
-            self.economy.income.oil_derricks.mark_neutral_owner(id);
+        let Some(source) = DepositSource::for_object(obj) else {
             return;
         };
-        if !self.economy.income.oil_derricks.note_non_neutral_gain(id, owner) {
+        let income = &mut self.economy.income;
+        let Some(owner) = obj
+            .owner_player_id
+            .filter(|owner| obj.team != Team::Neutral && self.roster.players.contains_key(owner))
+        else {
+            income.oil_derricks.mark_neutral_owner(id);
+            return;
+        };
+        if !income.oil_derricks.note_non_neutral_gain(id, owner) {
             return;
         }
-        self.economy.income.oil_derricks.reschedule_after_capture(id, self.timing.frame, interval);
-        let bonus = self.economy.income.oil_derricks.try_capture_bonus(id, values.initial_capture_bonus.max(0) as u32);
-        if bonus == 0 {
-            return;
+        // Reset before testing eligibility, even when InitialCaptureBonus is zero.
+        let values = source.values(obj);
+        let due = self
+            .timing
+            .frame
+            .saturating_add(values.deposit_interval_frames);
+        let bonus = values.initial_capture_bonus.max(0) as u32;
+        match source {
+            DepositSource::Market => {
+                income.black_markets.set_next_deposit(id, due);
+                if !income.oil_derricks.take_capture_bonus(id, bonus) {
+                    return;
+                }
+            }
+            DepositSource::Derrick => {
+                income.oil_derricks.set_next_deposit(id, due);
+                if income.oil_derricks.try_capture_bonus(id, bonus) == 0 {
+                    return;
+                }
+            }
         }
-        let pos = object.get_position();
+        let pos = obj.get_position();
         if let Some((player, events)) = self.player_and_economy_events_mut(owner) {
             player.credit_supplies(bonus, events);
             player.add_money_earned(bonus);
             let color = player.color_rgb;
-            // The one-off award is centred and ignores stealth. Only the
-            // periodic income display uses random footprint displacement.
             if self.get_draw_icon_ui() {
-                self.economy.income.oil_derricks.record_floating_text(HostAutoDepositFloatingText::new(
-                    id, pos, bonus, color, self.timing.frame, true,
+                let income = &mut self.economy.income;
+                let display = match source {
+                    DepositSource::Market => income.black_markets.display(),
+                    DepositSource::Derrick => income.oil_derricks.display(),
+                };
+                display.push(HostAutoDepositFloatingText::new(
+                    id,
+                    pos,
+                    bonus,
+                    color,
+                    self.timing.frame,
+                    true,
                 ));
             }
         }
@@ -508,35 +603,14 @@ impl GameLogic {
     }
 
     pub(in super::super) fn update_oil_derrick_deposits_for(&mut self, derrick_ids: &[ObjectId]) {
-        use crate::game_logic::host_oil_derrick::is_legal_oil_derrick_income_source;
-        let frame = self.timing.frame;
         self.economy.income.oil_derricks.retain_sources(|id| {
             self.objects
                 .get_registered(id)
                 .is_some_and(|obj| obj.plays(crate::game_logic::Role::OilDerrick))
         });
-        for &derrick_id in derrick_ids {
-            self.observe_derrick_owner(derrick_id);
-            let Some(object) = self.objects.get(&derrick_id) else { continue };
-            if !object.is_alive() || object.is_disabled() {
-                continue;
-            }
-            let values = auto_deposit_values(object.get_template(), LEGACY_OIL_DERRICK_AUTO_DEPOSIT);
-            let interval = values.deposit_interval_frames;
-            if frame < self.economy.income.oil_derricks.ensure_scheduled(derrick_id, frame, interval) {
-                continue;
-            }
-            let owner_player_id = self.player_owner_for_host_object(object);
-            let constructed = object.is_constructed() && !object.status.under_construction;
-            if owner_player_id.is_none() || !is_legal_oil_derrick_income_source(
-                true, constructed, object.team == Team::Neutral, false,
-            ) {
-                // The first due update arms capture eligibility even on a
-                // neutral derrick. A disabled module never reaches this point.
-                self.economy.income.oil_derricks.try_deposit(derrick_id, frame, interval, 0, 0);
-                continue;
-            }
-            self.pay_auto_deposit(derrick_id, DepositSource::Derrick, values);
+        for &id in derrick_ids {
+            self.observe_auto_deposit_owner(id);
+            self.update_auto_deposit(id, DepositSource::Derrick);
         }
     }
 

@@ -59,7 +59,9 @@ pub(super) fn apply(
 }
 
 pub(crate) fn validate_typed_payload(row: &AutoDepositRecordSnapshot) -> SaveLoadResult<()> {
-    row.oil_derricks.validate_save_state().map_err(corrupted)?;
+    row.oil_derricks
+        .validate_save_state(&row.black_markets)
+        .map_err(corrupted)?;
     row.black_markets.validate_save_state().map_err(corrupted)?;
     Ok(())
 }

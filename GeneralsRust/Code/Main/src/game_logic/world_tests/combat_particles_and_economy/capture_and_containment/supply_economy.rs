@@ -211,6 +211,23 @@ fn black_market_skips_under_construction() {
         "under-construction market must not residual-deposit"
     );
     assert_eq!(game_logic.black_market_deposits(), 0);
+
+    // Missing the first payment while incomplete does not restart the
+    // interval on completion. The second deadline is still frame 120.
+    let due = BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES * 2;
+    assert_eq!(
+        game_logic.black_markets().peek_next_deposit(market_id),
+        Some(due)
+    );
+    let obj = game_logic.host_object_mut(market_id).unwrap();
+    obj.work.construction.percent = 1.0;
+    obj.set_status_under_construction(false);
+    game_logic.set_current_frame((due - 1).into());
+    game_logic.update_black_market_deposits();
+    assert_eq!(game_logic.black_market_deposits(), 0);
+    game_logic.set_current_frame(due.into());
+    game_logic.update_black_market_deposits();
+    assert_eq!(game_logic.black_market_deposits(), 1);
 }
 
 #[test]
@@ -245,6 +262,136 @@ fn black_market_skips_fake_market() {
         "Fake market ActualMoney=No must not residual-deposit cash"
     );
     assert_eq!(game_logic.black_market_deposits(), 0);
+}
+
+fn market_world(capture_bonus: u32) -> GameLogic {
+    let mut world = GameLogic::with_motion_rules(generals_sim::world_rules::MotionRules::Classic);
+    let ini = format!(
+        "Object GLABlackMarket
+          KindOf = STRUCTURE FS_BLACK_MARKET
+          Body = ActiveBody BodyTag
+            MaxHealth = 100
+            InitialHealth = 100
+          End
+          Behavior = AutoDepositUpdate Income
+            DepositTiming = 1000
+            DepositAmount = 30
+            InitialCaptureBonus = {capture_bonus}
+            ActualMoney = Yes
+          End
+        End"
+    );
+    world
+        .admit_object_ini_sources([("market.ini".into(), ini)])
+        .unwrap();
+    for (id, team, name) in [(0, Team::GLA, "GLA"), (1, Team::USA, "USA")] {
+        let mut player = Player::new(id, team, name, true);
+        player.resources.supplies = 0;
+        world.add_player(player);
+    }
+    world
+}
+
+#[test]
+fn black_market_capture_restarts_clock_even_without_a_bonus() {
+    let mut world = market_world(0);
+    let market = world
+        .create_object_for_player("GLABlackMarket", 0, Vec3::ZERO)
+        .unwrap();
+    for _ in 0..29 {
+        world.update_with_dt(1. / 30.);
+    }
+    assert_eq!(world.get_current_frame(), 29);
+    assert_eq!(world.black_markets().peek_next_deposit(market), Some(30));
+    assert!(world.transfer_object_to_player(market, 1).unwrap());
+    assert_eq!(world.host_object(market).unwrap().owner_player_id, Some(1));
+    assert_eq!(world.black_markets().peek_next_deposit(market), Some(59));
+    for _ in 0..29 {
+        world.update_with_dt(1. / 30.);
+    }
+    assert_eq!(world.get_current_frame(), 58);
+    assert_eq!(world.get_player(1).unwrap().resources.supplies, 0);
+    world.set_current_frame(59);
+    world.update_black_market_deposits();
+    assert_eq!(world.get_player(1).unwrap().resources.supplies, 30);
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, 0);
+    assert_eq!(world.black_markets().peek_next_deposit(market), Some(89));
+}
+
+#[test]
+fn black_market_capture_uses_authored_bonus_once_across_load() {
+    use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+
+    let mut world = market_world(123);
+    let market = world
+        .create_object_for_player("GLABlackMarket", 0, Vec3::ZERO)
+        .unwrap();
+    world.set_current_frame(29);
+    assert!(world.transfer_object_to_player(market, 1).unwrap());
+    assert_eq!(world.get_player(1).unwrap().resources.supplies, 0);
+    world.set_current_frame(59);
+    world.update_black_market_deposits();
+    assert_eq!(world.get_player(1).unwrap().resources.supplies, 30);
+
+    let builder = SnapshotBuilder::new();
+    let saved = builder
+        .create_world_snapshot(&world)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    let mut loaded = market_world(123);
+    builder
+        .restore_from_snapshot(&WorldSnapshot::from_bytes(&saved).unwrap(), &mut loaded)
+        .unwrap();
+    for game in [&mut world, &mut loaded] {
+        game.set_current_frame(60);
+        assert!(game.transfer_object_to_player(market, 0).unwrap());
+        assert_eq!(game.get_player(0).unwrap().resources.supplies, 123);
+        assert_eq!(game.black_markets().peek_next_deposit(market), Some(90));
+        let text = game.black_markets().floating_texts.last().unwrap();
+        assert!(text.is_capture_bonus);
+        assert_eq!(text.amount, 123);
+        game.set_current_frame(61);
+        assert!(game.transfer_object_to_player(market, 1).unwrap());
+        assert_eq!(game.get_player(1).unwrap().resources.supplies, 30);
+        assert_eq!(game.black_markets().peek_next_deposit(market), Some(91));
+
+        game.destroy_object(market).unwrap();
+        game.process_destroy_list();
+        assert!(game.host_object(market).is_none());
+        assert_eq!(game.black_markets().peek_next_deposit(market), None);
+        assert_eq!(game.oil_derricks(), &Default::default());
+    }
+}
+
+#[test]
+fn black_market_capture_legacy_save_preserves_deadline_without_owner_history() {
+    use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+
+    let mut world = market_world(123);
+    let market = world
+        .create_object_for_player("GLABlackMarket", 0, Vec3::ZERO)
+        .unwrap();
+    world.set_current_frame(29);
+    // Earlier records stored only the market timer, with no capture state.
+    world.economy.income.oil_derricks.clear();
+    let builder = SnapshotBuilder::new();
+    let saved = builder
+        .create_world_snapshot(&world)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    let mut loaded = market_world(123);
+    builder
+        .restore_from_snapshot(&WorldSnapshot::from_bytes(&saved).unwrap(), &mut loaded)
+        .unwrap();
+    loaded.update_black_market_deposits();
+    assert_eq!(loaded.get_player(0).unwrap().resources.supplies, 0);
+    assert_eq!(loaded.black_markets().peek_next_deposit(market), Some(30));
+    loaded.set_current_frame(30);
+    loaded.update_black_market_deposits();
+    assert_eq!(loaded.get_player(0).unwrap().resources.supplies, 30);
+    assert_eq!(loaded.black_markets().peek_next_deposit(market), Some(60));
 }
 
 #[test]
