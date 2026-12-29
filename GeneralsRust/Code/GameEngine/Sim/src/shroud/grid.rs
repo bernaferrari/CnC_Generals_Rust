@@ -1,6 +1,9 @@
 //! Counter-based partition cells, sight terrain tiles, and shroud grid math.
 
-use super::{MAX_PLAYER_COUNT, MAX_SHROUD_GRID_CELLS, PartitionCellShroudCounts, cells};
+use super::{
+    MAX_PLAYER_COUNT, MAX_SHROUD_GRID_CELLS, PartitionCellShroudCounts, PlayerMask, cells,
+    is_player_in_mask,
+};
 use game_engine::common::discrete_circle::DiscreteCircle;
 use glam::Vec3 as Coord3D;
 use std::sync::Arc;
@@ -482,7 +485,7 @@ impl ShroudGrid {
         self.cells.get(y * self.width + x)
     }
 
-    /// Get mutable cell at grid coordinates
+    #[cfg(test)]
     pub(super) fn get_cell_mut(&mut self, x: usize, y: usize) -> Option<&mut PartitionCell> {
         if x >= self.width || y >= self.height {
             return None;
@@ -517,513 +520,133 @@ impl ShroudGrid {
         }
     }
 
-    /// Reveal a circular area for a player using DiscreteCircle algorithm
-    /// Matches C++ PartitionManager::doShroudReveal() from lines 3969-3990
-    pub(super) fn do_shroud_reveal(&mut self, center: &Coord3D, radius: f32, player_id: usize) {
-        if player_id >= MAX_PLAYER_COUNT {
+    // Full-map operations invalidate every cached view once, even if no
+    // visible status changed. Circular operations record individual transitions.
+    fn update_map(&mut self, player: usize, update: impl Fn(&mut PartitionCell, usize)) {
+        if player >= MAX_PLAYER_COUNT {
             return;
         }
+        for cell in self.cells.iter_mut() {
+            update(cell, player);
+        }
+        self.visibility_changes.base = 0;
+        self.invalidate_cell_status_views(player, true);
+    }
 
-        // C++ draws around a signed center even outside the map; each
-        // horizontal span clips against the grid bounds below.
-        let (center_x, center_y) = self.world_to_signed_cell(center);
-
-        let cell_radius = self.world_to_cell_dist(radius);
-
-        // Use DiscreteCircle algorithm to add lookers to all cells in the circle
-        DiscreteCircle::draw_circle_at(center_x, center_y, cell_radius, |start, end, y| {
-            self.add_looker_horizontal_line(start, end, y, player_id);
+    pub(super) fn reveal_map_for_player(&mut self, player: usize) {
+        self.update_map(player, |cell, player| {
+            cell.add_looker(player);
+            cell.remove_looker(player);
         });
     }
 
-    /// Add shroud cover (active shroud) to a circular area for a player.
-    /// Matches C++ PartitionManager::doShroudCover() from lines 4041-4061
-    pub(super) fn do_shroud_cover(&mut self, center: &Coord3D, radius: f32, player_id: usize) {
-        if player_id >= MAX_PLAYER_COUNT {
-            return;
-        }
-
-        // C++ draws around a signed center even outside the map; each
-        // horizontal span clips against the grid bounds below.
-        let (center_x, center_y) = self.world_to_signed_cell(center);
-
-        let cell_radius = self.world_to_cell_dist(radius);
-
-        DiscreteCircle::draw_circle_at(center_x, center_y, cell_radius, |start, end, y| {
-            self.add_shrouder_horizontal_line(start, end, y, player_id);
+    pub(super) fn reveal_map_for_player_permanently(&mut self, player: usize) {
+        self.update_map(player, |cell, player| {
+            cell.add_looker(player);
         });
     }
 
-    /// Reveal the entire map for a player (clears shroud, keeps fog).
-    /// Matches C++ PartitionManager::revealMapForPlayer.
-    pub(super) fn reveal_map_for_player(&mut self, player_id: usize) {
-        if player_id >= MAX_PLAYER_COUNT {
-            return;
-        }
-
-        for cell in self.cells.iter_mut() {
-            cell.add_looker(player_id);
-            cell.remove_looker(player_id);
-        }
-        self.visibility_changes.base = 0;
-        self.invalidate_cell_status_views(player_id, true);
-    }
-
-    /// Reveal the entire map for a player permanently (disables shroud generation).
-    /// Matches C++ PartitionManager::revealMapForPlayerPermanently.
-    pub(super) fn reveal_map_for_player_permanently(&mut self, player_id: usize) {
-        if player_id >= MAX_PLAYER_COUNT {
-            return;
-        }
-
-        for cell in self.cells.iter_mut() {
-            cell.add_looker(player_id);
-        }
-        self.visibility_changes.base = 0;
-        self.invalidate_cell_status_views(player_id, true);
-    }
-
-    /// Undo a permanent map reveal for a player.
-    /// Matches C++ PartitionManager::undoRevealMapForPlayerPermanently.
-    pub(super) fn undo_reveal_map_for_player_permanently(&mut self, player_id: usize) {
-        if player_id >= MAX_PLAYER_COUNT {
-            return;
-        }
-
-        for cell in self.cells.iter_mut() {
-            cell.remove_looker(player_id);
-        }
-        self.visibility_changes.base = 0;
-        self.invalidate_cell_status_views(player_id, true);
-    }
-
-    /// Shroud the entire map for a player (set all cells to fully hidden).
-    /// Matches C++ PartitionManager::shroudMapForPlayer.
-    pub(super) fn shroud_map_for_player(&mut self, player_id: usize) {
-        if player_id >= MAX_PLAYER_COUNT {
-            return;
-        }
-
-        for cell in self.cells.iter_mut() {
-            cell.add_shrouder(player_id);
-            cell.remove_shrouder(player_id);
-        }
-        self.visibility_changes.base = 0;
-        self.invalidate_cell_status_views(player_id, true);
-    }
-
-    /// Undo reveal of a circular area for a player
-    /// Matches C++ PartitionManager::undoShroudReveal() from lines 4036-4055
-    pub(super) fn undo_shroud_reveal(&mut self, center: &Coord3D, radius: f32, player_id: usize) {
-        if player_id >= MAX_PLAYER_COUNT {
-            return;
-        }
-
-        // C++ draws around a signed center even outside the map; each
-        // horizontal span clips against the grid bounds below.
-        let (center_x, center_y) = self.world_to_signed_cell(center);
-
-        let cell_radius = self.world_to_cell_dist(radius);
-
-        // Use DiscreteCircle algorithm to remove lookers from all cells in the circle
-        DiscreteCircle::draw_circle_at(center_x, center_y, cell_radius, |start, end, y| {
-            self.remove_looker_horizontal_line(start, end, y, player_id);
+    pub(super) fn undo_reveal_map_for_player_permanently(&mut self, player: usize) {
+        self.update_map(player, |cell, player| {
+            cell.remove_looker(player);
         });
     }
 
-    /// Remove shroud cover (active shroud) from a circular area for a player.
-    /// Matches C++ PartitionManager::undoShroudCover() from lines 4065-4085
-    pub(super) fn undo_shroud_cover(&mut self, center: &Coord3D, radius: f32, player_id: usize) {
-        if player_id >= MAX_PLAYER_COUNT {
-            return;
-        }
-
-        // C++ draws around a signed center even outside the map; each
-        // horizontal span clips against the grid bounds below.
-        let (center_x, center_y) = self.world_to_signed_cell(center);
-
-        let cell_radius = self.world_to_cell_dist(radius);
-
-        DiscreteCircle::draw_circle_at(center_x, center_y, cell_radius, |start, end, y| {
-            self.remove_shrouder_horizontal_line(start, end, y, player_id);
+    pub(super) fn shroud_map_for_player(&mut self, player: usize) {
+        self.update_map(player, |cell, player| {
+            cell.add_shrouder(player);
+            cell.remove_shrouder(player);
         });
     }
 
-    /// Apply threat influence with radial falloff for a player.
-    /// Matches C++ PartitionManager::doThreatAffect().
-    pub(super) fn do_threat_affect(
+    fn circle(&self, center: &Coord3D, radius: f32) -> CellCircle {
+        let (x, y) = self.world_to_signed_cell(center);
+        CellCircle {
+            x,
+            y,
+            radius: self.world_to_cell_dist(radius),
+            width: self.width,
+            height: self.height,
+        }
+    }
+
+    pub(super) fn stamp_visibility(
         &mut self,
         center: &Coord3D,
         radius: f32,
-        threat_value: u32,
-        player_id: usize,
+        mask: PlayerMask,
+        update: impl Fn(&mut PartitionCell, usize) -> bool,
     ) {
-        if player_id >= MAX_PLAYER_COUNT {
-            return;
-        }
-
-        let (center_x, center_y) = self.world_to_signed_cell(center);
-
-        let cell_radius = self.world_to_cell_dist(radius).max(1);
-        let influence_radius = (cell_radius + 1) as f32;
-        let center_x_f = center_x as f32;
-        let center_y_f = center_y as f32;
-
-        DiscreteCircle::draw_circle_at(center_x, center_y, cell_radius, |start, end, y| {
-            self.add_threat_horizontal_line(
-                start,
-                end,
-                y,
-                player_id,
-                threat_value,
-                center_x_f,
-                center_y_f,
-                influence_radius,
-            );
-        });
+        self.circle(center, radius)
+            .for_each_span(mask, |player, row, left, right| {
+                let start = row * self.width + left;
+                let line = self.cells.span(start, row * self.width + right);
+                let mut changed = false;
+                for (i, cell) in line.iter_mut().enumerate() {
+                    if update(cell, player) {
+                        self.visibility_changes.record(start + i, player);
+                        changed = true;
+                    }
+                }
+                self.invalidate_cell_status_views(player, changed);
+            });
     }
 
-    /// Remove threat influence with radial falloff for a player.
-    /// Matches C++ PartitionManager::undoThreatAffect().
-    pub(super) fn undo_threat_affect(
+    pub(super) fn stamp_influence(
         &mut self,
         center: &Coord3D,
         radius: f32,
-        threat_value: u32,
-        player_id: usize,
+        base: u32,
+        mask: PlayerMask,
+        update: impl Fn(&mut PartitionCell, usize, u32),
     ) {
-        if player_id >= MAX_PLAYER_COUNT {
+        if base == 0 || mask & ((1 << MAX_PLAYER_COUNT) - 1) == 0 {
             return;
         }
-
-        let (center_x, center_y) = self.world_to_signed_cell(center);
-
-        let cell_radius = self.world_to_cell_dist(radius).max(1);
-        let influence_radius = (cell_radius + 1) as f32;
-        let center_x_f = center_x as f32;
-        let center_y_f = center_y as f32;
-
-        DiscreteCircle::draw_circle_at(center_x, center_y, cell_radius, |start, end, y| {
-            self.remove_threat_horizontal_line(
-                start,
-                end,
-                y,
-                player_id,
-                threat_value,
-                center_x_f,
-                center_y_f,
-                influence_radius,
-            );
+        let circle = self.circle(center, radius);
+        // PartitionManager::doThreatAffect and doValueAffect give the
+        // outermost cells a nonzero weight by adding one to the radius.
+        let falloff = (circle.radius + 1) as f32;
+        circle.for_each_span(mask, |player, row, left, right| {
+            let offset = row * self.width;
+            let dy = row as f32 - circle.y as f32;
+            let line = self.cells.span(offset + left, offset + right);
+            for (i, cell) in line.iter_mut().enumerate() {
+                let dx = (left + i) as f32 - circle.x as f32;
+                let distance = (dx * dx + dy * dy).sqrt();
+                let weight = (1.0 - distance / falloff).clamp(0.0, 1.0);
+                let amount = (base as f32 * weight) as u32;
+                if amount > 0 {
+                    update(cell, player, amount);
+                }
+            }
         });
     }
+}
 
-    /// Apply cash/value influence with radial falloff for a player.
-    /// Matches C++ PartitionManager::doValueAffect().
-    pub(super) fn do_value_affect(&mut self, center: &Coord3D, radius: f32, value: u32, player_id: usize) {
-        if player_id >= MAX_PLAYER_COUNT {
-            return;
-        }
+/// A signed center can lie outside the map. Clip only the inclusive spans,
+/// preserving player order and the discrete circle's scanline order.
+struct CellCircle {
+    x: i32,
+    y: i32,
+    radius: i32,
+    width: usize,
+    height: usize,
+}
 
-        let (center_x, center_y) = self.world_to_signed_cell(center);
-
-        let cell_radius = self.world_to_cell_dist(radius).max(1);
-        let influence_radius = (cell_radius + 1) as f32;
-        let center_x_f = center_x as f32;
-        let center_y_f = center_y as f32;
-
-        DiscreteCircle::draw_circle_at(center_x, center_y, cell_radius, |start, end, y| {
-            self.add_value_horizontal_line(
-                start,
-                end,
-                y,
-                player_id,
-                value,
-                center_x_f,
-                center_y_f,
-                influence_radius,
-            );
-        });
-    }
-
-    /// Remove cash/value influence with radial falloff for a player.
-    /// Matches C++ PartitionManager::undoValueAffect().
-    pub(super) fn undo_value_affect(&mut self, center: &Coord3D, radius: f32, value: u32, player_id: usize) {
-        if player_id >= MAX_PLAYER_COUNT {
-            return;
-        }
-
-        let (center_x, center_y) = self.world_to_signed_cell(center);
-
-        let cell_radius = self.world_to_cell_dist(radius).max(1);
-        let influence_radius = (cell_radius + 1) as f32;
-        let center_x_f = center_x as f32;
-        let center_y_f = center_y as f32;
-
-        DiscreteCircle::draw_circle_at(center_x, center_y, cell_radius, |start, end, y| {
-            self.remove_value_horizontal_line(
-                start,
-                end,
-                y,
-                player_id,
-                value,
-                center_x_f,
-                center_y_f,
-                influence_radius,
-            );
-        });
-    }
-
-    fn scaled_affect_amount(
-        x: i32,
-        y: i32,
-        center_x: f32,
-        center_y: f32,
-        radius: f32,
-        base_value: u32,
-    ) -> u32 {
-        if radius <= 0.0 || base_value == 0 {
-            return 0;
-        }
-
-        let dx = x as f32 - center_x;
-        let dy = y as f32 - center_y;
-        let distance = (dx * dx + dy * dy).sqrt();
-        let mul = (1.0 - distance / radius).clamp(0.0, 1.0);
-        let scaled = (base_value as f32) * mul;
-        if scaled <= 0.0 { 0 } else { scaled as u32 }
-    }
-
-    /// Add looker to a horizontal line of cells
-    fn add_looker_horizontal_line(
-        &mut self,
-        x_start: i32,
-        x_end: i32,
-        y_pos: i32,
-        player_id: usize,
-    ) {
-        if y_pos < 0 || y_pos >= self.height as i32 || x_start >= self.width as i32 || x_end < 0 {
-            return;
-        }
-
-        let x_start = x_start.max(0) as usize;
-        let x_end = (x_end.min(self.width as i32 - 1)) as usize;
-        let row_start = y_pos as usize * self.width;
-
-        let mut changed = false;
-        let start = row_start + x_start;
-        for (i, cell) in self.cells.span(start, row_start + x_end).iter_mut().enumerate() {
-            if cell.add_looker(player_id) {
-                self.visibility_changes.record(start + i, player_id);
-                changed = true;
+impl CellCircle {
+    fn for_each_span(&self, mask: PlayerMask, mut visit: impl FnMut(usize, usize, usize, usize)) {
+        for player in 0..MAX_PLAYER_COUNT {
+            if !is_player_in_mask(player as u32, mask) {
+                continue;
             }
-        }
-        self.invalidate_cell_status_views(player_id, changed);
-    }
-
-    /// Add shrouder to a horizontal line of cells
-    fn add_shrouder_horizontal_line(
-        &mut self,
-        x_start: i32,
-        x_end: i32,
-        y_pos: i32,
-        player_id: usize,
-    ) {
-        if y_pos < 0 || y_pos >= self.height as i32 || x_start >= self.width as i32 || x_end < 0 {
-            return;
-        }
-
-        let x_start = x_start.max(0) as usize;
-        let x_end = (x_end.min(self.width as i32 - 1)) as usize;
-        let row_start = y_pos as usize * self.width;
-
-        let mut changed = false;
-        let start = row_start + x_start;
-        for (i, cell) in self.cells.span(start, row_start + x_end).iter_mut().enumerate() {
-            if cell.add_shrouder(player_id) {
-                self.visibility_changes.record(start + i, player_id);
-                changed = true;
-            }
-        }
-        self.invalidate_cell_status_views(player_id, changed);
-    }
-
-    /// Remove looker from a horizontal line of cells
-    fn remove_looker_horizontal_line(
-        &mut self,
-        x_start: i32,
-        x_end: i32,
-        y_pos: i32,
-        player_id: usize,
-    ) {
-        if y_pos < 0 || y_pos >= self.height as i32 || x_start >= self.width as i32 || x_end < 0 {
-            return;
-        }
-
-        let x_start = x_start.max(0) as usize;
-        let x_end = (x_end.min(self.width as i32 - 1)) as usize;
-        let row_start = y_pos as usize * self.width;
-
-        let mut changed = false;
-        let start = row_start + x_start;
-        for (i, cell) in self.cells.span(start, row_start + x_end).iter_mut().enumerate() {
-            if cell.remove_looker(player_id) {
-                self.visibility_changes.record(start + i, player_id);
-                changed = true;
-            }
-        }
-        self.invalidate_cell_status_views(player_id, changed);
-    }
-
-    /// Remove shrouder from a horizontal line of cells
-    fn remove_shrouder_horizontal_line(
-        &mut self,
-        x_start: i32,
-        x_end: i32,
-        y_pos: i32,
-        player_id: usize,
-    ) {
-        if y_pos < 0 || y_pos >= self.height as i32 || x_start >= self.width as i32 || x_end < 0 {
-            return;
-        }
-
-        let x_start = x_start.max(0) as usize;
-        let x_end = (x_end.min(self.width as i32 - 1)) as usize;
-        let row_start = y_pos as usize * self.width;
-
-        for cell in self.cells.span(row_start + x_start, row_start + x_end) {
-            cell.remove_shrouder(player_id);
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn add_threat_horizontal_line(
-        &mut self,
-        x_start: i32,
-        x_end: i32,
-        y_pos: i32,
-        player_id: usize,
-        threat_value: u32,
-        center_x: f32,
-        center_y: f32,
-        radius: f32,
-    ) {
-        if y_pos < 0 || y_pos >= self.height as i32 || x_start >= self.width as i32 || x_end < 0 {
-            return;
-        }
-
-        let x_start = x_start.max(0) as usize;
-        let x_end = (x_end.min(self.width as i32 - 1)) as usize;
-
-        for x in x_start..=x_end {
-            if let Some(cell) = self.get_cell_mut(x, y_pos as usize) {
-                let amount = Self::scaled_affect_amount(
-                    x as i32,
-                    y_pos,
-                    center_x,
-                    center_y,
-                    radius,
-                    threat_value,
-                );
-                if amount > 0 {
-                    cell.add_threat_value(player_id, amount);
+            DiscreteCircle::draw_circle_at(self.x, self.y, self.radius, |left, right, row| {
+                let left = left.max(0);
+                let right = right.min(self.width as i32 - 1);
+                if row >= 0 && row < self.height as i32 && left <= right {
+                    visit(player, row as usize, left as usize, right as usize);
                 }
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn remove_threat_horizontal_line(
-        &mut self,
-        x_start: i32,
-        x_end: i32,
-        y_pos: i32,
-        player_id: usize,
-        threat_value: u32,
-        center_x: f32,
-        center_y: f32,
-        radius: f32,
-    ) {
-        if y_pos < 0 || y_pos >= self.height as i32 || x_start >= self.width as i32 || x_end < 0 {
-            return;
-        }
-
-        let x_start = x_start.max(0) as usize;
-        let x_end = (x_end.min(self.width as i32 - 1)) as usize;
-
-        for x in x_start..=x_end {
-            if let Some(cell) = self.get_cell_mut(x, y_pos as usize) {
-                let amount = Self::scaled_affect_amount(
-                    x as i32,
-                    y_pos,
-                    center_x,
-                    center_y,
-                    radius,
-                    threat_value,
-                );
-                if amount > 0 {
-                    cell.remove_threat_value(player_id, amount);
-                }
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn add_value_horizontal_line(
-        &mut self,
-        x_start: i32,
-        x_end: i32,
-        y_pos: i32,
-        player_id: usize,
-        value: u32,
-        center_x: f32,
-        center_y: f32,
-        radius: f32,
-    ) {
-        if y_pos < 0 || y_pos >= self.height as i32 || x_start >= self.width as i32 || x_end < 0 {
-            return;
-        }
-
-        let x_start = x_start.max(0) as usize;
-        let x_end = (x_end.min(self.width as i32 - 1)) as usize;
-
-        for x in x_start..=x_end {
-            if let Some(cell) = self.get_cell_mut(x, y_pos as usize) {
-                let amount =
-                    Self::scaled_affect_amount(x as i32, y_pos, center_x, center_y, radius, value);
-                if amount > 0 {
-                    cell.add_cash_value(player_id, amount);
-                }
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn remove_value_horizontal_line(
-        &mut self,
-        x_start: i32,
-        x_end: i32,
-        y_pos: i32,
-        player_id: usize,
-        value: u32,
-        center_x: f32,
-        center_y: f32,
-        radius: f32,
-    ) {
-        if y_pos < 0 || y_pos >= self.height as i32 || x_start >= self.width as i32 || x_end < 0 {
-            return;
-        }
-
-        let x_start = x_start.max(0) as usize;
-        let x_end = (x_end.min(self.width as i32 - 1)) as usize;
-
-        for x in x_start..=x_end {
-            if let Some(cell) = self.get_cell_mut(x, y_pos as usize) {
-                let amount =
-                    Self::scaled_affect_amount(x as i32, y_pos, center_x, center_y, radius, value);
-                if amount > 0 {
-                    cell.remove_cash_value(player_id, amount);
-                }
-            }
+            });
         }
     }
 }

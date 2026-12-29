@@ -239,42 +239,28 @@ fn test_shroud_state_queries() {
 }
 
 #[test]
-fn test_shroud_system_integration_points() {
-    // This test documents integration points for ShroudManager
+fn overlapping_lookers_reuse_frozen_cells_until_the_last_look_expires() {
+    let mut manager = ShroudManager::new();
+    manager.init_shroud_grid(200.0, 200.0);
+    let center = Coord3D::new(20.0, 20.0, 0.0);
+    let view = |manager: &mut ShroudManager| manager.presentation_grid_cells(1, false).unwrap();
 
-    // Integration 1: GameLogic update loop
-    // Location: system/game_logic.rs::update_vision_and_shroud()
-    // ```
-    // let shroud = get_shroud_manager();
-    // let mut mgr = shroud.lock()?;
-    // mgr.update(frame)?;
-    // ```
+    manager.do_shroud_reveal(&center, 40.0, 1 << 1);
+    let visible = view(&mut manager);
+    manager.do_shroud_reveal(&center, 40.0, (1 << 1) | (1 << 2));
+    manager.undo_shroud_reveal(&center, 40.0, 1 << 1);
+    assert!(Arc::ptr_eq(&visible, &view(&mut manager)));
 
-    // Integration 2: Visibility queries from rendering
-    // Location: wthree_d_shroud.rs (GameClient)
-    // ```
-    // let shroud = get_shroud_manager();
-    // let mgr = shroud.lock()?;
-    // let can_see = mgr.can_see_object(player_id, object_id);
-    // ```
+    manager.undo_shroud_reveal(&center, 40.0, 1 << 1);
+    assert_eq!(view(&mut manager)[0], ShroudState::Explored as u8);
+    assert_eq!(visible[0], ShroudState::Visible as u8);
+    assert!(manager.is_position_visible(2, &center));
 
-    // Integration 3: AI target visibility checks
-    // Location: ai/ai_targeting.rs
-    // ```
-    // let shroud = get_shroud_manager();
-    // let mgr = shroud.lock()?;
-    // if !mgr.can_see_object(player_id, target_id) {
-    //     continue; // Skip target in fog-of-war
-    // }
-    // ```
-
-    // Integration 4: Weapon visibility in targeting
-    // Already implemented: weapon/mod.rs::can_see_target()
-    // Uses vision_range and LOS from individual units
-    // ShroudManager aggregates these per-player
-
-    let _ = ShroudManager::new();
-    assert!(true, "Integration points documented");
+    manager.do_shroud_cover(&center, 40.0, 1 << 1);
+    let hidden = view(&mut manager);
+    assert_eq!(hidden[0], ShroudState::Hidden as u8);
+    manager.undo_shroud_cover(&center, 40.0, 1 << 1);
+    assert!(Arc::ptr_eq(&hidden, &view(&mut manager)));
 }
 
 #[test]
@@ -314,106 +300,6 @@ fn test_shroud_manager_large_object_count() {
         }
     }
 }
-
-#[test]
-fn test_shroud_manager_vision_system_documentation() {
-    // Documents the complete vision and shroud system architecture
-
-    // System Flow:
-    // 1. Object Creation
-    //    └─ Object.vision_range ← Template.calc_vision_range()
-    //
-    // 2. Per-Frame Visibility Check
-    //    ├─ Weapon.can_see_target(source, target)
-    //    │  ├─ Gets source.get_vision_range()
-    //    │  ├─ Calculates distance
-    //    │  ├─ Checks line-of-sight
-    //    │  └─ Returns bool
-    //    │
-    //    └─ ShroudManager.update(frame)
-    //       ├─ Called every N frames (default 2)
-    //       ├─ For each player:
-    //       │  ├─ Identifies player-owned units
-    //       │  ├─ For each unit, checks visibility to all objects
-    //       │  └─ Caches visible objects per player
-    //       └─ Results stored in player_visible_objects[player_id]
-    //
-    // 3. Rendering Phase (GameClient)
-    //    ├─ For each object:
-    //    │  ├─ Query ShroudManager.can_see_object(player, obj_id)
-    //    │  └─ Render if visible, apply fog-of-war if not
-    //    │
-    //    └─ Display fog-of-war overlay
-    //       ├─ Black for never-seen territory
-    //       ├─ Darkened for seen but not visible
-    //       └─ Normal for currently visible
-    //
-    // 4. AI Phase (AI Subsystem)
-    //    ├─ Target Selection
-    //    │  ├─ Query ShroudManager for visible targets
-    //    │  ├─ Filter targets by team/threat
-    //    │  └─ Select best target
-    //    │
-    //    └─ Movement/Attack Decisions
-    //       ├─ Don't attack invisible targets
-    //       ├─ Pathfind around shrouded areas
-    //       └─ React to discoveries
-
-    // Key Design Principles:
-    // 1. **Per-Unit Vision**: Each unit has individual sight range
-    // 2. **Per-Player Aggregate**: ShroudManager caches per-player visibility
-    // 3. **Efficient Caching**: Updates every N frames, not every frame
-    // 4. **Integration Points**: Weapon system, Rendering, AI, UI
-    // 5. **Extensibility**: Framework ready for stealth, upgrades, special powers
-
-    let _ = ShroudManager::new();
-    assert!(true, "Vision and shroud system documented");
-}
-
-#[test]
-fn test_shroud_manager_future_enhancements() {
-    // Documents planned enhancements and extension points
-
-    // Future Features:
-    //
-    // 1. Stealth Detection
-    //    - Currently: All visible objects shown if in sight
-    //    - Future: Check stealth vs detection level
-    //    - Implementation: Add is_stealthed() to visibility check
-    //
-    // 2. Vision Upgrades
-    //    - Currently: Vision from template only
-    //    - Future: Upgrades modify unit vision_range
-    //    - Implementation: Force update on upgrade completion
-    //
-    // 3. Special Powers
-    //    - Currently: Standard vision only
-    //    - Future: Satellite vision, spy revelation, eagle eye
-    //    - Implementation: Temporary visibility modifiers
-    //
-    // 4. Dynamic Shroud Grid
-    //    - COMPLETED: Grid-based FOW for rendering
-    //    - Implementation: ShroudGrid with per-cell state tracking
-    //
-    // 5. Minimap Integration
-    //    - Currently: Framework in place
-    //    - Future: Minimap shows shroud state
-    //    - Implementation: Query ShroudManager for minimap rendering
-    //
-    // 6. Multiplayer Fog-of-War
-    //    - Currently: Per-player (ready for network)
-    //    - Future: Team vision sharing
-    //    - Implementation: Merge allied player visibility
-    //
-    // 7. Performance Optimization
-    //    - COMPLETED: Spatial grid for fast area queries
-    //    - Current: Grid-based queries with O(1) lookups
-
-    let _ = ShroudManager::new();
-    assert!(true, "Future enhancements documented");
-}
-
-// ===== NEW COUNTER-BASED FOW TESTS =====
 
 #[test]
 fn test_cell_shroud_level_default() {
@@ -634,7 +520,10 @@ fn test_shroud_grid_world_to_grid() {
 
 #[test]
 fn test_shroud_grid_reveal() {
-    let mut grid = ShroudGrid::new([0.0, 0.0], 1000.0, 1000.0, 50.0).unwrap();
+    let mut manager = ShroudManager::new();
+    manager
+        .init_shroud_grid_at_origin_with_cell_size([0.0, 0.0], 1000.0, 1000.0, 50.0)
+        .unwrap();
     let center = Coord3D {
         x: 500.0,
         y: 500.0,
@@ -642,18 +531,21 @@ fn test_shroud_grid_reveal() {
     };
 
     // Reveal area for player 0
-    grid.do_shroud_reveal(&center, 100.0, 0);
+    manager.do_shroud_reveal(&center, 100.0, 1 << 0);
 
     // Center should be visible
-    assert!(grid.is_position_visible(0, &center));
+    assert!(manager.is_position_visible(0, &center));
 
     // Player 1 should not see it
-    assert!(!grid.is_position_visible(1, &center));
+    assert!(!manager.is_position_visible(1, &center));
 }
 
 #[test]
 fn test_shroud_grid_undo_reveal() {
-    let mut grid = ShroudGrid::new([0.0, 0.0], 1000.0, 1000.0, 50.0).unwrap();
+    let mut manager = ShroudManager::new();
+    manager
+        .init_shroud_grid_at_origin_with_cell_size([0.0, 0.0], 1000.0, 1000.0, 50.0)
+        .unwrap();
     let center = Coord3D {
         x: 500.0,
         y: 500.0,
@@ -661,13 +553,57 @@ fn test_shroud_grid_undo_reveal() {
     };
 
     // Reveal then undo
-    grid.do_shroud_reveal(&center, 100.0, 0);
-    assert!(grid.is_position_visible(0, &center));
+    manager.do_shroud_reveal(&center, 100.0, 1 << 0);
+    assert!(manager.is_position_visible(0, &center));
 
-    grid.undo_shroud_reveal(&center, 100.0, 0);
+    manager.undo_shroud_reveal(&center, 100.0, 1 << 0);
     // Should now be FOGGED (explored but not visible)
-    assert!(!grid.is_position_visible(0, &center));
-    assert!(grid.is_position_explored(0, &center));
+    assert!(!manager.is_position_visible(0, &center));
+    assert!(manager.is_position_explored(0, &center));
+}
+
+#[test]
+fn clipped_cash_and_threat_overlap_and_undo_per_player_without_revealing_cells() {
+    let mut manager = ShroudManager::new();
+    manager
+        .init_shroud_grid_at_origin_with_cell_size([100.0, -60.0], 200.0, 200.0, 40.0)
+        .unwrap();
+    let before = manager.snapshot_state();
+    let outside = Coord3D::new(80.0, 0.0, 0.0);
+    let edge = Coord3D::new(120.0, 0.0, 0.0);
+    let next = Coord3D::new(160.0, 0.0, 0.0);
+    let mask = (1 << 1) | (1 << 15) | (1 << 27);
+    let values = |manager: &ShroudManager, position: &Coord3D, player| {
+        let read = |kind| {
+            manager
+                .host_scalar_value_at(position, player, kind)
+                .unwrap()
+        };
+        (
+            read(ValueOrThreat::CashValue),
+            read(ValueOrThreat::ThreatValue),
+        )
+    };
+
+    // A radius of two cells falls off over three. The center lies one
+    // cell left of the grid, so the first two weights are 2/3 and 1/3.
+    manager.do_value_affect(&outside, 80.0, 100, mask);
+    manager.do_threat_affect(&outside, 80.0, 200, mask);
+    for player in [1, 15] {
+        assert_eq!(values(&manager, &edge, player), (66, 133));
+        assert_eq!(values(&manager, &next, player), (33, 66));
+    }
+    assert_eq!(values(&manager, &edge, 0), (0, 0));
+    assert_eq!(manager.snapshot_state(), before);
+
+    manager.do_threat_affect(&edge, 0.0, 11, 1 << 15);
+    manager.undo_threat_affect(&outside, 80.0, 200, mask);
+    assert_eq!(values(&manager, &edge, 1), (66, 0));
+    assert_eq!(values(&manager, &edge, 15), (66, 11));
+    manager.undo_value_affect(&outside, 80.0, 100, mask);
+    manager.undo_threat_affect(&edge, 0.0, 11, 1 << 15);
+    assert_eq!(values(&manager, &edge, 15), (0, 0));
+    assert_eq!(values(&manager, &next, 1), (0, 0));
 }
 
 #[test]

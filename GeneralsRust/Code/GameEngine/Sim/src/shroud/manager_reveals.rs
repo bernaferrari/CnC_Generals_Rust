@@ -313,31 +313,16 @@ impl ShroudManager {
     /// * `radius` - Radius in world units
     /// * `player_mask` - Bitmask of players who can see (bit 0 = player 0, bit 1 = player 1, etc.)
     pub fn do_shroud_reveal(&mut self, center: &Coord3D, radius: f32, player_mask: PlayerMask) {
-        let grid = match self.shroud_grid.as_mut() {
-            Some(g) => g,
-            None => return,
-        };
-
-        // Apply reveal to all players in the mask
-        for player_id in 0..MAX_PLAYER_COUNT {
-            if is_player_in_mask(player_id as u32, player_mask) {
-                grid.do_shroud_reveal(center, radius, player_id);
-            }
+        if let Some(grid) = self.shroud_grid.as_mut() {
+            grid.stamp_visibility(center, radius, player_mask, PartitionCell::add_looker);
         }
     }
 
     /// Apply shroud cover (active shroud) to a circular area for specified players.
     /// Matches C++ PartitionManager::doShroudCover() from lines 4041-4061
     pub fn do_shroud_cover(&mut self, center: &Coord3D, radius: f32, player_mask: PlayerMask) {
-        let grid = match self.shroud_grid.as_mut() {
-            Some(g) => g,
-            None => return,
-        };
-
-        for player_id in 0..MAX_PLAYER_COUNT {
-            if is_player_in_mask(player_id as u32, player_mask) {
-                grid.do_shroud_cover(center, radius, player_id);
-            }
+        if let Some(grid) = self.shroud_grid.as_mut() {
+            grid.stamp_visibility(center, radius, player_mask, PartitionCell::add_shrouder);
         }
     }
 
@@ -350,31 +335,19 @@ impl ShroudManager {
     /// * `radius` - Radius in world units
     /// * `player_mask` - Bitmask of players who can no longer see
     pub fn undo_shroud_reveal(&mut self, center: &Coord3D, radius: f32, player_mask: PlayerMask) {
-        let grid = match self.shroud_grid.as_mut() {
-            Some(g) => g,
-            None => return,
-        };
-
-        // Remove reveal from all players in the mask
-        for player_id in 0..MAX_PLAYER_COUNT {
-            if is_player_in_mask(player_id as u32, player_mask) {
-                grid.undo_shroud_reveal(center, radius, player_id);
-            }
+        if let Some(grid) = self.shroud_grid.as_mut() {
+            grid.stamp_visibility(center, radius, player_mask, PartitionCell::remove_looker);
         }
     }
 
     /// Remove shroud cover (active shroud) from a circular area for specified players.
     /// Matches C++ PartitionManager::undoShroudCover() from lines 4065-4085
     pub fn undo_shroud_cover(&mut self, center: &Coord3D, radius: f32, player_mask: PlayerMask) {
-        let grid = match self.shroud_grid.as_mut() {
-            Some(g) => g,
-            None => return,
-        };
-
-        for player_id in 0..MAX_PLAYER_COUNT {
-            if is_player_in_mask(player_id as u32, player_mask) {
-                grid.undo_shroud_cover(center, radius, player_id);
-            }
+        if let Some(grid) = self.shroud_grid.as_mut() {
+            grid.stamp_visibility(center, radius, player_mask, |cell, player| {
+                cell.remove_shrouder(player);
+                false // Removing cover never changes the current visibility.
+            });
         }
     }
 
@@ -387,15 +360,14 @@ impl ShroudManager {
         threat_value: u32,
         player_mask: PlayerMask,
     ) {
-        let grid = match self.shroud_grid.as_mut() {
-            Some(g) => g,
-            None => return,
-        };
-
-        for player_id in 0..MAX_PLAYER_COUNT {
-            if is_player_in_mask(player_id as u32, player_mask) {
-                grid.do_threat_affect(center, radius, threat_value, player_id);
-            }
+        if let Some(grid) = self.shroud_grid.as_mut() {
+            grid.stamp_influence(
+                center,
+                radius,
+                threat_value,
+                player_mask,
+                PartitionCell::add_threat_value,
+            );
         }
     }
 
@@ -408,15 +380,14 @@ impl ShroudManager {
         threat_value: u32,
         player_mask: PlayerMask,
     ) {
-        let grid = match self.shroud_grid.as_mut() {
-            Some(g) => g,
-            None => return,
-        };
-
-        for player_id in 0..MAX_PLAYER_COUNT {
-            if is_player_in_mask(player_id as u32, player_mask) {
-                grid.undo_threat_affect(center, radius, threat_value, player_id);
-            }
+        if let Some(grid) = self.shroud_grid.as_mut() {
+            grid.stamp_influence(
+                center,
+                radius,
+                threat_value,
+                player_mask,
+                PartitionCell::remove_threat_value,
+            );
         }
     }
 
@@ -429,15 +400,14 @@ impl ShroudManager {
         value: u32,
         player_mask: PlayerMask,
     ) {
-        let grid = match self.shroud_grid.as_mut() {
-            Some(g) => g,
-            None => return,
-        };
-
-        for player_id in 0..MAX_PLAYER_COUNT {
-            if is_player_in_mask(player_id as u32, player_mask) {
-                grid.do_value_affect(center, radius, value, player_id);
-            }
+        if let Some(grid) = self.shroud_grid.as_mut() {
+            grid.stamp_influence(
+                center,
+                radius,
+                value,
+                player_mask,
+                PartitionCell::add_cash_value,
+            );
         }
     }
 
@@ -450,15 +420,14 @@ impl ShroudManager {
         value: u32,
         player_mask: PlayerMask,
     ) {
-        let grid = match self.shroud_grid.as_mut() {
-            Some(g) => g,
-            None => return,
-        };
-
-        for player_id in 0..MAX_PLAYER_COUNT {
-            if is_player_in_mask(player_id as u32, player_mask) {
-                grid.undo_value_affect(center, radius, value, player_id);
-            }
+        if let Some(grid) = self.shroud_grid.as_mut() {
+            grid.stamp_influence(
+                center,
+                radius,
+                value,
+                player_mask,
+                PartitionCell::remove_cash_value,
+            );
         }
     }
 
