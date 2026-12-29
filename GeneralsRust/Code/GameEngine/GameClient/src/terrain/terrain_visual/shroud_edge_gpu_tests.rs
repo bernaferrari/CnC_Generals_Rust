@@ -132,8 +132,14 @@ fn shroud_ground_depth_follows_craters() {
     // between the two heights must hide the entire displaced fog overlay.
     let mut field = EnvironmentField::new(Vec2::splat(-80.), 240., 240.);
     field.set_materials(|_| Material::Turf);
-    field.crater(Vec2::splat(40.), 180., 2.);
-    assert!(field.relief().sink_at(Vec2::ZERO) < -0.2);
+    // The blast radius includes the scorch. Its visible bowl is narrower.
+    // Keep the corners well inside the depression, away from the raised rim.
+    let span = CELLS as f32 * visual.overlays.overlay.shroud_cell_size;
+    field.crater(Vec2::splat(span * 0.5), span * 4., 2.);
+    for corner in [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE] {
+        let height = field.relief().sink_at(corner * span);
+        assert!(height < -0.2, "shroud corner {corner:?} at {height}");
+    }
     visual.sync_ground_memory(Some(&field));
     let dented = draw_shroud_row(&visual, &device, &queue);
     assert!(dented.iter().all(|&red| red == 255), "{dented:?}");
