@@ -1,4 +1,7 @@
 use super::super::*;
+use crate::presentation_frame::{UnitRenderInput, PresentationFrame, FrozenWeaponVisualDispatchPlan};
+use super::super::ruins::remains::Care;
+use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
 use crate::presentation_frame::building_life::{Stage, PLAN_OPACITY};
 use super::{
     beacon_radius, drawn_scene_candidate, only_for_construction, real_w3d_name_resolved,
@@ -10,7 +13,7 @@ use super::{
 fn rooted_stem(
     species: &game_client::terrain::grove::Species,
     model: &crate::assets::W3DModel,
-    unit: &crate::presentation_frame::UnitRenderInput,
+    unit: &UnitRenderInput,
     world: Mat4,
 ) -> game_client::terrain::grove::Stem {
     use glam::Vec3Swizzles;
@@ -43,6 +46,7 @@ struct PreparedModelPose {
 
 #[cfg(feature = "game_client")]
 struct PendingParticleModule<'a> {
+    binding: game_client::core::PresentationDirectDrawableBindingKey,
     module: u32,
     tag: &'a str,
     state_index: u32,
@@ -56,7 +60,6 @@ impl PendingParticleModule<'_> {
         visual_state: &mut installed_draw_pose::ObjectVisualState,
         sync_ms: u32,
         receiver: &mut dyn NativeFrameRenderReceiver,
-        binding: Option<game_client::core::PresentationDirectDrawableBindingKey>,
         mesh_scale: f32,
         world_matrix: Mat4,
         object_id: ObjectID,
@@ -83,7 +86,7 @@ impl PendingParticleModule<'_> {
             .map_err(|error| format!("{error:?}"))
             .and_then(|rows| {
                 receiver.receive_installed_state_particles(
-                    binding.expect("particle rows require an admitted actor"),
+                    self.binding,
                     self.tag,
                     self.state_index,
                     Some(&rows),
@@ -95,56 +98,6 @@ impl PendingParticleModule<'_> {
             );
         }
     }
-}
-
-fn visible_mesh_transform(
-    w3d_model: &crate::assets::W3DModel,
-    mesh_idx: usize,
-    mesh_pose: &impl Fn(usize) -> Option<(Mat4, bool)>,
-    world_is_night: bool,
-    weapon_controls: &[crate::assets::W3dWeaponVisualControl],
-    authored_subobject_visibility: &[crate::assets::AuthoredDrawSubobjectVisibility],
-    template_name: &str,
-    model_name: &str,
-    warned: &mut HashSet<String>,
-) -> Option<Mat4> {
-    // Run all cheap visibility, LOD, headlight, and transform
-    // guards BEFORE cloning materials or touching asset caches.
-    let mesh = &w3d_model.meshes[mesh_idx];
-    let (mesh_local_transform, animation_visible) = mesh_pose(mesh_idx)?;
-    if !animation_visible {
-        return None;
-    }
-    if !world_is_night && mesh.name.contains("HEADLIGHT") {
-        return None;
-    }
-    if !w3d_model
-        .muzzle_flash_visibility_override_for_mesh(mesh_idx, weapon_controls)
-        .unwrap_or_else(|| {
-            let default_muzzle_hidden = mesh.name.as_bytes().get(..8).is_some_and(|prefix| {
-                prefix.eq_ignore_ascii_case(b"MUZZLEFX") || prefix.eq_ignore_ascii_case(b"BARRELFX")
-            });
-            !default_muzzle_hidden
-                && w3d_model.mesh_visible_for_authored_subobject_directives(
-                    mesh_idx,
-                    authored_subobject_visibility,
-                )
-        })
-    {
-        return None;
-    }
-    if !transform_is_reasonable_for_mesh(mesh_local_transform) {
-        let key = format!("{}::{}::{}", template_name, model_name, mesh.name);
-        if warned.insert(key.clone()) {
-            warn!(
-                "Invalid mesh local transform for '{}': template='{}' model='{}' mesh='{}'; skipping (C++ does not identity-draw failed HLOD binds)",
-                key, template_name, model_name, mesh.name
-            );
-        }
-        return None;
-    }
-
-    Some(mesh_local_transform)
 }
 
 /// Keep the original material borrowed unless the template supplies a
@@ -252,7 +205,7 @@ fn preview_indices(
 /// Native draws visit the receiving Drawable list in construction order.
 /// Depth sorting happens after the callbacks have run.
 fn draw_candidates(
-    unit_inputs: &[crate::presentation_frame::UnitRenderInput],
+    unit_inputs: &[UnitRenderInput],
     camera_position: Vec3,
     loading: ModelLoading,
     #[cfg(feature = "game_client")] native_roster: Option<Vec<game_client::core::game_client::NativeDrawCandidate>>,
@@ -302,7 +255,7 @@ fn draw_candidates(
     Ok(preview().map(Candidate::Mesh).collect())
 }
 
-fn unit_death_tint(unit: &crate::presentation_frame::UnitRenderInput) -> [f32; 3] {
+fn unit_death_tint(unit: &UnitRenderInput) -> [f32; 3] {
     if unit.conditions.object_type != crate::presentation_frame::PresentationObjectType::Infantry {
         unit.status_tint
     } else if unit.death_type_name.contains("BURNED") {
@@ -323,7 +276,7 @@ struct UnitStyle {
 }
 
 impl UnitStyle {
-    fn apply(&self, item: &mut RenderItem, u: &crate::presentation_frame::UnitRenderInput,
+    fn apply(&self, item: &mut RenderItem, u: &UnitRenderInput,
              tint: [f32; 3], front: Option<(f32, u32)>) {
         item.apply_frozen_presentation_visuals(
             self.visibility, self.flash, u.team_color, u.poison_tinted, self.flash_color,
@@ -334,37 +287,136 @@ impl UnitStyle {
 }
 
 // Construction tracing and aggregate house colours use the unmodified opacity.
-fn apply_unit_opacity(item: &mut RenderItem, u: &crate::presentation_frame::UnitRenderInput) {
+fn apply_unit_opacity(item: &mut RenderItem, u: &UnitRenderInput) {
     item.set_presentation_opacity(u.presentation_opacity);
     item.apply_heat_vision_second_pass(u.second_material_pass_opacity);
 }
 
-/// The model selected for this specific Draw module. It borrows the frozen
-/// actor, so animation and materials cannot accidentally switch to live data.
-struct UnitDraw<'a> {
-    unit: &'a crate::presentation_frame::UnitRenderInput,
-    draw: &'a crate::assets::AuthoredDrawModel,
-    model: &'a Arc<crate::assets::W3DModel>,
+/// Shared across modules of one actor. Snapshot data stays borrowed, even
+/// for rally flags and dead actors retained for the last time.
+struct ActorDraw<'a> {
+    unit: &'a UnitRenderInput,
     world: Mat4,
     instance: Option<Mat4>,
     ghost_scale: Option<f32>,
-    visible: bool,
+    visibility: ActorVisibility,
     tint: Option<DrawableSceneLightTint>,
     construction_front: Option<(f32, u32)>,
     site: Option<(Stage, crate::presentation_frame::building_life::Look)>,
-    planned: bool,
     framed: bool,
-    style: &'a UnitStyle,
+    replace_scaffolds: bool,
+    style: UnitStyle,
+    #[cfg(feature = "game_client")]
+    particles: Vec<PendingParticleModule<'a>>,
+}
+
+impl ActorDraw<'_> {
+    fn includes(&self, module: u32) -> bool {
+        // W3DTreeDraw::doDrawModule is empty. Terrain owns those meshes.
+        #[cfg(feature = "game_client")]
+        if self.unit.receiving_draw_models.as_ref()
+            .and_then(|models| models.module_class_name(module))
+            .is_some_and(|name| name.eq_ignore_ascii_case("W3DTreeDraw"))
+        {
+            return false;
+        }
+        !(self.replace_scaffolds && only_for_construction(self.unit, module))
+    }
+
+    fn transform(&self, model: &crate::assets::AuthoredDrawModel) -> Mat4 {
+        let mut world = self.world;
+        if !self.framed {
+            model.adjust_construction_height(
+                &mut world, self.unit.conditions.under_construction,
+                self.unit.conditions.construction_percent, self.unit.max_height_above_position,
+            );
+        }
+        gameplay_to_render_transform(world)
+    }
+}
+
+struct UnitDraw<'a> {
+    actor: &'a ActorDraw<'a>,
+    draw: &'a crate::assets::AuthoredDrawModel,
+    model: &'a Arc<crate::assets::W3DModel>,
+    world: Mat4,
+    pass: ModelPass,
+}
+
+#[derive(Default)]
+struct ActorOutput {
+    missing_art: Option<Vec3>,
+    trace_site: bool,
+    expected_ghosts: usize,
+    ghosts: Vec<generals_sim::w3d_ghost::RenderObjectState>,
+}
+
+impl ActorOutput {
+    /// A partial set invalidates the old ghost for this lifetime. Never
+    /// preserve a previous turret if the current module failed to resolve.
+    fn complete_ghosts(mut self) -> Vec<generals_sim::w3d_ghost::RenderObjectState> {
+        if self.ghosts.len() != self.expected_ghosts {
+            self.ghosts.clear();
+        }
+        self.ghosts
+    }
+}
+
+struct FramePlayback<'a> {
+    shots: &'a FxHashMap<ObjectID, Vec<&'a FrozenWeaponVisualDispatchPlan>>,
+    frame: Option<&'a PresentationFrame>,
+    delta_time: f32,
+    bypass_fow: bool,
+    enhanced: bool,
+    trace_id: Option<u32>,
+    bindings: pipeline_drawable_state::FrameAnimationBindingCache,
+    topology: pipeline_drawable_state::FrameWeaponTopologyCache,
+    poses: installed_draw_pose::FramePoses,
+}
+
+#[cfg(not(feature = "game_client"))]
+type CompletePhysics<'a> = dyn FnMut(&mut UnitRenderInput, &PresentationFrame)
+    -> std::result::Result<Option<Mat4>, String> + 'a;
+
+/// Borrows the services and output of this collection. No model may retain
+/// the receiver or a reference to the frame after the pass.
+struct UnitCollection<'a, 'receiver> {
+    graphics: &'a mut GraphicsSystem,
+    loading: &'a mut ModelLoading,
+    playback: FramePlayback<'a>,
+    visibility: ModelVisibility,
+    counts: CollectionCounts,
+    scenes: &'a mut Vec<FrozenDirectDrawableSceneCandidate>,
+    seen: FxHashSet<(u64, u32, u32, u64)>,
+    costs: CollectionCosts,
+    #[cfg(feature = "game_client")]
+    receiver: Option<&'receiver mut dyn NativeFrameRenderReceiver>,
+    #[cfg(not(feature = "game_client"))]
+    complete_physics: Option<&'receiver mut CompletePhysics<'receiver>>,
+}
+
+#[derive(Default)]
+struct CollectionCosts {
+    started: Option<Instant>,
+    ids: Duration,
+    load: Duration,
+    build: Duration,
+}
+
+impl CollectionCosts {
+    fn measure(&self) -> Option<Instant> {
+        self.started.map(|_| Instant::now())
+    }
 }
 
 /// Shared across all the actor's Draw modules, initialized only once a
 /// loaded model actually needs animation and weapon playback.
 struct DrawView<'a> {
     actor: Option<&'a crate::presentation_frame::RenderableObject>,
-    frame: Option<&'a crate::presentation_frame::PresentationFrame>,
+    frame: Option<&'a PresentationFrame>,
     camera: Vec3,
     delta_time: f32,
-    shots: &'a [&'a crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
+    shots: &'a [&'a FrozenWeaponVisualDispatchPlan],
 }
 
 /// Frame-local visibility policy. Frustum checks are per-model, while
@@ -446,6 +498,180 @@ impl ModelVisibility {
     }
 }
 
+impl UnitDraw<'_> {
+    fn render_item(&self, mesh: usize, world: Mat4, material: &W3DMaterial) -> RenderItem {
+        RenderItem::new(
+            self.actor.unit.id, self.draw.model_key.clone(), mesh, self.world.w_axis.truncate(),
+            world, material, RenderPipeline::render_pass_for_material(material),
+        )
+    }
+
+    fn capture_ghost(&self, pose: &PreparedModelPose, output: &mut ActorOutput,
+        mesh_pose: &impl Fn(usize) -> Option<(Mat4, bool)>,
+    ) {
+        let u = self.actor.unit;
+        // Fog memory captures the pre-cull pose, including hidden children.
+        let color = super::super::native_ghost_color(u.team_color);
+        if let (Some(color), Some(scale)) = (color, self.actor.ghost_scale) {
+            // Geometry already owns its asset scale. Never invert a zero scale.
+            let mut parent =
+                u.world_matrix_without_geometry_scale_and_instance(self.actor.instance);
+            parent.w_axis = self.world.w_axis;
+            let parent = gameplay_to_render_transform(parent);
+            if let Some(render_object) = self.model
+                .capture_native_ghost_with_mesh_pose(
+                    parent,
+                    scale,
+                    color,
+                    pose.animation_binding.is_some(),
+                    mesh_pose,
+                    &pose.weapon_controls,
+                    &pose.authored_subobject_visibility,
+                    u.conditions.world_is_night,
+                )
+            {
+                output.ghosts.push(render_object);
+            }
+        }
+    }
+
+    fn admit(&self, visual_state: &mut installed_draw_pose::ObjectVisualState,
+        sync_ms: u32, collection: &mut UnitCollection<'_, '_>,
+    ) -> Option<f32> {
+        let actor = self.actor;
+        let object_id = actor.unit.id;
+        let draw_module_index = self.draw.module_index;
+        let anim_frame = match visual_state
+            .admit_parent_with_samples(sync_ms, Some(&mut collection.playback.poses))
+        {
+            Ok(frame) => frame,
+            Err(error) => {
+                warn!(
+                    "Invalid owned RenderObj hierarchy for object {} Draw {}: {:?}",
+                    object_id, draw_module_index, error
+                );
+                return None;
+            }
+        };
+
+        #[cfg(feature = "game_client")]
+        if let Some(pending) = actor.particles.iter().find(|pending| pending.module == draw_module_index)
+            && let Some(receiver) = collection.receiver.as_deref_mut()
+        {
+            pending.install(
+                visual_state, sync_ms, receiver,
+                actor.unit.mesh_scale, self.world, object_id,
+            );
+        }
+
+        Some(anim_frame)
+    }
+
+    fn aggregate_parent(&self, world_matrix: Mat4, use_field_replacements: bool) -> RenderItem {
+        let actor = self.actor;
+        let u = actor.unit;
+        let fallback = W3DMaterial::default();
+        let (parent_material, parent_name) = self.model.meshes.first()
+            .map_or((&fallback, ""), |mesh| (&mesh.material, mesh.name.as_str()));
+        let mut parent = self.render_item(0, world_matrix, parent_material);
+        parent.field_skin = use_field_replacements;
+        actor.style.apply(&mut parent, u, u.status_tint, actor.construction_front);
+        parent.scene_light_tint = actor.tint;
+        parent.apply_house_color_livery(parent_name);
+        apply_unit_opacity(&mut parent, u);
+        parent
+    }
+
+    fn submit_part(&self, items: &mut Vec<RenderItem>, mut render_item: RenderItem, material: &W3DMaterial) {
+        if self.actor.framed && let Some((_, look)) = self.actor.site {
+            if look.plan > 0.01 {
+                // The plan fades while the frame takes its place.
+                let mut plan = render_item.clone();
+                plan.construction_front = Some((0., 4));
+                plan.set_presentation_opacity(self.actor.unit.presentation_opacity * PLAN_OPACITY * look.plan);
+                items.push(plan);
+            }
+            // Its own yard fences and gratings are fitted last.
+            if material.alpha_test_enabled || matches!(material.blend_mode, crate::assets::models::BlendMode::Alpha) {
+                if look.trim < 0.01 { return; }
+                render_item.construction_front = None;
+                render_item.set_presentation_opacity(self.actor.unit.presentation_opacity * look.trim);
+            }
+        }
+        items.push(render_item);
+    }
+
+    fn chassis(&self, local: Mat4, mesh_pose: &impl Fn(usize) -> Option<(Mat4, bool)>,
+        delta_time: f32, root: Mat4,
+    ) -> wheel_motion::Chassis {
+        let mut rear = local.w_axis.x;
+        let mut front = rear;
+        for (index, part) in self.model.meshes.iter().enumerate() {
+            if wheel_motion::tire(&part.name)
+                && let Some((pose, true)) = mesh_pose(index)
+            {
+                rear = rear.min(pose.w_axis.x);
+                front = front.max(pose.w_axis.x);
+            }
+        }
+        wheel_motion::Chassis {
+            root,
+            generation: self.actor.unit.draw_playback_identity.as_ref().map_or(0, |id| id.object_generation()),
+            rear, front, dt: delta_time,
+        }
+    }
+
+    fn visible_mesh_transform(
+        &self, mesh_idx: usize, mesh_pose: &impl Fn(usize) -> Option<(Mat4, bool)>,
+        pose: &PreparedModelPose, warned: &mut HashSet<String>,
+    ) -> Option<Mat4> {
+        let w3d_model = self.model;
+        let world_is_night = self.actor.unit.conditions.world_is_night;
+        let template_name = &self.actor.unit.template_name;
+        let model_name = &self.draw.model_key;
+        let weapon_controls = &pose.weapon_controls;
+        let authored_subobject_visibility = &pose.authored_subobject_visibility;
+        // Run all cheap visibility, LOD, headlight, and transform
+        // guards BEFORE cloning materials or touching asset caches.
+        let mesh = &w3d_model.meshes[mesh_idx];
+        let (mesh_local_transform, animation_visible) = mesh_pose(mesh_idx)?;
+        if !animation_visible {
+            return None;
+        }
+        if !world_is_night && mesh.name.contains("HEADLIGHT") {
+            return None;
+        }
+        if !w3d_model
+            .muzzle_flash_visibility_override_for_mesh(mesh_idx, weapon_controls)
+            .unwrap_or_else(|| {
+                let default_muzzle_hidden = mesh.name.as_bytes().get(..8).is_some_and(|prefix| {
+                    prefix.eq_ignore_ascii_case(b"MUZZLEFX") || prefix.eq_ignore_ascii_case(b"BARRELFX")
+                });
+                !default_muzzle_hidden
+                    && w3d_model.mesh_visible_for_authored_subobject_directives(
+                        mesh_idx,
+                        authored_subobject_visibility,
+                    )
+            })
+        {
+            return None;
+        }
+        if !transform_is_reasonable_for_mesh(mesh_local_transform) {
+            let key = format!("{}::{}::{}", template_name, model_name, mesh.name);
+            if warned.insert(key.clone()) {
+                warn!(
+                    "Invalid mesh local transform for '{}': template='{}' model='{}' mesh='{}'; skipping (C++ does not identity-draw failed HLOD binds)",
+                    key, template_name, model_name, mesh.name
+                );
+            }
+            return None;
+        }
+
+        Some(mesh_local_transform)
+    }
+
+}
+
 impl RenderPipeline {
     /// Collect meshes from the frozen frame. Identity, pose, visibility and
     /// model keys belong to that snapshot. Only asset loading and client
@@ -461,10 +687,10 @@ impl RenderPipeline {
         direct_scene_candidates: &mut Vec<FrozenDirectDrawableSceneCandidate>,
         #[cfg(feature = "game_client")]
         source: super::super::native_frame_receiver::NativeCollectSource<'_>,
-        #[cfg(not(feature = "game_client"))] mut complete_physics_visual: Option<
+        #[cfg(not(feature = "game_client"))] complete_physics_visual: Option<
             &mut dyn FnMut(
-                &mut crate::presentation_frame::UnitRenderInput,
-                &crate::presentation_frame::PresentationFrame,
+                &mut UnitRenderInput,
+                &PresentationFrame,
             ) -> std::result::Result<Option<Mat4>, String>,
         >,
     ) -> Result<std::collections::HashMap<ObjectID, f32>> {
@@ -485,8 +711,7 @@ impl RenderPipeline {
         self.committed_host_ghost_draws.clear();
         // Per-Draw timing is only consumed by the debug breakdown. The
         // performance sampler times the complete pass in execute_inner.
-        let trace_costs = log::log_enabled!(log::Level::Debug);
-        let collect_started = trace_costs.then(Instant::now);
+        let collect_started = log::log_enabled!(log::Level::Debug).then(Instant::now);
         self.wheels.begin_draw();
         self.soldiers.begin_draw();
         #[cfg(feature = "game_client")]
@@ -494,8 +719,6 @@ impl RenderPipeline {
             grove.clear_guests();
             for (at, away, tall) in self.soldiers.scattered.drain(..) { grove.scatter_ash(at, away, tall); }
         }
-        let mut frame_poses = std::mem::take(&mut self.frame_poses);
-        frame_poses.begin_collection();
 
         // Share the installed frame with the minimap and post-collection passes.
         let presentation = self.presentation_frame.clone();
@@ -516,9 +739,6 @@ impl RenderPipeline {
                 }
             }),
         );
-        let mut frame_binding_cache = pipeline_drawable_state::FrameAnimationBindingCache::default();
-        let mut frame_topology_cache = pipeline_drawable_state::FrameWeaponTopologyCache::default();
-        let presentation_unit_pass = presentation.is_some();
         // Reset live-identity residual each collect; presentation path must stay at 0.
         self.debug_last_live_unit_identity_reads = 0;
         self.debug_last_presentation_live_fallback_reads = 0;
@@ -526,13 +746,6 @@ impl RenderPipeline {
 
         let (mut unit_inputs, draw_index) = self.prepare_collection_inputs(presentation.as_ref());
         let volume_shadow_casters = draw_index.volume;
-        trace!(
-            "collect_render_items processing {} units (presentation_unit_pass={})",
-            unit_inputs.len(),
-            presentation_unit_pass
-        );
-
-        let mut counts = CollectionCounts::default();
         let view_proj = *projection_matrix * *view_matrix;
         let frustum_planes = extract_frustum_planes(&view_proj);
         #[cfg(feature = "game_client")]
@@ -543,21 +756,12 @@ impl RenderPipeline {
         #[cfg(not(feature = "game_client"))]
         let sea_level = None;
 
-        let mut visibility = ModelVisibility {
+        let visibility = ModelVisibility {
             planes: frustum_planes,
             camera: camera_position,
             sea_level,
             warmed: Default::default(),
         };
-        let mut render_model_load_elapsed = Duration::ZERO;
-        let mut render_item_build_elapsed = Duration::ZERO;
-        // renderOneObject refreshes visibility once per Drawable, across all its meshes.
-        let mut direct_scene_candidate_bindings =
-            game_engine::common::fast_hash::FxHashSet::with_capacity_and_hasher(
-                unit_inputs.len(),
-                Default::default(),
-            );
-
         let mut candidates = draw_candidates(
             &unit_inputs,
             camera_position,
@@ -577,8 +781,12 @@ impl RenderPipeline {
                 unit_inputs.push(marker);
             }
         }
-        let object_ids_elapsed = collect_started.as_ref().map_or(Duration::ZERO, |start| start.elapsed());
 
+        let costs = CollectionCosts {
+            started: collect_started,
+            ids: collect_started.map_or(Duration::ZERO, |start| start.elapsed()),
+            ..Default::default()
+        };
         self.sinking_hulls.begin_draw();
         let trace_id = if cfg!(debug_assertions) {
             std::env::var("GENERALS_TRACE_INFANTRY")
@@ -587,491 +795,425 @@ impl RenderPipeline {
         } else {
             None
         };
-        let enhanced = presentation.as_deref().is_some_and(|f| f.poses.host_physics_visuals.enhanced);
+
         self.hear_sites(presentation.as_deref());
-        let mut taking: Option<(ObjectID, usize, super::super::ruins::remains::Kind, usize)> = None;
+        let mut frame_poses = std::mem::take(&mut self.frame_poses);
+        frame_poses.begin_collection();
+        let playback = FramePlayback {
+            shots: &shots,
+            frame: presentation.as_deref(), poses: frame_poses,
+            delta_time, trace_id, bypass_fow,
+            enhanced: presentation.as_deref().is_some_and(|f| f.poses.host_physics_visuals.enhanced),
+            bindings: Default::default(), topology: Default::default(),
+        };
+        let mut collection = UnitCollection {
+            graphics: graphics_system, loading, playback, visibility, costs,
+            counts: CollectionCounts::default(), scenes: direct_scene_candidates,
+            seen: FxHashSet::with_capacity_and_hasher(unit_inputs.len(), Default::default()),
+            #[cfg(feature = "game_client")]
+            receiver: native_receiver,
+            #[cfg(not(feature = "game_client"))]
+            complete_physics: complete_physics_visual,
+        };
         for candidate in candidates {
-            if let Some(dead) = taking.take() { self.take_remains(dead, &unit_inputs); }
-            #[cfg(feature = "game_client")]
-            let mut actor = None;
-            let index = match candidate {
-                Candidate::Mesh(index) => index,
-                #[cfg(feature = "game_client")]
-                Candidate::NativeActor(index, key) => {
-                    let identity = unit_inputs[index].draw_playback_identity.as_ref()
-                        .ok_or_else(|| anyhow::anyhow!("native actor candidate has no frozen birth"))?;
-                    if !native_draw_world::matches_actor_binding(
-                        &self.native_draw_world.native_drawable_lifetimes, identity, key,
-                    ) {
-                        continue;
-                    }
-                    let Some(observation) = native_receiver
-                        .as_deref()
-                        .expect("native candidate requires native source")
-                        .observe_drawable_mesh(key, &mut unit_inputs[index])
-                        .map_err(anyhow::Error::msg)?
-                    else { continue };
-                    actor = Some((key, observation));
-                    index
-                }
-                #[cfg(feature = "game_client")]
-                Candidate::Aux(receipt) => {
-                    let observed = native_receiver
-                        .as_deref_mut()
-                        .expect("Aux candidate requires native source")
-                        .observe_auxiliary_drawable(&receipt)
-                        .map_err(anyhow::Error::msg)?;
-                    if let Some(observed) = observed {
-                        self.collect_native_auxiliary_items(
-                            graphics_system,
-                            &receipt,
-                            &observed,
-                            &frustum_planes,
-                            sea_level,
-                            camera_position,
-                            delta_time,
-                        )?;
-                    }
-                    continue;
-                }
-            };
-            let u = &mut unit_inputs[index];
-            // engine_bridged already filtered in unit_render_inputs; keep guard.
-            if u.engine_bridged {
-                continue;
-            }
-            let object_id = u.id;
-            use super::super::ruins::remains::Care;
-            let care = if enhanced { self.remains.care(u, u.conditions.logic_frame, || self.soldiers.at_rest(object_id)) } else { Care::Living };
-            match care {
-                Care::Kept => continue,
-                Care::Take(kind) => taking = Some((object_id, index, kind, self.render_items.len())),
-                Care::Watch | Care::Living => {}
-            }
-            let native_ghost_scales = presentation
-                .as_ref()
-                .and_then(|frame| frame.scene.native_ghost_scale_sources.get(&object_id))
-                .filter(|scales| u.draw_playback_identity.as_ref() == Some(&scales.identity));
-            // GameClient owns the Drawable. Its instance scale is separate from asset drawScale.
-            #[cfg(feature = "game_client")]
-            let (
-                binding,
-                NativeDrawableMeshObservation {
-                    instance,
-                    scene_light_tint,
-                },
-            ) = actor
-                .map(|(key, observation)| (Some(key), observation))
-                .unwrap_or_default();
-            #[cfg(not(feature = "game_client"))]
-            let scene_light_tint = None;
-            #[cfg(not(feature = "game_client"))]
-            let instance = if let (Some(complete), Some(frame)) = (
-                complete_physics_visual.as_deref_mut(),
-                presentation.as_deref(),
-            ) {
-                complete(u, frame).map_err(anyhow::Error::msg)?
-            } else {
-                None
-            };
-            // Resolve transitions before reading the specialized draw payload.
-            u.apply_live_draw_transition_playback(
-                self.forward_pass.application_assets.as_deref(),
-                &mut self.native_draw_world.live_draw_playback,
-            );
-            #[cfg(feature = "game_client")]
-            let particle_draw_modules = match (
-                native_receiver.as_deref_mut().zip(binding),
-                u.receiving_draw_models.as_deref(),
-                u.draw_playback_identity.as_ref(),
-            ) {
-                (Some((receiver, key)), Some(source), Some(identity)) => {
-                    self.pending_particle_modules(source, identity, object_id, receiver, key)
-                }
-                _ => Vec::new(),
-            };
-            #[cfg(feature = "game_client")]
-            let ground = native_receiver.as_deref().and_then(|r| r.ground_conditions());
-            #[cfg(feature = "game_client")]
-            let instance = self.sinking_hulls.instance(
-                u, instance, self.native_terrain.as_ref(), ground, camera_position,
-            );
-            let drawable_world_matrix = u.world_matrix_with_drawable_instance(instance);
-            #[cfg(feature = "game_client")]
-            let drawable_world_matrix = u.relief_grounded(
-                drawable_world_matrix,
-                crate::presentation_frame::relief_grounding::drawn_relief(self.native_terrain.is_some(), ground),
-            );
-            let drawable_world_matrix = self.climb(u, drawable_world_matrix);
-            #[cfg(feature = "game_client")]
-            let specialized_draw = u.specialized_draw.as_deref();
-            let enhanced_terrain = u.conditions.enhanced_models && self.native_terrain.is_some();
-            let site = self.sites.look(object_id).filter(|_| enhanced_terrain);
-            let planned = u.conditions.under_construction
-                && u.conditions.enhanced_models && u.conditions.construction_percent <= 0.;
-            if planned {
-                // Only the owner sees the translucent plan before work starts.
-                if !bypass_fow && let Some(frame) = presentation.as_deref()
-                    && let Some(obj) = frame.objects.by_id(object_id)
-                    && !frame.is_owned_by_local(obj)
-                {
-                    continue;
-                }
-                u.presentation_opacity *= PLAN_OPACITY;
-            }
-            let sold = site.is_some_and(|s| s.0 == Stage::Selling);
-            let u = &*u;
-            let template_name = u.template_name.as_str();
-            let selection_radius = u.selection_radius;
-
-            // A sale uses the standing building even if its current Draw state is empty.
-            let mut draw_models = match sold.then(|| self.ruins.standing.get(&object_id)).flatten() {
-                Some(standing) if !standing.draws.is_empty() => std::borrow::Cow::Owned(standing.draws.clone()),
-                _ => selected_draw_models_for_collection(&u.draw_models, &u.model_key),
-            };
-            #[cfg(feature = "game_client")]
-            if let Some(spec) = specialized_draw {
-                if spec.is_science_hidden() {
-                    continue;
-                }
-                if draw_models.is_empty() && spec.is_debris() {
-                    draw_models = selected_draw_models_for_collection(&[], &spec.model_name);
-                }
-            }
-            if u.conditions.is_structure && self.ruins.holds(object_id) { continue; }
-            counts.alive_objects += 1;
-
-            if draw_models.is_empty() && native_ghost_scales.is_none() {
-                continue;
-            }
-            // Unseen landmarks still need a model for fog memory.
-            let chart_only = native_ghost_scales.is_some_and(|scales| scales.chart_only);
-            let fow_visibility = if bypass_fow { ObjectVisibility::FULLY_VISIBLE } else { u.fow_visibility };
-            if !chart_only && !fow_visibility.should_render() {
-                counts.fow_filtered += 1;
-                trace!("Skipping unexplored object {object_id} for player {}", self.current_player_id);
-                continue;
-            }
-            let style = UnitStyle {
-                visibility: fow_visibility,
-                flash: u.selection_flash_intensity(),
-                flash_color: u.selection_flash_color_rgba(),
-                death_tint: unit_death_tint(u),
-            };
-            let actor_visibility = ActorVisibility {
-                hidden: chart_only || frozen_direct_candidate_is_scene_culled(
-                    &self.presentation_direct_shroud_states,
-                    self.presentation_direct_shroud_host_epoch,
-                    object_id,
-                    u.drawable_shroud,
-                ),
-                remembers_ghost: native_ghost_scales.is_some(),
-                draw_offscreen: care != Care::Living,
-            };
-            let framed = !planned && site.is_some_and(|s| matches!(s.0, Stage::Building | Stage::Selling));
-            let construction_front = self.unit_construction_front(
-                u, site, framed, planned, drawable_world_matrix,
-            );
-            let replace_scaffolds = u.conditions.is_structure && enhanced_terrain;
-            let draw_view = std::cell::OnceCell::new();
-            let mut missing_unit_art = None;
-            let mut expected_ghost_models = 0;
-            let site_from = self.render_items.len();
-            let mut ghost_render_objects = Vec::new();
-            for draw_model in draw_models.iter() {
-                let draw_module_index = draw_model.module_index;
-                #[cfg(feature = "game_client")]
-                if u.receiving_draw_models.as_ref().is_some_and(|models| {
-                    models
-                        .module_class_name(draw_module_index)
-                        .is_some_and(|class| class.eq_ignore_ascii_case("W3DTreeDraw"))
-                }) {
-                    // C++ W3DTreeDraw::doDrawModule is empty. Its authored
-                    // texture and exact source mesh are owned by terrain.
-                    continue;
-                }
-                if replace_scaffolds && only_for_construction(u, draw_module_index) {
-                    continue;
-                }
-                expected_ghost_models += 1;
-                // A queued v4 visual record is a one-shot candidate. Remove
-                // it before culling/model resolution so an unavailable mesh
-                // cannot retain stale saved playback for a later retry.
-                let pending_client_drawable_restore = self
-                    .native_draw_world
-                    .pending_client_drawable_imports
-                    .remove(&(object_id.0, draw_module_index));
-                let model_name = draw_model.model_key.as_str();
-                if model_name.trim().is_empty() {
-                    // An empty key cannot be an exact Draw submission.
-                    counts.model_missing += 1;
-                    continue;
-                }
-                if construction_front.is_some_and(|(ash, mode)| mode == 3 && ash > 0.85) { continue; }
-                let mut draw_world_matrix = drawable_world_matrix;
-                if !framed {
-                    draw_model.adjust_construction_height(
-                        &mut draw_world_matrix,
-                        u.conditions.under_construction,
-                        u.conditions.construction_percent,
-                        u.max_height_above_position,
-                    );
-                }
-                let world_matrix = gameplay_to_render_transform(draw_world_matrix);
-                let world_position = world_matrix.w_axis.truncate();
-                let (cull_center, cull_radius) = self.resolve_object_world_cull_sphere(
-                    graphics_system,
-                    model_name,
-                    template_name,
-                    selection_radius,
-                    world_matrix,
-                );
-                let admission = visibility.classify(cull_center, cull_radius);
-                let Some(pass) = actor_visibility.admit(admission, &mut counts) else {
-                    if !actor_visibility.hidden {
-                        visibility.warm(
-                            graphics_system, &mut self.forward_pass, model_name,
-                            cull_center, cull_radius,
-                        );
-                    }
-                    continue;
-                };
-                let mirror_only = pass == ModelPass::Mirror;
-                let model_load_started = trace_costs.then(Instant::now);
-                let render_model_load_result = self.load_draw_model(
-                    graphics_system, template_name, model_name, loading,
-                );
-                if let Some(start) = model_load_started { render_model_load_elapsed += start.elapsed(); }
-
-                // Palms and reeds grow from our own fronds. The object keeps
-                // deciding how they lean, burn and fall.
-                #[cfg(feature = "game_client")]
-                if pass == ModelPass::Main && let Some(species) = self.native_terrain().and_then(|t| t.draws_species(model_name)) {
-                    if let RenderModelLoadResult::Ready(model) = &render_model_load_result {
-                        let stem = rooted_stem(&species, model, u, world_matrix);
-                        if let Some(grove) = self.native_terrain.as_mut().and_then(|t| t.grove()) {
-                            grove.plant(object_id.0, species, stem);
-                        }
-                    }
-                    continue;
-                }
-
-                let render_item_build_started = trace_costs.then(Instant::now);
-                let debug_fallback = match render_model_load_result {
-                    RenderModelLoadResult::Ready(w3d_model) => {
-                        let render_item_count_before_model = self.render_items.len();
-                        {
-                            let view = draw_view.get_or_init(|| DrawView {
-                                actor: presentation.as_deref().and_then(|frame| frame.objects.by_id(object_id)),
-                                frame: presentation.as_deref(),
-                                camera: camera_position,
-                                delta_time,
-                                shots: shots.get(&object_id).map_or(&[][..], Vec::as_slice),
-                            });
-                            let draw = UnitDraw {
-                                unit: u, draw: draw_model, model: &w3d_model, world: world_matrix, instance,
-                                ghost_scale: native_ghost_scales.map(|s| s.asset_scale),
-                                visible: pass != ModelPass::FogMemory, tint: scene_light_tint, construction_front,
-                                site, planned, framed, style: &style,
-                            };
-                            let pose = self.prepare_model_pose(
-                                &draw, view, pending_client_drawable_restore,
-                                &mut frame_binding_cache, &mut frame_topology_cache, trace_id,
-                            );
-                            if !self.submit_unit_model(
-                                graphics_system, view, draw, pose, &mut frame_poses, &mut ghost_render_objects,
-                                #[cfg(feature = "game_client")] &mut native_receiver,
-                                #[cfg(feature = "game_client")] particle_draw_modules.iter().find(|row| row.module == draw_module_index),
-                                #[cfg(feature = "game_client")] binding,
-                            ) {
-                                continue;
-                            }
-                        }
-
-                        // Only actual source meshes and aggregates qualify, never debug cubes.
-                        if self.render_items.len() > render_item_count_before_model {
-                            #[cfg(feature = "game_client")]
-                            self.mark_model_passes(
-                                render_item_count_before_model, draw_module_index, mirror_only,
-                            );
-                            trace!(
-                                "Object {} will render with FOW alpha={}, explored={}",
-                                object_id, fow_visibility.visibility_alpha, fow_visibility.is_explored
-                            );
-                            if let Some(start) = render_item_build_started { render_item_build_elapsed += start.elapsed(); }
-                            continue; // Skip the fallback path
-                        }
-
-                        if w3d_model.meshes.is_empty() {
-                            self.debug_last_zero_mesh_models += 1;
-                            counts.model_missing += 1;
-                            self.sample_missing_model(template_name, model_name, "[zero-mesh Ready]");
-                        }
-                        // A ready model can also fail to produce a usable pose.
-                        true
-                    }
-                    RenderModelLoadResult::SkippedByBudget => {
-                        self.debug_last_model_budget_skips += 1;
-                        self.sample_missing_model(template_name, model_name, "[budget]");
-                        counts.model_missing += 1;
-                        false
-                    }
-                    RenderModelLoadResult::Deferred => {
-                        // AssetManager is not initialized. Leave the key retryable next frame.
-                        counts.model_missing += 1;
-                        false
-                    }
-                    RenderModelLoadResult::Failed => {
-                        if u.conditions.enhanced_models && pass == ModelPass::Main
-                            && real_w3d_name_resolved(model_name)
-                            && !model_name.eq_ignore_ascii_case("none")
-                        {
-                            missing_unit_art = Some(world_position);
-                        }
-                        if self.debug_last_missing_model_samples.len() < 16 {
-                            // Empty names have already been rejected before model resolution.
-                            self.debug_last_missing_model_samples.push(format!(
-                                "{template_name}:{model_name} explicit_model={model_name}"
-                            ));
-                        }
-                        counts.model_missing += 1;
-                        true
-                    }
-                };
-                if debug_fallback && pass != ModelPass::FogMemory
-                    && Self::missing_model_debug_cubes_enabled()
-                    && !real_w3d_name_resolved(model_name)
-                    && let Some(fallback) = graphics_system.get_model_or_fallback("__fallback_cube__")
-                    && let Some(mesh) = fallback.meshes.first()
-                {
-                    let mut item = RenderItem::new(
-                        object_id,
-                        "__fallback_cube__".to_string(),
-                        0,
-                        world_position,
-                        world_matrix,
-                        &mesh.material,
-                        RenderPass::ForwardOpaque,
-                    );
-                    item.distance = world_position.distance(camera_position);
-                    style.apply(&mut item, u, style.death_tint, construction_front);
-                    apply_unit_opacity(&mut item, u);
-                    item.sea_mirror_only = mirror_only;
-                    self.render_items.push(item);
-                }
-                if let Some(start) = render_item_build_started { render_item_build_elapsed += start.elapsed(); }
-            }
-            // A failed accessory must never put a marker over a healthy model.
-            if self.render_items.len() == site_from && let Some(at) = missing_unit_art {
-                self.mark_missing_unit(graphics_system, u, at, camera_position, fow_visibility);
-            }
-            if let Some(candidate) = drawn_scene_candidate(
-                &self.render_items[site_from..],
-                &self.presentation_direct_shroud_states,
-                self.presentation_direct_shroud_host_epoch,
-                object_id,
-                u.drawable_shroud,
-            ) {
-                let key = (
-                    candidate.host_epoch,
-                    candidate.object_id.0,
-                    candidate.drawable_id,
-                    candidate.binding_generation,
-                );
-                if direct_scene_candidate_bindings.insert(key) {
-                    direct_scene_candidates.push(candidate);
-                }
-            }
-            // Called off, its walls come down again although it is gone.
-            if site.is_some_and(|s| s.0 == Stage::Building) { self.sites.keep(object_id, &self.render_items[site_from..]); }
-            if chart_only
-                || native_ghost_scales.is_some()
-                    && matches!(
-                        u.drawable_shroud.raw_status,
-                        crate::presentation_frame::PresentationObjectShroudStatus::Clear
-                            | crate::presentation_frame::PresentationObjectShroudStatus::PartialClear
-                    )
-            {
-                if let Some(identity) = u.draw_playback_identity.clone() {
-                    // Missing/unsupported selected modules cannot leave the
-                    // prior successful model cached under this actor identity.
-                    if ghost_render_objects.len() != expected_ghost_models {
-                        ghost_render_objects.clear();
-                    }
-                    self.committed_host_ghost_draws.push(
-                        crate::game_logic::game_logic::world_objects::fog_ghosts::CommittedHostGhostDraw {
-                            identity,
-                            generation: self.frame_number,
-                            render_objects: ghost_render_objects,
-                        },
-                    );
-                }
-            }
+            self.collect_candidate(candidate, &mut collection, &mut unit_inputs)?;
         }
-        #[cfg(feature = "game_client")]
-        if let Some(dead) = taking { self.take_remains(dead, &unit_inputs); }
         #[cfg(feature = "game_client")]
         self.sinking_hulls.finish_draw(self.native_terrain.as_mut());
 
         self.collect_sites(presentation.as_deref(), &frustum_planes, camera_position, bypass_fow);
-        self.collect_ruins(graphics_system, presentation.as_deref(), &unit_inputs, &frustum_planes, camera_position, bypass_fow,
+        self.collect_ruins(collection.graphics, presentation.as_deref(), &unit_inputs, &frustum_planes, camera_position, bypass_fow,
             #[cfg(feature = "game_client")]
             crate::presentation_frame::relief_grounding::drawn_relief(
-                self.native_terrain.as_ref().is_some(),
-                native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
+                self.native_terrain.is_some(),
+                collection.receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
             ),
         );
         self.unit_preparation.recycle(unit_inputs);
-        if presentation_unit_pass {
+        if presentation.is_some() {
             self.collect_standalone_projectiles(
-                graphics_system,
-                draw_index.projectiles,
-                loading,
-                &mut counts,
+                collection.graphics, draw_index.projectiles, collection.loading, &mut collection.counts,
             );
         }
 
-        self.record_collection_counts(
-            counts, collect_started, object_ids_elapsed, render_model_load_elapsed, render_item_build_elapsed,
-        );
-        self.frame_poses = frame_poses;
+        self.record_collection_counts(collection.counts, collection.costs);
+        self.frame_poses = collection.playback.poses;
         self.interpolation_apply(0);
-
         Ok(volume_shadow_casters)
     }
 
-    /// Update the model's fog memory before admitting its meshes. A hidden
-    /// actor may advance playback but cannot submit gameplay geometry.
-    fn submit_unit_model(
-        &mut self,
-        graphics_system: &mut GraphicsSystem,
-        view: &DrawView<'_>,
-        draw: UnitDraw<'_>,
-        pose: PreparedModelPose,
-        frame_poses: &mut installed_draw_pose::FramePoses,
-        ghost_render_objects: &mut Vec<generals_sim::w3d_ghost::RenderObjectState>,
-        #[cfg(feature = "game_client")] native_receiver: &mut Option<&mut dyn NativeFrameRenderReceiver>,
-        #[cfg(feature = "game_client")] particles: Option<&PendingParticleModule<'_>>,
-        #[cfg(feature = "game_client")] binding: Option<game_client::core::PresentationDirectDrawableBindingKey>,
-    ) -> bool {
-        let DrawView { actor: animation_object, frame: presentation, camera: camera_position, delta_time, shots: visual_plans } = *view;
-        let UnitDraw {
-            unit: u, draw: draw_model, model: w3d_model, world: world_matrix, instance,
-            ghost_scale, visible: in_frustum, tint: scene_light_tint, construction_front,
-            site, planned, framed, style,
-        } = draw;
-        let PreparedModelPose {
-            animation_binding, anim_frame, weapon_controls, authored_subobject_visibility,
-        } = pose;
+    /// A native auxiliary callback never enters the simulation actor path.
+    fn collect_candidate(
+        &mut self, candidate: Candidate, collection: &mut UnitCollection<'_, '_>,
+        unit_inputs: &mut [UnitRenderInput],
+    ) -> Result<()> {
+        #[cfg(feature = "game_client")]
+        let mut actor = None;
+        let index = match candidate {
+            Candidate::Mesh(index) => index,
+            #[cfg(feature = "game_client")]
+            Candidate::NativeActor(index, key) => {
+                let identity = unit_inputs[index].draw_playback_identity.as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("native actor candidate has no frozen birth"))?;
+                if !native_draw_world::matches_actor_binding(
+                    &self.native_draw_world.native_drawable_lifetimes, identity, key,
+                ) {
+                    return Ok(());
+                }
+                let Some(observation) = collection.receiver
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("native actor without a receiver"))?
+                    .observe_drawable_mesh(key, &mut unit_inputs[index])
+                    .map_err(anyhow::Error::msg)?
+                else { return Ok(()) };
+                actor = Some((key, observation));
+                index
+            }
+            #[cfg(feature = "game_client")]
+            Candidate::Aux(receipt) => {
+                let observed = collection.receiver
+                    .as_deref_mut()
+                    .ok_or_else(|| anyhow::anyhow!("auxiliary without a receiver"))?
+                    .observe_auxiliary_drawable(&receipt)
+                    .map_err(anyhow::Error::msg)?;
+                if let Some(observed) = observed {
+                    self.collect_native_auxiliary_items(
+                        collection.graphics,
+                        &receipt,
+                        &observed,
+                        &collection.visibility.planes,
+                        collection.visibility.sea_level,
+                        collection.visibility.camera,
+                        collection.playback.delta_time,
+                    )?;
+                }
+                return Ok(());
+            }
+        };
+        let u = &mut unit_inputs[index];
+        // engine_bridged already filtered in unit_render_inputs; keep guard.
+        if u.engine_bridged {
+            return Ok(());
+        }
         let object_id = u.id;
-        let template_name = u.template_name.as_str();
-        let draw_module_index = draw_model.module_index;
-        let authored_primary_turret = &draw_model.primary_turret;
-        let model_name = draw_model.model_key.as_str();
-        let world_position = world_matrix.w_axis.truncate();
-        let distance_to_camera = world_position.distance(camera_position);
+        let care = if collection.playback.enhanced {
+            self.remains.care(u, u.conditions.logic_frame, || self.soldiers.at_rest(object_id))
+        } else { Care::Living };
+
+        if care == Care::Kept { return Ok(()); }
+        let from = self.render_items.len();
+        self.collect_actor(collection, u, care,
+            #[cfg(feature = "game_client")] actor,
+        )?;
+        // Consume precisely this actor's output, even when the next
+        // candidate is auxiliary or this was the last row.
+        if let Care::Take(kind) = care {
+            self.take_remains((object_id, index, kind, from), unit_inputs);
+        }
+        Ok(())
+    }
+
+    fn collect_actor(
+        &mut self, collection: &mut UnitCollection<'_, '_>, u: &mut UnitRenderInput, care: Care,
+        #[cfg(feature = "game_client")] actor: Option<(
+            game_client::core::PresentationDirectDrawableBindingKey, NativeDrawableMeshObservation,
+        )>,
+    ) -> Result<()> {
+        let object_id = u.id;
+        let presentation = collection.playback.frame;
+        let bypass_fow = collection.playback.bypass_fow;
+        let native_ghost_scales = presentation
+            .and_then(|frame| frame.scene.native_ghost_scale_sources.get(&object_id))
+            .filter(|scales| u.draw_playback_identity.as_ref() == Some(&scales.identity));
+        // GameClient owns the Drawable. Its instance scale is separate from asset drawScale.
+        #[cfg(feature = "game_client")]
+        let (binding, NativeDrawableMeshObservation { instance, scene_light_tint }) =
+            actor.map(|(key, observation)| (Some(key), observation)).unwrap_or_default();
+        #[cfg(not(feature = "game_client"))]
+        let scene_light_tint = None;
+        #[cfg(not(feature = "game_client"))]
+        let instance = if let (Some(complete), Some(frame)) = (
+            collection.complete_physics.as_deref_mut(),
+            presentation,
+        ) {
+            complete(u, frame).map_err(anyhow::Error::msg)?
+        } else {
+            None
+        };
+        // Resolve transitions before reading the specialized draw payload.
+        u.apply_live_draw_transition_playback(
+            self.forward_pass.application_assets.as_deref(),
+            &mut self.native_draw_world.live_draw_playback,
+        );
+        #[cfg(feature = "game_client")]
+        let particles = if let Some((receiver, key)) = collection.receiver.as_deref_mut().zip(binding)
+            && let Some(source) = u.receiving_draw_models.as_deref()
+            && let Some(identity) = u.draw_playback_identity.as_ref()
+        {
+            self.pending_particle_modules(source, identity, object_id, receiver, key)
+        } else { Vec::new() };
+        #[cfg(feature = "game_client")]
+        let ground = collection.receiver.as_deref().and_then(|r| r.ground_conditions());
+        #[cfg(feature = "game_client")]
+        let instance = self.sinking_hulls.instance(
+            u, instance, self.native_terrain.as_ref(), ground, collection.visibility.camera,
+        );
+        let drawable_world_matrix = u.world_matrix_with_drawable_instance(instance);
+        #[cfg(feature = "game_client")]
+        let drawable_world_matrix = u.relief_grounded(
+            drawable_world_matrix,
+            crate::presentation_frame::relief_grounding::drawn_relief(self.native_terrain.is_some(), ground),
+        );
+        let drawable_world_matrix = self.climb(u, drawable_world_matrix);
         #[cfg(feature = "game_client")]
         let specialized_draw = u.specialized_draw.as_deref();
+        let enhanced_terrain = u.conditions.enhanced_models && self.native_terrain.is_some();
+        let site = self.sites.look(object_id).filter(|_| enhanced_terrain);
+        let planned = u.conditions.under_construction
+            && u.conditions.enhanced_models && u.conditions.construction_percent <= 0.;
+        if planned {
+            // Only the owner sees the translucent plan before work starts.
+            if !bypass_fow && let Some(frame) = presentation
+                && let Some(obj) = frame.objects.by_id(object_id)
+                && !frame.is_owned_by_local(obj)
+            {
+                return Ok(());
+            }
+            u.presentation_opacity *= PLAN_OPACITY;
+        }
+        let sold = site.is_some_and(|s| s.0 == Stage::Selling);
+        let u = &*u;
+
+        // A sale uses the standing building even if its current Draw state is empty.
+        let mut draw_models = match sold.then(|| self.ruins.standing.get(&object_id)).flatten() {
+            Some(standing) if !standing.draws.is_empty() => std::borrow::Cow::Owned(standing.draws.clone()),
+            _ => selected_draw_models_for_collection(&u.draw_models, &u.model_key),
+        };
+        #[cfg(feature = "game_client")]
+        if let Some(spec) = specialized_draw {
+            if spec.is_science_hidden() {
+                return Ok(());
+            }
+            if draw_models.is_empty() && spec.is_debris() {
+                draw_models = selected_draw_models_for_collection(&[], &spec.model_name);
+            }
+        }
+        if u.conditions.is_structure && self.ruins.holds(object_id) { return Ok(()); }
+        collection.counts.alive_objects += 1;
+
+        if draw_models.is_empty() && native_ghost_scales.is_none() {
+            return Ok(());
+        }
+        // Unseen landmarks still need a model for fog memory.
+        let chart_only = native_ghost_scales.is_some_and(|scales| scales.chart_only);
+        let fow_visibility = if bypass_fow { ObjectVisibility::FULLY_VISIBLE } else { u.fow_visibility };
+        if !chart_only && !fow_visibility.should_render() {
+            collection.counts.fow_filtered += 1;
+            trace!("Skipping unexplored object {object_id} for player {}", self.current_player_id);
+            return Ok(());
+        }
+        let style = UnitStyle {
+            visibility: fow_visibility,
+            flash: u.selection_flash_intensity(),
+            flash_color: u.selection_flash_color_rgba(),
+            death_tint: unit_death_tint(u),
+        };
+        let actor_visibility = ActorVisibility {
+            hidden: chart_only || frozen_direct_candidate_is_scene_culled(
+                &self.presentation_direct_shroud_states,
+                self.presentation_direct_shroud_host_epoch,
+                object_id,
+                u.drawable_shroud,
+            ),
+            remembers_ghost: native_ghost_scales.is_some(),
+            draw_offscreen: care != Care::Living,
+        };
+        let framed = !planned && site.is_some_and(|s| matches!(s.0, Stage::Building | Stage::Selling));
+        let construction_front = self.unit_construction_front(
+            u, site, framed, planned, drawable_world_matrix,
+        );
+        let replace_scaffolds = u.conditions.is_structure && enhanced_terrain;
+
+        let actor = ActorDraw {
+            unit: u, world: drawable_world_matrix, instance, tint: scene_light_tint,
+            ghost_scale: native_ghost_scales.map(|scale| scale.asset_scale),
+            visibility: actor_visibility, construction_front, site, framed,
+            replace_scaffolds, style,
+            #[cfg(feature = "game_client")] particles,
+        };
+        let from = self.render_items.len();
+        let mut output = ActorOutput {
+            trace_site: (framed || planned) && self.sites.wants(object_id),
+            ..Default::default()
+        };
+        let view = std::cell::OnceCell::new();
+        for module in draw_models.iter().filter(|module| actor.includes(module.module_index)) {
+            output.expected_ghosts += 1;
+            self.collect_module(collection, &actor, module, &mut output, &view);
+        }
+        self.finish_actor(collection, &actor, output, from, chart_only);
+        Ok(())
+    }
+
+    fn finish_actor(
+        &mut self, collection: &mut UnitCollection<'_, '_>, actor: &ActorDraw<'_>,
+        output: ActorOutput, from: usize, chart_only: bool,
+    ) {
+        let u = actor.unit;
+        let object_id = u.id;
+        // A failed accessory must never put a marker over a healthy model.
+        if self.render_items.len() == from && let Some(at) = output.missing_art {
+            self.mark_missing_unit(collection.graphics, u, at, collection.visibility.camera, actor.style.visibility);
+        }
+        if let Some(candidate) = drawn_scene_candidate(
+            &self.render_items[from..],
+            &self.presentation_direct_shroud_states,
+            self.presentation_direct_shroud_host_epoch,
+            object_id,
+            u.drawable_shroud,
+        ) {
+            let key = (candidate.host_epoch, object_id.0, candidate.drawable_id, candidate.binding_generation);
+            if collection.seen.insert(key) { collection.scenes.push(candidate); }
+        }
+        // Called off, its walls come down again although it is gone.
+        if actor.site.is_some_and(|s| s.0 == Stage::Building) { self.sites.keep(object_id, &self.render_items[from..]); }
+        use crate::presentation_frame::PresentationObjectShroudStatus::{Clear, PartialClear};
+        let refresh_ghost = chart_only || matches!(u.drawable_shroud.raw_status, Clear | PartialClear);
+        if actor.ghost_scale.is_some() && refresh_ghost
+            && let Some(identity) = u.draw_playback_identity.clone()
+        {
+            use crate::game_logic::game_logic::world_objects::fog_ghosts::CommittedHostGhostDraw;
+            self.committed_host_ghost_draws.push(CommittedHostGhostDraw {
+                identity, generation: self.frame_number, render_objects: output.complete_ghosts(),
+            });
+        }
+    }
+
+    fn collect_module<'frame>(
+        &mut self, collection: &mut UnitCollection<'frame, '_>, actor: &ActorDraw<'_>,
+        module: &crate::assets::AuthoredDrawModel, output: &mut ActorOutput,
+        view: &std::cell::OnceCell<DrawView<'frame>>,
+    ) {
+        let u = actor.unit;
+        let object_id = u.id;
+        let template_name = u.template_name.as_str();
+        let model_name = module.model_key.as_str();
+        // A restore belongs to one attempt, including a culled or missing model.
+        let restore = self.native_draw_world.pending_client_drawable_imports
+            .remove(&(object_id.0, module.module_index));
+        if model_name.trim().is_empty() {
+            collection.counts.model_missing += 1;
+            return;
+        }
+        if actor.construction_front.is_some_and(|(ash, mode)| mode == 3 && ash > 0.85) { return; }
+        let world = actor.transform(module);
+        let (center, radius) = self.resolve_object_world_cull_sphere(
+            collection.graphics, model_name, template_name, u.selection_radius, world,
+        );
+        let visibility = &mut collection.visibility;
+        let Some(pass) = actor.visibility.admit(visibility.classify(center, radius), &mut collection.counts) else {
+            if !actor.visibility.hidden {
+                visibility.warm(collection.graphics, &mut self.forward_pass, model_name, center, radius);
+            }
+            return;
+        };
+        let start = collection.costs.measure();
+        let loaded = self.load_draw_model(collection.graphics, template_name, model_name, collection.loading);
+        if let Some(start) = start { collection.costs.load += start.elapsed(); }
+        #[cfg(feature = "game_client")]
+        if pass == ModelPass::Main && let Some(species) = self.native_terrain().and_then(|t| t.draws_species(model_name)) {
+            if let RenderModelLoadResult::Ready(model) = loaded
+                && let Some(grove) = self.native_terrain.as_mut().and_then(|t| t.grove())
+            {
+                let stem = rooted_stem(&species, &model, u, world);
+                grove.plant(object_id.0, species, stem);
+            }
+            return;
+        }
+
+        let start = collection.costs.measure();
+        let fallback = match loaded {
+            RenderModelLoadResult::Ready(model) => {
+                let from = self.render_items.len();
+                let frame = collection.playback.frame;
+                let shots = collection.playback.shots;
+                let view = view.get_or_init(|| DrawView {
+                    actor: frame.and_then(|frame| frame.objects.by_id(object_id)),
+                    frame, camera: visibility.camera, delta_time: collection.playback.delta_time,
+                    shots: shots.get(&object_id).map_or(&[][..], Vec::as_slice),
+                });
+                let draw = UnitDraw { actor, draw: module, model: &model, world, pass };
+                let pose = self.prepare_model_pose(&draw, view, restore, &mut collection.playback);
+                if !self.submit_unit_model(collection, view, &draw, pose, output) { return; }
+                if self.render_items.len() != from {
+                    #[cfg(feature = "game_client")]
+                    self.mark_model_passes(from, module.module_index, pass == ModelPass::Mirror);
+                    false
+                } else {
+                    if model.meshes.is_empty() {
+                        self.debug_last_zero_mesh_models += 1;
+                        collection.counts.model_missing += 1;
+                        self.sample_missing_model(template_name, model_name, "[zero-mesh Ready]");
+                    }
+                    true
+                }
+            }
+            RenderModelLoadResult::SkippedByBudget => {
+                self.debug_last_model_budget_skips += 1;
+                self.sample_missing_model(template_name, model_name, "[budget]");
+                collection.counts.model_missing += 1;
+                false
+            }
+            RenderModelLoadResult::Deferred => {
+                collection.counts.model_missing += 1;
+                false
+            }
+            RenderModelLoadResult::Failed => {
+                collection.counts.model_missing += 1;
+                if u.conditions.enhanced_models && pass == ModelPass::Main
+                    && real_w3d_name_resolved(model_name) && !model_name.eq_ignore_ascii_case("none")
+                {
+                    output.missing_art = Some(world.w_axis.truncate());
+                }
+                if self.debug_last_missing_model_samples.len() < 16 {
+                    self.debug_last_missing_model_samples.push(format!(
+                        "{template_name}:{model_name} explicit_model={model_name}"
+                    ));
+                }
+                true
+            }
+        };
+        if fallback && pass != ModelPass::FogMemory && Self::missing_model_debug_cubes_enabled()
+            && !real_w3d_name_resolved(model_name)
+            && let Some(fallback) = collection.graphics.get_model_or_fallback("__fallback_cube__")
+            && let Some(mesh) = fallback.meshes.first()
+        {
+            let at = world.w_axis.truncate();
+            let mut item = RenderItem::new(
+                object_id, "__fallback_cube__".into(), 0, at, world, &mesh.material, RenderPass::ForwardOpaque,
+            );
+            item.distance = at.distance(collection.visibility.camera);
+            actor.style.apply(&mut item, u, actor.style.death_tint, actor.construction_front);
+            apply_unit_opacity(&mut item, u);
+            item.sea_mirror_only = pass == ModelPass::Mirror;
+            self.render_items.push(item);
+        }
+        if let Some(start) = start { collection.costs.build += start.elapsed(); }
+    }
+
+    /// Record pre-cull fog geometry and then submit the admitted hierarchy.
+    fn submit_unit_model(
+        &mut self, collection: &mut UnitCollection<'_, '_>, view: &DrawView<'_>,
+        draw: &UnitDraw<'_>, pose: PreparedModelPose, output: &mut ActorOutput,
+    ) -> bool {
+        let UnitDraw { actor, draw: draw_model, model: w3d_model, world: world_matrix, pass } = *draw;
+        let u = actor.unit;
+        let object_id = u.id;
+        let draw_module_index = draw_model.module_index;
+        let authored_primary_turret = &draw_model.primary_turret;
+        let animation_binding = &pose.animation_binding;
+        let weapon_controls = &pose.weapon_controls;
+        let pre_cull_frame = pose.anim_frame;
         let mesh_pose_at = |frame, admitted| {
             w3d_model.draw_mesh_pose(
                 animation_binding.as_ref(),
@@ -1079,70 +1221,23 @@ impl RenderPipeline {
                 authored_primary_turret,
                 (u.turret_angle_deg, u.turret_pitch_deg),
                 (u.alt_turret_angle_deg, u.alt_turret_pitch_deg),
-                &weapon_controls,
+                weapon_controls,
                 admitted,
             )
         };
-        let pre_cull_frame = anim_frame;
         let pre_cull_mesh_pose = mesh_pose_at(pre_cull_frame, None);
-        // Fog memory captures the pre-cull pose, including hidden children.
-        let color = super::super::native_ghost_color(u.team_color);
-        if let (Some(color), Some(scale)) = (color, ghost_scale) {
-            // Geometry already owns its asset scale. Never invert a zero scale.
-            let mut parent =
-                u.world_matrix_without_geometry_scale_and_instance(instance);
-            parent.w_axis = world_matrix.w_axis;
-            let parent = gameplay_to_render_transform(parent);
-            if let Some(render_object) = w3d_model
-                .capture_native_ghost_with_mesh_pose(
-                    parent,
-                    scale,
-                    color,
-                    animation_binding.is_some(),
-                    &pre_cull_mesh_pose,
-                    &weapon_controls,
-                    &authored_subobject_visibility,
-                    u.conditions.world_is_night,
-                )
-            {
-                ghost_render_objects.push(render_object);
-            }
-        }
-
-        if !in_frustum {
+        draw.capture_ghost(&pose, output, &pre_cull_mesh_pose);
+        if pass == ModelPass::FogMemory {
             return false;
         }
 
         // Freeze the admitted hierarchy once before sampling meshes and attachments.
         let visual_state_key = (NativeDrawOwnerId::Actor(object_id.0), draw_module_index);
-        let visual_state = self
-            .native_draw_world
-            .drawable_visual_states
-            .get_mut(&visual_state_key)
-            .expect("Draw installed its exact owner");
-        let anim_frame = match visual_state
-            .admit_parent_with_samples(self.animation_sync_ms, Some(frame_poses))
-        {
-            Ok(frame) => frame,
-            Err(error) => {
-                warn!(
-                    "Invalid owned RenderObj hierarchy for object {} Draw {}: {:?}",
-                    object_id, draw_module_index, error
-                );
-                return false;
-            }
+        let Some(visual_state) = self.native_draw_world.drawable_visual_states.get_mut(&visual_state_key) else {
+            warn!("Missing installed pose for object {object_id} Draw {draw_module_index}");
+            return false;
         };
-
-        #[cfg(feature = "game_client")]
-        if let Some(pending) = particles
-            && let Some(receiver) = native_receiver.as_deref_mut()
-        {
-            pending.install(
-                visual_state, self.animation_sync_ms, receiver, binding,
-                u.mesh_scale, world_matrix, object_id,
-            );
-        }
-
+        let Some(anim_frame) = draw.admit(visual_state, self.animation_sync_ms, collection) else { return false };
         // HLodClass samples attachment poses after turret and recoil controls.
         let aggregate_poses = w3d_model
             .aggregate_attachment_poses_for_primary_turret_and_weapon_controls(
@@ -1152,7 +1247,7 @@ impl RenderPipeline {
                 u.turret_angle_deg,
                 u.turret_pitch_deg,
                 (u.alt_turret_angle_deg, u.alt_turret_pitch_deg),
-                &weapon_controls,
+                weapon_controls,
             );
 
         // The admitted pose belongs to this Draw, after the
@@ -1164,6 +1259,22 @@ impl RenderPipeline {
         let mesh_pose =
             admitted_mesh_pose.as_ref().unwrap_or(&pre_cull_mesh_pose);
 
+        let DrawView { actor: animation_object, frame: presentation, camera: camera_position,
+            delta_time, shots: visual_plans } = *view;
+        let ActorDraw { tint: scene_light_tint, construction_front,
+            ref style, .. } = *actor;
+        let template_name = u.template_name.as_str();
+        let model_name = draw_model.model_key.as_str();
+        let distance_to_camera = world_matrix.w_axis.truncate().distance(camera_position);
+        #[cfg(feature = "game_client")]
+        let specialized_draw = u.specialized_draw.as_deref();
+        #[cfg(feature = "game_client")]
+        let relief = std::cell::OnceCell::new();
+        #[cfg(feature = "game_client")]
+        let ground = || *relief.get_or_init(|| crate::presentation_frame::relief_grounding::drawn_relief(
+            self.native_terrain.is_some(),
+            collection.receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
+        ));
         let use_field_replacements = self
             .forward_pass
             .field_models
@@ -1173,18 +1284,16 @@ impl RenderPipeline {
         let outfit = use_field_replacements
             .then(|| w3d_model.meshes.iter().find_map(|mesh| self.forward_pass.field_models.outfit(mesh)))
             .flatten();
-        let mut dressed = false;
         let rocket = use_field_replacements
             .then(|| crate::game_logic::rocket::Rocket::of(template_name)).flatten();
         for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
             // One body per man. Retail flashes and props
             // hang on bones that this body does not have.
-            if outfit.is_some() && (dressed || !super::super::soldier::kit::is_body(mesh)) {
+            if outfit.is_some() && !super::super::soldier::kit::is_body(mesh) {
                 continue;
             }
-            let Some(mesh_local_transform) = visible_mesh_transform(
-                w3d_model, mesh_idx, mesh_pose, u.conditions.world_is_night, &weapon_controls,
-                &authored_subobject_visibility, template_name, model_name,
+            let Some(mesh_local_transform) = draw.visible_mesh_transform(
+                mesh_idx, mesh_pose, &pose,
                 &mut self.debug_warned_bad_mesh_transforms,
             ) else { continue };
 
@@ -1194,15 +1303,7 @@ impl RenderPipeline {
                 &mut self.template_fallback_texture_cache,
                 &mut self.missing_ini_objects,
             );
-            let mut render_item = RenderItem::new(
-                object_id,
-                model_name.to_string(),
-                mesh_idx,
-                world_position,
-                world_matrix,
-                &material,
-                Self::render_pass_for_material(&material),
-            );
+            let mut render_item = draw.render_item(mesh_idx, world_matrix, &material);
             let is_tire = wheel_motion::tire(&mesh.name);
             let mut local = mesh_local_transform;
             if is_tire
@@ -1211,21 +1312,8 @@ impl RenderPipeline {
                 && let Some((fitted, radius, half_width)) = wheel_motion::fit(local, bounds.min, bounds.max)
             {
                 let rig = chassis.get_or_insert_with(|| {
-                    let mut rear = local.w_axis.x;
-                    let mut front = rear;
-                    for (index, part) in w3d_model.meshes.iter().enumerate() {
-                        if wheel_motion::tire(&part.name)
-                            && let Some((pose, true)) = mesh_pose(index)
-                        {
-                            rear = rear.min(pose.w_axis.x);
-                            front = front.max(pose.w_axis.x);
-                        }
-                    }
-                    wheel_motion::Chassis {
-                        root: self.interpolation.projected_shadow_world(object_id, world_matrix),
-                        generation: u.draw_playback_identity.as_ref().map_or(0, |id| id.object_generation()),
-                        rear, front, dt: delta_time,
-                    }
+                    draw.chassis(local, mesh_pose, delta_time,
+                        self.interpolation.projected_shadow_world(object_id, world_matrix))
                 });
                 local = self.wheels.articulate(
                     (object_id, draw_module_index, mesh_idx), rig, fitted,
@@ -1235,10 +1323,7 @@ impl RenderPipeline {
                         terrain: self.native_terrain.as_ref(),
                         grounded: u.rests_on_ground,
                         #[cfg(feature = "game_client")]
-                        relief: crate::presentation_frame::relief_grounding::drawn_relief(
-                            self.native_terrain.as_ref().is_some(),
-                            native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
-                        ),
+                        relief: ground(),
                         #[cfg(not(feature = "game_client"))]
                         relief: None,
                     }),
@@ -1253,7 +1338,7 @@ impl RenderPipeline {
                     || field_model::cargo::supported(mesh));
             render_item.distance = distance_to_camera;
             style.apply(&mut render_item, u, style.death_tint, construction_front);
-            if (framed || planned) && self.sites.wants(object_id) {
+            if std::mem::take(&mut output.trace_site) {
                 self.sites.trace(object_id, &render_item, |plot| field_model::worksite::trace(plot, w3d_model.meshes.iter().enumerate()
                     .filter(|(_, m)| !m.material.alpha_test_enabled && matches!(m.material.blend_mode, crate::assets::models::BlendMode::Opaque))
                     .filter_map(|(i, m)| {
@@ -1276,21 +1361,17 @@ impl RenderPipeline {
                     #[cfg(feature = "game_client")]
                     self.native_terrain.as_ref(),
                     #[cfg(feature = "game_client")]
-                    crate::presentation_frame::relief_grounding::drawn_relief(
-                        self.native_terrain.as_ref().is_some(),
-                        native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
-                    ),
+                    ground(),
                 ) else { continue };
                 render_item.pose_source = crate::graphics::render_item::PoseSource::Soldier(source);
                 render_item.admitted_skin = Some(crate::graphics::render_item::AdmittedSkin::Pose(palette));
                 // The pose already says where every joint is.
                 render_item.set_mesh_local_transform(Mat4::IDENTITY);
-                dressed = true;
             } else if matches!(render_item.bone_palette_source,
                 crate::graphics::render_item::RenderItemBonePaletteSource::HierarchyBindPose)
                 && render_item.capture_bone_controls.is_empty()
             {
-                render_item.admitted_skin = frame_poses.skin(
+                render_item.admitted_skin = collection.playback.poses.skin(
                     w3d_model, animation_binding.as_ref(), anim_frame,
                 );
             }
@@ -1304,22 +1385,8 @@ impl RenderPipeline {
                 self.render_items.push(render_item);
                 break;
             }
-            if framed && let Some((_, look)) = site {
-                if look.plan > 0.01 {
-                    // The plan fades while the frame takes its place.
-                    let mut plan = render_item.clone();
-                    plan.construction_front = Some((0., 4));
-                    plan.set_presentation_opacity(u.presentation_opacity * PLAN_OPACITY * look.plan);
-                    self.render_items.push(plan);
-                }
-                // Its own yard fences and gratings are fitted last.
-                if mesh.material.alpha_test_enabled || matches!(mesh.material.blend_mode, crate::assets::models::BlendMode::Alpha) {
-                    if look.trim < 0.01 { continue; }
-                    render_item.construction_front = None;
-                    render_item.set_presentation_opacity(u.presentation_opacity * look.trim);
-                }
-            }
-            self.render_items.push(render_item);
+            draw.submit_part(&mut self.render_items, render_item, &mesh.material);
+            if outfit.is_some() { break; }
         }
 
         let mut world_matrix = world_matrix;
@@ -1329,30 +1396,11 @@ impl RenderPipeline {
         }
         // Additional models inherit the selected LOD's material and world transform.
         if let Some(aggregate_poses) = aggregate_poses {
-            let fallback = W3DMaterial::default();
-            let (parent_material, parent_name) = w3d_model.meshes.first()
-                .map_or((&fallback, ""), |mesh| (&mesh.material, mesh.name.as_str()));
-            let mut aggregate_parent_item = RenderItem::new(
-                object_id,
-                model_name.to_string(),
-                0,
-                world_position,
-                world_matrix,
-                parent_material,
-                Self::render_pass_for_material(parent_material),
-            );
-            aggregate_parent_item.field_skin = use_field_replacements;
-            style.apply(&mut aggregate_parent_item, u, u.status_tint, construction_front);
-            aggregate_parent_item.scene_light_tint = scene_light_tint;
-            aggregate_parent_item.apply_house_color_livery(parent_name);
-            apply_unit_opacity(&mut aggregate_parent_item, u);
+            let parent = draw.aggregate_parent(world_matrix, use_field_replacements);
             self.render_items.extend(
                 super::super::hlod_aggregate_render::collect_cached_hlod_aggregate_render_items(
                     self.forward_pass.application_assets.as_deref(),
-                    graphics_system,
-                    &aggregate_parent_item,
-                    &aggregate_poses,
-                    camera_position,
+                    collection.graphics, &parent, &aggregate_poses, camera_position,
                 ),
             );
         }
@@ -1433,11 +1481,10 @@ impl RenderPipeline {
     fn record_collection_counts(
         &mut self,
         counts: CollectionCounts,
-        collect_started: Option<Instant>,
-        object_ids_elapsed: Duration,
-        render_model_load_elapsed: Duration,
-        render_item_build_elapsed: Duration,
+        costs: CollectionCosts,
     ) {
+        let CollectionCosts { started: collect_started, ids: object_ids_elapsed,
+            load: render_model_load_elapsed, build: render_item_build_elapsed } = costs;
         self.debug_last_alive_objects = counts.alive_objects;
         self.debug_last_fow_filtered = counts.fow_filtered;
         self.debug_last_frustum_culled = counts.frustum_culled;
@@ -1479,11 +1526,10 @@ impl RenderPipeline {
         pending_client_drawable_restore: Option<
             crate::save_load::snapshot::ClientDrawableStateSnapshot,
         >,
-        frame_binding_cache: &mut pipeline_drawable_state::FrameAnimationBindingCache,
-        frame_topology_cache: &mut pipeline_drawable_state::FrameWeaponTopologyCache,
-        trace_id: Option<u32>,
+        playback: &mut FramePlayback<'_>,
     ) -> PreparedModelPose {
-        let UnitDraw { unit: u, draw: draw_model, model: w3d_model, world: world_matrix, .. } = *draw;
+        let UnitDraw { actor, draw: draw_model, model: w3d_model, world: world_matrix, .. } = *draw;
+        let u = actor.unit;
         let object_id = u.id;
         let draw_module_index = draw_model.module_index;
         let authored_primary_turret = &draw_model.primary_turret;
@@ -1498,10 +1544,10 @@ impl RenderPipeline {
             u.draw_animation_completion_target(draw_module_index),
             pending_client_drawable_restore,
             view.shots,
-            frame_binding_cache,
-            frame_topology_cache,
+            &mut playback.bindings,
+            &mut playback.topology,
         );
-        if trace_id.is_some_and(|id| id == 0 || id == object_id.0)
+        if playback.trace_id.is_some_and(|id| id == 0 || id == object_id.0)
             && matches!(
                 u.conditions.object_type,
                 crate::presentation_frame::PresentationObjectType::Infantry
@@ -1638,6 +1684,7 @@ impl RenderPipeline {
                 rows.is_empty().then_some(&[]),
             ) {
                 Ok(true) => pending.push(PendingParticleModule {
+                    binding: key,
                     module: *module,
                     tag: module_tag,
                     state_index: phase.current_index,
@@ -1901,4 +1948,18 @@ fn presentation_regression_visibility_separates_fog_memory_from_visible_meshes()
     assert_eq!(remains.admit(Culled, &mut counts), Some(ModelPass::Main));
     assert_eq!(counts.frustum_culled, 3);
     assert_eq!(counts.fow_filtered, 3);
+}
+
+#[test]
+fn presentation_regression_partial_ghost_does_not_keep_only_the_turret() {
+    use generals_sim::w3d_ghost::{Matrix3x4, RenderObjectClass, RenderObjectState};
+    let turret = RenderObjectState {
+        name: "turret".into(), scale: 1., geometry_scale: 1., color: 0,
+        transform: Matrix3x4::IDENTITY, sub_objects: vec![], class_id: RenderObjectClass::Mesh,
+    };
+    let capture = |expected_ghosts| ActorOutput {
+        expected_ghosts, ghosts: vec![turret.clone()], ..Default::default()
+    }.complete_ghosts();
+    assert!(capture(2).is_empty());
+    assert_eq!(capture(1), vec![turret]);
 }
