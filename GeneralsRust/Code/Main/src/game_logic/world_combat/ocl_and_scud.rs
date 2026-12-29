@@ -1,13 +1,14 @@
 //! Host combat `impl GameLogic` — `ocl_and_scud`.
 //! Child of `world_combat` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
-use generals_game_domain::math::PortableMath as _;
 use super::super::*;
+use crate::game_logic::{ActorHandle, ScriptExecution, ScriptPresentationEffects};
+use generals_game_domain::math::PortableMath as _;
 use generals_sim::object_creation_list::{GenericObjectCreationNugget, ObjectCreationNugget};
 
+mod generic_objects;
 #[cfg(test)]
 mod receiving_debris_ocl_owner_tests;
-mod generic_objects;
 use generic_objects::{OclActor, OclObjectSource};
 mod technical_gattling_dragon;
 #[cfg(test)]
@@ -31,12 +32,31 @@ pub(crate) struct OclExecutionOutcome {
 
 /// The OCL overload controls which source data affects a created object's pose.
 #[derive(Clone, Copy)]
-pub(in crate::game_logic) enum OclPrimary {
-    Object { pre_physics_pose: Option<glam::Mat4> },
+enum OclPrimary {
+    Object {
+        pre_physics_pose: Option<glam::Mat4>,
+    },
     /// A world position with an owning object and an independently supplied angle.
     Position,
     /// Deferred effects that carry the source heading with the recorded origin.
     FrozenSource,
+}
+
+/// A secondary actor is re-resolved for each nugget. A coordinate never
+/// follows a moving actor, even when supplied by the same caller.
+#[derive(Clone, Copy)]
+enum OclTarget<'a> {
+    Actor(&'a ActorHandle),
+    Position(Vec3),
+}
+
+impl OclTarget<'_> {
+    fn position(self, world: &GameLogic) -> Option<Vec3> {
+        match self {
+            Self::Actor(actor) => world.objects.resolve(actor).map(Object::get_position),
+            Self::Position(position) => Some(position),
+        }
+    }
 }
 
 impl OclExecutionOutcome {
@@ -47,10 +67,7 @@ impl OclExecutionOutcome {
         }
     }
 
-    fn failure(
-        created: Vec<(ObjectId, (u64, u64))>,
-        error: generals_sim::GameLogicError,
-    ) -> Self {
+    fn failure(created: Vec<(ObjectId, (u64, u64))>, error: generals_sim::GameLogicError) -> Self {
         Self {
             created,
             error: Some(error),
@@ -58,7 +75,7 @@ impl OclExecutionOutcome {
     }
 }
 
-fn usable_ocl_particle_sys_name(name: &str) -> Option<&str> {
+fn ocl_name_token(name: &str) -> Option<&str> {
     let name = name.trim();
     (!name.is_empty() && !name.eq_ignore_ascii_case("none")).then_some(name)
 }
@@ -94,7 +111,7 @@ impl GameLogic {
             source_orientation,
             source_velocity,
             origin,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
+            &mut ScriptPresentationEffects::default(),
         )
     }
 
@@ -107,44 +124,25 @@ impl GameLogic {
         source_orientation: f32,
         source_velocity: Vec3,
         origin: Vec3,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Vec<ObjectId>> {
-        self.execute_parsed_weapon_ocl_at_with_interpreter_and_effects(
-            ocl_name,
-            source_id,
-            source_team,
-            source_veterancy,
-            source_orientation,
-            source_velocity,
+        let Some(id) = source_id else {
+            return Ok(Vec::new());
+        };
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(Vec::new());
+        };
+        let source = OclObjectSource {
+            actor: OclActor::object(self, object),
+            team: source_team,
+            veterancy: source_veterancy,
+            orientation: source_orientation,
+            velocity: source_velocity,
             origin,
-            None,
-            presentation_effects,
-        )
-    }
-
-    pub(crate) fn execute_parsed_weapon_ocl_at_with_interpreter_and_effects(
-        &mut self,
-        ocl_name: &str,
-        source_id: Option<ObjectId>,
-        source_team: Team,
-        source_veterancy: VeterancyLevel,
-        source_orientation: f32,
-        source_velocity: Vec3,
-        origin: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<Vec<ObjectId>> {
-        let outcome = self.execute_parsed_weapon_ocl_with_births(
-            ocl_name,
-            source_id,
-            source_team,
-            source_veterancy,
-            source_orientation,
-            source_velocity,
-            origin,
-            interpreter,
-            presentation_effects,
-        );
+            primary: OclPrimary::FrozenSource,
+        };
+        let outcome =
+            self.execute_ocl_for_actor(ocl_name, source, None, 0, None, presentation_effects);
         if let Some(error) = outcome.error {
             return Err(error);
         }
@@ -152,56 +150,81 @@ impl GameLogic {
             .created
             .into_iter()
             .filter_map(|(id, (generation, epoch))| {
-                self.spawn_identity_matches(id, generation, epoch).then_some(id)
+                self.spawn_identity_matches(id, generation, epoch)
+                    .then_some(id)
             })
             .collect())
     }
 
-    pub(crate) fn execute_parsed_weapon_ocl_with_births(
+    /// Capture motion once. The object's controller and live transform are
+    /// sampled separately before each nugget, after any earlier callbacks.
+    fn ocl_source(
+        &self,
+        id: ObjectId,
+        primary: OclPrimary,
+        velocity: impl FnOnce(&Object) -> Vec3,
+    ) -> Option<OclObjectSource> {
+        let object = self.objects.get(&id)?;
+        Some(OclObjectSource {
+            actor: OclActor::object(self, object),
+            team: object.team,
+            veterancy: object.veterancy.experience.level,
+            orientation: object.get_orientation(),
+            velocity: velocity(object),
+            origin: object.get_position(),
+            primary,
+        })
+    }
+
+    pub(in crate::game_logic) fn execute_frozen_ocl_at(
         &mut self,
-        ocl_name: &str,
-        source_id: Option<ObjectId>,
-        source_team: Team,
-        source_veterancy: VeterancyLevel,
-        source_orientation: f32,
-        source_velocity: Vec3,
+        list: &str,
+        id: ObjectId,
         origin: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        secondary: Option<&ActorHandle>,
+        interpreter: Option<ScriptExecution<'_>>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
-        self.execute_parsed_weapon_ocl_with_secondary_and_births(
-            ocl_name, source_id, source_team, source_veterancy, source_orientation,
-            source_velocity, origin, None, interpreter, presentation_effects,
+        let Some(mut source) =
+            self.ocl_source(id, OclPrimary::FrozenSource, |o| o.movement.velocity)
+        else {
+            return OclExecutionOutcome::success(Vec::new());
+        };
+        source.origin = origin;
+        self.execute_ocl_for_actor(
+            list,
+            source,
+            secondary.map(OclTarget::Actor),
+            0,
+            interpreter,
+            effects,
         )
     }
 
-    /// Execute with the live secondary source whose position the OCL receives.
-    pub(crate) fn execute_parsed_weapon_ocl_with_secondary_and_births(
+    pub(in crate::game_logic) fn execute_cooldown_ocl(
         &mut self,
-        ocl_name: &str,
-        source_id: Option<ObjectId>,
-        source_team: Team,
-        source_veterancy: VeterancyLevel,
-        source_orientation: f32,
-        source_velocity: Vec3,
-        origin: Vec3,
-        secondary: Option<(ObjectId, &crate::assets::LiveDrawPlaybackIdentity)>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        list: &str,
+        id: ObjectId,
+        lifetime: u32,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
-        self.execute_parsed_weapon_ocl_with_lifetime_and_births(
-            ocl_name,
-            OclPrimary::FrozenSource,
-            source_id,
-            source_team,
-            source_veterancy,
-            source_orientation,
-            source_velocity,
-            origin,
-            secondary,
-            0,
-            interpreter,
-            presentation_effects,
+        let Some(source) = self.ocl_source(
+            id,
+            OclPrimary::Object {
+                pre_physics_pose: None,
+            },
+            |o| o.movement.velocity,
+        ) else {
+            return OclExecutionOutcome::success(Vec::new());
+        };
+        let secondary = self.objects.handle(id);
+        self.execute_ocl_for_actor(
+            list,
+            source,
+            secondary.as_ref().map(OclTarget::Actor),
+            lifetime,
+            None,
+            effects,
         )
     }
 
@@ -210,8 +233,8 @@ impl GameLogic {
         &mut self,
         ocl_name: &str,
         id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        interpreter: Option<ScriptExecution<'_>>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         self.execute_object_ocl_with_pose(ocl_name, id, None, None, interpreter, effects)
     }
@@ -222,14 +245,18 @@ impl GameLogic {
         ocl_name: &str,
         id: ObjectId,
         secondary: Option<ObjectId>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        interpreter: Option<ScriptExecution<'_>>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
-        let secondary = secondary
-            .and_then(|id| self.objects.get(&id))
-            .map(|object| (object.id, self.live_draw_playback_identity(object)));
-        let secondary = secondary.as_ref().map(|(id, identity)| (*id, identity));
-        self.execute_object_ocl_with_pose(ocl_name, id, None, secondary, interpreter, effects)
+        let secondary = secondary.and_then(|id| self.objects.handle(id));
+        self.execute_object_ocl_with_pose(
+            ocl_name,
+            id,
+            None,
+            secondary.as_ref(),
+            interpreter,
+            effects,
+        )
     }
 
     fn execute_object_ocl_with_pose(
@@ -237,24 +264,21 @@ impl GameLogic {
         ocl_name: &str,
         id: ObjectId,
         pre_physics_pose: Option<glam::Mat4>,
-        secondary: Option<(ObjectId, &crate::assets::LiveDrawPlaybackIdentity)>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        secondary: Option<&ActorHandle>,
+        interpreter: Option<ScriptExecution<'_>>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
-        let Some(object) = self.objects.get(&id) else {
+        let Some(source) = self.ocl_source(
+            id,
+            OclPrimary::Object { pre_physics_pose },
+            Object::physical_velocity,
+        ) else {
             return OclExecutionOutcome::success(Vec::new());
         };
-        let source_velocity = object.physical_velocity();
-        self.execute_parsed_weapon_ocl_with_lifetime_and_births(
+        self.execute_ocl_for_actor(
             ocl_name,
-            OclPrimary::Object { pre_physics_pose },
-            Some(id),
-            object.team,
-            object.veterancy.experience.level,
-            object.get_orientation(),
-            source_velocity,
-            object.get_position(),
-            secondary,
+            source,
+            secondary.map(OclTarget::Actor),
             0,
             interpreter,
             effects,
@@ -268,7 +292,7 @@ impl GameLogic {
         ocl_name: &str,
         id: ObjectId,
         origin: Vec3,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         self.execute_receiving_positional_ocl_with_angle_and_births(
             ocl_name, id, origin, 0.0, effects,
@@ -284,115 +308,52 @@ impl GameLogic {
         id: ObjectId,
         origin: Vec3,
         angle: f32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
-        let Some(object) = self.objects.get(&id) else {
-            return OclExecutionOutcome::success(Vec::new());
-        };
-        let source_velocity = object.physical_velocity();
-        self.execute_parsed_weapon_ocl_with_lifetime_and_births(
-            ocl_name,
-            OclPrimary::Position,
-            Some(id),
-            object.team,
-            object.veterancy.experience.level,
-            angle,
-            source_velocity,
-            origin,
-            None,
-            0,
-            None,
-            effects,
-        )
+        self.execute_positional_ocl(ocl_name, id, origin, angle, None, effects)
     }
 
-    #[cfg(test)]
-    /// ObjectCreationList::create(list, source, position, secondary_pos, INVALID_ANGLE).
-    pub(in crate::game_logic) fn execute_receiving_positional_ocl_with_target_and_births(
+    fn execute_positional_ocl(
         &mut self,
-        ocl_name: &str,
+        list: &str,
         id: ObjectId,
         origin: Vec3,
-        secondary_pos: Option<Vec3>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        angle: f32,
+        target: Option<Vec3>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
-        let Some(object) = self.objects.get(&id) else {
+        let Some(mut source) = self.ocl_source(id, OclPrimary::Position, Object::physical_velocity)
+        else {
             return OclExecutionOutcome::success(Vec::new());
         };
-        let actor = OclActor::Object {
-            id,
-            birth: (object.display.visual_object_generation, self.view.visual_world_epoch),
-        };
-        let team = object.team;
-        let veterancy = object.veterancy.experience.level;
-        let velocity = object.physical_velocity();
+        source.origin = origin;
+        source.orientation = angle;
         self.execute_ocl_for_actor(
-            ocl_name,
-            OclPrimary::Position,
-            actor,
-            team,
-            veterancy,
-            0.0,
-            velocity,
-            origin,
-            None,
-            secondary_pos,
+            list,
+            source,
+            target.map(OclTarget::Position),
             0,
             None,
             effects,
-        )
-    }
-
-    /// `ObjectCreationList::create` `lifetimeFrames`: a nonzero caller value
-    /// overrides the authored nugget lifetime on an existing LifetimeUpdate
-    /// only (ObjectCreationList.cpp:917-933); zero keeps the nugget rule.
-    pub(in crate::game_logic) fn execute_parsed_weapon_ocl_with_lifetime_and_births(
-        &mut self,
-        ocl_name: &str,
-        primary: OclPrimary,
-        source_id: Option<ObjectId>,
-        source_team: Team,
-        source_veterancy: VeterancyLevel,
-        source_orientation: f32,
-        source_velocity: Vec3,
-        origin: Vec3,
-        secondary: Option<(ObjectId, &crate::assets::LiveDrawPlaybackIdentity)>,
-        lifetime_frames: u32,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> OclExecutionOutcome {
-        let Some(id) = source_id else {
-            return OclExecutionOutcome::success(Vec::new());
-        };
-        let Some(object) = self.objects.get(&id) else {
-            return OclExecutionOutcome::success(Vec::new());
-        };
-        let actor = OclActor::Object {
-            id,
-            birth: (object.display.visual_object_generation, self.view.visual_world_epoch),
-        };
-        self.execute_ocl_for_actor(
-            ocl_name, primary, actor, source_team, source_veterancy, source_orientation,
-            source_velocity, origin, secondary, None, lifetime_frames, interpreter, presentation_effects,
         )
     }
 
     fn execute_ocl_for_actor(
         &mut self,
         ocl_name: &str,
-        primary: OclPrimary,
-        actor: OclActor,
-        source_team: Team,
-        source_veterancy: VeterancyLevel,
-        source_orientation: f32,
-        source_velocity: Vec3,
-        origin: Vec3,
-        secondary: Option<(ObjectId, &crate::assets::LiveDrawPlaybackIdentity)>,
-        secondary_pos: Option<Vec3>,
+        source: OclObjectSource,
+        target: Option<OclTarget<'_>>,
         lifetime_frames: u32,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        interpreter: Option<ScriptExecution<'_>>,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
+        let OclObjectSource {
+            actor,
+            primary,
+            origin,
+            ..
+        } = source;
+        let target_position = |world: &Self| target.and_then(|target| target.position(world));
         let ocl_name = ocl_name.trim();
         if ocl_name.is_empty() || ocl_name.eq_ignore_ascii_case("None") || !actor.is_current(self) {
             return OclExecutionOutcome::success(Vec::new());
@@ -414,14 +375,27 @@ impl GameLogic {
             if !actor.is_current(self) {
                 break;
             }
-            let generic = match nugget {
-                ObjectCreationNugget::Generic(generic) => generic,
+            let result = match nugget {
+                ObjectCreationNugget::Generic(generic) => {
+                    let Some(plan) = self.plan_ocl_creation(ocl_name, source, generic) else {
+                        continue;
+                    };
+                    self.create_receiving_ocl_objects(
+                        ocl_name,
+                        &plan,
+                        lifetime_frames,
+                        interpreter,
+                        presentation_effects,
+                        &mut created,
+                    )
+                }
                 ObjectCreationNugget::ApplyRandomForce(force) => {
                     if matches!(primary, OclPrimary::Object { .. })
                         && let Some(object) = source_id.and_then(|id| self.objects.get_mut(&id))
                         && object.authors_behavior_module("PhysicsBehavior")
                     {
-                        let applied = force.draw_force(|lo, hi| self.timing.logic_random.next_real(lo, hi));
+                        let applied =
+                            force.draw_force(|lo, hi| self.timing.logic_random.next_real(lo, hi));
                         object.apply_tick_force(
                             Vec3::new(applied.x, applied.z, applied.y),
                             self.timing.frame,
@@ -432,198 +406,159 @@ impl GameLogic {
                         object.motion.shock.roll_rate = roll;
                         object.motion.shock.pitch_rate = pitch;
                     }
-                    continue;
+                    Ok(())
                 }
                 ObjectCreationNugget::FireWeapon(fire) => {
-                    let position = secondary_pos.or_else(|| {
-                        secondary.as_ref().and_then(|(id, identity)| {
-                            self.objects.get(id)
-                                .filter(|object| self.live_draw_playback_identity(object) == **identity)
-                                .map(|object| object.get_position())
-                        })
-                    });
-                    if let (Some(source), Some(position), Some(weapon)) =
-                        (source_id, position, fire.weapon.as_deref())
-                    {
-                        if let Err(error) = self.fire_owned_temporary_weapon_at(source, weapon, position, presentation_effects) {
-                            return OclExecutionOutcome::failure(created, error);
-                        }
-                    }
-                    continue;
+                    let (Some(id), Some(position), Some(weapon)) =
+                        (source_id, target_position(self), fire.weapon.as_deref())
+                    else {
+                        continue;
+                    };
+                    self.fire_owned_temporary_weapon_at(id, weapon, position, presentation_effects)
                 }
-                ObjectCreationNugget::DeliverPayload(delivery) => {
-                    let target = secondary_pos
-                        .or_else(|| {
-                            secondary.as_ref().and_then(|(id, identity)| {
-                                self.objects
-                                    .get(id)
-                                    .filter(|object| {
-                                        self.live_draw_playback_identity(object) == **identity
-                                    })
-                                    .map(|object| object.get_position())
-                            })
-                        })
-                        .unwrap_or(origin);
-                    let source_owner_player_id = actor.controller(self);
-                    if let Err(error) = self.execute_receiving_deliver_payload_nugget(
+                ObjectCreationNugget::DeliverPayload(delivery) => self
+                    .execute_receiving_deliver_payload_nugget(
                         ocl_name,
-                        actor,
-                        source_owner_player_id,
-                        source_team,
-                        origin,
-                        target,
+                        &source,
+                        target_position(self).unwrap_or(origin),
                         delivery,
                         interpreter,
                         presentation_effects,
                         &mut created,
-                    ) {
-                        return OclExecutionOutcome::failure(created, error);
-                    }
-                    continue;
-                }
+                    ),
                 ObjectCreationNugget::Attack(attack) => {
-                    let target = secondary_pos
-                        .or_else(|| {
-                            secondary.as_ref().and_then(|(id, identity)| {
-                                self.objects
-                                    .get(id)
-                                    .filter(|object| {
-                                        self.live_draw_playback_identity(object) == **identity
-                                    })
-                                    .map(|object| object.get_position())
-                            })
-                        })
-                        .unwrap_or(origin);
-                    if let Some(source) = source_id {
+                    if let Some(id) = source_id {
                         self.execute_receiving_attack_nugget(
-                            source,
-                            target,
+                            id,
+                            target_position(self).unwrap_or(origin),
                             attack,
                             presentation_effects,
                         );
                     }
-                    continue;
+                    Ok(())
                 }
             };
-            if !generic.name_are_objects && generic.debris_to_generate == 0 {
-                continue;
-            }
-            // reallyCreate checks the current controller for each nugget,
-            // before reserving a container or drawing from the logic RNG.
-            let source_owner_player_id = actor.controller(self);
-            if generic.requires_live_player
-                && !source_owner_player_id
-                    .and_then(|owner| self.roster.players.get(&owner))
-                    .is_some_and(Player::is_active)
-            {
-                continue;
-            }
-            if generic.contain_inside_source_object
-                && !source_id.is_some_and(|source_id| {
-                    self.objects
-                        .get(&source_id)
-                        .is_some_and(|source| source.admits_ocl_portable_structure())
-                })
-            {
-                log::warn!(
-                    "receiving OCL `{ocl_name}` skipped unsupported ContainInsideSourceObject container"
-                );
-                continue;
-            }
-            if generic.contain_inside_source_object
-                && !generic.names.iter().all(|name| {
-                    // Resolve this session's admitted payload definition
-                    // before reading its KindOf (creation would do the same).
-                    let name = name.trim();
-                    self.ensure_host_spawn_template(name);
-                    self.definitions.templates.get(name).is_some_and(|template| {
-                        template.is_kind_of(crate::game_logic::KindOf::PortableStructure)
-                    })
-                })
-            {
-                // The ordinary TransportContain rider path is still
-                // unsupported here; don't create-and-destroy its child.
-                log::warn!(
-                    "receiving OCL `{ocl_name}` skipped unsupported non-portable ContainInsideSourceObject candidate"
-                );
-                continue;
-            }
-            let source_transform = if let OclPrimary::Object { pre_physics_pose } = primary {
-                pre_physics_pose.or_else(|| {
-                    source_id.and_then(|id| self.objects.get(&id)).map(Object::get_transform_matrix)
-                })
-            } else {
-                None
-            };
-            // The object overload checks altitude from raw terrain. The
-            // explicit position overload has no source-altitude gate.
-            if generic.skip_if_significantly_airborne
-                && !matches!(primary, OclPrimary::Position)
-            {
-                let above = if let Some(transform) = source_transform {
-                    let position = transform.w_axis.truncate();
-                    let object = source_id.and_then(|id| self.objects.get(&id));
-                    let ground = self.terrain_ground_height_at(position)
-                        .unwrap_or_else(|| object.map_or(position.y, |object| object.motion.surface.ground_height));
-                    object.map_or_else(
-                        || position.y - ground > -9.0 * self.rules.combat_rules.physics_definitions.effective.gravity,
-                        |object| object.height_treats_as_airborne(position.y - ground),
-                    )
-                } else {
-                    let terrain_y = self.terrain_height_at(origin).unwrap_or(origin.y);
-                    crate::game_logic::host_usa_pilot::is_significantly_above_terrain(
-                        origin.y - terrain_y,
-                    )
-                };
-                if above {
-                    continue;
-                }
-            }
-            if !generic.name_are_objects {
-                let debris = self.execute_receiving_create_debris(
-                    generic,
-                    actor,
-                    source_owner_player_id,
-                    source_orientation,
-                    source_velocity,
-                    source_team,
-                    origin,
-                    matches!(primary, OclPrimary::Position).then_some(source_orientation),
-                    source_transform,
-                    lifetime_frames,
-                    interpreter,
-                    presentation_effects,
-                );
-                created.extend(debris.created);
-                if let Some(error) = debris.error {
-                    return OclExecutionOutcome::failure(created, error);
-                }
-                continue;
-            }
-            let source = OclObjectSource {
-                actor,
-                owner: source_owner_player_id,
-                team: source_team,
-                veterancy: source_veterancy,
-                orientation: source_orientation,
-                velocity: source_velocity,
-                origin,
-                primary,
-                transform: source_transform,
-            };
-            if let Err(error) = self.create_receiving_ocl_objects(
-                ocl_name,
-                generic,
-                source,
-                lifetime_frames,
-                interpreter,
-                presentation_effects,
-                &mut created,
-            ) {
+            if let Err(error) = result {
                 return OclExecutionOutcome::failure(created, error);
             }
         }
         OclExecutionOutcome::success(created)
+    }
+
+    /// Admission must finish before any factory callback or random draw.
+    fn plan_ocl_creation<'a>(
+        &mut self,
+        ocl_name: &str,
+        source: OclObjectSource,
+        generic: &'a GenericObjectCreationNugget,
+    ) -> Option<generic_objects::CreationPlan<'a>> {
+        let OclObjectSource {
+            actor,
+            primary,
+            origin,
+            ..
+        } = source;
+        let source_id = actor.registered().map(|(id, _)| id);
+        if generic.names.is_empty()
+            || (!generic.name_are_objects && generic.debris_to_generate <= 0)
+        {
+            return None;
+        }
+        // reallyCreate checks the current controller for each nugget,
+        // before reserving a container or drawing from the logic RNG.
+        let source_owner_player_id = actor.controller(self);
+        if generic.requires_live_player
+            && !source_owner_player_id
+                .and_then(|owner| self.roster.players.get(&owner))
+                .is_some_and(Player::is_active)
+        {
+            return None;
+        }
+        if generic.contain_inside_source_object
+            && !source_id.is_some_and(|source_id| {
+                self.objects
+                    .get(&source_id)
+                    .is_some_and(|source| source.admits_ocl_portable_structure())
+            })
+        {
+            log::warn!(
+                "receiving OCL `{ocl_name}` skipped unsupported ContainInsideSourceObject container"
+            );
+            return None;
+        }
+        if generic.contain_inside_source_object
+            && !generic.names.iter().all(|name| {
+                // Resolve this session's admitted payload definition
+                // before reading its KindOf (creation would do the same).
+                let name = name.trim();
+                self.ensure_host_spawn_template(name);
+                self.definitions
+                    .templates
+                    .get(name)
+                    .is_some_and(|template| {
+                        template.is_kind_of(crate::game_logic::KindOf::PortableStructure)
+                    })
+            })
+        {
+            // The ordinary TransportContain rider path is still
+            // unsupported here; don't create-and-destroy its child.
+            log::warn!(
+                "receiving OCL `{ocl_name}` skipped unsupported non-portable ContainInsideSourceObject candidate"
+            );
+            return None;
+        }
+        let source_transform = if let OclPrimary::Object { pre_physics_pose } = primary {
+            pre_physics_pose.or_else(|| {
+                source_id
+                    .and_then(|id| self.objects.get(&id))
+                    .map(Object::get_transform_matrix)
+            })
+        } else {
+            None
+        };
+        // The object overload checks altitude from raw terrain. The
+        // explicit position overload has no source-altitude gate.
+        if generic.skip_if_significantly_airborne && !matches!(primary, OclPrimary::Position) {
+            let above = if let Some(transform) = source_transform {
+                let position = transform.w_axis.truncate();
+                let object = source_id.and_then(|id| self.objects.get(&id));
+                let ground = self.terrain_ground_height_at(position).unwrap_or_else(|| {
+                    object.map_or(position.y, |object| object.motion.surface.ground_height)
+                });
+                object.map_or_else(
+                    || {
+                        position.y - ground
+                            > -9.0
+                                * self
+                                    .rules
+                                    .combat_rules
+                                    .physics_definitions
+                                    .effective
+                                    .gravity
+                    },
+                    |object| object.height_treats_as_airborne(position.y - ground),
+                )
+            } else {
+                let terrain_y = self.terrain_height_at(origin).unwrap_or(origin.y);
+                crate::game_logic::host_usa_pilot::is_significantly_above_terrain(
+                    origin.y - terrain_y,
+                )
+            };
+            if above {
+                return None;
+            }
+        }
+        if !generic.name_are_objects && !self.definitions.templates.contains_key("GenericDebris") {
+            log::warn!("receiving CreateDebris requires the admitted GenericDebris template");
+            return None;
+        }
+        generic_objects::CreationPlan::new(
+            self,
+            generic,
+            source,
+            source_owner_player_id,
+            source_transform,
+        )
     }
 
     /// C++ ObjectCreationList.cpp:1061-1072: `ON_GROUND_ALIGNED` queries the
@@ -633,7 +568,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         pos: Vec3,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> Vec3 {
         let (layer, y) = {
             let view = crate::game_logic::game_logic::FlightTerrainView {
@@ -650,7 +585,10 @@ impl GameLogic {
             }
             (layer, y)
         };
-        let yaw = self.timing.logic_random.next_real(0.0, std::f32::consts::TAU);
+        let yaw = self
+            .timing
+            .logic_random
+            .next_real(0.0, std::f32::consts::TAU);
         if let Some(object) = self.objects.get_mut(&id) {
             object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
         }
@@ -666,7 +604,7 @@ impl GameLogic {
     pub(super) fn apply_ocl_like_existing_structure_grounding(
         &mut self,
         id: ObjectId,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) {
         if !self
             .objects
@@ -695,7 +633,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         birth: (u64, u64),
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) {
         if !self.spawn_identity_matches(id, birth.0, birth.1) {
             return;
@@ -708,9 +646,9 @@ impl GameLogic {
             return;
         };
         if layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
-            && self.water_surface_at(position).is_some_and(|water| {
-                self.is_underwater_at(position) && position.y <= water + 10.0
-            })
+            && self
+                .water_surface_at(position)
+                .is_some_and(|water| self.is_underwater_at(position) && position.y <= water + 10.0)
         {
             let _ = self.apply_owned_damage_with_effects(
                 id,
@@ -772,7 +710,7 @@ impl GameLogic {
         &mut self,
         container_id: ObjectId,
         rider_id: ObjectId,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         use crate::game_logic::ContainModuleKind;
 
@@ -793,18 +731,22 @@ impl GameLogic {
                 }
             }
             ContainModuleKind::Transport | ContainModuleKind::Garrison => {
-                let valid = self.objects.get(&container_id).zip(self.objects.get(&rider_id)).is_some_and(
-                    |(container, rider)| {
+                let valid = self
+                    .objects
+                    .get(&container_id)
+                    .zip(self.objects.get(&rider_id))
+                    .is_some_and(|(container, rider)| {
                         let data = &container.thing().template.transport.contain_module;
                         if !data.kind_masks_admit(rider.kind_of_cpp_mask()) {
                             return false;
                         }
                         let capacity = container
-                            .transit.passengers.max_transport
+                            .transit
+                            .passengers
+                            .max_transport
                             .max(data.slots.unwrap_or(0) as usize);
                         capacity == 0 || container.transit.occupants.len() < capacity
-                    },
-                );
+                    });
                 if !valid {
                     return Ok(false);
                 }
@@ -819,14 +761,11 @@ impl GameLogic {
     fn execute_receiving_deliver_payload_nugget(
         &mut self,
         ocl_name: &str,
-        actor: OclActor,
-        owner_player_id: Option<u32>,
-        source_team: Team,
-        origin: Vec3,
+        source: &OclObjectSource,
         target: Vec3,
         delivery: &generals_sim::object_creation_list::DeliverPayloadNugget,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        interpreter: Option<ScriptExecution<'_>>,
+        effects: &mut ScriptPresentationEffects<'_>,
         created: &mut Vec<(ObjectId, (u64, u64))>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_artillery_barrage_flight::{
@@ -837,6 +776,13 @@ impl GameLogic {
         use game_engine::common::thing::deliver_payload_ai_data::DeliverPayloadAIUpdateModuleData;
         use generals_sim::object_creation_list::DeliverPayloadNugget;
 
+        let OclObjectSource {
+            actor,
+            team: source_team,
+            origin,
+            ..
+        } = *source;
+        let owner_player_id = actor.controller(self);
         let transport_name = delivery.transport_name.trim();
         if transport_name.is_empty() || !self.definitions.templates.contains_key(transport_name) {
             log::warn!(
@@ -867,8 +813,12 @@ impl GameLogic {
             }
             let error_sample = (formation_index > 0 && delivery.error_radius > 1.0).then(|| {
                 (
-                    self.timing.logic_random.next_real(0.0, delivery.error_radius),
-                    self.timing.logic_random.next_real(0.0, std::f32::consts::TAU),
+                    self.timing
+                        .logic_random
+                        .next_real(0.0, delivery.error_radius),
+                    self.timing
+                        .logic_random
+                        .next_real(0.0, std::f32::consts::TAU),
                 )
             });
             let pose = DeliverPayloadNugget::formation_flight_pose(
@@ -925,13 +875,23 @@ impl GameLogic {
                 } else {
                     generals_game_domain::primitives::INVALID_ID
                 });
-                let wing_physics = object.motion.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Wings
-                    && object.motion.locomotor.selected_locomotor_definition.is_some()
+                let wing_physics = object.motion.locomotor.loco_appearance
+                    == crate::game_logic::LocomotorAppearance::Wings
+                    && object
+                        .motion
+                        .locomotor
+                        .selected_locomotor_definition
+                        .is_some()
                     && object.authors_behavior_module("PhysicsBehavior")
                     && object.authors_behavior_module("DeliverPayloadAIUpdate");
-                let orient = if wing_physics { -pose.orient } else { pose.orient };
+                let orient = if wing_physics {
+                    -pose.orient
+                } else {
+                    pose.orient
+                };
                 object.set_orientation_with_partition_owner(orient, &mut self.partition_manager);
-                if delivery.start_at_max_speed && object.authors_behavior_module("PhysicsBehavior") {
+                if delivery.start_at_max_speed && object.authors_behavior_module("PhysicsBehavior")
+                {
                     let direction = object.unit_direction_vector_2d();
                     let speed = object.effective_max_speed();
                     let force = speed * object.physics_get_mass();
@@ -996,11 +956,19 @@ impl GameLogic {
             if delay_frames > 0 {
                 flight.delay_until_frame = self.timing.frame.wrapping_add(delay_frames);
             }
-            if !delivery.data.visible_payload_template_name.as_str().is_empty()
+            if !delivery
+                .data
+                .visible_payload_template_name
+                .as_str()
+                .is_empty()
                 && let Some(weapon) = delivery.data.visible_payload_weapon_template.clone()
             {
                 flight.payload = Some(ArtilleryPayload::Visible(VisibleArtilleryPayload {
-                    object: delivery.data.visible_payload_template_name.as_str().to_owned(),
+                    object: delivery
+                        .data
+                        .visible_payload_template_name
+                        .as_str()
+                        .to_owned(),
                     weapon,
                     bone: delivery.data.visible_drop_bone_name.as_str().to_owned(),
                     subobject: delivery.data.visible_sub_object_name.as_str().to_owned(),
@@ -1023,7 +991,10 @@ impl GameLogic {
             if wing_physics {
                 self.issue_artillery_aircraft_move(tid, move_to_pos);
             }
-            self.special_ops.deliveries.artillery_barrage.record_transport();
+            self.special_ops
+                .deliveries
+                .artillery_barrage
+                .record_transport();
 
             // C++ ObjectCreationList.cpp:414-417: only formation 0 gets a delivery decal.
             if formation_index == 0 {
@@ -1034,7 +1005,8 @@ impl GameLogic {
             // optional PutInContainer, then into transport.
             for item in &delivery.payload {
                 let payload_name = item.payload_name.trim();
-                if payload_name.is_empty() || !self.definitions.templates.contains_key(payload_name) {
+                if payload_name.is_empty() || !self.definitions.templates.contains_key(payload_name)
+                {
                     log::warn!(
                         "receiving OCL `{ocl_name}` DeliverPayload payload `{payload_name}` is not admitted"
                     );
@@ -1042,14 +1014,15 @@ impl GameLogic {
                 }
                 let count_i = item.payload_count.max(0);
                 for i in 0..count_i {
-                    let (pid, p_birth) = match self.create_object_for_owner_or_team_with_birth_checked(
-                        payload_name,
-                        team,
-                        owner_player_id,
-                        start_pos,
-                        interpreter,
-                        effects,
-                    ) {
+                    let (pid, p_birth) = match self
+                        .create_object_for_owner_or_team_with_birth_checked(
+                            payload_name,
+                            team,
+                            owner_player_id,
+                            start_pos,
+                            interpreter,
+                            effects,
+                        ) {
                         Ok(Some(birth)) => birth,
                         Ok(None) => continue,
                         Err(error) => {
@@ -1072,8 +1045,8 @@ impl GameLogic {
                     }
                     let mut item_to_load = pid;
                     if has_container_template {
-                        if let Some((cid, c_birth)) =
-                            match self.create_object_for_owner_or_team_with_birth_checked(
+                        if let Some((cid, c_birth)) = match self
+                            .create_object_for_owner_or_team_with_birth_checked(
                                 container_name,
                                 team,
                                 owner_player_id,
@@ -1081,13 +1054,12 @@ impl GameLogic {
                                 interpreter,
                                 effects,
                             ) {
-                                Ok(res) => res,
-                                Err(error) => {
-                                    created.extend(error.committed);
-                                    return Err(error.error);
-                                }
+                            Ok(res) => res,
+                            Err(error) => {
+                                created.extend(error.committed);
+                                return Err(error.error);
                             }
-                            && self.spawn_identity_matches(cid, c_birth.0, c_birth.1)
+                        } && self.spawn_identity_matches(cid, c_birth.0, c_birth.1)
                         {
                             if let Some(cont_obj) = self.objects.get_mut(&cid) {
                                 cont_obj.note_producer(tid);
@@ -1105,495 +1077,13 @@ impl GameLogic {
                         }
                     }
                     if self.spawn_identity_matches(tid, t_birth.0, t_birth.1) {
-                        let _ = self.ocl_add_to_container_with_effects(tid, item_to_load, effects)?;
+                        let _ =
+                            self.ocl_add_to_container_with_effects(tid, item_to_load, effects)?;
                     }
                 }
             }
         }
         Ok(())
-    }
-
-    /// Receiving-session implementation of authored CreateDebris supporting
-    /// all C++ GenericObjectCreationNugget dispositions and options
-    /// (ObjectCreationList.cpp:910-1407).
-    #[allow(clippy::too_many_arguments)]
-    fn execute_receiving_create_debris(
-        &mut self,
-        generic: &GenericObjectCreationNugget,
-        actor: OclActor,
-        owner_player_id: Option<u32>,
-        flight_orientation: f32,
-        source_velocity: Vec3,
-        source_team: Team,
-        origin: Vec3,
-        positional_orientation: Option<f32>,
-        source_transform: Option<glam::Mat4>,
-        lifetime_frames: u32,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> OclExecutionOutcome {
-        use generals_sim::debris::DebrisDisposition as D;
-
-        if generic.debris_to_generate <= 0 || generic.names.is_empty() {
-            return OclExecutionOutcome::success(Vec::new());
-        }
-        if !self.definitions.templates.contains_key("GenericDebris") {
-            log::warn!(
-                "receiving CreateDebris requires the admitted GenericDebris template; no fallback object geometry was created"
-            );
-            return OclExecutionOutcome::success(Vec::new());
-        }
-        let source_id = actor.id();
-        let (source_layer, source_forward, source_orientation, source_has_physics, source_above_terrain) =
-            match actor {
-                OclActor::Object { id, .. } => {
-                    let Some(source) = self.objects.get(&id) else {
-                        return OclExecutionOutcome::success(Vec::new());
-                    };
-                    (
-                        source.motion.pathfind_layer,
-                        source.thing().get_direction_vector(),
-                        source.get_orientation(),
-                        source.authors_behavior_module("PhysicsBehavior"),
-                        source.is_above_terrain(),
-                    )
-                }
-                OclActor::Projectile { layer, .. } => (
-                    layer,
-                    Vec3::X,
-                    flight_orientation,
-                    true,
-                    false,
-                ),
-            };
-        let team = if owner_player_id.is_some() {
-            source_team
-        } else {
-            Team::Neutral
-        };
-        let orientation = positional_orientation.unwrap_or(source_orientation);
-
-        let mut created = Vec::new();
-        // C++ reallyCreate creates PutInContainer first and sets firstObject = container.
-        let container_name = generic.put_in_container.trim();
-        let container = if !container_name.is_empty()
-            && !container_name.eq_ignore_ascii_case("None")
-            && self.definitions.templates.contains_key(container_name)
-        {
-            match self.create_object_for_owner_or_team_with_birth_checked(
-                container_name,
-                team,
-                owner_player_id,
-                Vec3::ZERO,
-                interpreter,
-                presentation_effects,
-            ) {
-                Ok(Some(birth @ (cid, (generation, epoch)))) => {
-                    created.push(birth);
-                    if self.spawn_identity_matches(cid, generation, epoch)
-                        && let Some(object) = self.objects.get_mut(&cid)
-                    {
-                        object.work.producer_id = Some(source_id);
-                    }
-                    Some(birth)
-                }
-                Ok(None) => return OclExecutionOutcome::success(created),
-                Err(error) => {
-                    created.extend(error.committed);
-                    return OclExecutionOutcome::failure(created, error.error);
-                }
-            }
-        } else {
-            None
-        };
-
-        let local_offset = Vec3::new(generic.offset.x, generic.offset.z, generic.offset.y);
-        let compute_position = |base_origin: Vec3| -> Vec3 {
-            if let Some(matrix) = source_transform {
-                let mut m = matrix;
-                m.w_axis = base_origin.extend(1.0);
-                m.transform_point3(local_offset)
-            } else if positional_orientation.is_some() {
-                base_origin + local_offset
-            } else {
-                crate::game_logic::host_production_buildable_command_residual::transform_model_exit_offset(
-                    base_origin,
-                    source_forward,
-                    (generic.offset.x, generic.offset.y, generic.offset.z),
-                )
-            }
-        };
-        let base_origin = source_transform.map_or(origin, |m| m.w_axis.truncate());
-        let like_existing = generic.disposition.has(D::LIKE_EXISTING);
-        let on_ground = generic.disposition.has(D::ON_GROUND_ALIGNED);
-        let send_it_out = generic.disposition.has(D::SEND_IT_OUT);
-        let uses_flight = generic
-            .disposition
-            .has(D::SEND_IT_FLYING | D::SEND_IT_UP | D::RANDOM_FORCE);
-
-        let count = u32::try_from(generic.debris_to_generate).unwrap_or_default();
-        // Run all debris children, then the container (if any) at the end.
-        #[derive(Clone, Copy)]
-        enum DebrisEntry {
-            Child,
-            Container(ObjectId, (u64, u64)),
-        }
-        let entries = std::iter::repeat_n(DebrisEntry::Child, count as usize)
-            .chain(container.map(|(cid, birth)| DebrisEntry::Container(cid, birth)));
-
-        for entry in entries {
-            if !actor.is_current(self) {
-                break;
-            }
-            let (id, birth, selected_model): (ObjectId, (u64, u64), Option<String>) = match entry {
-                DebrisEntry::Container(cid, birth) => (cid, birth, None),
-                DebrisEntry::Child => {
-                    // C++ selects ModelNames before calling GameLODManager::isDebrisSkipped.
-                    let upper =
-                        i32::try_from(generic.names.len().saturating_sub(1)).unwrap_or(i32::MAX);
-                    let pick = usize::try_from(self.timing.logic_random.next_int(0, upper))
-                        .unwrap_or_default()
-                        .min(generic.names.len() - 1);
-                    if self.weapons.warheads.debris_lod.is_debris_skipped() {
-                        continue;
-                    }
-                    let model_name = generic.names[pick].trim();
-                    if model_name.is_empty() || model_name.eq_ignore_ascii_case("none") {
-                        log::warn!(
-                            "receiving CreateDebris selected an empty model name; item skipped"
-                        );
-                        continue;
-                    }
-                    let birth_position = if container.is_some() {
-                        Vec3::ZERO
-                    } else {
-                        compute_position(base_origin)
-                    };
-                    let creation = self.create_object_for_owner_or_team_with_birth_checked(
-                        "GenericDebris",
-                        team,
-                        owner_player_id,
-                        birth_position,
-                        interpreter,
-                        presentation_effects,
-                    );
-                    let (id, birth) = match creation {
-                        Ok(Some(created_item)) => created_item,
-                        Ok(None) => continue,
-                        Err(error) => {
-                            if let Some(committed) = error.committed {
-                                created.push(committed);
-                            }
-                            return OclExecutionOutcome::failure(created, error.error);
-                        }
-                    };
-                    created.push((id, birth));
-                    (id, birth, Some(model_name.to_owned()))
-                }
-            };
-            if !self.spawn_identity_matches(id, birth.0, birth.1) {
-                continue;
-            }
-            let is_child = selected_model.is_some();
-            if is_child {
-                if let Some(object) = self.objects.get_mut(&id) {
-                    object.work.producer_id = Some(source_id);
-                }
-                if generic.preserve_layer
-                    && container.is_none()
-                    && source_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
-                {
-                    self.set_owned_pathfinder_layer(id, source_layer);
-                }
-                if let Some((cid, (generation, epoch))) = container
-                    && self.spawn_identity_matches(cid, generation, epoch)
-                {
-                    if let Err(error) =
-                        self.ocl_add_to_container_with_effects(cid, id, presentation_effects)
-                    {
-                        return OclExecutionOutcome::failure(created, error);
-                    }
-                    if !self.spawn_identity_matches(id, birth.0, birth.1) {
-                        continue;
-                    }
-                }
-            }
-
-            let mut position = if is_child && generic.spread_formation {
-                let min_radius = self.timing.logic_random.next_real(
-                    generic.min_distance_a_formation,
-                    generic.min_distance_b_formation,
-                );
-                let spread_base = self.find_owned_spread_formation_position(
-                    base_origin,
-                    min_radius,
-                    generic.max_distance_formation,
-                );
-                let pos = compute_position(spread_base);
-                if container.is_none() {
-                    self.set_owned_object_position_with_effects(
-                        id,
-                        pos,
-                        self.timing.frame,
-                        presentation_effects,
-                    );
-                    if !self.spawn_identity_matches(id, birth.0, birth.1) {
-                        continue;
-                    }
-                }
-                pos
-            } else {
-                compute_position(base_origin)
-            };
-
-            if generic.ignore_primary_obstacle
-                && let Some(object) = self.objects.get_mut(&id)
-            {
-                object.set_ignore_collisions_with(Some(source_id));
-            }
-
-            let frame = self.timing.frame;
-            if let Some(object) = self.objects.get_mut(&id) {
-                // C++ doStuffToObj: a nonzero caller lifetime overrides the
-                // nugget lifetime on the first existing LifetimeUpdate; the
-                // nugget maximum applies only when no override was passed.
-                if lifetime_frames != 0 {
-                    let _ = object.set_native_lifetime_range(
-                        frame,
-                        generals_sim::object::lifetime::LifetimeFrameRange {
-                            minimum: lifetime_frames,
-                            maximum: lifetime_frames,
-                        },
-                        &self.timing.logic_random,
-                    );
-                } else if generic.max_frames > 0 {
-                    let _ = object.set_native_lifetime_range(
-                        frame,
-                        generals_sim::object::lifetime::LifetimeFrameRange {
-                            minimum: generic.min_frames,
-                            maximum: generic.max_frames,
-                        },
-                        &self.timing.logic_random,
-                    );
-                }
-                if let Some(model_name) = selected_model {
-                    let (anim_initial, anim_flying, anim_final) = if !generic.anim_sets.is_empty() {
-                        let upper = i32::try_from(generic.anim_sets.len().saturating_sub(1))
-                            .unwrap_or(i32::MAX);
-                        let which = usize::try_from(self.timing.logic_random.next_int(0, upper))
-                            .unwrap_or_default()
-                            .min(generic.anim_sets.len() - 1);
-                        let set = &generic.anim_sets[which];
-                        (
-                            set.anim_initial.clone(),
-                            set.anim_flying.clone(),
-                            set.anim_final.clone(),
-                        )
-                    } else {
-                        (String::new(), String::new(), String::new())
-                    };
-                    object.display.appearance.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
-                        model_name,
-                        anim_initial,
-                        anim_flying,
-                        anim_final,
-                        fx_final: generic.fx_final.clone(),
-                        allow_model_color_change: generic.ok_to_change_model_color,
-                        shadow_type: generic.shadow_type,
-                    }.into());
-                }
-
-                // C++ calls setInitialHealth before processing dispositions.
-                let health_percent = self
-                    .timing.logic_random
-                    .next_real(generic.min_health, generic.max_health)
-                    .clamp(0.0, 1.0);
-                let target_health = object.body_initial_health() * health_percent;
-                object.internal_change_health(target_health - object.active_body_ledger.health.current);
-
-                if generic.invulnerable_time > 0 {
-                    object.apply_eject_invulnerable_at(
-                        frame.saturating_add(generic.invulnerable_time),
-                        frame,
-                    );
-                }
-
-                if generic.disposition.has(D::INHERIT_VELOCITY) && source_has_physics {
-                    object.queue_velocity_change(source_velocity);
-                }
-            } else {
-                continue;
-            }
-
-            // C++ ObjectCreationList.cpp:1023-1051: LIKE_EXISTING
-            if like_existing {
-                if let Some(mut matrix) = source_transform {
-                    matrix.w_axis = position.extend(1.0);
-                    self.set_owned_object_transform_with_effects(
-                        id,
-                        matrix,
-                        self.timing.frame,
-                        presentation_effects,
-                    );
-                } else {
-                    if let Some(object) = self.objects.get_mut(&id) {
-                        object.set_orientation_with_partition_owner(
-                            orientation,
-                            &mut self.partition_manager,
-                        );
-                    }
-                    self.set_owned_object_position_with_effects(
-                        id,
-                        position,
-                        self.timing.frame,
-                        presentation_effects,
-                    );
-                }
-                if !self.spawn_identity_matches(id, birth.0, birth.1) {
-                    continue;
-                }
-                if source_above_terrain
-                    && let Some(object) = self.objects.get_mut(&id)
-                {
-                    object.motion.physics_motion.allow_to_fall = true;
-                }
-                self.apply_ocl_like_existing_structure_grounding(id, presentation_effects);
-                if !self.spawn_identity_matches(id, birth.0, birth.1) {
-                    continue;
-                }
-            }
-
-            // C++ ObjectCreationList.cpp:1061-1072: ON_GROUND_ALIGNED
-            if on_ground {
-                position = self.apply_ocl_on_ground_aligned(id, position, presentation_effects);
-                if !self.spawn_identity_matches(id, birth.0, birth.1) {
-                    continue;
-                }
-            }
-
-            // C++ ObjectCreationList.cpp:1074-1099: SEND_IT_OUT
-            let mut effective_orientation = orientation;
-            if send_it_out {
-                let yaw = self.timing.logic_random.next_real(0.0, std::f32::consts::TAU);
-                if let Some(object) = self.objects.get_mut(&id) {
-                    object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-                }
-                position.y = self.terrain_height_at(position).unwrap_or(position.y);
-                self.set_owned_object_position_with_effects(
-                    id,
-                    position,
-                    self.timing.frame,
-                    presentation_effects,
-                );
-                if !self.spawn_identity_matches(id, birth.0, birth.1) {
-                    continue;
-                }
-                let heavy_wreckage = self.rules.motion_rules.enhanced();
-                if let Some(object) = self.objects.get_mut(&id) {
-                    if generic.mass > 0.0 {
-                        object.motion.physics.physics_mass = generic.mass;
-                    }
-                    if heavy_wreckage && generic.mass >= HEAVY_WRECKAGE_MASS {
-                        object.motion.collision.kill_when_resting_on_ground = false;
-                    }
-                    object.set_extra_friction(generic.extra_friction);
-                    let horiz = 4.0 * generic.disposition_intensity;
-                    let fx = self.timing.logic_random.next_real(-horiz, horiz);
-                    let fy = self.timing.logic_random.next_real(-horiz, horiz);
-                    object.apply_tick_force(Vec3::new(fx, 0.0, fy), self.timing.frame);
-                    if generic.orient_in_force_direction {
-                        effective_orientation = fy.p_atan2(fx);
-                    }
-                }
-            }
-
-            // C++ ObjectCreationList.cpp:1101-1196: SEND_IT_FLYING | SEND_IT_UP | RANDOM_FORCE
-            if uses_flight {
-                if container.is_some() {
-                    self.set_owned_object_position_with_effects(
-                        id,
-                        position,
-                        self.timing.frame,
-                        presentation_effects,
-                    );
-                    if !self.spawn_identity_matches(id, birth.0, birth.1) {
-                        continue;
-                    }
-                }
-                let heavy_wreckage = self.rules.motion_rules.enhanced();
-                if let Some(object) = self.objects.get_mut(&id) {
-                    if generic.mass > 0.0 {
-                        object.motion.physics.physics_mass = generic.mass;
-                    }
-                    if heavy_wreckage && generic.mass >= HEAVY_WRECKAGE_MASS {
-                        object.motion.collision.kill_when_resting_on_ground = false;
-                    }
-                    object.set_extra_bounciness(generic.extra_bounciness);
-                    object.set_extra_friction(generic.extra_friction);
-                    object.set_allow_bouncing(true);
-                    object.motion.collision.landing_bounce.sound_name = generic.bounce_sound.clone();
-                    let (force, [yaw, roll, pitch]) =
-                        generic.draw_flight(|lo, hi| self.timing.logic_random.next_real(lo, hi));
-                    object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.timing.frame);
-                    let final_orient = if generic.orient_in_force_direction {
-                        force.y.p_atan2(force.x)
-                    } else {
-                        effective_orientation
-                    };
-                    object.set_orientation_with_partition_owner(
-                        final_orient,
-                        &mut self.partition_manager,
-                    );
-                    object.motion.shock.yaw_rate = yaw;
-                    object.motion.shock.roll_rate = roll;
-                    object.motion.shock.pitch_rate = pitch;
-                }
-            }
-
-            // C++ ObjectCreationList.cpp:1197-1220: WHIRLING and FLOATING
-            if let Some(object) = self.objects.get_mut(&id) {
-                if generic.disposition.has(D::WHIRLING) {
-                    let intensity = generic.disposition_intensity;
-                    object.motion.shock.yaw_rate = self.timing.logic_random.next_real(-intensity, intensity);
-                    object.motion.shock.roll_rate = self.timing.logic_random.next_real(-intensity, intensity);
-                    object.motion.shock.pitch_rate = self.timing.logic_random.next_real(-intensity, intensity);
-                }
-                if generic.disposition.has(D::FLOATING)
-                    && let Some(float_update) = object.display.collapse.float_update.as_mut()
-                {
-                    float_update.enabled = true;
-                }
-                if is_child {
-                    if generic.fade_in {
-                        object.start_drawable_fade_in(generic.fade_frames, self.timing.frame);
-                    } else if generic.fade_out {
-                        object.start_drawable_fade_out(generic.fade_frames, self.timing.frame);
-                    }
-                }
-            }
-
-            if !self.spawn_identity_matches(id, birth.0, birth.1) {
-                continue;
-            }
-            if let Some(particle) = usable_ocl_particle_sys_name(&generic.particle_sys_name) {
-                use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
-                let is_shrouded = self.host_fx_object_is_shrouded(id.0);
-                let _ = self
-                    .weapons.combat_particles
-                    .attach_named_to_object_with_visibility(
-                        id,
-                        position,
-                        self.timing.frame,
-                        particle,
-                        is_shrouded,
-                        presentation_effects,
-                    );
-            }
-            if generic.dies_on_bad_land {
-                self.apply_ocl_dies_on_bad_land(id, birth, presentation_effects);
-            }
-        }
-        OclExecutionOutcome::success(created)
     }
 
     #[cfg(test)]
@@ -1602,13 +1092,13 @@ impl GameLogic {
     /// and GameWorld fire-spawn apply path use the same real object lifecycle.
     pub(crate) fn execute_pending_weapon_fire_ocls(&mut self) -> generals_sim::GameLogicResult<()> {
         self.execute_pending_weapon_fire_ocls_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
+            &mut ScriptPresentationEffects::default(),
         )
     }
 
     pub(crate) fn execute_pending_weapon_fire_ocls_with_effects(
         &mut self,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let fire_ocls = self.weapons.combat_system.take_fire_ocl();
         for fire in fire_ocls {
@@ -1666,18 +1156,18 @@ impl GameLogic {
     /// flight integration.  Keeping this at the combat boundary ensures an
     /// OCL-only detonation cannot become a presentation-only no-op.
     pub(crate) fn flush_projectile_impact_fx(&mut self) -> generals_sim::GameLogicResult<()> {
-        self.flush_projectile_impact_fx_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
+        self.flush_projectile_impact_fx_with_effects(&mut ScriptPresentationEffects::default())
     }
 
     pub(crate) fn flush_projectile_impact_fx_with_effects(
         &mut self,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let impacts = self.weapons.combat_system.take_impact_fx();
         self.dispatch_projectile_impacts_with_effects(
-            &impacts, self.view.visual_world_epoch, presentation_effects,
+            &impacts,
+            self.view.visual_world_epoch,
+            presentation_effects,
         )
     }
 
@@ -1685,7 +1175,7 @@ impl GameLogic {
         &mut self,
         impacts: &[crate::game_logic::combat::ProjectileImpactFx],
         epoch: u64,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::combat::ProjectileDetonationSource;
 
@@ -1694,11 +1184,20 @@ impl GameLogic {
                 break;
             }
             let ranked_weapon = match &impact.detonation_source {
-                ProjectileDetonationSource::Object { id, generation, epoch, weapon_key, .. } => {
+                ProjectileDetonationSource::Object {
+                    id,
+                    generation,
+                    epoch,
+                    weapon_key,
+                    ..
+                } => {
                     if !self.spawn_identity_matches(*id, *generation, *epoch) {
                         continue;
                     }
-                    self.rules.combat_rules.weapon_definitions.as_ref()
+                    self.rules
+                        .combat_rules
+                        .weapon_definitions
+                        .as_ref()
                         .and_then(|definitions| definitions.get(weapon_key))
                         .map(|rule| (rule.clone(), self.objects[id].veterancy.experience.level))
                 }
@@ -1712,10 +1211,13 @@ impl GameLogic {
             // C++ Weapon.cpp:889-949 — ProjectileDetonationFX (drawable/doFXPos)
             // before ProjectileDetonationOCL. A named weapon's empty slot
             // is authoritative, including a rank-specific None.
-            let fx_name = ranked_weapon.as_ref().map_or(impact.detonation_fx_name.as_str(),
-                |(rule, rank)| rule.get_projectile_detonate_fx(*rank)
-                    .map_or("", |fx| fx.name()),
-            ).trim();
+            let fx_name = ranked_weapon
+                .as_ref()
+                .map_or(impact.detonation_fx_name.as_str(), |(rule, rank)| {
+                    rule.get_projectile_detonate_fx(*rank)
+                        .map_or("", |fx| fx.name())
+                })
+                .trim();
             self.dispatch_projectile_detonation_fx(
                 impact,
                 (!fx_name.is_empty() && !fx_name.eq_ignore_ascii_case("None")).then_some(fx_name),
@@ -1723,14 +1225,24 @@ impl GameLogic {
                 presentation_effects,
             );
             let error = match &impact.detonation_source {
-                ProjectileDetonationSource::Object { id, generation, epoch, pre_physics_pose, .. } => {
+                ProjectileDetonationSource::Object {
+                    id,
+                    generation,
+                    epoch,
+                    pre_physics_pose,
+                    ..
+                } => {
                     // Weapon.cpp:943–949 invokes the Object overload on
                     // the actual projectile and rereads rank after FX.
                     if self.spawn_identity_matches(*id, *generation, *epoch) {
-                        let ocl_name = ranked_weapon.as_ref().map_or(impact.detonation_ocl_name.as_str(),
-                            |(rule, _)| rule.get_projectile_detonation_ocl_name(
-                                self.objects[id].veterancy.experience.level,
-                            ).unwrap_or_default(),
+                        let ocl_name = ranked_weapon.as_ref().map_or(
+                            impact.detonation_ocl_name.as_str(),
+                            |(rule, _)| {
+                                rule.get_projectile_detonation_ocl_name(
+                                    self.objects[id].veterancy.experience.level,
+                                )
+                                .unwrap_or_default()
+                            },
                         );
                         self.execute_object_ocl_with_pose(
                             ocl_name,
@@ -1739,7 +1251,8 @@ impl GameLogic {
                             None,
                             None,
                             presentation_effects,
-                        ).error
+                        )
+                        .error
                     } else {
                         None
                     }
@@ -1748,8 +1261,11 @@ impl GameLogic {
                     if !impact.detonation_ocl_name.is_empty() =>
                 {
                     self.execute_virtual_projectile_ocl(
-                        &impact.detonation_ocl_name, projectile, presentation_effects,
-                    ).error
+                        &impact.detonation_ocl_name,
+                        projectile,
+                        presentation_effects,
+                    )
+                    .error
                 }
                 _ => None,
             };
@@ -1764,7 +1280,7 @@ impl GameLogic {
         &mut self,
         death: crate::game_logic::combat::VirtualProjectileDeath,
         epoch: u64,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::combat::ProjectileDieEffect;
 
@@ -1775,7 +1291,11 @@ impl GameLogic {
                 break;
             }
             match effect {
-                ProjectileDieEffect::Fx { name, audio, orient_to_object } => {
+                ProjectileDieEffect::Fx {
+                    name,
+                    audio,
+                    orient_to_object,
+                } => {
                     if !name.trim().is_empty() && !name.eq_ignore_ascii_case("None") {
                         let _ = self.dispatch_fx_list_at_host_position_oriented_with_effects(
                             &name,
@@ -1796,7 +1316,9 @@ impl GameLogic {
                 }
                 ProjectileDieEffect::Ocl(ocl) => {
                     let outcome = self.execute_virtual_projectile_ocl(
-                        &ocl, &projectile, presentation_effects,
+                        &ocl,
+                        &projectile,
+                        presentation_effects,
                     );
                     if let Some(error) = outcome.error {
                         return Err(error);
@@ -1811,28 +1333,29 @@ impl GameLogic {
         &mut self,
         list: &str,
         projectile: &crate::game_logic::combat::VirtualProjectileImpact,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
-        self.execute_ocl_for_actor(
-            list,
-            OclPrimary::Object { pre_physics_pose: Some(projectile.pose) },
-            OclActor::Projectile {
+        let source = OclObjectSource {
+            actor: OclActor::Projectile {
                 id: projectile.id,
                 controller: projectile.controller,
                 layer: projectile.layer,
                 epoch: self.view.visual_world_epoch,
             },
-            if projectile.controller.is_some() { projectile.team } else { Team::Neutral },
-            projectile.veterancy,
-            projectile.velocity.z.p_atan2(projectile.velocity.x),
-            projectile.velocity,
-            projectile.pose.w_axis.truncate(),
-            None,
-            None,
-            0,
-            None,
-            effects,
-        )
+            primary: OclPrimary::Object {
+                pre_physics_pose: Some(projectile.pose),
+            },
+            team: if projectile.controller.is_some() {
+                projectile.team
+            } else {
+                Team::Neutral
+            },
+            veterancy: projectile.veterancy,
+            orientation: projectile.velocity.z.p_atan2(projectile.velocity.x),
+            velocity: projectile.velocity,
+            origin: projectile.pose.w_axis.truncate(),
+        };
+        self.execute_ocl_for_actor(list, source, None, 0, None, effects)
     }
 
     fn dispatch_projectile_detonation_fx(
@@ -1840,32 +1363,41 @@ impl GameLogic {
         impact: &crate::game_logic::combat::ProjectileImpactFx,
         name: Option<&str>,
         rule: Option<&generals_sim::weapon::WeaponDefinition>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) {
         use crate::game_logic::combat::ProjectileDetonationSource;
         use crate::presentation_frame::{FrozenWeaponVisualFxRoute, FrozenWeaponVisualSourceGate};
 
         match &impact.detonation_source {
             ProjectileDetonationSource::Object {
-                id, pre_physics_pose, primary_damage_radius, ..
+                id,
+                pre_physics_pose,
+                primary_damage_radius,
+                ..
             } => {
                 // The caller has validated the live projectile's birth.
                 let actor = &self.objects[id];
                 let gate = FrozenWeaponVisualSourceGate {
                     source_has_drawable: actor.display.visuals.has_drawable,
-                    source_is_locally_controlled: super::weapon_visual_capture::source_is_locally_controlled(
-                        actor.owner_player_id, self.local_player_id(),
-                    ),
+                    source_is_locally_controlled:
+                        super::weapon_visual_capture::source_is_locally_controlled(
+                            actor.owner_player_id,
+                            self.local_player_id(),
+                        ),
                     source_is_stealthed: actor.status.stealthed,
                     source_is_detected: actor.status.detected,
                     source_is_disguised: actor.status.disguised,
                     source_is_mine: actor.is_kind_of(KindOf::Mine),
-                    weapon_plays_fx_when_stealthed: rule.is_some_and(|rule| rule.play_fx_when_stealthed),
+                    weapon_plays_fx_when_stealthed: rule
+                        .is_some_and(|rule| rule.play_fx_when_stealthed),
                     selected_fx_is_present: name.is_some(),
                     logic_frame: self.timing.frame,
                     // WeaponStore::handleProjectileDetonation constructs a
                     // temporary weapon this frame (Weapon.cpp:1504,1742).
-                    suspend_fx_frame: self.timing.frame.wrapping_add(rule.map_or(0, |rule| rule.suspend_fx_delay)),
+                    suspend_fx_frame: self
+                        .timing
+                        .frame
+                        .wrapping_add(rule.map_or(0, |rule| rule.suspend_fx_delay)),
                 };
                 let has_fx = match gate.fx_route() {
                     None | Some(FrozenWeaponVisualFxRoute::DrawableSuppressed) => return,
@@ -1877,18 +1409,33 @@ impl GameLogic {
 
                 #[cfg(feature = "game_client")]
                 if let Some(view) = effects.view.as_deref_mut()
-                    && let Ok(source) = self.current_native_slave_source(*id, view.local_player_id())
+                    && let Ok(source) =
+                        self.current_native_slave_source(*id, view.local_player_id())
                 {
                     let recoil = rule.map_or(0.0, |rule| rule.weapon_recoil);
                     let delta = impact.position - source_pose.w_axis.truncate();
-                    let direction = if recoil == 0.0 { 0.0 } else { delta.z.p_atan2(delta.x) };
+                    let direction = if recoil == 0.0 {
+                        0.0
+                    } else {
+                        delta.z.p_atan2(delta.x)
+                    };
                     if let Some(fx) = view.begin_detonation_draw(
-                        &source, *pre_physics_pose, has_fx, recoil, direction, actor.get_orientation(),
+                        &source,
+                        *pre_physics_pose,
+                        has_fx,
+                        recoil,
+                        direction,
+                        actor.get_orientation(),
                     ) && let Some(name) = name.filter(|_| has_fx)
                     {
                         let _ = self.dispatch_fx_list_at_host_position_oriented_with_effects(
-                            name, fx.pose.w_axis.truncate(), Some(impact.position), speed,
-                            *primary_damage_radius, Some(fx.pose), effects,
+                            name,
+                            fx.pose.w_axis.truncate(),
+                            Some(impact.position),
+                            speed,
+                            *primary_damage_radius,
+                            Some(fx.pose),
+                            effects,
                         );
                         if let Some(view) = effects.view.as_deref_mut() {
                             view.finish_detonation_draw(&source, fx);
@@ -1899,15 +1446,24 @@ impl GameLogic {
 
                 // Weapon.cpp:936–939. A contact weapon changes the primary
                 // point of the fallback and keeps the source basis.
-                let Some(name) = name.filter(|_| has_fx) else { return };
-                let position = if rule.is_some_and(generals_sim::weapon::WeaponDefinition::is_contact_weapon) {
+                let Some(name) = name.filter(|_| has_fx) else {
+                    return;
+                };
+                let position = if rule
+                    .is_some_and(generals_sim::weapon::WeaponDefinition::is_contact_weapon)
+                {
                     impact.position
                 } else {
                     source_pose.w_axis.truncate()
                 };
                 let _ = self.dispatch_fx_list_at_host_position_oriented_with_effects(
-                    name, position, Some(impact.position), speed, *primary_damage_radius,
-                    Some(source_pose), effects,
+                    name,
+                    position,
+                    Some(impact.position),
+                    speed,
+                    *primary_damage_radius,
+                    Some(source_pose),
+                    effects,
                 );
                 return;
             }
@@ -1925,7 +1481,6 @@ impl GameLogic {
             }
         }
     }
-
 }
 
 /// Scorpion gun/rocket refresh keys on the authored PRIMARY

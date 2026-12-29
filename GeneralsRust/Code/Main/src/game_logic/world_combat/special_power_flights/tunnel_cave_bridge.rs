@@ -521,28 +521,8 @@ impl GameLogic {
         position: Vec3,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some((team, veterancy, orientation, velocity)) =
-            self.objects.get(&span_id).map(|bridge| {
-                (
-                    bridge.team,
-                    bridge.veterancy.experience.level,
-                    bridge.get_orientation(),
-                    bridge.movement.velocity,
-                )
-            })
-        else {
-            return Ok(());
-        };
-        let outcome = self.execute_parsed_weapon_ocl_with_births(
-            ocl,
-            Some(span_id),
-            team,
-            veterancy,
-            orientation,
-            velocity,
-            position,
-            None,
-            presentation_effects,
+        let outcome = self.execute_frozen_ocl_at(
+            ocl, span_id, position, None, None, presentation_effects,
         );
         if let Some(error) = outcome.error {
             return Err(error);

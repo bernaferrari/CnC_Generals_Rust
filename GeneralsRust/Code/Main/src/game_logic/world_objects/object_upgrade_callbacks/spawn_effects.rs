@@ -167,34 +167,12 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let ctx = self
-            .objects
-            .get(&object_id)
-            .filter(|obj| {
-                master_birth.ptr_eq(&std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token))
-            })
-            .map(|obj| {
-                (
-                    obj.team,
-                    obj.get_position(),
-                    obj.get_orientation(),
-                    obj.veterancy.experience.level,
-                    obj.movement.velocity,
-                )
-            });
-        let Some((team, pos, orient, vet, vel)) = ctx else {
+        if !self.object_birth_matches(object_id, master_birth) {
             return Err(generals_sim::GameLogicError::InvalidObject(object_id.0));
-        };
-        let outcome = self.execute_parsed_weapon_ocl_with_births(
-            ocl_name,
-            Some(object_id),
-            team,
-            vet,
-            orient,
-            vel,
-            pos,
-            interpreter,
-            presentation_effects,
+        }
+        let position = self.objects[&object_id].get_position();
+        let outcome = self.execute_frozen_ocl_at(
+            ocl_name, object_id, position, None, interpreter, presentation_effects,
         );
         let ocl_error = outcome.error;
         let spawned = outcome.created;

@@ -1384,10 +1384,11 @@ Object ParaTrooper\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 1
         .unwrap();
     let target = Vec3::new(200.0, 0.0, 150.0);
 
-    let attack_outcome = world.execute_receiving_positional_ocl_with_target_and_births(
+    let attack_outcome = world.execute_positional_ocl(
         "OCL_GenericAttack",
         caster,
         Vec3::new(10.0, 0.0, 10.0),
+        0.0,
         Some(target),
         &mut Default::default(),
     );
@@ -1398,10 +1399,11 @@ Object ParaTrooper\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 1
         .expect("Attack nugget stamped RadiusDecalUpdate");
     assert!(!decal.delivery_decal.is_empty());
 
-    let deliver_outcome = world.execute_receiving_positional_ocl_with_target_and_births(
+    let deliver_outcome = world.execute_positional_ocl(
         "OCL_GenericDeliver",
         caster,
         Vec3::new(10.0, 0.0, 10.0),
+        0.0,
         Some(target),
         &mut Default::default(),
     );

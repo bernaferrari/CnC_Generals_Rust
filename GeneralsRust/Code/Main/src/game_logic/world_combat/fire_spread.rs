@@ -336,7 +336,7 @@ impl GameLogic {
             }
             // After the flammable callbacks the slot may hold a new
             // incarnation; only the exact owner still owes its spread clock.
-            let (position, ember_ocl, range, team, veterancy, orientation, velocity) = {
+            let (position, ember_ocl, range) = {
                 let Some(object) = self.objects.get(&id).filter(|object| {
                     std::sync::Arc::ptr_eq(&object.display.visual_draw_identity_token, &incarnation)
                 }) else {
@@ -365,26 +365,14 @@ impl GameLogic {
                     object.get_position(),
                     fire.ocl_embers.clone(),
                     fire.spread_try_range,
-                    object.team,
-                    object.veterancy.experience.level,
-                    object.get_orientation(),
-                    object.movement.velocity,
                 )
             };
             // C++ FireSpreadUpdate.cpp:93-135 + ObjectCreationList.cpp:996-1006:
             // the authored OCLEmbers list births at the source pose carrying
             // the source's live team, veterancy, orientation and velocity.
             if !ember_ocl.is_empty() {
-                let outcome = self.execute_parsed_weapon_ocl_with_births(
-                    &ember_ocl,
-                    Some(id),
-                    team,
-                    veterancy,
-                    orientation,
-                    velocity,
-                    position,
-                    None,
-                    presentation_effects,
+                let outcome = self.execute_frozen_ocl_at(
+                    &ember_ocl, id, position, None, None, presentation_effects,
                 );
                 if let Some(error) = outcome.error {
                     log::error!("{error}");

@@ -1,7 +1,7 @@
 //! CPP TransitionDamageFX.cpp:299–394: clear old systems, then FX/OCL/PSys per slot.
-use generals_game_domain::math::PortableMath as _;
 use super::*;
 use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
+use generals_game_domain::math::PortableMath as _;
 
 pub(super) enum TransitionSlotEffect<'a> {
     Fx {
@@ -56,10 +56,11 @@ pub(super) fn for_each_transition_slot(
     event: &HostTransitionDamageFxEvent,
     mut execute: impl FnMut(TransitionSlotEffect<'_>),
 ) {
-    let result: Result<(), std::convert::Infallible> = try_for_each_transition_slot(event, |effect| {
-        execute(effect);
-        Ok(())
-    });
+    let result: Result<(), std::convert::Infallible> =
+        try_for_each_transition_slot(event, |effect| {
+            execute(effect);
+            Ok(())
+        });
     match result {
         Ok(()) => {}
         Err(never) => match never {},
@@ -128,8 +129,7 @@ fn host_local_receiving(
     source: Option<&crate::game_logic::NativeSlaveSource>,
     effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
 ) -> glam::Vec3 {
-    let position =
-        glam::Vec3::new(definition.loc[0], definition.loc[1], definition.loc[2]);
+    let position = glam::Vec3::new(definition.loc[0], definition.loc[1], definition.loc[2]);
     let local = match definition.bone.as_deref() {
         None => position,
         Some(bone) if bone.is_empty() || bone.eq_ignore_ascii_case("None") => position,
@@ -204,14 +204,11 @@ fn receiving_pristine_bone_translation(
 /// PristineBoneAssets returns source model-local C++ Z-up matrices. Keep the
 /// components in C++ Coord3D order here; `source_to_host_local` performs the
 /// one required Y/Z swap at the host boundary.
-fn translation_from_pristine_transform(
-    transform: glam::Mat4,
-) -> glam::Vec3 {
+fn translation_from_pristine_transform(transform: glam::Mat4) -> glam::Vec3 {
     let translation = transform.w_axis.truncate();
     glam::Vec3::new(translation.x, translation.y, translation.z)
 }
 
-#[cfg(feature = "game_client")]
 impl crate::game_logic::GameLogic {
     /// Resume one yielded native TransitionDamageFX callback against its
     /// receiving GameLogic. View loans are deliberately scoped around each FX
@@ -226,26 +223,32 @@ impl crate::game_logic::GameLogic {
         player: Option<u32>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        #[cfg(not(feature = "game_client"))]
+        let _ = frame;
+        #[cfg(feature = "game_client")]
         let environment = self.observe_object_fx_environment();
         let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
+        #[cfg(feature = "game_client")]
         let terrain = std::sync::Arc::clone(self.services.world_services.terrain());
 
-        let still_same_victim = |world: &Self| {
-            world
-                .objects
-                .get(&victim_id)
-                .is_some_and(|object| world.live_draw_playback_identity(object) == *identity)
+        let Some(victim) = self.objects.handle(victim_id) else {
+            return Ok(());
         };
+        if !self
+            .objects
+            .resolve(&victim)
+            .is_some_and(|object| self.live_draw_playback_identity(object) == *identity)
+        {
+            return Ok(());
+        }
         let secondary = source.and_then(|source| {
             let id = crate::game_logic::ObjectId(source.id);
-            self.objects.get(&id).map(|object| (id, self.live_draw_playback_identity(object)))
+            self.objects.handle(id)
         });
 
         // C++ retires every old-state particle before starting slot zero.
+        #[cfg(feature = "game_client")]
         if let Some(old) = event.clear_old_state.take() {
-            if !still_same_victim(self) {
-                return Ok(());
-            }
             Self::with_object_fx_services(
                 &mut self.view.session_view,
                 &mut self.queued_audio_events,
@@ -257,12 +260,15 @@ impl crate::game_logic::GameLogic {
                 &self.pathfinding_system.grid,
                 &self.timing.logic_random,
                 |view| {
-                    let (objects, particles) = (&mut self.objects, &mut self.weapons.combat_particles);
+                    let (objects, particles) =
+                        (&mut self.objects, &mut self.weapons.combat_particles);
                     let Some(object) = objects.get_mut(&victim_id) else {
                         return;
                     };
                     let Some(ids) = object
-                        .condition.damage.transition_damage_fx
+                        .condition
+                        .damage
+                        .transition_damage_fx
                         .as_mut()
                         .and_then(|config| config.attached_ids.get_mut(old as usize))
                     else {
@@ -274,83 +280,66 @@ impl crate::game_logic::GameLogic {
         }
 
         try_for_each_transition_slot(&event, |effect| {
-            if !still_same_victim(self) {
+            let Some(object) = self.objects.resolve(&victim) else {
+                return Ok(());
+            };
+            #[cfg(not(feature = "game_client"))]
+            if matches!(effect, TransitionSlotEffect::Particle { .. }) {
                 return Ok(());
             }
+            let source_player = player.unwrap_or_else(|| self.local_player_id().unwrap_or(0));
+            let pose_source = self
+                .current_native_slave_source(victim_id, source_player)
+                .ok();
             match effect {
-                TransitionSlotEffect::Fx { name, loc, .. } => {
-                    let source_player =
-                        player.unwrap_or_else(|| self.local_player_id().unwrap_or(0));
-                    let pose_source = self
-                        .current_native_slave_source(victim_id, source_player)
-                        .ok();
-                    let Some(position) = self.objects.get(&victim_id).map(|object| {
-                        host_world_receiving(
-                            object,
-                            loc,
-                            &self.timing.logic_random,
-                            pose_source.as_ref(),
-                            effects,
-                        )
-                    }) else {
-                        return Ok(());
-                    };
-                    Self::with_object_fx_services(
-                        &mut self.view.session_view,
-                        &mut self.queued_audio_events,
-                        player,
-                        &shroud,
-                        effects,
-                        &environment,
-                        &terrain,
-                        &self.pathfinding_system.grid,
+                TransitionSlotEffect::Fx { name, loc, .. }
+                | TransitionSlotEffect::Ocl { name, loc, .. } => {
+                    let position = host_world_receiving(
+                        object,
+                        loc,
                         &self.timing.logic_random,
-                        |view| {
-                            Self::dispatch_fx_list_at_position_with_view(
-                                name, position, None, 0.0, 0.0, None, view,
-                            );
-                        },
+                        pose_source.as_ref(),
+                        effects,
                     );
-                }
-                TransitionSlotEffect::Ocl { name, loc, .. } => {
-                    let source_player =
-                        player.unwrap_or_else(|| self.local_player_id().unwrap_or(0));
-                    let pose_source = self
-                        .current_native_slave_source(victim_id, source_player)
-                        .ok();
-                    let Some((position, team, veterancy, orientation, velocity)) =
-                        self.objects.get(&victim_id).map(|object| {
-                            (
-                                host_world_receiving(
-                                    object,
-                                    loc,
-                                    &self.timing.logic_random,
-                                    pose_source.as_ref(),
-                                    effects,
-                                ),
-                                object.team,
-                                object.veterancy.experience.level,
-                                object.get_orientation(),
-                                object.movement.velocity,
-                            )
-                        })
-                    else {
-                        return Ok(());
-                    };
-                    if !still_same_victim(self) {
+                    if matches!(effect, TransitionSlotEffect::Fx { .. }) {
+                        #[cfg(feature = "game_client")]
+                        Self::with_object_fx_services(
+                            &mut self.view.session_view,
+                            &mut self.queued_audio_events,
+                            player,
+                            &shroud,
+                            effects,
+                            &environment,
+                            &terrain,
+                            &self.pathfinding_system.grid,
+                            &self.timing.logic_random,
+                            |view| {
+                                Self::dispatch_fx_list_at_position_with_view(
+                                    name, position, None, 0.0, 0.0, None, view,
+                                );
+                            },
+                        );
+                        #[cfg(not(feature = "game_client"))]
+                        {
+                            use crate::game_logic::host_fx_list_dispatch::{
+                                DetachedFxSource, queue_detached_fx,
+                            };
+                            queue_detached_fx(
+                                name,
+                                DetachedFxSource::Position(position),
+                                player,
+                                &shroud,
+                                &self.services.world_services.common().ini.fx_list,
+                                &mut self.queued_audio_events,
+                            );
+                        }
                         return Ok(());
                     }
-                    // The OCL receives the victim as primary and the damage
-                    // source's live position as secondary.
-                    let outcome = self.execute_parsed_weapon_ocl_with_secondary_and_births(
+                    let outcome = self.execute_frozen_ocl_at(
                         name,
-                        Some(victim_id),
-                        team,
-                        veterancy,
-                        orientation,
-                        velocity,
+                        victim_id,
                         position,
-                        secondary.as_ref().map(|(id, identity)| (*id, identity)),
+                        secondary.as_ref(),
                         None,
                         effects,
                     );
@@ -358,30 +347,19 @@ impl crate::game_logic::GameLogic {
                         return Err(error);
                     }
                 }
+                #[cfg(not(feature = "game_client"))]
+                TransitionSlotEffect::Particle { .. } => {}
+                #[cfg(feature = "game_client")]
                 TransitionSlotEffect::Particle { slot, definition } => {
-                    let source_player =
-                        player.unwrap_or_else(|| self.local_player_id().unwrap_or(0));
-                    let pose_source = self
-                        .current_native_slave_source(victim_id, source_player)
-                        .ok();
-                    let Some((position, orientation, local, is_shrouded)) =
-                        self.objects.get(&victim_id).map(|object| {
-                            (
-                                object.get_position(),
-                                object.get_orientation(),
-                                host_local_receiving(
-                                    definition,
-                                    &self.timing.logic_random,
-                                    pose_source.as_ref(),
-                                    effects,
-                                ),
-                                Self::host_fx_visibility_for(player, &shroud, victim_id.0),
-                            )
-                        })
-                    else {
-                        return Ok(());
-                    };
-                    let mut created = None;
+                    let position = object.get_position();
+                    let orientation = object.get_orientation();
+                    let local = host_local_receiving(
+                        definition,
+                        &self.timing.logic_random,
+                        pose_source.as_ref(),
+                        effects,
+                    );
+                    let is_shrouded = Self::host_fx_visibility_for(player, &shroud, victim_id.0);
                     Self::with_object_fx_services(
                         &mut self.view.session_view,
                         &mut self.queued_audio_events,
@@ -398,8 +376,12 @@ impl crate::game_logic::GameLogic {
                             let Some(object) = objects.get_mut(&victim_id) else {
                                 return;
                             };
-                            let Some(ids) =
-                                object.condition.damage.transition_damage_fx.as_mut().and_then(|config| {
+                            let Some(ids) = object
+                                .condition
+                                .damage
+                                .transition_damage_fx
+                                .as_mut()
+                                .and_then(|config| {
                                     config.attached_ids.get_mut(event.new_state as usize)
                                 })
                             else {
@@ -415,7 +397,7 @@ impl crate::game_logic::GameLogic {
                                 );
                                 return;
                             }
-                            created = particles.attach_named_to_object_local_with_visibility(
+                            let created = particles.attach_named_to_object_local_with_visibility(
                                 victim_id,
                                 position,
                                 orientation,
@@ -438,143 +420,23 @@ impl crate::game_logic::GameLogic {
             Ok(())
         })?;
 
-        if still_same_victim(self) {
-            if let Some(object) = self.objects.get_mut(&victim_id) {
-                if event.audio_name.is_some() {
-                    event.fx_name = None;
-                    event.extra_fx_names.clear();
-                    event.ocl_names.clear();
-                    event.particles.clear();
-                    event.clear_old_state = None;
-                    object.life.death_effects.pending_transition_damage_fx.push(event);
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-#[cfg(not(feature = "game_client"))]
-impl crate::game_logic::GameLogic {
-    /// Headless host continuation. The original host has no receiving native
-    /// particle/view owner, but authored OCL creation still runs synchronously
-    /// against this GameLogic rather than the process-global Core store.
-    pub(crate) fn execute_receiving_transition_damage_fx(
-        &mut self,
-        victim_id: crate::game_logic::ObjectId,
-        identity: &crate::assets::LiveDrawPlaybackIdentity,
-        mut event: HostTransitionDamageFxEvent,
-        source: Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
-        _frame: u32,
-        player: Option<u32>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        let same_victim = |world: &Self| {
-            world
-                .objects
-                .get(&victim_id)
-                .is_some_and(|object| world.live_draw_playback_identity(object) == *identity)
-        };
-        let secondary = source.and_then(|source| {
-            let id = crate::game_logic::ObjectId(source.id);
-            self.objects.get(&id).map(|object| (id, self.live_draw_playback_identity(object)))
-        });
-        try_for_each_transition_slot(&event, |effect| {
-            if !same_victim(self) {
-                return Ok(());
-            }
-            match effect {
-                TransitionSlotEffect::Fx { name, loc, .. } => {
-                    let source_player =
-                        player.unwrap_or_else(|| self.local_player_id().unwrap_or(0));
-                    let pose_source = self
-                        .current_native_slave_source(victim_id, source_player)
-                        .ok();
-                    let Some(position) = self.objects.get(&victim_id).map(|object| {
-                        host_world_receiving(
-                            object,
-                            loc,
-                            &self.logic_random,
-                            pose_source.as_ref(),
-                            effects,
-                        )
-                    }) else {
-                        return Ok(());
-                    };
-                    use crate::game_logic::host_fx_list_dispatch::{
-                        DetachedFxSource, queue_detached_fx,
-                    };
-                    queue_detached_fx(
-                        name,
-                        DetachedFxSource::Position(position),
-                        player,
-                        self.world_services.shroud(),
-                        &self.world_services.common().ini.fx_list,
-                        &mut self.queued_audio_events,
-                    );
-                }
-                TransitionSlotEffect::Ocl { name, loc, .. } => {
-                    let source_player =
-                        player.unwrap_or_else(|| self.local_player_id().unwrap_or(0));
-                    let pose_source = self
-                        .current_native_slave_source(victim_id, source_player)
-                        .ok();
-                    let Some((position, team, veterancy, orientation, velocity)) =
-                        self.objects.get(&victim_id).map(|object| {
-                            (
-                                host_world_receiving(
-                                    object,
-                                    loc,
-                                    &self.logic_random,
-                                    pose_source.as_ref(),
-                                    effects,
-                                ),
-                                object.team,
-                                object.experience.level,
-                                object.get_orientation(),
-                                object.movement.velocity,
-                            )
-                        })
-                    else {
-                        return Ok(());
-                    };
-                    let outcome = self.execute_parsed_weapon_ocl_with_secondary_and_births(
-                        name,
-                        Some(victim_id),
-                        team,
-                        veterancy,
-                        orientation,
-                        velocity,
-                        position,
-                        secondary.as_ref().map(|(id, identity)| (*id, identity)),
-                        None,
-                        effects,
-                    );
-                    if let Some(error) = outcome.error {
-                        return Err(error);
-                    }
-                }
-                TransitionSlotEffect::Particle { .. } => {
-                    // No native particle runtime is available in this build.
-                }
-            }
-            Ok(())
-        })?;
-        if same_victim(self) && event.audio_name.is_some() {
+        if event.audio_name.is_some()
+            && let Some(object) = self.objects.resolve_mut(&victim)
+        {
             event.fx_name = None;
             event.extra_fx_names.clear();
             event.ocl_names.clear();
             event.particles.clear();
             event.clear_old_state = None;
-            if let Some(object) = self.objects.get_mut(&victim_id) {
-                object.pending_transition_damage_fx.push(event);
-            }
+            object
+                .life
+                .death_effects
+                .pending_transition_damage_fx
+                .push(event);
         }
         Ok(())
     }
-}
 
-impl crate::game_logic::GameLogic {
     pub(crate) fn spawn_queued_transition_particles(
         &mut self,
         owner: crate::game_logic::ObjectId,
@@ -599,10 +461,15 @@ impl crate::game_logic::GameLogic {
             if definition.name.is_empty() || definition.name.eq_ignore_ascii_case("none") {
                 continue;
             }
-            let local =
-                host_local_receiving(definition, &self.timing.logic_random, source.as_ref(), effects);
+            let local = host_local_receiving(
+                definition,
+                &self.timing.logic_random,
+                source.as_ref(),
+                effects,
+            );
             let id = self
-                .weapons.combat_particles
+                .weapons
+                .combat_particles
                 .attach_named_to_object_local_with_visibility(
                     owner,
                     position,
@@ -629,8 +496,11 @@ impl crate::game_logic::GameLogic {
                         Some(owner),
                         None,
                     );
-                    self.weapons.combat_particles
-                        .set_unbound_smoke_metadata(id, &definition.name, local);
+                    self.weapons.combat_particles.set_unbound_smoke_metadata(
+                        id,
+                        &definition.name,
+                        local,
+                    );
                     id
                 });
             ids.push(id);

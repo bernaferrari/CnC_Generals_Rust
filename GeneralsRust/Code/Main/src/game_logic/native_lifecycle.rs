@@ -467,12 +467,6 @@ impl GameLogic {
             next_shot,
             selected,
             can_fire,
-            team,
-            veterancy,
-            orientation,
-            velocity,
-            position,
-            identity,
         ) = {
             let Some(object) = self.objects.get(&id) else {
                 return Ok(());
@@ -506,12 +500,6 @@ impl GameLogic {
                 weapon.map(|weapon| weapon.next_fire_frame),
                 selected,
                 can_fire,
-                object.team,
-                object.veterancy.experience.level,
-                object.get_orientation(),
-                object.movement.velocity,
-                object.get_position(),
-                self.live_draw_playback_identity(object),
             )
         };
         let valid_now = selected && can_fire;
@@ -563,20 +551,7 @@ impl GameLogic {
             return Ok(());
         };
         // ObjectCreationList::create(m_ocl, obj, obj, oclFrames).
-        let outcome = self.execute_parsed_weapon_ocl_with_lifetime_and_births(
-            ocl,
-            super::game_logic::OclPrimary::Object { pre_physics_pose: None },
-            Some(id),
-            team,
-            veterancy,
-            orientation,
-            velocity,
-            position,
-            Some((id, &identity)),
-            lifetime,
-            None,
-            effects,
-        );
+        let outcome = self.execute_cooldown_ocl(ocl, id, lifetime, effects);
         outcome.error.map_or(Ok(()), Err)
     }
 
