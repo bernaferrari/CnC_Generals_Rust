@@ -495,6 +495,38 @@ fn lethal_shot_continuation_excludes_exact_range_boundary() {
 }
 
 #[test]
+fn continuation_compares_pending_moves_with_published_targets() {
+    for (incoming_x, published_x, incoming_wins) in [
+        (30.0, 50.0, false), // A tie keeps the published target.
+        (35.0, 50.0, true),  // The pending move is closer.
+        (25.0, 500.0, true), // The old cell still contains a target that left.
+    ] {
+        let (mut game, attacker, first, published) = world(30.0, "MovingChainWeapon");
+        let incoming = game
+            .create_object_for_player("ChainVictim", 2, Vec3::new(500.0, 0.0, 20.0))
+            .unwrap();
+        game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        let cells = game.object_ids_near(Vec3::new(40.0, 0.0, 20.0), 30.0);
+        assert!(cells.contains(&published));
+        assert!(!cells.contains(&incoming));
+
+        assert!(game.set_registered_object_position(incoming, Vec3::new(incoming_x, 0.0, 20.0)));
+        assert!(game.set_registered_object_position(published, Vec3::new(published_x, 0.0, 20.0)));
+        assert!(game.unit_command_attack(attacker, first).unwrap());
+        game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        assert!(
+            game.host_object(first)
+                .is_none_or(|victim| !victim.is_alive())
+        );
+        let expected = if incoming_wins { incoming } else { published };
+        assert_eq!(
+            game.host_object(attacker).unwrap().targeting.target,
+            Some(expected)
+        );
+    }
+}
+
+#[test]
 fn authored_zero_overrides_seeded_continue_range() {
     let (mut game, attacker, first, next) = world(0.0, "WorkerDisarm");
     let snapshot = generals_main::save_load::SnapshotBuilder::new()

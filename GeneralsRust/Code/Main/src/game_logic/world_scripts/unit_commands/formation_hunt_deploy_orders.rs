@@ -422,33 +422,31 @@ impl GameLogic {
             return Ok(false);
         }
         self.stamp_player_command_source(id);
-        let Some((range, contact, source_off_map)) =
-            self.host_object(id).map(|source| {
-                let range = source.armament.selected_slot().map_or(0.0, |slot| {
-                    source.selected_native_weapon_rule(slot).map_or_else(
-                        || {
-                            source
-                                .weapon_name_for_slot(slot)
-                                .map_or(0.0, |name| self.receiving_continue_attack_range(name))
-                        },
-                        |weapon| weapon.continue_attack_range.max(0.0),
-                    )
-                });
-                let contact = source.armament.selected_slot().is_some_and(|slot| {
-                    source.selected_native_weapon_rule(slot).map_or_else(
-                        || {
-                            source.armament.slot(slot).is_some_and(|weapon| {
-                                crate::game_logic::weapon_bootstrap::is_contact_weapon_range(
-                                    weapon.range,
-                                )
-                            })
-                        },
-                        |weapon| weapon.is_contact_weapon(),
-                    )
-                });
-                (range, contact, source.status.off_map)
-            })
-        else {
+        let Some((range, contact)) = self.host_object(id).map(|source| {
+            let range = source.armament.selected_slot().map_or(0.0, |slot| {
+                source.selected_native_weapon_rule(slot).map_or_else(
+                    || {
+                        source
+                            .weapon_name_for_slot(slot)
+                            .map_or(0.0, |name| self.receiving_continue_attack_range(name))
+                    },
+                    |weapon| weapon.continue_attack_range.max(0.0),
+                )
+            });
+            let contact = source.armament.selected_slot().is_some_and(|slot| {
+                source.selected_native_weapon_rule(slot).map_or_else(
+                    || {
+                        source.armament.slot(slot).is_some_and(|weapon| {
+                            crate::game_logic::weapon_bootstrap::is_contact_weapon_range(
+                                weapon.range,
+                            )
+                        })
+                    },
+                    |weapon| weapon.is_contact_weapon(),
+                )
+            });
+            (range, contact)
+        }) else {
             return Ok(false);
         };
         let mut shot_limit = max_shots;
@@ -456,28 +454,7 @@ impl GameLogic {
             if let Some(source) = self.host_object_mut(id) {
                 source.set_status_ignoring_stealth(true);
             }
-            let best = self
-                .partition_manager
-                .closest_in_radius(location.x, location.z, range, |raw| {
-                    let candidate_id = ObjectId(raw);
-                    let candidate = self.host_object(candidate_id)?;
-                    let pos = candidate.get_position();
-                    let dist = (pos.x - location.x).powi(2) + (pos.z - location.z).powi(2);
-                    if source_off_map != candidate.status.off_map {
-                        return None;
-                    }
-                    matches!(
-                        self.get_able_to_attack_specific_object(
-                            id,
-                            candidate_id,
-                            AbleToAttackType::NewTarget,
-                            true
-                        ),
-                        CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
-                    )
-                    .then_some(dist)
-                })
-                .map(ObjectId);
+            let best = self.closest_attack_target(id, location, range, None);
             if let Some(source) = self.host_object_mut(id) {
                 source.set_status_ignoring_stealth(false);
             }

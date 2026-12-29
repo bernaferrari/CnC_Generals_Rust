@@ -1275,6 +1275,19 @@ impl PartitionManager {
         x: f32,
         z: f32,
         radius: f32,
+        distance_if_allowed: impl FnMut(u32) -> Option<f32>,
+    ) -> Option<u32> {
+        self.closest_in_radius_including(x, z, radius, [], distance_if_allowed)
+    }
+
+    /// Visit additional candidates after the published cells. A pending move
+    /// can win on distance, but never displaces a published candidate on a tie.
+    pub(in crate::game_logic) fn closest_in_radius_including(
+        &self,
+        x: f32,
+        z: f32,
+        radius: f32,
+        additional: impl IntoIterator<Item = u32>,
         mut distance_if_allowed: impl FnMut(u32) -> Option<f32>,
     ) -> Option<u32> {
         let query = self.radius_cell_query(x, z, radius);
@@ -1282,24 +1295,31 @@ impl PartitionManager {
         let mut seen = HashSet::new();
         let mut closest = None;
         let mut best_distance = radius * radius;
+        let mut consider = |id| {
+            if seen.insert(id)
+                && let Some(distance) = distance_if_allowed(id)
+                && distance < best_distance
+            {
+                best_distance = distance;
+                closest = Some(id);
+                true
+            } else {
+                false
+            }
+        };
         let mut found_radius = None;
         for ((ring, _, _), occupants) in cells {
             if found_radius.is_some_and(|found| ring > found) {
                 break;
             }
             for occupant in occupants.iter().rev() {
-                let id = occupant.id;
-                if !seen.insert(id) {
-                    continue;
-                }
-                if let Some(distance) = distance_if_allowed(id) {
-                    if distance < best_distance {
-                        best_distance = distance;
-                        closest = Some(id);
-                        found_radius = Some(ring);
-                    }
+                if consider(occupant.id) {
+                    found_radius = Some(ring);
                 }
             }
+        }
+        for id in additional {
+            consider(id);
         }
         closest
     }

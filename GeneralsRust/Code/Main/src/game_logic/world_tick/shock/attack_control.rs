@@ -176,41 +176,58 @@ impl GameLogic {
         original_victim_pos: glam::Vec3,
         continue_range: f32,
     ) -> Option<(ObjectId, Vec3)> {
-        if continue_range <= 0.0 {
+        let next = self.closest_attack_target(
+            attacker_id,
+            original_victim_pos,
+            continue_range,
+            Some(dead_victim_id),
+        )?;
+        Some((next, self.host_object(next)?.get_position()))
+    }
+
+    /// A ground order searches for a new target. After a kill the search
+    /// stays with the original victim's player and command source.
+    pub(in crate::game_logic) fn closest_attack_target(
+        &self,
+        attacker_id: ObjectId,
+        center: Vec3,
+        range: f32,
+        previous: Option<ObjectId>,
+    ) -> Option<ObjectId> {
+        if range <= 0.0 {
             return None;
         }
-        let from_player = self
-            .objects
-            .lookup(&attacker_id)
-            .map(|attacker| {
-                attacker.orders.last_command_source
-                    == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
-            })
-            .unwrap_or(false);
-        let attacker_off_map = self
-            .objects
-            .lookup(&attacker_id)
-            .map(|attacker| attacker.status.off_map)
-            .unwrap_or(false);
-        let victim_owner = self
-            .objects
-            .lookup(&dead_victim_id)
-            .and_then(|victim| victim.owner_player_id);
-        // C++ searches the partition around the original victim position,
-        // retaining the first strictly closest candidate in its traversal.
-        let next_id = ObjectId(self.partition_manager.closest_in_radius(
-            original_victim_pos.x,
-            original_victim_pos.z,
-            continue_range,
-            |raw| {
-                let id = ObjectId(raw);
-                let obj = self.objects.lookup(&id)?;
-                if id == attacker_id || id == dead_victim_id || !obj.is_alive() {
-                    return None;
-                }
-                if obj.owner_player_id != victim_owner
-                    || obj.status.off_map != attacker_off_map
-                    || !matches!(
+        let attacker = self.host_object(attacker_id)?;
+        let from_player = previous.is_none()
+            || attacker.orders.last_command_source
+                == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
+        let victim_owner = previous.and_then(|id| self.host_object(id)?.owner_player_id);
+        // Combat precedes partition maintenance. Include newly spawned and
+        // moving objects, checking the live position even for published cells.
+        let partition = &self.partition_manager;
+        partition
+            .closest_in_radius_including(
+                center.x,
+                center.z,
+                range,
+                partition.incoming_in_radius(center, range),
+                |raw| {
+                    let id = ObjectId(raw);
+                    let obj = self.host_object(id)?;
+                    if id == attacker_id
+                        || Some(id) == previous
+                        || !obj.is_alive()
+                        || obj.status.off_map != attacker.status.off_map
+                        || (previous.is_some() && obj.owner_player_id != victim_owner)
+                    {
+                        return None;
+                    }
+                    let delta = obj.get_position() - center;
+                    let distance = delta.x * delta.x + delta.z * delta.z;
+                    if distance >= range * range {
+                        return None;
+                    }
+                    matches!(
                         self.get_able_to_attack_specific_object(
                             attacker_id,
                             id,
@@ -219,16 +236,10 @@ impl GameLogic {
                         ),
                         CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
                     )
-                {
-                    return None;
-                }
-                let position = obj.get_position();
-                let dx = original_victim_pos.x - position.x;
-                let dz = original_victim_pos.z - position.z;
-                Some(dx * dx + dz * dz)
-            },
-        )?);
-        Some((next_id, self.objects.lookup(&next_id)?.get_position()))
+                    .then_some(distance)
+                },
+            )
+            .map(ObjectId)
     }
 
     /// Effective radii from this session's immutable catalog. Missing entries
