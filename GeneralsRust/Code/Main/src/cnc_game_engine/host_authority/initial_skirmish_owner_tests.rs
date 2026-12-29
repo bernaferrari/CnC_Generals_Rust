@@ -117,23 +117,11 @@ fn stage(
         m,
         slot,
         GameMode::Skirmish,
-        std::sync::Arc::new(crate::game_logic::victory_conditions::MapVictoryRules::default()),
-        RestoreTemplateCatalog::from_world(w),
-        &w.weapon_definition_base,
-        &w.projectile_definitions,
-        &w.ocl_application_definitions(),
-        w.ai_definitions.baseline(),
-        w.production_energy_baseline(),
-        w.combat_system.historic_damage_limit(),
-        w.physics_rules_baseline(),
-        w.effective_terrain_definitions(),
-        w.current_armor_definitions(),
-        w.session_view.camera.settings,
-        w.session_view.camera.clip_policy,
-        w.session_view.camera.shake_policy,
-        w.session_view.camera.movement_policy,
-        w.session_view.camera.input_policy,
-        &w.world_services,
+        crate::save_load::CampaignMapContext::default().with_base_victory_rules(
+            std::sync::Arc::new(crate::game_logic::victory_conditions::MapVictoryRules::default()),
+        ),
+        RestoreBaseline::from_world(w),
+        None,
     )
 }
 /// [`stage`] for a client save: its CHUNK_ParticleSystem companion needs the
@@ -159,29 +147,14 @@ fn stage_native(
             None,
         )
         .unwrap();
-    let result = CnCGameEngine::stage_saved_world_for_restore_with_native(
+    let result = CnCGameEngine::stage_saved_world_for_restore(
         m,
         slot,
         GameMode::Skirmish,
         crate::save_load::CampaignMapContext::default().with_base_victory_rules(
             std::sync::Arc::new(crate::game_logic::victory_conditions::MapVictoryRules::default()),
         ),
-        RestoreTemplateCatalog::from_world(w),
-        &w.weapon_definition_base,
-        &w.projectile_definitions,
-        &w.ocl_application_definitions(),
-        w.ai_definitions.baseline(),
-        w.production_energy_baseline(),
-        w.combat_system.historic_damage_limit(),
-        w.physics_rules_baseline(),
-        w.effective_terrain_definitions(),
-        w.current_armor_definitions(),
-        w.session_view.camera.settings,
-        w.session_view.camera.clip_policy,
-        w.session_view.camera.shake_policy,
-        w.session_view.camera.movement_policy,
-        w.session_view.camera.input_policy,
-        &w.world_services,
+        RestoreBaseline::from_world(w),
         Some(&mut attempt as &mut dyn crate::game_logic::NativeMapAdmission),
     );
     drop(attempt);

@@ -178,33 +178,21 @@ End
                         None,
                     )
                     .unwrap();
-                let staged = CnCGameEngine::stage_decoded_saved_world_for_restore_with_native(
-                    &snapshot,
-                    save_info("containment-audio-stage", map_name.clone()),
-                    None,
-                    None,
-                    client_bytes,
-                    None,
-                    None,
+                let staged = CnCGameEngine::stage_decoded_saved_world_for_restore(
+                    RestoreArchive {
+                        snapshot: &snapshot,
+                        save_info: save_info("containment-audio-stage", map_name.clone()),
+                        saved_game_mode: None,
+                        campaign_state: None,
+                        game_client_archive: client_bytes,
+                        terrain_visual_archive: None,
+                        particle_system_archive: None,
+                    },
                     "containment-audio-stage",
                     GameMode::Skirmish,
                     crate::save_load::CampaignMapContext::default(),
-                    RestoreTemplateCatalog::from_world(&source),
-                    &source.weapon_definition_base,
-                    &source.projectile_definitions,
-                    &source.ocl_application_definitions(),
-                    source.ai_definitions.baseline(),
-                    source.production_energy_baseline(),
-                    source.combat_system.historic_damage_limit(),
-                    source.physics_rules_baseline(),
-                    source.effective_terrain_definitions(),
-                    source.current_armor_definitions(),
-                    source.session_view.camera.settings,
-                    source.session_view.camera.clip_policy,
-                    source.session_view.camera.shake_policy,
-                    source.session_view.camera.movement_policy,
-                    source.session_view.camera.input_policy,
-                    &source.world_services,
+                    RestoreBaseline::from_world(&source),
+                    Some(&mut attempt),
                     |snapshot, candidate| {
                         // Map factory effects remain in the detached native
                         // audio owner, but its foundation Objects must retire
@@ -219,7 +207,6 @@ End
                             .restore_from_snapshot(snapshot, candidate)
                             .map_err(|error| error.to_string())
                     },
-                    Some(&mut attempt),
                 );
                 drop(attempt);
                 staged

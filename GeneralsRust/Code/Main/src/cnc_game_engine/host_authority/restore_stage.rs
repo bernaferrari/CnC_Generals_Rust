@@ -29,6 +29,68 @@ impl From<&WorldRuntimeSnapshot> for StagedView {
 #[cfg(feature = "game_client")]
 use crate::read_or_recover;
 
+impl RestoreReceiver<'_> {
+    fn seed_camera(&self, candidate: &mut crate::presentation_frame::camera::SessionCamera) {
+        candidate.settings = self.camera.settings.reset_seed();
+        candidate.clip_policy = self.camera.clip_policy.reset_seed();
+        candidate.shake_policy = self.camera.shake_policy.reset_seed();
+        candidate.movement_policy = self.camera.movement_policy.reset_seed();
+        candidate.input_policy = self.camera.input_policy.reset_seed();
+    }
+}
+
+// Authored maps and mapless archives admit these same groups in different
+// orders. Keep their call sites at the corresponding startup boundaries.
+impl RestoreBaseline<'_> {
+    fn admit_object_catalog(&self, candidate: &mut crate::game_logic::GameLogic) {
+        candidate.templates.extend(
+            self.templates
+                .iter()
+                .map(|(name, template)| (name.clone(), template.clone())),
+        );
+        candidate.weapon_definition_base = self.source.weapon_definition_base.clone();
+        candidate.weapon_definitions = self.source.weapon_definition_base.clone();
+        candidate.projectile_definitions = self.source.projectile_definitions.clone();
+    }
+
+    fn admit_gameplay_rules(
+        &self,
+        candidate: &mut crate::game_logic::GameLogic,
+    ) -> Result<(), String> {
+        candidate.seed_ocl_application_definitions(Arc::clone(&self.ocl));
+        candidate.set_ai_definition_base(self.source.ai_definitions.baseline().clone());
+        candidate.admit_production_energy_base(self.source.production_energy_baseline());
+        candidate.admit_power_bar_base(self.source.power_bar_baseline());
+        candidate
+            .admit_body_auto_particle_baseline(self.source.body_auto_particle_baseline().clone());
+        candidate.admit_historic_damage_limit(self.source.combat_system.historic_damage_limit());
+        candidate.admit_sell_percentage(self.session_sell_percentage);
+        candidate.admit_max_beacons_per_player(self.max_beacons_per_player);
+        candidate.admit_combat_bonus_baseline(self.source.combat_bonus_baseline().clone());
+        candidate.admit_tunnel_capacity_baseline(self.source.tunnel_capacity_base);
+        candidate.admit_physics_rules_base(self.source.physics_rules_baseline())?;
+        candidate.admit_body_damage_baseline(self.source.body_damage_baseline());
+        Ok(())
+    }
+
+    fn admit_terrain_and_lighting(
+        &self,
+        candidate: &mut crate::game_logic::GameLogic,
+    ) -> Result<(), String> {
+        candidate.admit_lighting_rules_base(self.source.lighting_rules_baseline().clone());
+        candidate.admit_static_lod_level(self.static_lod_level);
+        candidate.admit_map_tree_setting(self.source.current_map_tree_setting());
+        candidate.admit_dynamic_debris_skip_mask(self.dynamic_debris_skip_mask);
+        candidate.admit_terrain_road_definitions(self.source.terrain_road_baseline().clone())?;
+        candidate
+            .admit_terrain_definitions(Arc::clone(self.source.effective_terrain_definitions()))?;
+        if let Some(catalog) = self.armor {
+            candidate.admit_armor_definitions(Arc::clone(catalog));
+        }
+        Ok(())
+    }
+}
+
 impl CnCGameEngine {
     /// Admission is the sole native map-definition handoff. Candidates never
     /// reroll or reset the receiving Client's physical snow during parsing.
@@ -820,83 +882,15 @@ impl CnCGameEngine {
         }
     }
 
-    /// Decode, map-load, and restore a save into a disposable world.
-    ///
-    /// C++ restores a game in the context of its saved map.  The previous Rust
-    /// path restored the snapshot directly into the live world, so it could
-    /// enter `InGame` with the old map's terrain/scripts or after a failed map
-    /// lookup.  This helper is transactional from the caller's perspective:
-    /// it never receives the live world and only returns a fully restored,
-    /// exact-map world on success.
+    /// Restore into a detached world using the saved map's terrain and scripts.
+    /// Only read the live world's baselines. The caller installs the candidate
+    /// after the logical and native owners both pass preflight.
     pub(super) fn stage_saved_world_for_restore(
         save_file_manager: &mut SaveFileManager,
         slot: &str,
         active_mode: crate::game_logic::GameMode,
-        map_victory_rules: Arc<crate::game_logic::victory_conditions::MapVictoryRules>,
-        template_catalog: RestoreTemplateCatalog<'_>,
-        weapon_catalog: &Option<generals_sim::weapon::WeaponCatalog>,
-        projectile_definitions: &crate::game_logic::projectile_definitions::ProjectileDefinitions,
-        ocl_application_base: &Arc<generals_sim::object_creation_list::ObjectCreationListDefinitions>,
-        ai_definition_base: &game_engine::common::ini::AIData,
-        production_energy_base: game_engine::common::ini::ini_game_data::ProductionEnergyRules,
-        historic_damage_limit: u32,
-        physics_rules_base: game_engine::common::ini::ini_game_data::PhysicsContentRules,
-        terrain_definition_seed: &Arc<game_engine::common::ini::ini_terrain::TerrainTypes>,
-        armor_definition_seed: Option<&Arc<generals_sim::armor::ArmorDefinitions>>,
-        camera_settings: crate::presentation_frame::camera::settings::CameraSettings,
-        camera_clip_policy: crate::presentation_frame::camera::clip::CameraClipPolicy,
-        camera_shake_policy: crate::presentation_frame::camera::shake_rules::CameraShakePolicy,
-        camera_movement_policy: crate::presentation_frame::camera::movement_rules::CameraMovementPolicy,
-        camera_input_policy: crate::presentation_frame::camera::input_rules::CameraInputPolicy,
-        live_services: &Arc<gamelogic::system::engine_stores::WorldServices>,
-    ) -> Result<StagedRestoreWorld, RestoreStagingFailure> {
-        Self::stage_saved_world_for_restore_with_native(
-            save_file_manager,
-            slot,
-            active_mode,
-            crate::save_load::CampaignMapContext::default()
-                .with_base_victory_rules(map_victory_rules),
-            template_catalog,
-            weapon_catalog,
-            projectile_definitions,
-            ocl_application_base,
-            ai_definition_base,
-            production_energy_base,
-            historic_damage_limit,
-            physics_rules_base,
-            terrain_definition_seed,
-            armor_definition_seed,
-            camera_settings,
-            camera_clip_policy,
-            camera_shake_policy,
-            camera_movement_policy,
-            camera_input_policy,
-            live_services,
-            None,
-        )
-    }
-
-    pub(super) fn stage_saved_world_for_restore_with_native(
-        save_file_manager: &mut SaveFileManager,
-        slot: &str,
-        active_mode: crate::game_logic::GameMode,
         campaign_context: crate::save_load::CampaignMapContext,
-        template_catalog: RestoreTemplateCatalog<'_>,
-        weapon_catalog: &Option<generals_sim::weapon::WeaponCatalog>,
-        projectile_definitions: &crate::game_logic::projectile_definitions::ProjectileDefinitions,
-        ocl_application_base: &Arc<generals_sim::object_creation_list::ObjectCreationListDefinitions>,
-        ai_definition_base: &game_engine::common::ini::AIData,
-        production_energy_base: game_engine::common::ini::ini_game_data::ProductionEnergyRules,
-        historic_damage_limit: u32,
-        physics_rules_base: game_engine::common::ini::ini_game_data::PhysicsContentRules,
-        terrain_definition_seed: &Arc<game_engine::common::ini::ini_terrain::TerrainTypes>,
-        armor_definition_seed: Option<&Arc<generals_sim::armor::ArmorDefinitions>>,
-        camera_settings: crate::presentation_frame::camera::settings::CameraSettings,
-        camera_clip_policy: crate::presentation_frame::camera::clip::CameraClipPolicy,
-        camera_shake_policy: crate::presentation_frame::camera::shake_rules::CameraShakePolicy,
-        camera_movement_policy: crate::presentation_frame::camera::movement_rules::CameraMovementPolicy,
-        camera_input_policy: crate::presentation_frame::camera::input_rules::CameraInputPolicy,
-        live_services: &Arc<gamelogic::system::engine_stores::WorldServices>,
+        baseline: RestoreBaseline<'_>,
         native: Option<&mut dyn crate::game_logic::NativeMapAdmission>,
     ) -> Result<StagedRestoreWorld, RestoreStagingFailure> {
         let crate::save_load::DecodedGameSave {
@@ -912,39 +906,26 @@ impl CnCGameEngine {
             .load_game_snapshot(slot)
             .map_err(|err| format!("{err}"))?;
 
-        let mut staged = Self::stage_decoded_saved_world_for_restore_with_native(
-            &snapshot,
-            save_info,
-            saved_game_mode,
-            campaign_state.as_ref(),
-            game_client_archive,
-            terrain_visual_archive,
-            particle_system_archive.as_ref(),
+        let mut staged = Self::stage_decoded_saved_world_for_restore(
+            RestoreArchive {
+                snapshot: &snapshot,
+                save_info,
+                saved_game_mode,
+                campaign_state: campaign_state.as_ref(),
+                game_client_archive,
+                terrain_visual_archive,
+                particle_system_archive: particle_system_archive.as_ref(),
+            },
             slot,
             active_mode,
             campaign_context,
-            template_catalog,
-            weapon_catalog,
-            projectile_definitions,
-            ocl_application_base,
-            ai_definition_base,
-            production_energy_base,
-            historic_damage_limit,
-            physics_rules_base,
-            terrain_definition_seed,
-            armor_definition_seed,
-            camera_settings,
-            camera_clip_policy,
-            camera_shake_policy,
-            camera_movement_policy,
-            camera_input_policy,
-            live_services,
+            baseline,
+            native,
             |snapshot, staged| {
                 save_file_manager
                     .restore_game_snapshot(snapshot, staged)
                     .map_err(|err| format!("{err}"))
             },
-            native,
         )?;
         staged.campaign_state = campaign_state;
         Ok(staged)
@@ -985,31 +966,20 @@ impl CnCGameEngine {
             map_admission_intent: _,
         } = decoded;
         let staged = Self::stage_decoded_saved_world_for_restore(
-            &snapshot,
-            save_info,
-            saved_game_mode,
-            campaign_state.as_ref(),
-            game_client_archive,
-            terrain_visual_archive,
-            particle_system_archive.as_ref(),
+            RestoreArchive {
+                snapshot: &snapshot,
+                save_info,
+                saved_game_mode,
+                campaign_state: campaign_state.as_ref(),
+                game_client_archive,
+                terrain_visual_archive,
+                particle_system_archive: particle_system_archive.as_ref(),
+            },
             slot,
             live.game_mode(),
-            RestoreTemplateCatalog::from_world(live),
-            &live.weapon_definition_base,
-            &live.projectile_definitions,
-            &live.ocl_application_definitions(),
-            live.ai_definitions.baseline(),
-            live.production_energy_baseline(),
-            live.combat_system.historic_damage_limit(),
-            live.physics_rules_baseline(),
-            live.effective_terrain_definitions(),
-            live.current_armor_definitions(),
-            live.session_view.camera.settings,
-            live.session_view.camera.clip_policy,
-            live.session_view.camera.shake_policy,
-            live.session_view.camera.movement_policy,
-            live.session_view.camera.input_policy,
-            &live.world_services,
+            crate::save_load::CampaignMapContext::default(),
+            RestoreBaseline::from_world(live),
+            None,
             |snapshot, candidate| {
                 manager
                     .restore_game_snapshot(snapshot, candidate)
@@ -1146,43 +1116,13 @@ impl CnCGameEngine {
             candidate.multiplayer_definitions = live.multiplayer_definitions.clone();
             candidate.locomotor_definition_base = live.locomotor_definition_base.clone();
             candidate.locomotor_definitions = live.locomotor_definitions.clone();
-            candidate.templates.extend(
-                live.templates.iter().map(|(name, template)| (name.clone(), template.clone())),
-            );
-            candidate.weapon_definition_base = live.weapon_definition_base.clone();
-            candidate.weapon_definitions = live.weapon_definition_base.clone();
-            candidate.projectile_definitions = live.projectile_definitions.clone();
-            candidate.seed_ocl_application_definitions(live.ocl_application_definitions());
-            candidate.set_ai_definition_base(live.ai_definitions.baseline().clone());
-            candidate.admit_production_energy_base(live.production_energy_baseline());
-            candidate.admit_power_bar_base(live.power_bar_baseline());
-            candidate.admit_body_auto_particle_baseline(live.body_auto_particle_baseline().clone());
-            candidate.admit_historic_damage_limit(live.combat_system.historic_damage_limit());
-            candidate.admit_sell_percentage(live.session_sell_percentage);
-            candidate.admit_max_beacons_per_player(live.max_beacons_per_player);
-            candidate.admit_combat_bonus_baseline(live.combat_bonus_baseline().clone());
-            candidate.admit_tunnel_capacity_baseline(live.tunnel_capacity_base);
-            candidate.admit_physics_rules_base(live.physics_rules_baseline())?;
-            candidate.admit_body_damage_baseline(live.body_damage_baseline());
-            candidate.admit_lighting_rules_base(live.lighting_rules_baseline().clone());
-            candidate.admit_static_lod_level(live.current_static_lod_level());
-            candidate.admit_map_tree_setting(live.current_map_tree_setting());
-            candidate.admit_dynamic_debris_skip_mask(live.current_dynamic_debris_skip_mask());
-            candidate.admit_terrain_road_definitions(live.terrain_road_baseline().clone())?;
-            candidate
-                .admit_terrain_definitions(Arc::clone(live.effective_terrain_definitions()))?;
-            if let Some(catalog) = live.current_armor_definitions() {
-                candidate.admit_armor_definitions(Arc::clone(catalog));
-            }
-            candidate.session_view.camera.settings = live.session_view.camera.settings.reset_seed();
-            candidate.session_view.camera.clip_policy =
-                live.session_view.camera.clip_policy.reset_seed();
-            candidate.session_view.camera.shake_policy =
-                live.session_view.camera.shake_policy.reset_seed();
-            candidate.session_view.camera.movement_policy =
-                live.session_view.camera.movement_policy.reset_seed();
-            candidate.session_view.camera.input_policy =
-                live.session_view.camera.input_policy.reset_seed();
+            let baseline = RestoreBaseline::from_world(live);
+            baseline.admit_object_catalog(&mut candidate);
+            baseline.admit_gameplay_rules(&mut candidate)?;
+            baseline.admit_terrain_and_lighting(&mut candidate)?;
+            baseline
+                .receiver
+                .seed_camera(&mut candidate.session_view.camera);
             // Definitions only: IDs/order/controllers retained, mutable script
             // caches and Team instances never shared with the running factory.
             drop(
@@ -1262,72 +1202,6 @@ impl CnCGameEngine {
         Ok((decoded.save_info, terrain))
     }
 
-    pub(super) fn stage_decoded_saved_world_for_restore<F>(
-        snapshot: &crate::save_load::WorldSnapshot,
-        save_info: SaveGameInfo,
-        saved_game_mode: Option<i32>,
-        campaign_state: Option<&game_engine::System::CampaignManagerXferState>,
-        game_client_archive: Option<crate::save_load::snapshot::GameClientArchive>,
-        terrain_visual_archive: Option<crate::save_load::snapshot::TerrainVisualArchive>,
-        particle_system_archive: Option<&generals_particles::archive::ParticleSystemManagerArchive>,
-        slot: &str,
-        active_mode: crate::game_logic::GameMode,
-        template_catalog: RestoreTemplateCatalog<'_>,
-        weapon_catalog: &Option<generals_sim::weapon::WeaponCatalog>,
-        projectile_definitions: &crate::game_logic::projectile_definitions::ProjectileDefinitions,
-        ocl_application_base: &Arc<generals_sim::object_creation_list::ObjectCreationListDefinitions>,
-        ai_definition_base: &game_engine::common::ini::AIData,
-        production_energy_base: game_engine::common::ini::ini_game_data::ProductionEnergyRules,
-        historic_damage_limit: u32,
-        physics_rules_base: game_engine::common::ini::ini_game_data::PhysicsContentRules,
-        terrain_definition_seed: &Arc<game_engine::common::ini::ini_terrain::TerrainTypes>,
-        armor_definition_seed: Option<&Arc<generals_sim::armor::ArmorDefinitions>>,
-        camera_settings: crate::presentation_frame::camera::settings::CameraSettings,
-        camera_clip_policy: crate::presentation_frame::camera::clip::CameraClipPolicy,
-        camera_shake_policy: crate::presentation_frame::camera::shake_rules::CameraShakePolicy,
-        camera_movement_policy: crate::presentation_frame::camera::movement_rules::CameraMovementPolicy,
-        camera_input_policy: crate::presentation_frame::camera::input_rules::CameraInputPolicy,
-        live_services: &Arc<gamelogic::system::engine_stores::WorldServices>,
-        restore_snapshot: F,
-    ) -> Result<StagedRestoreWorld, RestoreStagingFailure>
-    where
-        F: FnOnce(
-            &crate::save_load::WorldSnapshot,
-            &mut crate::game_logic::GameLogic,
-        ) -> Result<(), String>,
-    {
-        Self::stage_decoded_saved_world_for_restore_with_native(
-            snapshot,
-            save_info,
-            saved_game_mode,
-            campaign_state,
-            game_client_archive,
-            terrain_visual_archive,
-            particle_system_archive,
-            slot,
-            active_mode,
-            crate::save_load::CampaignMapContext::default(),
-            template_catalog,
-            weapon_catalog,
-            projectile_definitions,
-            ocl_application_base,
-            ai_definition_base,
-            production_energy_base,
-            historic_damage_limit,
-            physics_rules_base,
-            terrain_definition_seed,
-            armor_definition_seed,
-            camera_settings,
-            camera_clip_policy,
-            camera_shake_policy,
-            camera_movement_policy,
-            camera_input_policy,
-            live_services,
-            restore_snapshot,
-            None,
-        )
-    }
-
     fn validate_staged_client(
         snapshot: &crate::save_load::WorldSnapshot,
         game_client_archive: Option<&crate::save_load::snapshot::GameClientArchive>,
@@ -1356,35 +1230,14 @@ impl CnCGameEngine {
         Ok(camera_continuation)
     }
 
-    pub(super) fn stage_decoded_saved_world_for_restore_with_native<F>(
-        snapshot: &crate::save_load::WorldSnapshot,
-        save_info: SaveGameInfo,
-        saved_game_mode: Option<i32>,
-        campaign_state: Option<&game_engine::System::CampaignManagerXferState>,
-        game_client_archive: Option<crate::save_load::snapshot::GameClientArchive>,
-        terrain_visual_archive: Option<crate::save_load::snapshot::TerrainVisualArchive>,
-        particle_system_archive: Option<&generals_particles::archive::ParticleSystemManagerArchive>,
+    pub(super) fn stage_decoded_saved_world_for_restore<F>(
+        archive: RestoreArchive<'_>,
         slot: &str,
         active_mode: crate::game_logic::GameMode,
         campaign_context: crate::save_load::CampaignMapContext,
-        template_catalog: RestoreTemplateCatalog<'_>,
-        weapon_catalog: &Option<generals_sim::weapon::WeaponCatalog>,
-        projectile_definitions: &crate::game_logic::projectile_definitions::ProjectileDefinitions,
-        ocl_application_base: &Arc<generals_sim::object_creation_list::ObjectCreationListDefinitions>,
-        ai_definition_base: &game_engine::common::ini::AIData,
-        production_energy_base: game_engine::common::ini::ini_game_data::ProductionEnergyRules,
-        historic_damage_limit: u32,
-        physics_rules_base: game_engine::common::ini::ini_game_data::PhysicsContentRules,
-        terrain_definition_seed: &Arc<game_engine::common::ini::ini_terrain::TerrainTypes>,
-        armor_definition_seed: Option<&Arc<generals_sim::armor::ArmorDefinitions>>,
-        camera_settings: crate::presentation_frame::camera::settings::CameraSettings,
-        camera_clip_policy: crate::presentation_frame::camera::clip::CameraClipPolicy,
-        camera_shake_policy: crate::presentation_frame::camera::shake_rules::CameraShakePolicy,
-        camera_movement_policy: crate::presentation_frame::camera::movement_rules::CameraMovementPolicy,
-        camera_input_policy: crate::presentation_frame::camera::input_rules::CameraInputPolicy,
-        live_services: &Arc<gamelogic::system::engine_stores::WorldServices>,
-        restore_snapshot: F,
+        baseline: RestoreBaseline<'_>,
         mut native: Option<&mut dyn crate::game_logic::NativeMapAdmission>,
+        restore_snapshot: F,
     ) -> Result<StagedRestoreWorld, RestoreStagingFailure>
     where
         F: FnOnce(
@@ -1393,6 +1246,17 @@ impl CnCGameEngine {
         ) -> Result<(), String>,
     {
         let mut profile = LoadProfile::start();
+        let RestoreArchive {
+            snapshot,
+            save_info,
+            saved_game_mode,
+            campaign_state,
+            game_client_archive,
+            terrain_visual_archive,
+            particle_system_archive,
+        } = archive;
+        let source = baseline.source;
+        let live_services = baseline.receiver.services;
         let mode = Self::offline_restore_mode_for_save(active_mode, &save_info, saved_game_mode)?;
         if mode != crate::game_logic::GameMode::Skirmish
             && (crate::save_load::snapshot::initial_skirmish::read(snapshot)
@@ -1407,15 +1271,15 @@ impl CnCGameEngine {
         let initial_skirmish =
             crate::save_load::snapshot::initial_skirmish::read_for_restore_with_settings(
                 snapshot,
-                template_catalog.player_templates.as_ref(),
-                template_catalog.multiplayer_definitions.as_deref(),
+                source.player_template_definitions.as_ref(),
+                source.multiplayer_definitions.as_deref(),
             )
             .map_err(|error| error.to_string())?;
         if mode == crate::game_logic::GameMode::Skirmish {
             let initial = initial_skirmish.as_ref().ok_or("Missing saved initial SkirmishGameInfo and native resolved admission; cannot reconstruct participant definitions")?;
             initial.validate_definitions_with_settings(
-                template_catalog.player_templates.as_ref(),
-                template_catalog.multiplayer_definitions.as_deref(),
+                source.player_template_definitions.as_ref(),
+                source.multiplayer_definitions.as_deref(),
             )?;
         } else if initial_skirmish.is_some() {
             return Err("initial Skirmish admission supplied for another game mode".into());
@@ -1436,7 +1300,7 @@ impl CnCGameEngine {
         // couple of development-only maps, but a player save must name an
         // on-disk retail map; accepting a fallback here would make the restored
         // snapshot look playable while its map-specific terrain/scripts differ.
-        let application_assets = template_catalog.source_world.application_assets();
+        let application_assets = source.application_assets();
         let resolved_map = if let Some(assets) = application_assets.as_ref() {
             let mut assets = lock_or_recover(assets);
             crate::game_logic::script_loader::find_owned_map_file(
@@ -1446,7 +1310,7 @@ impl CnCGameEngine {
         } else {
             // Logical worlds mount MapsZH.big on their own application.
             // Resolve before staging without borrowing a different world's mounts.
-            template_catalog.source_world.with_own_services(|| {
+            source.with_own_services(|| {
                 crate::game_logic::script_loader::find_map_file(saved_map)
             })
         }
@@ -1475,53 +1339,32 @@ impl CnCGameEngine {
         // C++ client/audio random streams outlive a map reload. The detached
         // candidate starts at the receiving world's current position; only a
         // successful candidate commits the draws made while rebuilding it.
-        let source_view = &template_catalog.source_world.session_view;
+        let source_view = &source.session_view;
         staged.session_view.client_random = source_view.client_random.clone();
         staged.session_view.audio_random = source_view.audio_random.clone();
         // Match the receiving application's pristine Upgrade.ini catalog before
         // GameLogic startup/reset and saved-map INI parsing. Current is reset to
         // this base, then map-owned definitions are reapplied in original order.
-        staged.upgrade_definition_base = template_catalog.upgrade_definition_base.clone();
+        staged.upgrade_definition_base = baseline.upgrade_definition_base.clone();
         staged.upgrade_definitions = staged.upgrade_definition_base.clone();
-        if let Some(definitions) = template_catalog.locomotors {
+        if let Some(definitions) = &source.locomotor_definition_base {
             staged.admit_locomotor_definitions(definitions.clone())?;
         }
-        if let Some(definitions) = template_catalog.player_templates {
+        if let Some(definitions) = &source.player_template_definitions {
             staged.admit_player_template_definitions(definitions.clone())?;
         }
-        staged.multiplayer_definitions = template_catalog.multiplayer_definitions.clone();
-        staged.seed_ocl_application_definitions(Arc::clone(ocl_application_base));
-        staged.set_ai_definition_base(ai_definition_base.clone());
-        staged.admit_production_energy_base(production_energy_base);
-        staged.admit_power_bar_base(template_catalog.power_bar_baseline);
-        staged.admit_body_auto_particle_baseline(
-            template_catalog.body_auto_particle_baseline.clone(),
-        );
-        staged.admit_historic_damage_limit(historic_damage_limit);
-        staged.admit_sell_percentage(template_catalog.session_sell_percentage);
-        staged.admit_max_beacons_per_player(template_catalog.max_beacons_per_player);
-        staged.admit_combat_bonus_baseline(template_catalog.combat_bonus_baseline.clone());
-        staged.admit_tunnel_capacity_baseline(template_catalog.tunnel_capacity_base);
-        staged.admit_physics_rules_base(physics_rules_base)?;
-        staged.admit_body_damage_baseline(template_catalog.body_damage_baseline);
-        staged.damage_fx_base = template_catalog.damage_fx_base.clone();
+        staged.multiplayer_definitions = source.multiplayer_definitions.clone();
+        baseline.admit_gameplay_rules(&mut staged)?;
+        staged.damage_fx_base = source.damage_fx_base.clone();
         staged.damage_fx_definitions = staged.damage_fx_base.clone();
         #[cfg(feature = "game_client")]
-        if let Some(catalog) = template_catalog.fx_baseline {
+        if let Some(catalog) = source.fx_baseline() {
             staged.admit_fx_baseline(catalog.clone());
         }
-        staged.admit_lighting_rules_base(template_catalog.lighting_baseline.clone());
-        staged.admit_static_lod_level(template_catalog.static_lod_level);
-        staged.admit_map_tree_setting(template_catalog.use_trees);
-        staged.admit_dynamic_debris_skip_mask(template_catalog.dynamic_debris_skip_mask);
-        staged.admit_terrain_road_definitions(template_catalog.roads_baseline.clone())?;
-        staged.admit_terrain_definitions(Arc::clone(terrain_definition_seed))?;
-        if let Some(catalog) = armor_definition_seed {
-            staged.admit_armor_definitions(Arc::clone(catalog));
-        }
-        staged.receiving_module_content = template_catalog.modules.clone();
-        staged.receiving_object_definitions = template_catalog.object_definitions.clone();
-        staged.receiving_template_baseline = template_catalog.baseline.map(|baseline| {
+        baseline.admit_terrain_and_lighting(&mut staged)?;
+        staged.receiving_module_content = source.receiving_module_content.clone();
+        staged.receiving_object_definitions = source.receiving_object_definitions.clone();
+        staged.receiving_template_baseline = source.receiving_template_baseline_map().map(|baseline| {
             crate::game_logic::game_logic::ReceivingTemplateBaseline::Snapshot(
                 std::sync::Arc::new(baseline.clone()),
             )
@@ -1544,20 +1387,13 @@ impl CnCGameEngine {
                 .admit(&mut staged)?;
         }
         // Detached receiving seed; no live settings change on failed load.
-        staged.session_view.camera.settings = camera_settings.reset_seed();
-        staged.session_view.camera.clip_policy = camera_clip_policy.reset_seed();
-        staged.session_view.camera.shake_policy = camera_shake_policy.reset_seed();
-        staged.session_view.camera.movement_policy = camera_movement_policy.reset_seed();
-        staged.session_view.camera.input_policy = camera_input_policy.reset_seed();
+        baseline
+            .receiver
+            .seed_camera(&mut staged.session_view.camera);
         // Map object restoration needs the live INI/template catalog.  Keep
         // custom/mod templates from the source match while retaining the fresh
         // world's standard startup catalog.
-        staged.templates.extend(
-            template_catalog.templates.iter().map(|(name, template)| (name.clone(), template.clone())),
-        );
-        staged.weapon_definition_base = weapon_catalog.clone();
-        staged.weapon_definitions = weapon_catalog.clone();
-        staged.projectile_definitions = projectile_definitions.clone();
+        baseline.admit_object_catalog(&mut staged);
 
         profile.mark("candidate_definitions");
         // Preserve the saved logical identity in `GameLogic::map_name`; the

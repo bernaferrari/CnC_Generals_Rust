@@ -157,67 +157,62 @@ fn admit_staged_session_view(
 #[path = "host_authority/restore_viewport_owner_tests.rs"]
 mod restore_viewport_owner_tests;
 
-/// Definitions and their actual numeric-name namespace travel together into
-/// a detached saved-world candidate. This borrow cannot select another world.
-#[derive(Clone, Copy)]
-pub(super) struct RestoreTemplateCatalog<'a> {
-    source_world: &'a crate::game_logic::GameLogic,
-    body_damage_baseline: crate::game_logic::body_damage_rules::BodyDamagePolicy,
-    damage_fx_base: &'a game_engine::common::ini::ini_damage_fx::DamageFXStore,
-    #[cfg(feature = "game_client")]
-    fx_baseline: Option<&'a game_client::fx_list::FXListStore>,
-    power_bar_baseline: game_engine::common::ini::ini_game_data::PowerBarRules,
-    body_auto_particle_baseline: &'a game_engine::common::ini::ini_game_data::BodyAutoParticleRules,
-    session_sell_percentage: f32,
-    max_beacons_per_player: i32,
-    /// Receiving application's pristine Upgrade.ini catalog. Map parsing starts
-    /// from this ordered namespace and reapplies the saved map's overrides.
-    upgrade_definition_base: &'a game_engine::common::system::upgrade::UpgradeCenter,
-    lighting_baseline: &'a crate::game_logic::lighting_rules::LightingContentRules,
-    static_lod_level: Option<game_engine::common::ini::ini_game_lod::StaticGameLODLevel>,
-    use_trees: bool,
-    dynamic_debris_skip_mask: u32,
-    roads_baseline: &'a game_engine::common::ini::ini_road::TerrainRoadCollection,
-    combat_bonus_baseline: &'a game_engine::common::ini::ini_game_data::CombatBonusRules,
-    tunnel_capacity_base: i32,
-    templates: &'a std::collections::HashMap<String, crate::game_logic::ThingTemplate>,
-    player_templates: &'a Option<game_engine::common::rts::player_template::PlayerTemplateStore>,
-    multiplayer_definitions:
-        &'a Option<Arc<game_engine::common::ini::ini_multiplayer::MultiplayerSettings>>,
-    modules:
-        &'a Option<game_engine::common::thing::receiving_module_content::ReceivingModuleContent>,
-    object_definitions: &'a Option<crate::assets::ReceivingObjectDefinitions>,
-    locomotors: &'a Option<game_engine::common::ini::ini_locomotor::LocomotorStore>,
-    baseline: Option<&'a std::collections::HashMap<String, crate::game_logic::ThingTemplate>>,
+/// The candidate can borrow a large logical snapshot and particle archive
+/// while taking ownership of client state that may survive the commit.
+struct RestoreArchive<'a> {
+    snapshot: &'a crate::save_load::WorldSnapshot,
+    save_info: SaveGameInfo,
+    saved_game_mode: Option<i32>,
+    campaign_state: Option<&'a game_engine::System::CampaignManagerXferState>,
+    game_client_archive: Option<crate::save_load::snapshot::GameClientArchive>,
+    terrain_visual_archive: Option<crate::save_load::snapshot::TerrainVisualArchive>,
+    particle_system_archive: Option<&'a generals_particles::archive::ParticleSystemManagerArchive>,
 }
 
-impl<'a> RestoreTemplateCatalog<'a> {
-    pub(super) fn from_world(world: &'a crate::game_logic::GameLogic) -> Self {
+/// The receiving window supplies the application and camera policy together.
+/// Its live pose, viewport and effective map overrides stay untouched.
+struct RestoreReceiver<'a> {
+    services: &'a gamelogic::system::engine_stores::WorldServices,
+    camera: &'a crate::presentation_frame::camera::SessionCamera,
+}
+
+impl<'a> RestoreReceiver<'a> {
+    fn from_world(world: &'a crate::game_logic::GameLogic) -> Self {
         Self {
-            source_world: world,
+            services: &world.world_services,
+            camera: &world.session_view.camera,
+        }
+    }
+}
+
+/// Resolve immutable definitions through their owning world. Keep only
+/// values that can be supplied independently during map admission.
+struct RestoreBaseline<'a> {
+    source: &'a crate::game_logic::GameLogic,
+    receiver: RestoreReceiver<'a>,
+    templates: &'a std::collections::HashMap<String, crate::game_logic::ThingTemplate>,
+    upgrade_definition_base: &'a game_engine::common::system::upgrade::UpgradeCenter,
+    ocl: Arc<generals_sim::object_creation_list::ObjectCreationListDefinitions>,
+    armor: Option<&'a Arc<generals_sim::armor::ArmorDefinitions>>,
+    session_sell_percentage: f32,
+    max_beacons_per_player: i32,
+    static_lod_level: Option<game_engine::common::ini::ini_game_lod::StaticGameLODLevel>,
+    dynamic_debris_skip_mask: u32,
+}
+
+impl<'a> RestoreBaseline<'a> {
+    fn from_world(world: &'a crate::game_logic::GameLogic) -> Self {
+        Self {
+            source: world,
+            receiver: RestoreReceiver::from_world(world),
             templates: &world.templates,
-            modules: &world.receiving_module_content,
-            player_templates: &world.player_template_definitions,
-            multiplayer_definitions: &world.multiplayer_definitions,
-            object_definitions: &world.receiving_object_definitions,
-            locomotors: &world.locomotor_definition_base,
-            baseline: world.receiving_template_baseline_map(),
-            lighting_baseline: world.lighting_rules_baseline(),
-            static_lod_level: world.current_static_lod_level(),
-            use_trees: world.current_map_tree_setting(),
-            dynamic_debris_skip_mask: world.current_dynamic_debris_skip_mask(),
-            roads_baseline: world.terrain_road_baseline(),
-            combat_bonus_baseline: world.combat_bonus_baseline(),
-            tunnel_capacity_base: world.tunnel_capacity_base,
-            body_damage_baseline: world.body_damage_baseline(),
-            damage_fx_base: &world.damage_fx_base,
-            #[cfg(feature = "game_client")]
-            fx_baseline: world.fx_baseline(),
-            power_bar_baseline: world.power_bar_baseline(),
-            body_auto_particle_baseline: world.body_auto_particle_baseline(),
+            upgrade_definition_base: &world.upgrade_definition_base,
+            ocl: world.ocl_application_definitions(),
+            armor: world.current_armor_definitions(),
             session_sell_percentage: world.session_sell_percentage,
             max_beacons_per_player: world.max_beacons_per_player,
-            upgrade_definition_base: &world.upgrade_definition_base,
+            static_lod_level: world.current_static_lod_level(),
+            dynamic_debris_skip_mask: world.current_dynamic_debris_skip_mask(),
         }
     }
 }

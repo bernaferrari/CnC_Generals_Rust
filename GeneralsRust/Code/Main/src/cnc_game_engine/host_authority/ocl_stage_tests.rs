@@ -303,39 +303,30 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                 save_type: SaveFileType::Normal,
             };
             let failed = native.run(|native| {
-                CnCGameEngine::stage_decoded_saved_world_for_restore_with_native(
-                    &snapshot,
-                    info(),
-                    None,
-                    None,
-                    None,
-                    None, // no paired TerrainVisual in this direct staging fixture
-                    None,
+                CnCGameEngine::stage_decoded_saved_world_for_restore(
+                    RestoreArchive {
+                        snapshot: &snapshot,
+                        save_info: info(),
+                        saved_game_mode: None,
+                        campaign_state: None,
+                        game_client_archive: None,
+                        terrain_visual_archive: None,
+                        particle_system_archive: None,
+                    },
                     "ocl",
                     GameMode::Skirmish,
                     crate::save_load::CampaignMapContext::default(),
-                    RestoreTemplateCatalog {
+                    RestoreBaseline {
+                        receiver: RestoreReceiver::from_world(&active),
+                        ocl: active.ocl_application_definitions(),
+                        armor: active.current_armor_definitions(),
                         session_sell_percentage: 1.0,
                         max_beacons_per_player: 0,
                         static_lod_level: None,
                         dynamic_debris_skip_mask: 0,
-                        ..RestoreTemplateCatalog::from_world(&source)
+                        ..RestoreBaseline::from_world(&source)
                     },
-                    &source.weapon_definition_base,
-                    &source.projectile_definitions,
-                    &active.ocl_application_definitions(),
-                    source.ai_definitions.baseline(),
-                    source.production_energy_baseline(),
-                    source.combat_system.historic_damage_limit(),
-                    source.physics_rules_baseline(),
-                    source.effective_terrain_definitions(),
-                    active.current_armor_definitions(),
-                    active.session_view.camera.settings,
-                    active.session_view.camera.clip_policy,
-                    active.session_view.camera.shake_policy,
-                    active.session_view.camera.movement_policy,
-                    active.session_view.camera.input_policy,
-                    &active.world_services,
+                    native,
                     |_, candidate| {
                         assert_eq!(selected(candidate), "SavedSolo");
                         assert_eq!(
@@ -349,7 +340,6 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                         );
                         Err("after actual map admission".into())
                     },
-                    native,
                 )
             });
             assert!(failed.err().unwrap().as_str().contains("after actual map admission"));
@@ -373,46 +363,36 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             assert!(Arc::ptr_eq(&peer_base, &peer.ocl_application_definitions()));
             let mut staged = native
                 .run(|native| {
-                    CnCGameEngine::stage_decoded_saved_world_for_restore_with_native(
-                        &snapshot,
-                        info(),
-                        None,
-                        None,
-                        None,
-                        None, // no paired TerrainVisual in this direct staging fixture
-                        None,
+                    CnCGameEngine::stage_decoded_saved_world_for_restore(
+                        RestoreArchive {
+                            snapshot: &snapshot,
+                            save_info: info(),
+                            saved_game_mode: None,
+                            campaign_state: None,
+                            game_client_archive: None,
+                            terrain_visual_archive: None,
+                            particle_system_archive: None,
+                        },
                         "ocl",
                         GameMode::Skirmish,
                         crate::save_load::CampaignMapContext::default(),
-                        RestoreTemplateCatalog {
+                        RestoreBaseline {
+                            receiver: RestoreReceiver::from_world(&active),
+                            ocl: active.ocl_application_definitions(),
+                            armor: active.current_armor_definitions(),
                             session_sell_percentage: 1.0,
                             max_beacons_per_player: 0,
                             static_lod_level: None,
                             dynamic_debris_skip_mask: 0,
-                            ..RestoreTemplateCatalog::from_world(&source)
+                            ..RestoreBaseline::from_world(&source)
                         },
-                        &source.weapon_definition_base,
-                        &source.projectile_definitions,
-                        &active.ocl_application_definitions(),
-                        source.ai_definitions.baseline(),
-                        source.production_energy_baseline(),
-                        source.combat_system.historic_damage_limit(),
-                        source.physics_rules_baseline(),
-                        source.effective_terrain_definitions(),
-                        active.current_armor_definitions(),
-                        active.session_view.camera.settings,
-                        active.session_view.camera.clip_policy,
-                        active.session_view.camera.shake_policy,
-                        active.session_view.camera.movement_policy,
-                        active.session_view.camera.input_policy,
-                        &active.world_services,
+                        native,
                         |snapshot, candidate| {
                             assert_eq!(selected(candidate), "SavedSolo");
                             builder
                                 .restore_from_snapshot(snapshot, candidate)
                                 .map_err(|error| error.to_string())
                         },
-                        native,
                     )
                 })
                 .unwrap();
@@ -454,33 +434,21 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             saves.save_game("mapped_armor", &source, &info()).unwrap();
             let mut archived = native
                 .run(|native| {
-                    CnCGameEngine::stage_saved_world_for_restore_with_native(
+                    CnCGameEngine::stage_saved_world_for_restore(
                         &mut saves,
                         "mapped_armor",
                         GameMode::Skirmish,
                         crate::save_load::CampaignMapContext::default(),
-                        RestoreTemplateCatalog {
+                        RestoreBaseline {
+                            receiver: RestoreReceiver::from_world(&active),
+                            ocl: active.ocl_application_definitions(),
+                            armor: active.current_armor_definitions(),
                             session_sell_percentage: 1.0,
                             max_beacons_per_player: 0,
                             static_lod_level: None,
                             dynamic_debris_skip_mask: 0,
-                            ..RestoreTemplateCatalog::from_world(&source)
+                            ..RestoreBaseline::from_world(&source)
                         },
-                        &source.weapon_definition_base,
-                        &source.projectile_definitions,
-                        &active.ocl_application_definitions(),
-                        source.ai_definitions.baseline(),
-                        source.production_energy_baseline(),
-                        source.combat_system.historic_damage_limit(),
-                        source.physics_rules_baseline(),
-                        source.effective_terrain_definitions(),
-                        active.current_armor_definitions(),
-                        active.session_view.camera.settings,
-                        active.session_view.camera.clip_policy,
-                        active.session_view.camera.shake_policy,
-                        active.session_view.camera.movement_policy,
-                        active.session_view.camera.input_policy,
-                        &active.world_services,
                         native,
                     )
                 })

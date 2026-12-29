@@ -169,23 +169,11 @@ fn unavailable_map_staging_preserves_actual_receiver_and_peer_viewports() {
                 &mut saves,
                 "viewport_missing_map",
                 GameMode::Shell,
-                std::sync::Arc::new(crate::game_logic::victory_conditions::MapVictoryRules::default()),
-                RestoreTemplateCatalog::from_world(&receiver),
-                &receiver.weapon_definition_base,
-                &receiver.projectile_definitions,
-                &receiver.ocl_application_definitions(),
-                receiver.ai_definitions.baseline(),
-                receiver.production_energy_baseline(),
-                receiver.combat_system.historic_damage_limit(),
-                receiver.physics_rules_baseline(),
-                receiver.effective_terrain_definitions(),
-                receiver.current_armor_definitions(),
-                receiver.session_view.camera.settings,
-                receiver.session_view.camera.clip_policy,
-                receiver.session_view.camera.shake_policy,
-                receiver.session_view.camera.movement_policy,
-                receiver.session_view.camera.input_policy,
-                &receiver.world_services,
+                crate::save_load::CampaignMapContext::default().with_base_victory_rules(
+                    std::sync::Arc::new(crate::game_logic::victory_conditions::MapVictoryRules::default()),
+                ),
+                RestoreBaseline::from_world(&receiver),
+                None,
             );
             let Err(error) = result else {
                 panic!("the unavailable saved map was staged");

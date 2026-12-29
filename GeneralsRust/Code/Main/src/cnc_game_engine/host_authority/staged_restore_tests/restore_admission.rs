@@ -77,30 +77,18 @@ fn staged_restore_rejects_unavailable_map_before_snapshot_restore() {
                 &mut saves,
                 "missing_map",
                 GameMode::Shell,
-                std::sync::Arc::new(crate::game_logic::victory_conditions::MapVictoryRules::default()),
-                RestoreTemplateCatalog {
+                crate::save_load::CampaignMapContext::default().with_base_victory_rules(
+                    std::sync::Arc::new(crate::game_logic::victory_conditions::MapVictoryRules::default()),
+                ),
+                RestoreBaseline {
                     templates: &catalog,
                     session_sell_percentage: 1.0,
                     max_beacons_per_player: 0,
                     static_lod_level: None,
                     dynamic_debris_skip_mask: 0,
-                    ..RestoreTemplateCatalog::from_world(&source)
+                    ..RestoreBaseline::from_world(&source)
                 },
-                &source.weapon_definition_base,
-                &source.projectile_definitions,
-                &source.ocl_application_definitions(),
-                source.ai_definitions.baseline(),
-                source.production_energy_baseline(),
-                source.combat_system.historic_damage_limit(),
-                source.physics_rules_baseline(),
-                source.effective_terrain_definitions(),
-                source.current_armor_definitions(),
-                source.session_view.camera.settings,
-                source.session_view.camera.clip_policy,
-                source.session_view.camera.shake_policy,
-                source.session_view.camera.movement_policy,
-                source.session_view.camera.input_policy,
-                &source.world_services,
+                None,
             ) {
                 Ok(_) => panic!("missing saved map must reject before a false InGame restore"),
                 Err(err) => err,
@@ -143,38 +131,27 @@ fn malformed_client_chunk_rejects_candidate_before_touching_live_client() {
                 named_timer_flash: None,
             };
             let err = CnCGameEngine::stage_decoded_saved_world_for_restore(
-                &crate::save_load::WorldSnapshot::default(),
-                save_info("corrupt_client", "Not A Retail Map".to_string()),
-                None,
-                None,
-                Some(invalid_chunk),
-                None, // no paired TerrainVisual in this direct staging fixture
-                None,
+                RestoreArchive {
+                    snapshot: &crate::save_load::WorldSnapshot::default(),
+                    save_info: save_info("corrupt_client", "Not A Retail Map".to_string()),
+                    saved_game_mode: None,
+                    campaign_state: None,
+                    game_client_archive: Some(invalid_chunk),
+                    terrain_visual_archive: None,
+                    particle_system_archive: None,
+                },
                 "corrupt_client",
                 GameMode::SinglePlayer,
-                RestoreTemplateCatalog {
+                crate::save_load::CampaignMapContext::default(),
+                RestoreBaseline {
                     templates: &catalog,
                     session_sell_percentage: 1.0,
                     max_beacons_per_player: 0,
                     static_lod_level: None,
                     dynamic_debris_skip_mask: 0,
-                    ..RestoreTemplateCatalog::from_world(&logic)
+                    ..RestoreBaseline::from_world(&logic)
                 },
-                &logic.weapon_definition_base,
-                &logic.projectile_definitions,
-                &logic.ocl_application_definitions(),
-                logic.ai_definitions.baseline(),
-                logic.production_energy_baseline(),
-                logic.combat_system.historic_damage_limit(),
-                logic.physics_rules_baseline(),
-                logic.effective_terrain_definitions(),
-                logic.current_armor_definitions(),
-                logic.session_view.camera.settings,
-                logic.session_view.camera.clip_policy,
-                logic.session_view.camera.shake_policy,
-                logic.session_view.camera.movement_policy,
-                logic.session_view.camera.input_policy,
-                &logic.world_services,
+                None,
                 |_snapshot, _staged| panic!("invalid client chunk must fail before stage restore"),
             )
             .err()
@@ -312,37 +289,22 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                 Some(&mut restored_attempt as &mut dyn crate::game_logic::NativeMapAdmission);
             #[cfg(not(feature = "game_client"))]
             let restored_receiver = None;
-            let mut restored = CnCGameEngine::stage_saved_world_for_restore_with_native(
+            let mut restored = CnCGameEngine::stage_saved_world_for_restore(
                 &mut saves,
                 "valid_map",
                 GameMode::Shell,
                 crate::save_load::CampaignMapContext::default().with_base_victory_rules(
                     std::sync::Arc::new(crate::game_logic::victory_conditions::MapVictoryRules::default()),
                 ),
-                RestoreTemplateCatalog {
+                RestoreBaseline {
                     templates: &catalog,
                     upgrade_definition_base: &receiving_rules.upgrade_definition_base,
                     session_sell_percentage: 1.0,
                     max_beacons_per_player: 0,
                     static_lod_level: None,
                     dynamic_debris_skip_mask: 0,
-                    ..RestoreTemplateCatalog::from_world(&source)
+                    ..RestoreBaseline::from_world(&source)
                 },
-                &source.weapon_definition_base,
-                &source.projectile_definitions,
-                &source.ocl_application_definitions(),
-                source.ai_definitions.baseline(),
-                source.production_energy_baseline(),
-                source.combat_system.historic_damage_limit(),
-                source.physics_rules_baseline(),
-                source.effective_terrain_definitions(),
-                source.current_armor_definitions(),
-                source.session_view.camera.settings,
-                source.session_view.camera.clip_policy,
-                source.session_view.camera.shake_policy,
-                source.session_view.camera.movement_policy,
-                source.session_view.camera.input_policy,
-                &source.world_services,
                 restored_receiver,
             )
             .expect("saved map should load before restore");
@@ -638,38 +600,27 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
             let retained_pending_moves = source.movement_events.snapshot_pending().to_vec();
             let retained_move_session = source.movement_events.session().clone();
             let err = match CnCGameEngine::stage_decoded_saved_world_for_restore(
-                &snapshot,
-                info,
-                saved_game_mode,
-                None,
-                staged_client_bytes,
-                None, // no paired TerrainVisual in this direct staging fixture
-                None,
+                RestoreArchive {
+                    snapshot: &snapshot,
+                    save_info: info,
+                    saved_game_mode,
+                    campaign_state: None,
+                    game_client_archive: staged_client_bytes,
+                    terrain_visual_archive: None,
+                    particle_system_archive: None,
+                },
                 "forced_stage_failure",
                 GameMode::Skirmish,
-                RestoreTemplateCatalog {
+                crate::save_load::CampaignMapContext::default(),
+                RestoreBaseline {
                     templates: &catalog,
                     session_sell_percentage: 1.0,
                     max_beacons_per_player: 0,
                     static_lod_level: None,
                     dynamic_debris_skip_mask: 0,
-                    ..RestoreTemplateCatalog::from_world(&source)
+                    ..RestoreBaseline::from_world(&source)
                 },
-                &source.weapon_definition_base,
-                &source.projectile_definitions,
-                &source.ocl_application_definitions(),
-                source.ai_definitions.baseline(),
-                source.production_energy_baseline(),
-                source.combat_system.historic_damage_limit(),
-                source.physics_rules_baseline(),
-                source.effective_terrain_definitions(),
-                source.current_armor_definitions(),
-                source.session_view.camera.settings,
-                source.session_view.camera.clip_policy,
-                source.session_view.camera.shake_policy,
-                source.session_view.camera.movement_policy,
-                source.session_view.camera.input_policy,
-                &source.world_services,
+                None,
                 |snapshot, staged| {
                     assert!(staged.isInGame(), "failure is injected after map load");
                     assert_eq!(staged.ai_definitions.baseline().resources_poor, 7654);

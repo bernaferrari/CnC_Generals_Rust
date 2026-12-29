@@ -337,40 +337,27 @@ End
                                 },
                             ],
                         };
-                    let failure = CnCGameEngine::stage_decoded_saved_world_for_restore_with_native(
-                        &snapshot,
-                        save_info("terminal-owned-services", map_name.clone()),
-                        saved_game_mode,
-                        None,
-                        None,
-                        None,
-                        Some(&tampered_particle_state),
+                    let failure = CnCGameEngine::stage_decoded_saved_world_for_restore(
+                        RestoreArchive {
+                            snapshot: &snapshot,
+                            save_info: save_info("terminal-owned-services", map_name.clone()),
+                            saved_game_mode,
+                            campaign_state: None,
+                            game_client_archive: None,
+                            terrain_visual_archive: None,
+                            particle_system_archive: Some(&tampered_particle_state),
+                        },
                         "terminal-owned-services",
                         GameMode::Skirmish,
                         crate::save_load::CampaignMapContext::default(),
-                        RestoreTemplateCatalog::from_world(&source),
-                        &source.weapon_definition_base,
-                        &source.projectile_definitions,
-                        &source.ocl_application_definitions(),
-                        source.ai_definitions.baseline(),
-                        source.production_energy_baseline(),
-                        source.combat_system.historic_damage_limit(),
-                        source.physics_rules_baseline(),
-                        source.effective_terrain_definitions(),
-                        source.current_armor_definitions(),
-                        source.session_view.camera.settings,
-                        source.session_view.camera.clip_policy,
-                        source.session_view.camera.shake_policy,
-                        source.session_view.camera.movement_policy,
-                        source.session_view.camera.input_policy,
-                        &source.world_services,
+                        RestoreBaseline::from_world(&source),
+                        Some(&mut attempt),
                         |snapshot, candidate| {
                             assert!(candidate.host_objects().registered_is_empty());
                             crate::save_load::SnapshotBuilder::new()
                                 .restore_from_snapshot(snapshot, candidate)
                                 .map_err(|error| error.to_string())
                         },
-                        Some(&mut attempt),
                     );
                     drop(attempt);
                     let mut failure = match failure {
@@ -471,40 +458,28 @@ End
                     Some(&mut failed_attempt as &mut dyn crate::game_logic::NativeMapAdmission);
                 #[cfg(not(feature = "game_client"))]
                 let failed_receiver = None;
-                let failure = CnCGameEngine::stage_decoded_saved_world_for_restore_with_native(
-                    &snapshot,
-                    info,
-                    saved_game_mode,
-                    None,
-                    None,
-                    None, // no paired TerrainVisual in this direct staging fixture
-                    particle_system_archive.as_ref(),
+                let failure = CnCGameEngine::stage_decoded_saved_world_for_restore(
+                    RestoreArchive {
+                        snapshot: &snapshot,
+                        save_info: info,
+                        saved_game_mode,
+                        campaign_state: None,
+                        game_client_archive: None,
+                        terrain_visual_archive: None,
+                        particle_system_archive: particle_system_archive.as_ref(),
+                    },
                     "owned_services",
                     GameMode::Skirmish,
                     crate::save_load::CampaignMapContext::default(),
-                    RestoreTemplateCatalog {
+                    RestoreBaseline {
                         templates: &catalog,
                         session_sell_percentage: 1.0,
                         max_beacons_per_player: 0,
                         static_lod_level: None,
                         dynamic_debris_skip_mask: 0,
-                        ..RestoreTemplateCatalog::from_world(&source)
+                        ..RestoreBaseline::from_world(&source)
                     },
-                    &source.weapon_definition_base,
-                    &source.projectile_definitions,
-                    &source.ocl_application_definitions(),
-                    source.ai_definitions.baseline(),
-                    source.production_energy_baseline(),
-                    source.combat_system.historic_damage_limit(),
-                    source.physics_rules_baseline(),
-                    source.effective_terrain_definitions(),
-                    source.current_armor_definitions(),
-                    source.session_view.camera.settings,
-                    source.session_view.camera.clip_policy,
-                    source.session_view.camera.shake_policy,
-                    source.session_view.camera.movement_policy,
-                    source.session_view.camera.input_policy,
-                    &source.world_services,
+                    failed_receiver,
                     |_, candidate| {
                         assert!(candidate.isInGame());
                         assert!(!Arc::ptr_eq(
@@ -513,7 +488,6 @@ End
                         ));
                         Err("owned-service rollback witness".into())
                     },
-                    failed_receiver,
                 );
                 assert!(
                     matches!(&failure, Err(error) if error.as_str().contains("rollback witness")),
@@ -599,34 +573,19 @@ End
                     Some(&mut accepted_attempt as &mut dyn crate::game_logic::NativeMapAdmission);
                 #[cfg(not(feature = "game_client"))]
                 let accepted_receiver = None;
-                let mut staged = CnCGameEngine::stage_saved_world_for_restore_with_native(
+                let mut staged = CnCGameEngine::stage_saved_world_for_restore(
                     &mut saves,
                     "owned_services",
                     GameMode::Skirmish,
                     crate::save_load::CampaignMapContext::default(),
-                    RestoreTemplateCatalog {
+                    RestoreBaseline {
                         templates: &catalog,
                         session_sell_percentage: 1.0,
                         max_beacons_per_player: 0,
                         static_lod_level: None,
                         dynamic_debris_skip_mask: 0,
-                        ..RestoreTemplateCatalog::from_world(&source)
+                        ..RestoreBaseline::from_world(&source)
                     },
-                    &source.weapon_definition_base,
-                    &source.projectile_definitions,
-                    &source.ocl_application_definitions(),
-                    source.ai_definitions.baseline(),
-                    source.production_energy_baseline(),
-                    source.combat_system.historic_damage_limit(),
-                    source.physics_rules_baseline(),
-                    source.effective_terrain_definitions(),
-                    source.current_armor_definitions(),
-                    source.session_view.camera.settings,
-                    source.session_view.camera.clip_policy,
-                    source.session_view.camera.shake_policy,
-                    source.session_view.camera.movement_policy,
-                    source.session_view.camera.input_policy,
-                    &source.world_services,
                     accepted_receiver,
                 )
                 .expect("successful native owned-service staging");

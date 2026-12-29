@@ -114,62 +114,54 @@ fn version_zero_camera_restore_preserves_captured_map_bounds_and_receiving_input
                 std::fs::write(temp.path().join("Map.ini"), map_text).unwrap();
                 std::fs::write(temp.path().join("Solo.ini"), solo_text).unwrap();
                 let staged = CnCGameEngine::stage_decoded_saved_world_for_restore(
-                &snapshot,
-                info.clone(),
-                None,
-                None,
-                None,
-                None, // no paired TerrainVisual in this direct staging fixture
-                None,
-                "camera",
-                crate::game_logic::GameMode::Skirmish,
-                super::host_authority::RestoreTemplateCatalog::from_world(&source),
-                &source.weapon_definition_base,
-                &source.projectile_definitions,
-                &source.ocl_application_definitions(),
-                source.ai_definitions.baseline(),
-                source.production_energy_baseline(),
-                source.combat_system.historic_damage_limit(),
-                source.physics_rules_baseline(),
-                source.effective_terrain_definitions(),
-                source.current_armor_definitions(),
-                active.session_view.camera.settings,
-                active.session_view.camera.clip_policy,
-                active.session_view.camera.shake_policy,
-                active.session_view.camera.movement_policy,
-                active.session_view.camera.input_policy,
-                &active.world_services,
-                |snapshot, candidate| {
-                    assert_eq!(candidate.camera_input_rules().keyboard_default_scroll_factor,0.375);
-                    assert_eq!(candidate.camera_movement_disabled(),expected_disable,
-                        "saved map overrides or preserves receiving application policy in source order");
-                    assert_eq!(
-                        candidate
-                            .session_view
-                            .camera
-                            .settings
-                            .current()
-                            .max_camera_height,
-                        600.
-                    );
-                    assert_eq!(
-                        candidate.session_view.camera.settings.bounds(),
-                        (100., 900.)
-                    );
-                    builder
-                        .restore_from_snapshot(snapshot, candidate)
-                        .map_err(|e| e.to_string())?;
-                    assert_eq!(candidate.camera_input_rules().keyboard_default_scroll_factor,0.375);
-                    assert_eq!(candidate.camera_movement_disabled(),expected_disable,
-                        "camera pose admission must not overwrite receiving map configuration");
-                    assert_eq!(
-                        candidate.session_view.camera.settings.bounds(),
-                        (100., 450.)
-                    );
-                    Ok(())
-                },
-            )
-            .unwrap();
+                    RestoreArchive {
+                        snapshot: &snapshot,
+                        save_info: info.clone(),
+                        saved_game_mode: None,
+                        campaign_state: None,
+                        game_client_archive: None,
+                        terrain_visual_archive: None,
+                        particle_system_archive: None,
+                    },
+                    "camera",
+                    crate::game_logic::GameMode::Skirmish,
+                    crate::save_load::CampaignMapContext::default(),
+                    RestoreBaseline {
+                        receiver: RestoreReceiver::from_world(&active),
+                        ..RestoreBaseline::from_world(&source)
+                    },
+                    None,
+                    |snapshot, candidate| {
+                        assert_eq!(candidate.camera_input_rules().keyboard_default_scroll_factor,0.375);
+                        assert_eq!(candidate.camera_movement_disabled(),expected_disable,
+                            "saved map overrides or preserves receiving application policy in source order");
+                        assert_eq!(
+                            candidate
+                                .session_view
+                                .camera
+                                .settings
+                                .current()
+                                .max_camera_height,
+                            600.
+                        );
+                        assert_eq!(
+                            candidate.session_view.camera.settings.bounds(),
+                            (100., 900.)
+                        );
+                        builder
+                            .restore_from_snapshot(snapshot, candidate)
+                            .map_err(|e| e.to_string())?;
+                        assert_eq!(candidate.camera_input_rules().keyboard_default_scroll_factor,0.375);
+                        assert_eq!(candidate.camera_movement_disabled(),expected_disable,
+                            "camera pose admission must not overwrite receiving map configuration");
+                        assert_eq!(
+                            candidate.session_view.camera.settings.bounds(),
+                            (100., 450.)
+                        );
+                        Ok(())
+                    },
+                )
+                .unwrap();
                 assert_eq!(
                     staged.logic.session_view.camera.settings.bounds(),
                     (100., 450.)

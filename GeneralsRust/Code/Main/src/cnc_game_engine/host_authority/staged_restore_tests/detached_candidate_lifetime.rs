@@ -24,37 +24,26 @@ fn stage_decoded(
     } = decoded;
     let catalog = source.templates.clone();
     CnCGameEngine::stage_decoded_saved_world_for_restore(
-        &snapshot,
-        save_info,
-        saved_game_mode,
-        None,
-        game_client_archive,
-        terrain_visual_archive,
-        particle_system_archive.as_ref(),
+        RestoreArchive {
+            snapshot: &snapshot,
+            save_info,
+            saved_game_mode,
+            campaign_state: None,
+            game_client_archive,
+            terrain_visual_archive,
+            particle_system_archive: particle_system_archive.as_ref(),
+        },
         slot,
         GameMode::Shell,
-        RestoreTemplateCatalog {
+        crate::save_load::CampaignMapContext::default(),
+        RestoreBaseline {
             templates: &catalog,
             max_beacons_per_player: 0,
             static_lod_level: None,
             dynamic_debris_skip_mask: 0,
-            ..RestoreTemplateCatalog::from_world(&source)
+            ..RestoreBaseline::from_world(&source)
         },
-        &source.weapon_definition_base,
-        &source.projectile_definitions,
-        &source.ocl_application_definitions(),
-        source.ai_definitions.baseline(),
-        source.production_energy_baseline(),
-        source.combat_system.historic_damage_limit(),
-        source.physics_rules_baseline(),
-        source.effective_terrain_definitions(),
-        source.current_armor_definitions(),
-        source.session_view.camera.settings,
-        source.session_view.camera.clip_policy,
-        source.session_view.camera.shake_policy,
-        source.session_view.camera.movement_policy,
-        source.session_view.camera.input_policy,
-        &source.world_services,
+        None,
         |saved, candidate| {
             assert!(is_services_active(&peer));
             assert!(!world_runtime_staging_active_in(&peer));

@@ -227,27 +227,12 @@ impl CnCGameEngine {
             )
             .map_err(HostLoadFailure::Staging)?
             .with_pristine_bones(self.application_assets.as_ref());
-        let result = Self::stage_saved_world_for_restore_with_native(
+        let result = Self::stage_saved_world_for_restore(
             &mut self.save_file_manager,
             slot,
             active_mode,
             campaign_context,
-            RestoreTemplateCatalog::from_world(&self.game_logic),
-            &self.game_logic.weapon_definition_base,
-            &self.game_logic.projectile_definitions,
-            &self.game_logic.ocl_application_definitions(),
-            self.game_logic.ai_definitions.baseline(),
-            self.game_logic.production_energy_baseline(),
-            self.game_logic.combat_system.historic_damage_limit(),
-            self.game_logic.physics_rules_baseline(),
-            self.game_logic.effective_terrain_definitions(),
-            self.game_logic.current_armor_definitions(),
-            self.game_logic.session_view.camera.settings,
-            self.game_logic.session_view.camera.clip_policy,
-            self.game_logic.session_view.camera.shake_policy,
-            self.game_logic.session_view.camera.movement_policy,
-            self.game_logic.session_view.camera.input_policy,
-            &self.game_logic.world_services,
+            RestoreBaseline::from_world(&self.game_logic),
             #[cfg(feature = "game_client")]
             Some(&mut attempt),
             #[cfg(not(feature = "game_client"))]

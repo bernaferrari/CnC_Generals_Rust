@@ -191,38 +191,27 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         Some(resolved_source.as_str())
                     );
                     let mut staged = CnCGameEngine::stage_decoded_saved_world_for_restore(
-                        &snapshot,
-                        info,
-                        saved_game_mode,
-                        None,
-                        None,
-                        None, // no paired TerrainVisual in this direct staging fixture
-                        None,
+                        RestoreArchive {
+                            snapshot: &snapshot,
+                            save_info: info,
+                            saved_game_mode,
+                            campaign_state: None,
+                            game_client_archive: None,
+                            terrain_visual_archive: None,
+                            particle_system_archive: None,
+                        },
                         "owned_companions",
                         GameMode::Skirmish,
-                        RestoreTemplateCatalog {
+                        crate::save_load::CampaignMapContext::default(),
+                        RestoreBaseline {
                             templates: &catalog,
                             session_sell_percentage: 1.0,
                             max_beacons_per_player: 0,
                             static_lod_level: None,
                             dynamic_debris_skip_mask: 0,
-                            ..RestoreTemplateCatalog::from_world(&source)
+                            ..RestoreBaseline::from_world(&source)
                         },
-                        &source.weapon_definition_base,
-                        &source.projectile_definitions,
-                        &source.ocl_application_definitions(),
-                        source.ai_definitions.baseline(),
-                        source.production_energy_baseline(),
-                        source.combat_system.historic_damage_limit(),
-                        source.physics_rules_baseline(),
-                        source.effective_terrain_definitions(),
-                        source.current_armor_definitions(),
-                        source.session_view.camera.settings,
-                        source.session_view.camera.clip_policy,
-                        source.session_view.camera.shake_policy,
-                        source.session_view.camera.movement_policy,
-                        source.session_view.camera.input_policy,
-                        &source.world_services,
+                        None,
                         |snapshot, candidate| {
                             saves
                                 .restore_game_snapshot(snapshot, candidate)
@@ -557,30 +546,18 @@ End
                 &mut saves,
                 "rng_continue",
                 GameMode::Shell,
-                std::sync::Arc::new(crate::game_logic::victory_conditions::MapVictoryRules::default()),
-                RestoreTemplateCatalog {
+                crate::save_load::CampaignMapContext::default().with_base_victory_rules(
+                    std::sync::Arc::new(crate::game_logic::victory_conditions::MapVictoryRules::default()),
+                ),
+                RestoreBaseline {
                     templates: &catalog,
                     session_sell_percentage: 1.0,
                     max_beacons_per_player: 0,
                     static_lod_level: None,
                     dynamic_debris_skip_mask: 0,
-                    ..RestoreTemplateCatalog::from_world(&source)
+                    ..RestoreBaseline::from_world(&source)
                 },
-                &source.weapon_definition_base,
-                &source.projectile_definitions,
-                &source.ocl_application_definitions(),
-                source.ai_definitions.baseline(),
-                source.production_energy_baseline(),
-                source.combat_system.historic_damage_limit(),
-                source.physics_rules_baseline(),
-                source.effective_terrain_definitions(),
-                source.current_armor_definitions(),
-                source.session_view.camera.settings,
-                source.session_view.camera.clip_policy,
-                source.session_view.camera.shake_policy,
-                source.session_view.camera.movement_policy,
-                source.session_view.camera.input_policy,
-                &source.world_services,
+                None,
             )
             .expect("stage RNG continuation save");
             assert_eq!(

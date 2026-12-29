@@ -112,26 +112,13 @@ impl CnCGameEngine {
             &mut self.save_file_manager,
             slot,
             mode,
-            Arc::clone(&self.map_victory_rules),
-            RestoreTemplateCatalog {
+            crate::save_load::CampaignMapContext::default()
+                .with_base_victory_rules(Arc::clone(&self.map_victory_rules)),
+            RestoreBaseline {
                 templates: &catalog,
-                ..RestoreTemplateCatalog::from_world(&self.game_logic)
+                ..RestoreBaseline::from_world(&self.game_logic)
             },
-            &self.game_logic.weapon_definition_base,
-            &self.game_logic.projectile_definitions,
-            &self.game_logic.ocl_application_definitions(),
-            self.game_logic.ai_definitions.baseline(),
-            self.game_logic.production_energy_baseline(),
-            self.game_logic.combat_system.historic_damage_limit(),
-            self.game_logic.physics_rules_baseline(),
-            self.game_logic.effective_terrain_definitions(),
-            self.game_logic.current_armor_definitions(),
-            self.game_logic.session_view.camera.settings,
-            self.game_logic.session_view.camera.clip_policy,
-            self.game_logic.session_view.camera.shake_policy,
-            self.game_logic.session_view.camera.movement_policy,
-            self.game_logic.session_view.camera.input_policy,
-            &self.game_logic.world_services,
+            None,
         )
         .map_err(|failure| {
             if let Some(world) = failure.retained_logic {
