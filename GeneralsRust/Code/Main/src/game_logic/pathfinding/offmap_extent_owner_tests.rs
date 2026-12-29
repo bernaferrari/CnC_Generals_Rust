@@ -17,7 +17,7 @@ fn system() -> PathfindingSystem {
             .grid
             .set_cell_type(GridPos::new(30, y), PathfindCellType::Obstacle);
     }
-    system.grid.rebuild_terrain_zones();
+    system.grid.rebuild_path_zones();
     system
 }
 #[test]

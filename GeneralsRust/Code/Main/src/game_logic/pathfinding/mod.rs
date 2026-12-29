@@ -374,8 +374,6 @@ pub struct PathfindingGrid {
     cell_types: Vec<u8>,
     /// C++ PathfindCell::m_pinched (AIPathfind.h:347).
     pinched_bits: Vec<u64>,
-    /// Terrain-only zone ids (structures ignored). 0 = uninitialized.
-    terrain_zones: Vec<u16>,
     /// C++ `PathfindCellInfo::m_posUnitID` single-occupant identity. 0 = none.
     occ_pos_unit: Vec<u32>,
     /// IDs present in the current ground and layered position and goal slots.
@@ -390,17 +388,8 @@ pub struct PathfindingGrid {
     occ_goal_aircraft: Vec<u32>,
     /// Structure-aware zone ids (obstacles split zones). 0 = uninitialized.
     path_zones: Vec<u16>,
-    /// C++ `m_terrainZones` — terrain zone equivalences over `path_zones`,
-    /// recomputed with the zones in `rebuild_path_zones` rather than per query.
-    path_zone_equiv: Vec<u16>,
-    /// C++ `m_groundWaterZones` — leftover `build_surface_combiners`.
-    ground_water_zones: Vec<u16>,
-    /// C++ `m_groundCliffZones` — leftover `build_surface_combiners`.
-    ground_cliff_zones: Vec<u16>,
-    /// C++ `m_groundRubbleZones` — leftover `build_surface_combiners`.
-    ground_rubble_zones: Vec<u16>,
-    /// C++ `m_crusherZones` — leftover `build_surface_combiners` fence↔clear.
-    crusher_zones: Vec<u16>,
+    /// Cached surface and obstacle equivalences, rebuilt with the zone labels.
+    connectivity: generals_sim::pathfinding::ZoneConnectivity,
     /// Player-level ALLIES bits (bit j set if player i considers j an ally),
     /// consulted only when an object view carries no player/team tables
     /// (standalone grid fixtures). World-backed queries resolve
@@ -695,112 +684,6 @@ fn bridge_deck_plane(corners: &[Vec3; 4], x: f32, z: f32) -> (f32, Vec3) {
         return (p1.y, Vec3::Y);
     }
     (p1.y - (n.x * (x - p1.x) + n.z * (z - p1.z)) / n.y, n)
-}
-
-/// C++ `Pathfinder::clearCellForDiameter` (AIPathfind.cpp:6700-6759).
-fn clear_cell_for_diameter_impl(
-    width: i32,
-    height: i32,
-    cell_types: &[u8],
-    fence_bits: &[u64],
-    occ_pos: &[u32],
-    occ_goal: &[u32],
-    crushable_level_of: &dyn Fn(u32) -> Option<u8>,
-    crusher: bool,
-    cell: GridPos,
-    path_diameter: i32,
-) -> i32 {
-    // C++ recursively reaches diameter zero: radius zero still checks the
-    // center cell and reports one cell of clearance when it is clear.
-    if path_diameter < 0 {
-        return 0;
-    }
-    let radius = path_diameter / 2;
-    let mut num_cells_above = radius;
-    if radius == 0 {
-        num_cells_above += 1;
-    }
-    let cut_corners = radius > 1;
-    let mut clear = true;
-    for i in (cell.x - radius)..(cell.x + num_cells_above) {
-        let x_min_or_max = i == cell.x - radius || i == cell.x + num_cells_above - 1;
-        for j in (cell.y - radius)..(cell.y + num_cells_above) {
-            let y_min_or_max = j == cell.y - radius || j == cell.y + num_cells_above - 1;
-            if x_min_or_max && y_min_or_max && cut_corners {
-                continue;
-            }
-            if i < 0 || j < 0 || i >= width || j >= height {
-                return 0;
-            }
-            let idx = j as usize * width as usize + i as usize;
-            let ty = match cell_types.get(idx).copied().unwrap_or(0) {
-                0x01 => PathfindCellType::Water,
-                0x02 => PathfindCellType::Cliff,
-                0x03 => PathfindCellType::Rubble,
-                0x04 => PathfindCellType::Obstacle,
-                0x05 => PathfindCellType::BridgeImpassable,
-                0x06 => PathfindCellType::Impassable,
-                _ => PathfindCellType::Clear,
-            };
-            if ty != PathfindCellType::Clear {
-                if ty == PathfindCellType::Obstacle {
-                    if PathfindingGrid::bit_test(fence_bits, idx) {
-                        if !crusher {
-                            clear = false;
-                        }
-                    } else {
-                        clear = false;
-                    }
-                } else {
-                    clear = false;
-                }
-            }
-            if path_diameter >= 2 {
-                let occupant = occ_pos.get(idx).copied().unwrap_or(0);
-                // C++ reads the live occupant's crushable level; a missing
-                // object does not narrow the clearance (AIPathfind.cpp:6733-6745).
-                if let Some(crushable) = (occupant != 0
-                    && occ_goal.get(idx).copied().unwrap_or(0) == occupant)
-                    .then(|| crushable_level_of(occupant))
-                    .flatten()
-                {
-                    if crusher {
-                        if crushable > 1 {
-                            clear = false;
-                        }
-                    } else if crushable > 0 {
-                        clear = false;
-                    }
-                }
-            }
-            if !clear {
-                // Preserve C++'s inner-loop break. A later column can still
-                // encounter the map boundary and return zero immediately.
-                break;
-            }
-        }
-    }
-    if clear {
-        if radius == 0 {
-            return 1;
-        }
-        return 2 * radius;
-    }
-    if path_diameter < 2 {
-        return 0;
-    }
-    clear_cell_for_diameter_impl(
-        width,
-        height,
-        cell_types,
-        fence_bits,
-        occ_pos,
-        occ_goal,
-        crushable_level_of,
-        crusher,
-        cell,
-        path_diameter - 2,
-    )
 }
 
 /// Main pathfinding system

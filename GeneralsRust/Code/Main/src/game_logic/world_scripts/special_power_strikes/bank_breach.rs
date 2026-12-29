@@ -156,7 +156,6 @@ impl GameLogic {
         }
         drop(terrain);
         if changed {
-            grid.rebuild_terrain_zones();
             grid.rebuild_path_zones();
         }
         if let Some(receiver) = effects.terrain.as_deref_mut() {

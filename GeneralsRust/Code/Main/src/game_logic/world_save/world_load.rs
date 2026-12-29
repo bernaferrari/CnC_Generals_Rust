@@ -1421,7 +1421,6 @@ impl GameLogic {
             terrain.for_each_bridge(|_| has_bridges = true);
             if has_bridges {
                 self.refresh_owned_bridge_pathfinder_states_with_ground(&ground_source);
-                self.pathfinding_system.grid.rebuild_terrain_zones();
                 self.pathfinding_system.grid.rebuild_path_zones();
             }
             let wall_height = self.pathfind_ai_rules().wall_height;

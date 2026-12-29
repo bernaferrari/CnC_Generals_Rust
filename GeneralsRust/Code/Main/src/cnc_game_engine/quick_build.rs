@@ -293,14 +293,14 @@ pub(super) fn local_route_cost(
 ) -> Option<f32> {
     local_job_cost(worker, site, span, jobs)?;
     let grid = &paths.grid;
-    if !grid.quick_path_exists_for_ui(worker, site) {
-        return None;
-    }
     let mask = if surfaces == 0 {
         generals_sim::pathfinding::SURFACE_GROUND
     } else {
         surfaces
     };
+    if !grid.quick_path_exists_for_ui(worker, site, mask) {
+        return None;
+    }
     let distance = (worker - site).with_y(0.).length();
     let cell = grid.grid_size();
     // Repairs target occupied building centers. End the estimate at the near
@@ -357,6 +357,23 @@ fn planning_builder_prefers_clear_approach_and_accounts_for_damage() {
         .grid
         .set_cell_type(GridPos::new(15, 15), PathfindCellType::Cliff);
     assert!(local_route_cost(&paths, close, site, span, 0, 0, 30.).is_none());
+}
+
+#[test]
+fn planning_builder_route_uses_the_workers_surface_mask() {
+    use crate::game_logic::pathfinding::GridPos;
+    use generals_sim::pathfinding::{PathfindCellType, SURFACE_GROUND, SURFACE_WATER};
+    let mut paths = PathfindingSystem::new(400., 400.);
+    let worker = Vec3::new(95., 0., 155.);
+    let site = Vec3::new(155., 0., 155.);
+    let river = paths.grid.world_to_grid(Vec3::new(125., 0., 155.)).x;
+    for y in 0..paths.grid.height() {
+        paths.grid.set_cell_type(GridPos::new(river, y), PathfindCellType::Water);
+    }
+    paths.grid.rebuild_path_zones();
+    let cost = |mask| local_route_cost(&paths, worker, site, Vec3::splat(2000.), 0, mask, 30.);
+    assert!(cost(0).is_none());
+    assert!(cost(SURFACE_GROUND | SURFACE_WATER).is_some());
 }
 
 #[test]

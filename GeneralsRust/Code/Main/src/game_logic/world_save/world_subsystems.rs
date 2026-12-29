@@ -1408,7 +1408,6 @@ if let Ok(mut list) = __arc_bind.write() {
         }
         grid.pinch_tighten_cliffs();
         self.refresh_owned_bridge_pathfinder_states_with_ground(&PathfindingGround::receiving(geometry));
-        self.pathfinding_system.grid.rebuild_terrain_zones();
         self.pathfinding_system.grid.rebuild_path_zones();
     }
 
@@ -1425,7 +1424,6 @@ if let Ok(mut list) = __arc_bind.write() {
         self.register_landmark_bridges_from_spawned_objects_with_effects(effects);
         self.pathfinding_system.grid.pinch_tighten_cliffs();
         self.refresh_owned_bridge_pathfinder_states();
-        self.pathfinding_system.grid.rebuild_terrain_zones();
         self.pathfinding_system.grid.rebuild_path_zones();
     }
 

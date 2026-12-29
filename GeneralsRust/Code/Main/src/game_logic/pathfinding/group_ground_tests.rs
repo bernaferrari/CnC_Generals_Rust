@@ -352,7 +352,6 @@ fn group_search_crosses_owned_bridge_without_ground_pinches_leaking_to_deck() {
         false,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
-    owner.grid.rebuild_terrain_zones();
     owner.grid.rebuild_path_zones();
     let goal = Vec3::new(320.0, 0.0, 200.0);
     let path = owner

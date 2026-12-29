@@ -193,7 +193,6 @@ impl PathfindingGrid {
             explicit_dynamic_bits: vec![0u64; words],
             cell_types: vec![PathfindCellType::Clear as u8; cells],
             pinched_bits: vec![0u64; words],
-            terrain_zones: vec![0u16; cells],
             occ_goal_unit: vec![0u32; cells],
             occ_pos_unit: vec![0u32; cells],
             occupant_slots: Default::default(),
@@ -201,11 +200,7 @@ impl PathfindingGrid {
             fence_bits: vec![0u64; words],
             transparent_bits: vec![0u64; words],
             path_zones: vec![0u16; cells],
-            path_zone_equiv: Vec::new(),
-            ground_water_zones: Vec::new(),
-            ground_cliff_zones: Vec::new(),
-            ground_rubble_zones: Vec::new(),
-            crusher_zones: Vec::new(),
+            connectivity: Default::default(),
             player_ally_masks: [0u16; 16],
             ground_connect: vec![0u8; cells],
             query_layer: PathfindLayerEnum::Ground as u8,
@@ -521,7 +516,7 @@ impl PathfindingGrid {
     fn base_blocked(&self, idx: usize) -> bool {
         Self::bit_test(&self.blocked_bits, idx)
             || matches!(
-                self.base_cell_type(idx),
+                self.cell_type_at_index(idx),
                 PathfindCellType::Impassable
                     | PathfindCellType::Obstacle
                     | PathfindCellType::BridgeImpassable
@@ -530,15 +525,10 @@ impl PathfindingGrid {
 
     #[inline]
     pub(super) fn cell_type_at_index(&self, idx: usize) -> PathfindCellType {
-        self.base_cell_type(idx)
-    }
-
-    #[inline]
-    fn base_cell_type(&self, idx: usize) -> PathfindCellType {
         Self::decode_cell(self.cell_types.get(idx).copied().unwrap_or(0))
     }
 
-    fn decode_cell(tag: u8) -> PathfindCellType {
+    pub(super) fn decode_cell(tag: u8) -> PathfindCellType {
         match tag {
             0x01 => PathfindCellType::Water,
             0x02 => PathfindCellType::Cliff,
@@ -873,7 +863,7 @@ impl PathfindingGrid {
                 // The owner was unclassified before this stamp. A spill
                 // must never erase the next house, water or a cliff.
                 if let Some(idx) = self.bit_index(p)
-                    && self.base_cell_type(idx) == PathfindCellType::Clear
+                    && self.cell_type_at_index(idx) == PathfindCellType::Clear
                     && !Self::bit_test(&self.blocked_bits, idx)
                 {
                     self.set_cell_type(p, PathfindCellType::Rubble);
@@ -1259,13 +1249,8 @@ impl PathfindingGrid {
         self.blocked_bits.fill(0);
         self.cell_types.fill(PathfindCellType::Clear as u8);
         self.pinched_bits.fill(0);
-        self.terrain_zones.fill(0);
         self.path_zones.fill(0);
-        self.path_zone_equiv.clear();
-        self.ground_water_zones.clear();
-        self.ground_cliff_zones.clear();
-        self.ground_rubble_zones.clear();
-        self.crusher_zones.clear();
+        self.connectivity = Default::default();
         self.fence_bits.fill(0);
         self.transparent_bits.fill(0);
         self.ground_connect.fill(0);

@@ -292,28 +292,13 @@ impl GameLogic {
         if !builder.has_ai_update_interface() {
             return false;
         }
-        let start = builder.get_position();
-        // C++ BuildAssistant.cpp:987 calls ai->isQuickPathAvailable —
-        // AIUpdate.cpp:2080-2091 → Pathfinder::clientSafeQuickDoesPathExistForUI
-        // (AIPathfind.cpp:8055-8103): terrain-zone compare that explicitly does
-        // NOT take structures into account (:8079-8081) and fail-opens TRUE on
-        // UNINITIALIZED zones (:8073-8078). The structure-aware
-        // clientSafeQuickDoesPathExist (AIPathfind.cpp:7997-8046) is the
-        // AIPlayer.cpp:596 dozer teleport-check site, NOT the build gate —
-        // using it here walled the pad scan behind the base's own
-        // Structure-kindof ring (LBC_NO_CLEAR_PATH at every out-of-pocket pad).
-        self.quick_path_available(start, goal)
-    }
-
-    /// C++ Pathfinder::clientSafeQuickDoesPathExistForUI.
-    pub(in super::super::super) fn quick_path_available(
-        &self,
-        start: glam::Vec3,
-        goal: glam::Vec3,
-    ) -> bool {
-        self.pathfinding_system
-            .grid
-            .quick_path_exists_for_ui(start, goal)
+        // BuildAssistant.cpp:987 goes through AIUpdate.cpp:2080–2091.
+        // The UI ignores structures but keeps the builder's locomotor set.
+        self.pathfinding_system.grid.quick_path_exists_for_ui(
+            builder.get_position(),
+            goal,
+            builder.ground_surfaces(),
+        )
     }
 
     /// C++ PartitionManager::getShroudStatusForPlayer == CELLSHROUD_CLEAR.

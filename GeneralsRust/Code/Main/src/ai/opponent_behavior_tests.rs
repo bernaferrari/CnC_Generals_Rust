@@ -817,7 +817,6 @@ fn the_drop_party_leaves_stranded_units_on_their_own_bank() {
             generals_sim::pathfinding::PathfindCellType::Water,
         );
     }
-    grid.rebuild_terrain_zones();
     grid.rebuild_path_zones();
     assert_eq!(sent(&mut world, &mut ai), 2);
     assert!(reachable.iter().all(|&id| ai.general.party.has(id)));

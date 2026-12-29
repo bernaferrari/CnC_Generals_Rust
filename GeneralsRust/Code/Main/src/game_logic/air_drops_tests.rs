@@ -275,7 +275,6 @@ fn a_drop_uses_reachable_reinforcements_even_when_the_first_soldier_is_stranded(
     for y in 0..grid.height() {
         grid.set_cell_type(GridPos::new(river, y), PathfindCellType::Water);
     }
-    grid.rebuild_terrain_zones();
     grid.rebuild_path_zones();
     assert_eq!(w.drop_site(), None, "nobody can cross the river");
     soldier(&mut w, A, 820.);
@@ -325,7 +324,6 @@ fn drop_walk_requires_a_live_bridge_across_water() {
             Vec3::new(300., 20., 150.), Vec3::new(300., 20., 250.),
             destroyed, &PathfindingGround::Flat(0.),
         );
-        grid.rebuild_terrain_zones();
         grid.rebuild_path_zones();
         let walk = DropRoutes::new().distance(&w, from, site);
         assert_eq!(walk.is_some(), !destroyed, "bridge destroyed = {destroyed}");

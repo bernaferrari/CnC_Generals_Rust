@@ -168,21 +168,51 @@ impl PathfindingGrid {
 
     /// C++ `Pathfinder::clearCellForDiameter` (AIPathfind.cpp:6700-6759).
     pub fn clear_cell_for_diameter(&self, crusher: bool, cell: GridPos, path_diameter: i32) -> i32 {
-        clear_cell_for_diameter_impl(
-            self.width,
-            self.height,
-            &self.cell_types,
-            &self.fence_bits,
-            &self.occ_pos_unit,
-            &self.occ_goal_unit,
-            &|id| {
-                self.occupant_slots.get(&id).and_then(|slots| slots.observed)
-                    .map(|facts| facts.crushable_level)
-            },
-            crusher,
-            cell,
-            path_diameter,
-        )
+        if path_diameter < 0 {
+            return 0;
+        }
+        // A failed footprint retries two cells narrower, including the final
+        // single center cell. Off-map cells end the entire search immediately.
+        for radius in (0..=path_diameter / 2).rev() {
+            let above = radius.max(1);
+            let mut clear = true;
+            for dx in -radius..above {
+                let edge = dx == -radius || dx == above - 1;
+                let inset = i32::from(radius > 1 && edge);
+                for dy in (-radius + inset)..(above - inset) {
+                    let Some(idx) = self.bit_index(GridPos::new(cell.x + dx, cell.y + dy)) else {
+                        return 0;
+                    };
+                    // Preserve the inner-loop break. Even after a blocker, the
+                    // first uncropped cell in a later column can be off-map.
+                    if !clear || !self.footprint_cell_clear(idx, crusher, radius) {
+                        clear = false;
+                        break;
+                    }
+                }
+            }
+            if clear {
+                return (2 * radius).max(1);
+            }
+        }
+        0
+    }
+
+    fn footprint_cell_clear(&self, idx: usize, crusher: bool, radius: i32) -> bool {
+        match self.cell_type_at_index(idx) {
+            PathfindCellType::Clear => {}
+            PathfindCellType::Obstacle if crusher && self.is_obstacle_fence_at_index(idx) => {}
+            _ => return false,
+        }
+        let occupant = self.occ_pos_unit[idx];
+        if radius == 0 || occupant == 0 || self.occ_goal_unit[idx] != occupant {
+            return true;
+        }
+        // A missing live owner cannot narrow clearance (AIPathfind.cpp:6733–6745).
+        self.occupant_slots
+            .get(&occupant)
+            .and_then(|slots| slots.observed)
+            .is_none_or(|facts| facts.crushable_level <= u8::from(crusher))
     }
 
     pub(super) fn diameter_allows(&self, crusher: bool, cell: GridPos) -> bool {

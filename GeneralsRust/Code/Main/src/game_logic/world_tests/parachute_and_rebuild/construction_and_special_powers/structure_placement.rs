@@ -90,8 +90,8 @@ fn structure_placement_rejects_no_clear_path() {
     // (AIUpdate.cpp:2080-2091) → Pathfinder::clientSafeQuickDoesPathExistForUI
     // (AIPathfind.cpp:8055-8103): compares TERRAIN zones only. terrain()
     // (AIPathfind.cpp:1782-1791) folds CELL_OBSTACLE into CELL_CLEAR, so
-    // structure walls merge zones (applyZone ladder :2636-2666); only
-    // Impassable/Water/Cliff terrain seals split them.
+    // structure walls merge zones (applyZone ladder :2636-2666).
+    // Crossing other terrain depends on the builder's locomotor set.
     let start = logic
         .pathfinding_system
         .grid
@@ -109,7 +109,6 @@ fn structure_placement_rejects_no_clear_path() {
             .grid
             .set_cell_type(GridPos::new(mid_x, gy), PathfindCellType::Impassable);
     }
-    logic.pathfinding_system.grid.rebuild_terrain_zones();
     logic.pathfinding_system.grid.rebuild_path_zones();
     let pad = glam::Vec3::new(100.0, 0.0, 0.0);
     assert_eq!(
@@ -121,6 +120,27 @@ fn structure_placement_rejects_no_clear_path() {
         logic.legal_build_code_at(Team::USA, pad, "TestPathBarracks"),
         LBC_OK
     );
+    // The same destination across a river is available to an amphibious builder.
+    for gy in 0..grid_h {
+        logic.pathfinding_system.grid.set_cell_type(
+            GridPos::new(mid_x, gy),
+            PathfindCellType::Water,
+        );
+    }
+    logic.pathfinding_system.grid.rebuild_path_zones();
+    let original = logic.objects.get(&dozer).unwrap().motion.locomotor.locomotor_surfaces;
+    use generals_sim::pathfinding::{SURFACE_GROUND, SURFACE_WATER};
+    for (surfaces, expected) in [
+        (SURFACE_GROUND, LBC_NO_CLEAR_PATH),
+        (SURFACE_GROUND | SURFACE_WATER, LBC_OK),
+    ] {
+        logic.objects.get_mut(&dozer).unwrap().motion.locomotor.locomotor_surfaces = surfaces;
+        assert_eq!(
+            logic.legal_build_code_at_for_builder(Team::USA, pad, "TestPathBarracks", Some(dozer)),
+            expected
+        );
+    }
+    logic.objects.get_mut(&dozer).unwrap().motion.locomotor.locomotor_surfaces = original;
     // Clear wall → path residual OK.
     for gy in 0..grid_h {
         logic
@@ -128,7 +148,6 @@ fn structure_placement_rejects_no_clear_path() {
             .grid
             .set_cell_type(GridPos::new(mid_x, gy), PathfindCellType::Clear);
     }
-    logic.pathfinding_system.grid.rebuild_terrain_zones();
     logic.pathfinding_system.grid.rebuild_path_zones();
     assert_eq!(
         logic.legal_build_code_at_for_builder(Team::USA, pad, "TestPathBarracks", Some(dozer)),
@@ -159,7 +178,6 @@ fn structure_placement_rejects_no_clear_path() {
             .grid
             .set_blocked(GridPos::new(mid_x, gy), true);
     }
-    logic.pathfinding_system.grid.rebuild_terrain_zones();
     logic.pathfinding_system.grid.rebuild_path_zones();
     assert_eq!(
         logic.legal_build_code_at_for_builder(Team::USA, pad, "TestPathBarracks", Some(dozer)),

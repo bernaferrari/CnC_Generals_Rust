@@ -384,7 +384,6 @@ fn rally_gate_rejects_structure_enclosed_courtyard() {
     for y in 0..12 {
         g.set_cell_type(GridPos::new(6, y), PathfindCellType::Obstacle);
     }
-    g.rebuild_terrain_zones();
     g.rebuild_path_zones();
     let from = g.grid_to_world(
         GridPos::new(2, 6),
@@ -395,7 +394,7 @@ fn rally_gate_rejects_structure_enclosed_courtyard() {
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     assert!(
-        g.quick_path_exists_for_ui(from, to),
+        g.quick_path_exists_for_ui(from, to, SURFACE_GROUND),
         "ForUI ignores structure obstacles"
     );
     assert!(

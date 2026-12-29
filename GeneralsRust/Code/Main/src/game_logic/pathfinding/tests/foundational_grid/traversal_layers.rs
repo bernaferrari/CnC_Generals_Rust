@@ -18,7 +18,7 @@ fn terrain_zones_split_on_water() {
     for y in 0..8 {
         g.set_cell_type(GridPos::new(4, y), PathfindCellType::Water);
     }
-    g.rebuild_terrain_zones();
+    g.rebuild_path_zones();
     let a = g.terrain_zone(GridPos::new(1, 4));
     let b = g.terrain_zone(GridPos::new(6, 4));
     assert_ne!(a, 0);
@@ -32,7 +32,54 @@ fn terrain_zones_split_on_water() {
         GridPos::new(6, 4),
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
-    assert!(!g.quick_path_exists_for_ui(from, to));
+    assert!(!g.quick_path_exists_for_ui(from, to, SURFACE_GROUND));
+}
+
+#[test]
+fn ui_reachability_distinguishes_uninitialized_zones_from_restricted_terrain() {
+    let mut grid = open_grid(5, 1);
+    let start = Vec3::new(5., 0., 5.);
+    let middle = Vec3::new(25., 0., 5.);
+    let goal = Vec3::new(45., 0., 5.);
+    assert!(grid.quick_path_exists_for_ui(start, goal, SURFACE_GROUND), "uninitialized");
+    for (kind, surface) in [
+        (PathfindCellType::Water, SURFACE_WATER),
+        (PathfindCellType::Rubble, SURFACE_RUBBLE),
+        (PathfindCellType::Cliff, SURFACE_CLIFF),
+    ] {
+        grid.set_cell_type(GridPos::new(2, 0), kind);
+        grid.rebuild_path_zones();
+        assert!(!grid.quick_path_exists_for_ui(start, middle, SURFACE_GROUND), "{kind:?}");
+        assert!(!grid.quick_path_exists_for_ui(start, goal, SURFACE_GROUND), "{kind:?}");
+        let mask = SURFACE_GROUND | surface;
+        assert!(grid.quick_path_exists_for_ui(start, goal, mask));
+        assert_eq!(
+            grid.quick_path_exists_for_ui(start, middle, mask),
+            kind != PathfindCellType::Cliff,
+            "C++ rejects cliff goals even for cliff-capable locomotors"
+        );
+    }
+    grid.set_cell_type(GridPos::new(2, 0), PathfindCellType::Impassable);
+    grid.rebuild_path_zones();
+    assert!(!grid.quick_path_exists_for_ui(start, middle, SURFACE_GROUND));
+}
+
+#[test]
+fn ui_reachability_folds_structures_on_both_sides_of_a_surface_transition() {
+    let mut grid = open_grid(5, 1);
+    let start = Vec3::new(5., 0., 5.);
+    let goal = Vec3::new(45., 0., 5.);
+    // With the obstacle first, the water group's lowest ID is the middle
+    // ground cell. With it last, the goal must resolve to that cell first.
+    for (obstacle, water) in [(1, 3), (3, 1)] {
+        grid.set_cell_type(GridPos::new(obstacle, 0), PathfindCellType::Obstacle);
+        grid.set_cell_type(GridPos::new(water, 0), PathfindCellType::Water);
+        grid.rebuild_path_zones();
+        let mask = SURFACE_GROUND | SURFACE_WATER;
+        assert!(!grid.quick_path_exists_for_ui(start, goal, SURFACE_GROUND));
+        assert!(grid.quick_path_exists_for_ui(start, goal, mask));
+        assert!(!grid.quick_path_exists_for(start, goal, mask));
+    }
 }
 
 #[test]
@@ -41,7 +88,7 @@ fn terrain_zones_ignore_structure_obstacles() {
     for y in 0..8 {
         g.set_cell_type(GridPos::new(4, y), PathfindCellType::Obstacle);
     }
-    g.rebuild_terrain_zones();
+    g.rebuild_path_zones();
     let from = g.grid_to_world(
         GridPos::new(1, 4),
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
@@ -50,7 +97,7 @@ fn terrain_zones_ignore_structure_obstacles() {
         GridPos::new(6, 4),
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
-    assert!(g.quick_path_exists_for_ui(from, to));
+    assert!(g.quick_path_exists_for_ui(from, to, SURFACE_GROUND));
 }
 
 #[test]
@@ -267,7 +314,6 @@ fn connect_layer_merges_zones_across_river() {
         false,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
-    g.rebuild_terrain_zones();
     g.rebuild_path_zones();
     let from = g.grid_to_world(
         GridPos::new(1, 5),
@@ -282,7 +328,7 @@ fn connect_layer_merges_zones_across_river() {
         "clientSafeQuickDoesPathExist must join banks via connectLayer"
     );
     assert!(
-        g.quick_path_exists_for_ui(from, to),
+        g.quick_path_exists_for_ui(from, to, SURFACE_GROUND),
         "ForUI effectiveTerrainZone still applies hierarchical bridge merge"
     );
     g.stamp_bridge_deck(
@@ -293,7 +339,6 @@ fn connect_layer_merges_zones_across_river() {
         true,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
-    g.rebuild_terrain_zones();
     g.rebuild_path_zones();
     assert!(
         !g.quick_path_exists(from, to),
@@ -323,7 +368,6 @@ fn find_broken_bridge_returns_destroyed_connecting_span() {
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     g.bind_bridge_layer_object_id(from_l, from_r, to_l, to_r, 42);
-    g.rebuild_terrain_zones();
     g.rebuild_path_zones();
     let from = g.grid_to_world(
         GridPos::new(1, 5),
@@ -344,7 +388,6 @@ fn find_broken_bridge_returns_destroyed_connecting_span() {
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     g.bind_bridge_layer_object_id(from_l, from_r, to_l, to_r, 42);
-    g.rebuild_terrain_zones();
     g.rebuild_path_zones();
     assert_eq!(
         g.find_broken_bridge(from, to),

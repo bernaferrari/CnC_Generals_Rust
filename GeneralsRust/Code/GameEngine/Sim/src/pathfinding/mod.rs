@@ -37,6 +37,7 @@ mod cell;
 mod find_position_sampling;
 mod grid_edit;
 pub mod group;
+mod connectivity;
 mod hierarchical;
 mod line_traversal;
 mod obstacles;
@@ -54,6 +55,7 @@ pub use cell::{
     PathfindCellType, PathfindLayerEnum, SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE,
     SURFACE_WATER, ZONE_IMPASSABLE_COST,
 };
+pub use connectivity::ZoneConnectivity;
 pub use find_position_sampling::find_position_around_candidates;
 pub use line_traversal::visit_cell_line;
 pub use route::{PathCursor, PathRoute, PathRouteNode, off_map_quick_path, quick_path_points};
