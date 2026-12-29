@@ -542,7 +542,7 @@ impl GameClient {
                 return false;
             }
             get_global_data()
-                .map(|global| global.read().no_draw > logic_frame)
+                .map(|global| global.read().diagnostics.no_draw > logic_frame)
                 .unwrap_or(false)
         }
 

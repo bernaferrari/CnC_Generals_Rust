@@ -1631,11 +1631,11 @@ mod chunk_buffer_update_tests {
     fn expanded_ground(visual: &TerrainVisualImpl, chunk: &TerrainChunk) -> IndexedGround {
         let (mut vertices, mut indices, bases, centers) =
             expand_cells_to_unique_vertices(&chunk.vertices, &chunk.indices, &chunk.base_colors);
-        if let Some(map) = &visual.height_map {
+        if let Some(map) = &visual.sources.height_map {
             let ground = TerrainReceiverHeight {
                 map,
-                classes: &visual.source_tile_classes,
-                surfaces: &visual.source_surfaces,
+                classes: &visual.sources.source_tile_classes,
+                surfaces: &visual.sources.source_surfaces,
             };
             for (q, center) in indices.chunks_exact_mut(6).zip(centers.iter().step_by(4)) {
                 let (x, y) = height_map_cell_at_world(map, center[0], center[1]);
@@ -1647,8 +1647,8 @@ mod chunk_buffer_update_tests {
             for v in &mut vertices {
                 (v.meadow_edge, v.surface_cover) = surface_corner(
                     map,
-                    &visual.source_surfaces,
-                    &visual.source_tiles,
+                    &visual.sources.source_surfaces,
+                    &visual.sources.source_tiles,
                     v.position,
                 );
             }
@@ -1698,15 +1698,15 @@ mod chunk_buffer_update_tests {
             *layer = 1;
         }
         map.tile_ndxes[40] = 4;
-        visual.height_map = Some(map);
-        visual.source_surfaces = vec![ImpactSurface::Turf, ImpactSurface::Sand];
+        visual.sources.height_map = Some(map);
+        visual.sources.source_surfaces = vec![ImpactSurface::Turf, ImpactSurface::Sand];
         for (i, bgra) in [[40, 160, 50, 255], [50, 100, 150, 255]].iter().enumerate() {
             let mut tile = TileData::new();
             for pixel in tile.data.chunks_exact_mut(4) {
                 pixel.copy_from_slice(bgra);
             }
             tile.update_mips();
-            visual.source_tiles[i] = Some(tile);
+            visual.sources.source_tiles[i] = Some(tile);
         }
         let mut chunk = TerrainChunk::new(0, Vec3::new(160., 0., 160.), 320.);
         chunk.heights = vec![vec![0.; 33]; 33];
@@ -1786,7 +1786,7 @@ mod chunk_buffer_update_tests {
         assert_eq!(mesh.indices.len(), 6);
         assert_same_triangles(&mesh, &expanded_ground(&visual, &chunk));
 
-        visual.height_map = Some(HeightMap::new(3, 3, 0., 10.));
+        visual.sources.height_map = Some(HeightMap::new(3, 3, 0., 10.));
         chunk.indices = vec![0, 1, 2, 0, 2, 3, 3, 4, 5];
         let mut mesh = visual.indexed_ground(&chunk);
         assert_eq!(mesh.indices, chunk.indices);

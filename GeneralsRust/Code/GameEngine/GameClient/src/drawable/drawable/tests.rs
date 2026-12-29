@@ -933,8 +933,8 @@ fn visible_friendly_stealth_uses_module_friendly_opacity_like_cpp() {
     use gamelogic::stealth_update::StealthUpdateModule;
 
     let global_data = game_engine::common::ini::ini_game_data::ensure_global_data();
-    let original_global_opacity = global_data.read().stealth_friendly_opacity;
-    global_data.write().stealth_friendly_opacity = 0.25;
+    let original_global_opacity = global_data.read().markers.stealth_friendly_opacity;
+    global_data.write().markers.stealth_friendly_opacity = 0.25;
 
     let object_id = 900_003;
     let template = Arc::new(DefaultThingTemplate::new(
@@ -956,7 +956,7 @@ fn visible_friendly_stealth_uses_module_friendly_opacity_like_cpp() {
     assert_eq!(drawable.second_material_pass_opacity, 0.0);
 
     OBJECT_REGISTRY.unregister_object(object_id);
-    global_data.write().stealth_friendly_opacity = original_global_opacity;
+    global_data.write().markers.stealth_friendly_opacity = original_global_opacity;
 }
 
 #[test]
@@ -1255,13 +1255,13 @@ fn health_bar_requires_selected_and_show_object_health() {
     assert!(!drawable.overlay_data.health_bar_visible);
 
     if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().show_object_health = true;
+        data.write().diagnostics.show_object_health = true;
     }
     drawable.draw_icon_ui();
     assert!(drawable.overlay_data.health_bar_visible);
     assert!((drawable.overlay_data.health_ratio - 0.8).abs() < 0.0001);
     if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().show_object_health = false;
+        data.write().diagnostics.show_object_health = false;
     }
 }
 
@@ -1327,7 +1327,7 @@ fn health_bar_force_attackable_is_hidden() {
     game_engine::common::ini::init_global_data();
 
     if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().show_object_health = true;
+        data.write().diagnostics.show_object_health = true;
     }
     let region = IRegion2D::new(ICoord2D::new(10, 20), ICoord2D::new(74, 32));
     let mut drawable = BasicDrawable::new(DrawableId(10));
@@ -1339,7 +1339,7 @@ fn health_bar_force_attackable_is_hidden() {
     drawable.draw_icon_ui();
     assert!(!drawable.overlay_data.health_bar_visible);
     if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().show_object_health = false;
+        data.write().diagnostics.show_object_health = false;
     }
 }
 
@@ -1395,13 +1395,13 @@ fn ammo_pips_require_show_object_health_and_local() {
     assert!(!drawable.overlay_data.show_ammo);
 
     if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().show_object_health = true;
+        data.write().diagnostics.show_object_health = true;
     }
     drawable.draw_icon_ui();
     assert!(drawable.overlay_data.show_ammo);
     assert_eq!(drawable.overlay_data.ammo_total, 5);
     if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().show_object_health = false;
+        data.write().diagnostics.show_object_health = false;
     }
 }
 

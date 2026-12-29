@@ -257,7 +257,7 @@ impl TerrainVisualImpl {
 
     #[cfg(test)]
     pub(crate) fn fog_range_span(&self) -> (f32, f32) {
-        (self.fog_start, self.fog_end)
+        (self.lighting.fog_start, self.lighting.fog_end)
     }
 
     /// C++ `doTheLight` vertex bake (`BaseHeightMap.cpp:491-566`): ambient

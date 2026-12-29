@@ -602,8 +602,8 @@ End
             game_engine::common::ini::ini_game_data::init_global_data();
             if let Some(global) = get_global_data() {
                 let mut global = global.write();
-                global.initial_file.clear();
-                global.shell_map_on = true;
+                global.files.initial_file.clear();
+                global.media.shell_map_on = true;
             }
             if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
                 logic.set_game_mode(GAME_NONE);
@@ -677,8 +677,8 @@ End
             game_engine::common::ini::ini_game_data::init_global_data();
             if let Some(global) = get_global_data() {
                 let mut global = global.write();
-                global.initial_file.clear();
-                global.shell_map_on = false;
+                global.files.initial_file.clear();
+                global.media.shell_map_on = false;
             }
 
             let events = StdRc::new(StdRefCell::new(Vec::new()));
@@ -717,7 +717,7 @@ End
             game_engine::common::ini::ini_game_data::init_global_data();
             if let Some(global) = get_global_data() {
                 // Both clients deliberately disagree with this ambient value.
-                global.write().shell_map_on = false;
+                global.write().media.shell_map_on = false;
             }
 
             let mut enabled_mailbox =

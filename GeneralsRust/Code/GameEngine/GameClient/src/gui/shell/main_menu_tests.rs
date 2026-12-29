@@ -129,7 +129,7 @@ mod tests {
             let selected_map = "Maps\\Campaign\\MD_USA01.map";
             let ini_global = game_engine::common::ini::ini_game_data::ensure_global_data();
             ini_global.write().pending_file = "Maps\\Legacy\\Ini.map".to_string();
-            runtime_global_data::write().pending_file = "Maps\\Legacy\\Runtime.map".to_string();
+            runtime_global_data::write().files.pending_file = "Maps\\Legacy\\Runtime.map".to_string();
 
             let mut client = crate::core::game_client::GameClient::new()
                 .expect("create receiving GameClient for campaign start");
@@ -145,7 +145,7 @@ mod tests {
 
             assert!(client.main_menu().state.start_game);
             assert_eq!(ini_global.read().pending_file, selected_map);
-            assert_eq!(runtime_global_data::read().pending_file, selected_map);
+            assert_eq!(runtime_global_data::read().files.pending_file, selected_map);
         });
     }
 
@@ -156,7 +156,7 @@ mod tests {
             let selected_map = "Maps\\Campaign\\ChallengeExpected.map";
             let ini_global = game_engine::common::ini::ini_game_data::ensure_global_data();
             ini_global.write().pending_file = "Maps\\Legacy\\Ini.map".to_string();
-            runtime_global_data::write().pending_file = "Maps\\Legacy\\Runtime.map".to_string();
+            runtime_global_data::write().files.pending_file = "Maps\\Legacy\\Runtime.map".to_string();
 
             let mut client = crate::core::game_client::GameClient::new()
                 .expect("create receiving GameClient for challenge start");
@@ -178,7 +178,7 @@ mod tests {
             );
             assert_eq!(ini_global.read().pending_file, "Maps\\Legacy\\Ini.map");
             assert_eq!(
-                runtime_global_data::read().pending_file,
+                runtime_global_data::read().files.pending_file,
                 "Maps\\Legacy\\Runtime.map"
             );
         });
@@ -637,7 +637,7 @@ mod tests {
     fn quit_confirmation_releases_the_menu_root_before_creating_its_modal() {
         crate::test_support::ensure_ambient_host();
         with_campaign_start_global_data_restored(|| {
-            game_engine::common::ini::ini_game_data::ensure_global_data().write().windowed = false;
+            game_engine::common::ini::ini_game_data::ensure_global_data().write().display.windowed = false;
             with_game_client_window_owner(|client| {
                 let owner = client.window_manager_owner().clone();
                 let menu_root = owner.with_manager(|manager| {

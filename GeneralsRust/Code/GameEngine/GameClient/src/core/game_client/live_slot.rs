@@ -369,7 +369,7 @@ mod receiving_lod_tests {
         let observe = |value| {
             assert_eq!(definitions.read().texture_reduction_factor, value);
             assert_eq!(
-                super::runtime_global_data::read().texture_reduction_factor,
+                super::runtime_global_data::read().display.texture_reduction_factor,
                 value
             );
             assert_eq!(

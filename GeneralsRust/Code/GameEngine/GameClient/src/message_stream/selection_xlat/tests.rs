@@ -560,10 +560,10 @@ fn test_raw_left_button_up_honors_one_click_deselect_prevention_in_alternate_mou
         let _guard = test_state_lock();
         game_engine::common::ini::ini_game_data::init_global_data();
         let previous_alt_mouse = game_engine::common::ini::ini_game_data::get_global_data()
-            .map(|data| data.read().use_alternate_mouse)
+            .map(|data| data.read().controls.use_alternate_mouse)
             .unwrap_or(false);
         if let Some(data) = game_engine::common::ini::ini_game_data::get_global_data() {
-            data.write().use_alternate_mouse = true;
+            data.write().controls.use_alternate_mouse = true;
         }
 
         ui.set_prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click(true);
@@ -584,7 +584,7 @@ fn test_raw_left_button_up_honors_one_click_deselect_prevention_in_alternate_mou
         );
 
         if let Some(data) = game_engine::common::ini::ini_game_data::get_global_data() {
-            data.write().use_alternate_mouse = previous_alt_mouse;
+            data.write().controls.use_alternate_mouse = previous_alt_mouse;
         }
         ui.set_prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click(
             false,

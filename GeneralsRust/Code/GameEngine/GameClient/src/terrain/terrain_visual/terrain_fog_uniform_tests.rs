@@ -138,7 +138,7 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
         });
         let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("terrain fog actual camera binding"),
-            layout: visual.terrain_camera_bind_group_layout.as_ref().unwrap(),
+            layout: visual.gpu.terrain_camera_bind_group_layout.as_ref().unwrap(),
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: uniform.as_entire_binding(),
@@ -197,7 +197,7 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&visual.terrain_pipeline.as_ref().unwrap().wake);
+            pass.set_pipeline(&visual.gpu.terrain_pipeline.as_ref().unwrap().wake);
             pass.set_bind_group(0, &camera, &[]);
             pass.set_bind_group(1, &textures, &[]);
             pass.set_bind_group(2, visual.ground_memory_binding().unwrap(), &[]);
@@ -285,20 +285,20 @@ fn scene_quality_preserves_the_map_sun_and_only_reweaves_when_resolution_changes
     let mut visual = TerrainVisualImpl::new();
     let peer = TerrainVisualImpl::new();
     visual.set_lighting(Some([0., -3., 4.]), None, None, None, None);
-    visual.quilt_stale = false;
+    visual.ground.quilt_stale = false;
     visual.set_scene_quality(1);
-    assert!(!visual.quilt_stale);
+    assert!(!visual.ground.quilt_stale);
     assert_eq!(visual.sun_meadow(), [0., 0.6, -0.8, 0.00215]);
     visual.set_scene_quality(0);
-    assert!(visual.quilt_stale);
+    assert!(visual.ground.quilt_stale);
     assert_eq!(visual.sun_meadow(), [0., 0.6, -0.8, 0.0035]);
     assert_eq!(peer.sun_meadow(), [0., 1., 0., 0.0013]);
 
-    visual.quilt_stale = false;
+    visual.ground.quilt_stale = false;
     visual.set_scene_quality(0);
-    assert!(!visual.quilt_stale);
+    assert!(!visual.ground.quilt_stale);
     visual.set_scene_quality(2);
-    assert!(visual.quilt_stale);
+    assert!(visual.ground.quilt_stale);
     assert_eq!(visual.sun_meadow(), [0., 0.6, -0.8, 0.0013]);
 }
 

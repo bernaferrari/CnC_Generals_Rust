@@ -4,8 +4,8 @@ use super::*;
 fn test_control_bar_scheme_creation() {
     let scheme = ControlBarScheme::new("TestScheme".to_string());
     assert_eq!(scheme.get_name(), "testscheme");
-    assert_eq!(scheme.screen_width, 1024);
-    assert_eq!(scheme.screen_height, 768);
+    assert_eq!(scheme.layout.screen_width, 1024);
+    assert_eq!(scheme.layout.screen_height, 768);
 }
 
 fn parse_scheme_fixture(name: &str, image_layers: &[i32]) -> ControlBarScheme {
@@ -41,10 +41,10 @@ fn parse_scheme_fixture(name: &str, image_layers: &[i32]) -> ControlBarScheme {
 fn control_bar_scheme_ini_keeps_valid_image_layers() {
     let name = format!("TestImageLayers_{}", std::process::id());
     let scheme = parse_scheme_fixture(&name, &[0, 3, 5]);
-    assert_eq!(scheme.command_bar_border_color, 0xff7c_3e00);
+    assert_eq!(scheme.skin.command_bar_border_color, 0xff7c_3e00);
     assert_eq!(
         scheme
-            .scheme_images
+            .skin.scheme_images
             .iter()
             .map(|image| image.layer)
             .collect::<Vec<_>>(),
@@ -70,7 +70,7 @@ fn control_bar_scheme_ini_matches_cpp_invalid_layer_diagnostic_and_fallback() {
                 "debug parse should assert on invalid layer"
             );
         } else {
-            assert_eq!(parsed.unwrap().scheme_images[0].layer, 0);
+            assert_eq!(parsed.unwrap().skin.scheme_images[0].layer, 0);
         }
     }
 }
@@ -98,14 +98,14 @@ fn test_control_bar_scheme_validation_valid() {
 #[test]
 fn test_control_bar_scheme_validation_invalid_dimensions() {
     let mut scheme = ControlBarScheme::new("TestScheme".to_string());
-    scheme.screen_width = 0;
+    scheme.layout.screen_width = 0;
     assert!(scheme.validate().is_err());
 }
 
 #[test]
 fn test_control_bar_scheme_validation_invalid_colors() {
     let mut scheme = ControlBarScheme::new("TestScheme".to_string());
-    scheme.text_color_r = 2.0; // Invalid color value
+    scheme.text_color.r = 2.0; // Invalid color value
     assert!(scheme.validate().is_err());
 }
 
@@ -116,20 +116,20 @@ fn test_control_bar_scheme_manager() {
 
     // Add a scheme
     let scheme = manager.new_control_bar_scheme("TestScheme".to_string());
-    scheme.screen_width = 1280;
+    scheme.layout.screen_width = 1280;
 
     assert_eq!(manager.count(), 1);
 
     // Find the scheme
     let found = manager.find_scheme("TestScheme");
     assert!(found.is_some());
-    assert_eq!(found.unwrap().screen_width, 1280);
+    assert_eq!(found.unwrap().layout.screen_width, 1280);
 
     // Set active scheme
     assert!(manager.set_active_scheme("TestScheme".to_string()).is_ok());
     let active = manager.get_active_scheme();
     assert!(active.is_some());
-    assert_eq!(active.unwrap().screen_width, 1280);
+    assert_eq!(active.unwrap().layout.screen_width, 1280);
 }
 
 #[test]
@@ -248,16 +248,16 @@ fn field_table_parses_america8x6_button_art_and_slots() {
         (field.parse)(&mut INI::new(), &mut scheme, args)
             .unwrap_or_else(|err| panic!("parse {} failed: {err:?}", field.token));
     }
-    assert_eq!(scheme.queue_button_image, "SCBigButton");
-    assert_eq!(scheme.options_button_enable, "SAOptions");
-    assert_eq!(scheme.options_button_hightlited, "SAOptionsH");
-    assert_eq!(scheme.idle_worker_button_enable, "SAWorker");
-    assert_eq!(scheme.general_button_enable, "SAGeneral");
-    assert_eq!(scheme.exp_bar_foreground_image, "SAExpBar");
-    assert_eq!((scheme.options_ul.x, scheme.options_ul.y), (184, 490));
-    assert_eq!((scheme.options_lr.x, scheme.options_lr.y), (220, 514));
-    assert_eq!((scheme.general_ul.x, scheme.general_ul.y), (719, 432));
-    assert_eq!((scheme.general_lr.x, scheme.general_lr.y), (799, 463));
+    assert_eq!(scheme.indicators.queue_button_image, "SCBigButton");
+    assert_eq!(scheme.options_button.normal, "SAOptions");
+    assert_eq!(scheme.options_button.highlighted, "SAOptionsH");
+    assert_eq!(scheme.idle_worker_button.normal, "SAWorker");
+    assert_eq!(scheme.general_button.normal, "SAGeneral");
+    assert_eq!(scheme.indicators.exp_bar_foreground_image, "SAExpBar");
+    assert_eq!((scheme.anchors.options_ul.x, scheme.anchors.options_ul.y), (184, 490));
+    assert_eq!((scheme.anchors.options_lr.x, scheme.anchors.options_lr.y), (220, 514));
+    assert_eq!((scheme.anchors.general_ul.x, scheme.anchors.general_ul.y), (719, 432));
+    assert_eq!((scheme.anchors.general_lr.x, scheme.anchors.general_lr.y), (799, 463));
 }
 
 #[test]
@@ -296,19 +296,19 @@ End
         {
             let manager = manager_handle.read();
             assert_eq!(
-                manager.find_scheme("CustomAmerica").unwrap().side,
+                manager.find_scheme("CustomAmerica").unwrap().skin.side,
                 "America"
             );
             assert_eq!(
-                manager.find_scheme("QuotedObserver").unwrap().side,
+                manager.find_scheme("QuotedObserver").unwrap().skin.side,
                 "Observer"
             );
-            assert_eq!(manager.find_scheme("ClearedSide").unwrap().side, "");
+            assert_eq!(manager.find_scheme("ClearedSide").unwrap().skin.side, "");
         }
         {
             let mut manager = manager_handle.write();
             let overwritten = manager.new_control_bar_scheme("CustomAmerica".to_string());
-            assert_eq!(overwritten.side, "");
+            assert_eq!(overwritten.skin.side, "");
         }
     });
 }
@@ -318,20 +318,20 @@ fn set_active_scheme_for_side_prefers_side_field_and_highest_creation_res() {
     let mut manager = ControlBarSchemeManager::new();
 
     let low = manager.new_control_bar_scheme("CustomLow".to_string());
-    low.side = "America".to_string();
-    low.screen_creation_res = ICoord2D { x: 800, y: 600 };
+    low.skin.side = "America".to_string();
+    low.layout.screen_creation_res = ICoord2D { x: 800, y: 600 };
 
     let high_first = manager.new_control_bar_scheme("CustomHighFirst".to_string());
-    high_first.side = "AMERICA".to_string();
-    high_first.screen_creation_res = ICoord2D { x: 1024, y: 768 };
+    high_first.skin.side = "AMERICA".to_string();
+    high_first.layout.screen_creation_res = ICoord2D { x: 1024, y: 768 };
 
     let high_second = manager.new_control_bar_scheme("CustomHighSecond".to_string());
-    high_second.side = "america".to_string();
-    high_second.screen_creation_res = ICoord2D { x: 1024, y: 768 };
+    high_second.skin.side = "america".to_string();
+    high_second.layout.screen_creation_res = ICoord2D { x: 1024, y: 768 };
 
     // Even a legacy-named scheme with empty side must not beat an explicit side match.
     let legacy = manager.new_control_bar_scheme("America8x6".to_string());
-    legacy.screen_creation_res = ICoord2D { x: 1600, y: 1200 };
+    legacy.layout.screen_creation_res = ICoord2D { x: 1600, y: 1200 };
 
     assert!(manager.set_active_scheme_for_side("america").is_ok());
     assert_eq!(
@@ -345,12 +345,12 @@ fn set_active_scheme_for_side_empty_falls_back_to_observer() {
     let mut manager = ControlBarSchemeManager::new();
 
     let obs_small = manager.new_control_bar_scheme("ObsSmall".to_string());
-    obs_small.side = "Observer".to_string();
-    obs_small.screen_creation_res = ICoord2D { x: 800, y: 600 };
+    obs_small.skin.side = "Observer".to_string();
+    obs_small.layout.screen_creation_res = ICoord2D { x: 800, y: 600 };
 
     let obs_large = manager.new_control_bar_scheme("ObsLarge".to_string());
-    obs_large.side = "observer".to_string();
-    obs_large.screen_creation_res = ICoord2D { x: 1280, y: 1024 };
+    obs_large.skin.side = "observer".to_string();
+    obs_large.layout.screen_creation_res = ICoord2D { x: 1280, y: 1024 };
 
     assert!(manager.set_active_scheme_for_side("").is_ok());
     assert_eq!(manager.get_active_scheme().unwrap().get_name(), "obslarge");
@@ -365,19 +365,19 @@ fn set_active_scheme_for_side_legacy_fallback_only_for_empty_scheme_side() {
 
     // Explicit non-matching side must not be hijacked by name-prefix or <side>8x6 fallback.
     let wrong_side = manager.new_control_bar_scheme("America8x6".to_string());
-    wrong_side.side = "China".to_string();
+    wrong_side.skin.side = "China".to_string();
 
     let subfaction = manager.new_control_bar_scheme("AmericaSW".to_string());
-    subfaction.side = "AmericaSuperWeaponGeneral".to_string();
+    subfaction.skin.side = "AmericaSuperWeaponGeneral".to_string();
 
     assert!(manager.set_active_scheme_for_side("America").is_err());
     assert!(manager.get_active_scheme().is_none());
 
     // Legacy schemes with empty side still resolve via prefix in scheme_order, then <side>8x6.
     let prefix_first = manager.new_control_bar_scheme("GLACustomA".to_string());
-    prefix_first.side = String::new();
+    prefix_first.skin.side = String::new();
     let prefix_second = manager.new_control_bar_scheme("GLACustomB".to_string());
-    prefix_second.side = String::new();
+    prefix_second.skin.side = String::new();
 
     assert!(manager.set_active_scheme_for_side("GLA").is_ok());
     assert_eq!(
@@ -386,7 +386,7 @@ fn set_active_scheme_for_side_legacy_fallback_only_for_empty_scheme_side() {
     );
 
     let exact_legacy = manager.new_control_bar_scheme("GLA8x6".to_string());
-    exact_legacy.side = String::new();
+    exact_legacy.skin.side = String::new();
 
     assert!(manager.set_active_scheme_for_side("GLA").is_ok());
     assert_eq!(manager.get_active_scheme().unwrap().get_name(), "gla8x6");
@@ -398,9 +398,9 @@ fn set_active_scheme_for_side_falls_back_to_default_scheme() {
 
     let _default = manager.new_control_bar_scheme("Default".to_string());
     let china = manager.new_control_bar_scheme("China8x6".to_string());
-    china.side = "China".to_string();
+    china.skin.side = "China".to_string();
     let gla = manager.new_control_bar_scheme("GLACustom".to_string());
-    gla.side = String::new();
+    gla.skin.side = String::new();
 
     assert_eq!(manager.set_active_scheme_for_side("America"), Ok(()));
     assert_eq!(

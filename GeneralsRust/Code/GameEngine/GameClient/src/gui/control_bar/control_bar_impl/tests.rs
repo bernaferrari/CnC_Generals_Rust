@@ -510,7 +510,7 @@ mod tests {
                 (&mut second, "TestExitB", "TestEmptyB"),
             ] {
                 schemes.write().new_control_bar_scheme(format!("{side}8x6"))
-                    .command_marker_image = image.into();
+                    .indicators.command_marker_image = image.into();
                 bar.apply_control_bar_scheme_for_side(side, &mut manager, effects);
             }
         });

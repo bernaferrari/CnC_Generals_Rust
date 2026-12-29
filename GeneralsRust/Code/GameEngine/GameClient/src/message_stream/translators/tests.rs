@@ -468,7 +468,7 @@ fn test_meta_toggle_fast_forward_replay_only_toggles_in_replay() {
     let _guard = test_state_lock();
     game_engine::common::ini::ini_game_data::init_global_data();
     let global_data = get_global_data().expect("global data initialized");
-    global_data.write().tivo_fast_mode = false;
+    global_data.write().media.tivo_fast_mode = false;
 
     get_game_logic()
         .lock()
@@ -480,7 +480,7 @@ fn test_meta_toggle_fast_forward_replay_only_toggles_in_replay() {
     ));
 
     assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
-    assert!(!global_data.read().tivo_fast_mode);
+    assert!(!global_data.read().media.tivo_fast_mode);
 
     get_game_logic().lock().unwrap().set_game_mode(GAME_REPLAY);
     let mut translator = CommandTranslator::new();
@@ -489,13 +489,13 @@ fn test_meta_toggle_fast_forward_replay_only_toggles_in_replay() {
     ));
 
     assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
-    assert!(global_data.read().tivo_fast_mode);
+    assert!(global_data.read().media.tivo_fast_mode);
 
     let mut translator = CommandTranslator::new();
     translator.translate_game_message(&GameMessage::new(
         GameMessageType::MetaToggleFastForwardReplay,
     ));
-    assert!(!global_data.read().tivo_fast_mode);
+    assert!(!global_data.read().media.tivo_fast_mode);
 
     get_game_logic()
         .lock()
@@ -862,10 +862,10 @@ fn test_raw_right_button_up_regular_mouse_deselects_current_selection() {
     let _guard = test_state_lock();
     game_engine::common::ini::ini_game_data::init_global_data();
     let previous_alt_mouse = get_global_data()
-        .map(|data| data.read().use_alternate_mouse)
+        .map(|data| data.read().controls.use_alternate_mouse)
         .unwrap_or(false);
     if let Some(data) = get_global_data() {
-        data.write().use_alternate_mouse = false;
+        data.write().controls.use_alternate_mouse = false;
     }
 
     let mut translator = CommandTranslator::new();
@@ -895,7 +895,7 @@ fn test_raw_right_button_up_regular_mouse_deselects_current_selection() {
     assert!(translator.current_selection.is_empty());
 
     if let Some(data) = get_global_data() {
-        data.write().use_alternate_mouse = previous_alt_mouse;
+        data.write().controls.use_alternate_mouse = previous_alt_mouse;
     }
     });
 }
@@ -951,10 +951,10 @@ fn test_right_click_alt_mouse_does_not_execute_pending_position_command() {
     let _guard = test_state_lock();
     game_engine::common::ini::ini_game_data::init_global_data();
     let previous_alt_mouse = get_global_data()
-        .map(|data| data.read().use_alternate_mouse)
+        .map(|data| data.read().controls.use_alternate_mouse)
         .unwrap_or(false);
     if let Some(data) = get_global_data() {
-        data.write().use_alternate_mouse = true;
+        data.write().controls.use_alternate_mouse = true;
     }
 
     ui.clear_pending_command();
@@ -973,7 +973,7 @@ fn test_right_click_alt_mouse_does_not_execute_pending_position_command() {
     assert!(ui.get_pending_command().is_some());
 
     if let Some(data) = get_global_data() {
-        data.write().use_alternate_mouse = previous_alt_mouse;
+        data.write().controls.use_alternate_mouse = previous_alt_mouse;
     }
     ui.clear_pending_command();
     });
@@ -987,14 +987,14 @@ fn test_double_click_guard_command_gated_by_mouse_mode() {
     let (previous_alt_mouse, previous_double_click_attack_move) = get_global_data()
         .map(|data| {
             let data = data.read();
-            (data.use_alternate_mouse, data.double_click_attack_move)
+            (data.controls.use_alternate_mouse, data.controls.double_click_attack_move)
         })
         .unwrap_or((false, false));
 
     if let Some(data) = get_global_data() {
         let mut data = data.write();
-        data.use_alternate_mouse = true;
-        data.double_click_attack_move = true;
+        data.controls.use_alternate_mouse = true;
+        data.controls.double_click_attack_move = true;
     }
 
     let translator = CommandTranslator::new();
@@ -1015,8 +1015,8 @@ fn test_double_click_guard_command_gated_by_mouse_mode() {
 
     if let Some(data) = get_global_data() {
         let mut data = data.write();
-        data.use_alternate_mouse = previous_alt_mouse;
-        data.double_click_attack_move = previous_double_click_attack_move;
+        data.controls.use_alternate_mouse = previous_alt_mouse;
+        data.controls.double_click_attack_move = previous_double_click_attack_move;
     }
 }
 

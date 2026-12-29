@@ -71,9 +71,9 @@ fn terrain(raw: u8, enabled: bool) -> gamelogic::terrain::TerrainLogic {
         })
         .unwrap();
     let mut definitions = game_engine::common::ini::ini_game_data::GlobalData::new();
-    definitions.vertex_water_available_maps[0] = "owned_water.map".into();
-    definitions.vertex_water_x_grid_cells[0] = 1;
-    definitions.vertex_water_y_grid_cells[0] = 1;
+    definitions.water.vertex_water_available_maps[0] = "owned_water.map".into();
+    definitions.water.vertex_water_x_grid_cells[0] = 1;
+    definitions.water.vertex_water_y_grid_cells[0] = 1;
     owner.new_map_with_water_configuration(false, "owned_water.map", Some(&definitions), None);
     owner
 }
@@ -137,9 +137,9 @@ fn original_water_enabled_mismatch_is_rejected_against_receiving_map() {
 fn actual_waveguide_configuration_uses_explicit_definitions_and_optional_delivery() {
     crate::test_support::ensure_ambient_host();
     let mut definitions = game_engine::common::ini::ini_game_data::GlobalData::new();
-    definitions.vertex_water_available_maps[0] = "owned_water.map".into();
-    definitions.vertex_water_x_grid_cells[0] = 2;
-    definitions.vertex_water_y_grid_cells[0] = 3;
+    definitions.water.vertex_water_available_maps[0] = "owned_water.map".into();
+    definitions.water.vertex_water_x_grid_cells[0] = 2;
+    definitions.water.vertex_water_y_grid_cells[0] = 3;
     let mut receiver = terrain(40, true);
     let mut events = Vec::new();
     receiver.new_map_with_water_configuration(

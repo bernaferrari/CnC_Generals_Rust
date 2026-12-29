@@ -59,10 +59,10 @@ fn authored_host_bonefx_keeps_receiving_services_and_immediate_nested_order() {
     marker(&mut outer, "outer-after", &events);
 
     let mut rules = game_engine::common::global_data::GlobalData::default();
-    rules.max_shake_range = 100.0;
-    rules.max_shake_intensity = 20.0;
-    rules.shake_normal_intensity = 2.0;
-    rules.shake_subtle_intensity = 1.0;
+    rules.shake.max_shake_range = 100.0;
+    rules.shake.max_shake_intensity = 20.0;
+    rules.shake.shake_normal_intensity = 2.0;
+    rules.shake.shake_subtle_intensity = 1.0;
     let (mut intensity, mut cosine, mut sine) = (0.0, 0.0, 0.0);
     let mut impulse = ViewImpulse {
         intensity: &mut intensity,
@@ -175,9 +175,9 @@ fn same_id_receivers_keep_their_own_view_and_impulse_without_tactical_publicatio
     let mut list = FXList::new();
     shake(&mut list, CameraShakeType::Normal);
     let mut rules = game_engine::common::global_data::GlobalData::default();
-    rules.max_shake_range = 10.0;
-    rules.shake_normal_intensity = 2.0;
-    rules.max_shake_intensity = 3.0;
+    rules.shake.max_shake_range = 10.0;
+    rules.shake.shake_normal_intensity = 2.0;
+    rules.shake.max_shake_intensity = 3.0;
     let run = |position: [f32; 2], fields: &mut [f32; 3]| {
         let [intensity, cosine, sine] = fields;
         let mut impulse = ViewImpulse {

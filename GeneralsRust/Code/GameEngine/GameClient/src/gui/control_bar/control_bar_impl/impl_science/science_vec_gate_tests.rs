@@ -12,7 +12,7 @@ fn purchase_science_art_tracks_late_layout_and_faction_changes() {
         image.set_image_size(ICoord2D::new(392, 430));
         get_mapped_image_collection().write().add_image(image);
         schemes.write().new_control_bar_scheme(format!("{side}8x6"))
-            .power_purchase_image = name.into();
+            .indicators.power_purchase_image = name.into();
     }
     let mut bar = ControlBar::new();
     let mut manager = WindowManager::new();

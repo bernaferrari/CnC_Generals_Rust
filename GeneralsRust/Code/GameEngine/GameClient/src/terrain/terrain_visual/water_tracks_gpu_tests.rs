@@ -8,10 +8,10 @@ fn unchanged_water_and_shoreline_keep_their_gpu_buffers() {
 
     let (device, queue) = native_water_test_device();
     let mut visual = TerrainVisualImpl::new();
-    visual.device = Some(Arc::clone(&device));
-    visual.queue = Some(Arc::clone(&queue));
+    visual.gpu.device = Some(Arc::clone(&device));
+    visual.gpu.queue = Some(Arc::clone(&queue));
     let points = [[0.0, 0.0, 1.0], [4.0, 0.0, 1.0], [4.0, 4.0, 1.0], [0.0, 4.0, 1.0]];
-    visual.overlay.shoreline_tiles.push(crate::terrain::ShoreLineTile {
+    visual.overlays.overlay.shoreline_tiles.push(crate::terrain::ShoreLineTile {
         packed_xy: 0,
         verts: points,
         t: [0.0, 0.25, 0.5, 0.75],
@@ -24,8 +24,8 @@ fn unchanged_water_and_shoreline_keep_their_gpu_buffers() {
     }]);
     visual.rebuild_all_overlays();
     let buffers = |visual: &TerrainVisualImpl| {
-        let water = &visual.polygon_water_meshes[0];
-        let shore = &visual.shoreline_meshes[0];
+        let water = &visual.water.polygon_water_meshes[0];
+        let shore = &visual.water.shoreline_meshes[0];
         (water.vertex_buffer.clone(), shore.vertex_buffer.clone())
     };
     let (first_water, first_shore) = buffers(&visual);
@@ -34,7 +34,7 @@ fn unchanged_water_and_shoreline_keep_their_gpu_buffers() {
     visual.rebuild_all_overlays();
     assert_eq!(buffers(&visual), (first_water.clone(), first_shore.clone()));
 
-    visual.overlay.river_v_origin += 0.002;
+    visual.overlays.overlay.river_v_origin += 0.002;
     visual.sync_polygon_water_meshes(&device).unwrap();
     let (advanced_water, unchanged_shore) = buffers(&visual);
     assert_eq!(advanced_water, first_water, "standing water animates in the shader");
@@ -69,13 +69,13 @@ fn unchanged_water_and_shoreline_keep_their_gpu_buffers() {
             river_start: 0,
         },
     ]);
-    let river = visual.polygon_water_meshes[1].vertex_buffer.clone();
-    visual.overlay.river_v_origin += 0.002;
+    let river = visual.water.polygon_water_meshes[1].vertex_buffer.clone();
+    visual.overlays.overlay.river_v_origin += 0.002;
     visual.sync_polygon_water_meshes(&device).unwrap();
-    assert_ne!(visual.polygon_water_meshes[1].vertex_buffer, river);
+    assert_ne!(visual.water.polygon_water_meshes[1].vertex_buffer, river);
 
     visual.set_map_water_areas(Vec::new());
-    assert!(visual.polygon_water_meshes.is_empty());
+    assert!(visual.water.polygon_water_meshes.is_empty());
 }
 
 fn water_test_bounds(areas: &[TerrainWaterArea]) -> (Vec2, Vec2) {
@@ -126,7 +126,7 @@ fn water_diffuse_uses_every_admitted_terrain_light_and_cpp_truncation() {
         None,
     );
     let standalone = visual.standing_water_diffuse_packed();
-    let default_lighting = visual.chunk_manager.static_lighting().clone();
+    let default_lighting = visual.sources.chunk_manager.static_lighting().clone();
     assert!(!visual.admit_static_lighting(default_lighting));
     let admitted_default = visual.standing_water_diffuse_packed();
     let colors: [_; 4] = std::array::from_fn(|count| {
@@ -196,7 +196,7 @@ fn legacy_shroud_binding(
     let view = texture.create_view(&Default::default());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("prior RGBA terrain shroud test control"),
-        layout: visual.shroud_gpu.bind_layout.as_ref().unwrap(),
+        layout: visual.overlays.shroud_gpu.bind_layout.as_ref().unwrap(),
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -205,13 +205,13 @@ fn legacy_shroud_binding(
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(
-                    visual.shroud_gpu.sampler.as_ref().unwrap(),
+                    visual.overlays.shroud_gpu.sampler.as_ref().unwrap(),
                 ),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: visual
-                    .shroud_gpu
+                    .overlays.shroud_gpu
                     .params
                     .as_ref()
                     .unwrap()
@@ -243,23 +243,23 @@ fn tournament_b_water_tracks_upload_one_mesh() {
     let mut visual = TerrainVisualImpl::new();
     assert_eq!(visual.water_tracks_mut().load_records(&records).len(), 921);
     let (device, queue) = native_water_test_device();
-    visual.device = Some(device);
-    visual.queue = Some(queue);
+    visual.gpu.device = Some(device);
+    visual.gpu.queue = Some(queue);
     visual.flush_water_tracks();
 
     assert_eq!(visual.last_water_tracks_flush().ranges.len(), 921);
-    assert_eq!(visual.water_track_meshes.len(), 1);
-    assert_eq!(visual.water_track_meshes[0].index_count, 921 * 6);
-    assert_eq!(visual.water_track_meshes[0].texture_name, "wave256.tga");
+    assert_eq!(visual.water_fx.water_track_meshes.len(), 1);
+    assert_eq!(visual.water_fx.water_track_meshes[0].index_count, 921 * 6);
+    assert_eq!(visual.water_fx.water_track_meshes[0].texture_name, "wave256.tga");
 
-    let indices = visual.water_track_meshes[0].index_buffer.clone();
-    let vertices = visual.water_track_meshes[0].vertex_buffer.clone();
+    let indices = visual.water_fx.water_track_meshes[0].index_buffer.clone();
+    let vertices = visual.water_fx.water_track_meshes[0].vertex_buffer.clone();
     let initial_vertices = visual.last_water_tracks_flush().vertices.clone();
     for _ in 0..30 {
         visual.flush_water_tracks();
-        assert_eq!(visual.water_track_meshes.len(), 1);
-        assert_eq!(visual.water_track_meshes[0].index_buffer, indices);
-        assert_ne!(visual.water_track_meshes[0].vertex_buffer, vertices);
+        assert_eq!(visual.water_fx.water_track_meshes.len(), 1);
+        assert_eq!(visual.water_fx.water_track_meshes[0].index_buffer, indices);
+        assert_ne!(visual.water_fx.water_track_meshes[0].vertex_buffer, vertices);
     }
     assert_ne!(visual.last_water_tracks_flush().vertices, initial_vertices);
 }
@@ -290,10 +290,10 @@ fn stock_wake_texture_keeps_the_original_seven_dds_levels() {
         let mut visual = TerrainVisualImpl::new();
         visual.create_terrain_pipeline(&device).unwrap();
         visual.create_water_pipeline(&device).unwrap();
-        visual.device = Some(Arc::clone(&device));
-        visual.queue = Some(queue);
+        visual.gpu.device = Some(Arc::clone(&device));
+        visual.gpu.queue = Some(queue);
         visual.ensure_named_water_bind_group(&device, "wave256.tga");
-        let texture = &visual.water_named_bind_groups["wave256.tga"]._texture;
+        let texture = &visual.water_gpu.water_named_bind_groups["wave256.tga"]._texture;
         assert_eq!((texture.width(), texture.height()), (256, 128));
         assert_eq!(texture.mip_level_count(), 7);
     });
@@ -323,7 +323,7 @@ fn set_water_test_eye(
         [-1.0 - min.x * scale.x, -1.0 - min.y * scale.y, 0.5, 1.0],
     ]);
     let uniforms = TerrainUniforms {
-        pulses: visual.surface_pulses(eye), wakes: visual.surface_wakes, coastal_rocks: visual.reef_waterlines(), wash: visual.surface_history.samples, sink_rings: Default::default(),
+        pulses: visual.surface_pulses(eye), wakes: visual.water_fx.surface_wakes, coastal_rocks: visual.reef_waterlines(), wash: visual.water_fx.surface_history.samples, sink_rings: Default::default(),
         water_bursts: Default::default(),
         foliage_wind: Default::default(),
         sun_meadow: visual.sun_meadow(),
@@ -331,7 +331,7 @@ fn set_water_test_eye(
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: projection.to_cols_array_2d(),
         camera_position: eye.extend(visual.terrain_detail_mode()).to_array(),
-        time: visual.time,
+        time: visual.clock.time,
         grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4],
         fog_color: [0.0; 4],
         fog_range: [0.0; 4],
@@ -341,9 +341,9 @@ fn set_water_test_eye(
         contents: bytemuck::bytes_of(&uniforms),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    visual.terrain_camera_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+    visual.gpu.terrain_camera_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
-        layout: visual.terrain_camera_bind_group_layout.as_ref().unwrap(),
+        layout: visual.gpu.terrain_camera_bind_group_layout.as_ref().unwrap(),
         entries: &[wgpu::BindGroupEntry {
             binding: 0,
             resource: camera.as_entire_binding(),

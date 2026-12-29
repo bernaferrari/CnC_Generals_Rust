@@ -400,10 +400,10 @@ mod tests {
         let mut visual = TerrainVisualImpl::new();
         visual.admit_road_presentation(roads.presentation());
         visual
-            .bridge_decks
+            .bridges.bridge_decks
             .models
             .insert("whole".into(), sectional());
-        visual.bridge_decks.models.insert(
+        visual.bridges.bridge_decks.models.insert(
             "broken".into(),
             BridgeModel {
                 left: section(-15., 15.),
@@ -417,17 +417,17 @@ mod tests {
         let check = |visual: &mut TerrainVisualImpl, expected: &[(usize, &str)]| {
             let mut actual = Vec::new();
             visual
-                .road_system
+                .roads.road_system
                 .apply_terrain_heights_and_normals(|_| -100., |_| Vec3::X);
             visual
-                .road_system
+                .roads.road_system
                 .for_each_visible_overlay_source(|_, segment| {
                     let geometry = segment.geometry.as_ref().unwrap();
                     assert_eq!(geometry.vertices[0].position[1], 9.25);
                     assert_eq!(geometry.vertices[0].normal, [0., 1., 0.]);
                     actual.push((
                         geometry.vertices.len(),
-                        visual.bridge_decks.texture(segment.id).unwrap(),
+                        visual.bridges.bridge_decks.texture(segment.id).unwrap(),
                     ));
                 });
             assert_eq!(actual, expected);

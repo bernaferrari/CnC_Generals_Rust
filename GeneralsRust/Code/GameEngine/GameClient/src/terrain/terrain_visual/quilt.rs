@@ -577,7 +577,7 @@ impl GroundQuilt {
 /// One plain white material everywhere, for tests which draw bare triangles.
 #[cfg(test)]
 fn white_quilt(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wgpu::Queue) -> BindGroup {
-    let mut quilt = GroundQuilt { layout: visual.quilt.as_ref().unwrap().layout.clone(), bind_group: None };
+    let mut quilt = GroundQuilt { layout: visual.ground.quilt.as_ref().unwrap().layout.clone(), bind_group: None };
     let texels = vec![255; (QUILT_TEXELS * QUILT_TEXELS * 4) as usize];
     let corners = GroundLayout::capture(&HeightMap::new(3, 3, 0., 1.), &[], &[]).upload(device);
     let view = GroundQuilt::upload_materials(device, queue, vec![texels], QUILT_TEXELS);

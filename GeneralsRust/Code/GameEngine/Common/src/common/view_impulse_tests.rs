@@ -3,9 +3,9 @@ use super::*;
 
 fn rules() -> GlobalData {
     let mut rules = GlobalData::default();
-    rules.shake_normal_intensity = 2.0;
-    rules.max_shake_range = 100.0;
-    rules.max_shake_intensity = 10.0;
+    rules.shake.shake_normal_intensity = 2.0;
+    rules.shake.max_shake_range = 100.0;
+    rules.shake.max_shake_intensity = 10.0;
     rules
 }
 
@@ -76,8 +76,8 @@ fn out_of_range_still_draws_and_replaces_active_direction_without_new_intensity(
 #[test]
 fn overflow_is_fixed_three_and_quiet_step_preserves_direction() {
     let mut rules = rules();
-    rules.shake_normal_intensity = 5.0;
-    rules.max_shake_intensity = 4.0;
+    rules.shake.shake_normal_intensity = 5.0;
+    rules.shake.max_shake_intensity = 4.0;
     let (mut intensity, mut cosine, mut sine) = (0.0, 0.25, -0.5);
     let mut impulse = ViewImpulse {
         intensity: &mut intensity,

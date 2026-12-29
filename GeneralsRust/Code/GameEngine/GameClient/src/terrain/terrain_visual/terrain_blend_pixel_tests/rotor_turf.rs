@@ -58,7 +58,7 @@ fn grass_toggle_skips_growth_and_draw_and_restores_the_same_stand() {
     visual.create_shroud_overlay_pipelines(&device).unwrap();
     visual.hold_still(true);
     let draw = |v: &mut TerrainVisualImpl| render_terrain_in_wind(&device, &queue, v, top_down(), 256, 256, [0.; 4]);
-    let capacity = |v: &TerrainVisualImpl| v.meadow.as_ref().unwrap().blades.get()
+    let capacity = |v: &TerrainVisualImpl| v.vegetation.meadow.as_ref().unwrap().blades.get()
         .map(|buffer| buffer.size() / BLADE_BYTES);
     assert_eq!(capacity(&visual), None);
     let on = draw(&mut visual);
@@ -101,7 +101,7 @@ fn blades(device: &wgpu::Device, queue: &wgpu::Queue, visual: &TerrainVisualImpl
         label: None, size: 16, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_buffer_to_buffer(&visual.meadow.as_ref().unwrap().stand, 0, &read, 0, 16);
+    encoder.copy_buffer_to_buffer(&visual.vegetation.meadow.as_ref().unwrap().stand, 0, &read, 0, 16);
     queue.submit([encoder.finish()]);
     read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -155,7 +155,7 @@ fn surface_motion_uses_the_contact_material_and_respects_wetness_and_reduced_mot
         let mut field = EnvironmentField::new(Vec2::ZERO, 80., 80.);
         field.set_materials(|_| material);
         let mut render = |field: &EnvironmentField, time, reduced, axis: f32| {
-            visual.time = time;
+            visual.clock.time = time;
             visual.hold_still(reduced);
             visual.sync_ground_memory(Some(field));
             render_terrain_in_wind(&device, &queue, &mut visual, top_down(), 256, 256,

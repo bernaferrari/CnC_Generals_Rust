@@ -52,12 +52,12 @@ fn actual_visuals_keep_same_named_definition_and_source_tile_resolution_owned() 
     receiving.ensure_default_textures();
     peer.ensure_default_textures();
     let first = receiving
-        .texture_system
-        .get_texture(receiving.texture_rules[0].texture_id)
+        .sources.texture_system
+        .get_texture(receiving.sources.texture_rules[0].texture_id)
         .unwrap();
     let other = peer
-        .texture_system
-        .get_texture(peer.texture_rules[0].texture_id)
+        .sources.texture_system
+        .get_texture(peer.sources.texture_rules[0].texture_id)
         .unwrap();
     assert_eq!(first.diffuse_path, a.to_string_lossy());
     assert_eq!(other.diffuse_path, b.to_string_lossy());
@@ -86,19 +86,19 @@ fn failed_standalone_definition_candidate_preserves_prior_catalog() {
     visual
         .ensure_terrain_definitions(Some(&good.join("map.map")))
         .unwrap();
-    let previous = match &visual.terrain_definitions {
+    let previous = match &visual.sources.terrain_definitions {
         TerrainDefinitionOwner::Standalone(catalog) => Arc::clone(catalog),
         TerrainDefinitionOwner::Admitted(_) => panic!("compatibility load changed owner mode"),
     };
-    let prior_sources = visual.loaded_terrain_sources.clone();
+    let prior_sources = visual.sources.loaded_terrain_sources.clone();
     assert!(
         visual
             .ensure_terrain_definitions(Some(&directory.path().join("map.map")))
             .is_err()
     );
     assert_eq!(selected(&visual), "previous.tga");
-    assert_eq!(visual.loaded_terrain_sources, prior_sources);
-    match &visual.terrain_definitions {
+    assert_eq!(visual.sources.loaded_terrain_sources, prior_sources);
+    match &visual.sources.terrain_definitions {
         TerrainDefinitionOwner::Standalone(catalog) => assert!(Arc::ptr_eq(catalog, &previous)),
         TerrainDefinitionOwner::Admitted(_) => {
             panic!("failed compatibility parse changed owner mode")
@@ -120,7 +120,7 @@ fn explicitly_empty_catalog_skips_invalid_map_directory_definition_io() {
     visual
         .ensure_terrain_definitions(Some(&directory.path().join("map.map")))
         .unwrap();
-    assert_eq!(visual.terrain_definitions.catalog().get_terrain_count(), 0);
-    assert!(visual.loaded_terrain_sources.is_empty());
+    assert_eq!(visual.sources.terrain_definitions.catalog().get_terrain_count(), 0);
+    assert!(visual.sources.loaded_terrain_sources.is_empty());
 }
 

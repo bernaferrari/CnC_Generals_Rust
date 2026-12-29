@@ -1194,16 +1194,16 @@ mod tests {
         crate::test_support::ensure_ambient_host();
         let mut global_data = GlobalData::new();
         global_data.init();
-        global_data.num_global_lights = 2;
+        global_data.lighting.num_global_lights = 2;
         let tod = TimeOfDay::Night;
         let index = time_of_day_index(tod);
 
-        global_data.terrain_objects_lighting[index][0].ambient = RGBColor::new(0.1, 0.2, 0.3);
-        global_data.terrain_objects_lighting[index][0].diffuse = RGBColor::new(0.4, 0.5, 0.6);
-        global_data.terrain_objects_lighting[index][0].light_pos = Coord3D::new(1.0, 2.0, 3.0);
-        global_data.terrain_objects_lighting[index][1].ambient = RGBColor::new(0.7, 0.8, 0.9);
-        global_data.terrain_objects_lighting[index][1].diffuse = RGBColor::new(0.11, 0.12, 0.13);
-        global_data.terrain_objects_lighting[index][1].light_pos = Coord3D::new(4.0, 5.0, 6.0);
+        global_data.lighting.terrain_objects_lighting[index][0].ambient = RGBColor::new(0.1, 0.2, 0.3);
+        global_data.lighting.terrain_objects_lighting[index][0].diffuse = RGBColor::new(0.4, 0.5, 0.6);
+        global_data.lighting.terrain_objects_lighting[index][0].light_pos = Coord3D::new(1.0, 2.0, 3.0);
+        global_data.lighting.terrain_objects_lighting[index][1].ambient = RGBColor::new(0.7, 0.8, 0.9);
+        global_data.lighting.terrain_objects_lighting[index][1].diffuse = RGBColor::new(0.11, 0.12, 0.13);
+        global_data.lighting.terrain_objects_lighting[index][1].light_pos = Coord3D::new(4.0, 5.0, 6.0);
 
         let state = DisplayLightingState::from_lighting_rules(
             &LightingContentRules::from_global_data(&global_data),
@@ -1230,10 +1230,10 @@ mod tests {
         crate::test_support::ensure_ambient_host();
         let mut global_data = GlobalData::new();
         global_data.init();
-        global_data.time_of_day = TimeOfDay::Evening;
-        global_data.num_global_lights = MAX_GLOBAL_LIGHTS as i32 + 7;
+        global_data.lighting.time_of_day = TimeOfDay::Evening;
+        global_data.lighting.num_global_lights = MAX_GLOBAL_LIGHTS as i32 + 7;
         let index = time_of_day_index(TimeOfDay::Evening);
-        global_data.terrain_objects_lighting[index][0].ambient = RGBColor::new(0.2, 0.3, 0.4);
+        global_data.lighting.terrain_objects_lighting[index][0].ambient = RGBColor::new(0.2, 0.3, 0.4);
 
         let state = DisplayLightingState::from_lighting_rules(
             &LightingContentRules::from_global_data(&global_data),

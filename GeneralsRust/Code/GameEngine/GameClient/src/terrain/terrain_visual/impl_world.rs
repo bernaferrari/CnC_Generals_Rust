@@ -1667,7 +1667,7 @@ mod track_ground_ownership_tests {
         let mut terrain = TerrainVisualImpl::new();
         let mut map = HeightMap::new(16, 16, 100.0, 10.0);
         map.heights.fill(height / 100.0);
-        terrain.height_map = Some(map);
+        terrain.sources.height_map = Some(map);
         terrain.set_terrain_tracks_detail_with_config(TerrainTracksConfig::default());
         terrain
     }
@@ -1764,7 +1764,7 @@ mod visual_heightmap_scale_tests {
         visual
             .load_heightmap_from_data(heightmap, None, Some((200.0, 200.0)))
             .expect("runtime heightmap should load");
-        let loaded = visual.height_map.as_ref().expect("loaded");
+        let loaded = visual.sources.height_map.as_ref().expect("loaded");
         assert_eq!(loaded.scale, game_engine::map_object::MAP_XY_FACTOR);
         assert_eq!(loaded.border_size, 70);
         assert!(
@@ -1785,7 +1785,7 @@ mod visual_heightmap_scale_tests {
         visual
             .load_heightmap_from_data(heightmap, None, Some((200.0, 200.0)))
             .expect("runtime heightmap should load");
-        let loaded = visual.height_map.as_ref().expect("loaded");
+        let loaded = visual.sources.height_map.as_ref().expect("loaded");
         assert_eq!(loaded.scale, 10.0);
         assert_eq!(loaded.border_size, 0);
         visual.apply_accepted_height(1, 1, 255);
@@ -1811,7 +1811,7 @@ mod visual_heightmap_scale_tests {
         );
         let _ = std::fs::remove_file(&path);
         load.expect("file heightmap should load");
-        let loaded = visual.height_map.as_ref().expect("loaded");
+        let loaded = visual.sources.height_map.as_ref().expect("loaded");
         assert_eq!(loaded.scale, game_engine::map_object::MAP_XY_FACTOR);
         assert_eq!(loaded.border_size, 0);
     }

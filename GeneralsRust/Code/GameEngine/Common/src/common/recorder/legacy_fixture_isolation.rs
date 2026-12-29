@@ -22,7 +22,7 @@ pub(super) fn run(module: &str, name: &str, body: impl FnOnce()) {
                 let global = crate::common::ini::ini_game_data::ensure_global_data();
                 let mut data = global.write();
                 data.set_path_user_data(temporary.path().to_string_lossy().into_owned());
-                data.base_stats_dir = temporary
+                data.developer.base_stats_dir = temporary
                     .path()
                     .join("Stats")
                     .to_string_lossy()

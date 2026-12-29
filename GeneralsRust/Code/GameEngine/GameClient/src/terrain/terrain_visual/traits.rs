@@ -833,10 +833,10 @@ mod native_motion_owner_tests {
         visual.update_native(motion, None).unwrap();
         visual.update_native(motion, None).unwrap();
         assert!(
-            (visual.overlay.river_v_origin - 0.004).abs() < 1e-9,
+            (visual.overlays.overlay.river_v_origin - 0.004).abs() < 1e-9,
             "two client frames at one logic frame: {}",
-            visual.overlay.river_v_origin
+            visual.overlays.overlay.river_v_origin
         );
-        assert_eq!(visual.overlay.bump_frame, 2);
+        assert_eq!(visual.overlays.overlay.bump_frame, 2);
     }
 }

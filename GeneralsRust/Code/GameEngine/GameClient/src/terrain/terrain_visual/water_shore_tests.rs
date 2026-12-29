@@ -208,10 +208,10 @@ fn surf_crosses_bed_cell_edges_without_a_jump() {
     let mut visual = super::TerrainVisualImpl::new();
     let mut map = super::HeightMap::new(3, 8, 10., 10.);
     map.heights = [1., 0.8, 0.75].repeat(8);
-    visual.height_map = Some(map);
-    visual.water_grid_enabled = true;
-    visual.water_rules.show_soft_water_edge = true;
-    visual.water_presentation.transparent_water_depth = 3.;
+    visual.sources.height_map = Some(map);
+    visual.water.water_grid_enabled = true;
+    visual.water.water_rules.show_soft_water_edge = true;
+    visual.water.water_presentation.transparent_water_depth = 3.;
     let bed = visual.upload_water_bed(&device, &queue);
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,

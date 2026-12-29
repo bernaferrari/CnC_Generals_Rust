@@ -55,7 +55,7 @@ fn authored_road_dds_keeps_distinct_mip_pixels() {
     roads.new_road(AsciiString::from("RoadDdsFixture")).texture =
         AsciiString::from(road.to_str().unwrap());
     let mut visual = TerrainVisualImpl::new();
-    visual.queue = Some(Arc::clone(&queue));
+    visual.gpu.queue = Some(Arc::clone(&queue));
     visual.admit_road_presentation(roads.presentation());
     visual.create_terrain_pipeline(&device).unwrap();
     visual.create_road_pipeline(&device).unwrap();
@@ -66,8 +66,8 @@ fn authored_road_dds_keeps_distinct_mip_pixels() {
             .mip_levels,
         4
     );
-    assert!(!visual.road_texture_is_fallback, "test DDS must resolve");
-    let texture = visual.road_texture.as_ref().unwrap();
+    assert!(!visual.roads.road_texture_is_fallback, "test DDS must resolve");
+    let texture = visual.roads.road_texture.as_ref().unwrap();
     assert_eq!(texture.mip_level_count(), 3);
 
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -210,15 +210,15 @@ fn authored_road_textures_upload_three_mip_levels() {
     roads.new_road(AsciiString::from("RoadMipFixture")).texture = AsciiString::from(name);
     let mut visual = TerrainVisualImpl::new();
     visual.admit_road_presentation(roads.presentation());
-    visual.queue = Some(Arc::new(queue));
+    visual.gpu.queue = Some(Arc::new(queue));
     visual.create_terrain_pipeline(&device).unwrap();
     visual.create_road_pipeline(&device).unwrap();
     visual.ensure_road_texture_bind_group(&device);
-    assert!(!visual.road_texture_is_fallback, "test TGA must resolve");
-    assert_eq!(visual.road_texture.as_ref().unwrap().mip_level_count(), 3);
+    assert!(!visual.roads.road_texture_is_fallback, "test TGA must resolve");
+    assert_eq!(visual.roads.road_texture.as_ref().unwrap().mip_level_count(), 3);
 
     visual.ensure_named_road_texture(&device, name);
-    let bound = &visual.road_named_bind_groups[&name.to_ascii_lowercase()];
+    let bound = &visual.roads.road_named_bind_groups[&name.to_ascii_lowercase()];
     assert_eq!(bound._texture.mip_level_count(), 3);
 }
 

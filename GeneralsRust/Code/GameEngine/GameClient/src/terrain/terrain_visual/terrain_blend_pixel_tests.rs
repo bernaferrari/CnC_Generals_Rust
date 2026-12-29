@@ -106,7 +106,7 @@ fn extra_terrain_blend_uses_corner_alpha_even_when_class_art_is_fully_transparen
 
     // Verify the authored linear ramp before the shader shapes its edge.
     // Read the actual corner words supplied to the fragment shader.
-    let words = weave_quilt(&GroundLayout::capture(&map, &metadata, &opaque.source_surfaces));
+    let words = weave_quilt(&GroundLayout::capture(&map, &metadata, &opaque.sources.source_surfaces));
     let corners = &words[4 + 2 * QUILT_MATERIALS..];
     assert_eq!(corners.iter().map(|w| w & 63).collect::<Vec<_>>(), [0, 2, 1, 2]);
     assert!(corners.iter().all(|w| (w >> 16) & 255 == 0));
@@ -217,8 +217,8 @@ fn live_terrain_visual(
         Some(tga)
     }).unwrap();
     visual.load_heightmap_from_data(map, None, None).unwrap();
-    visual.device = Some(Arc::clone(device));
-    visual.queue = Some(Arc::clone(queue));
+    visual.gpu.device = Some(Arc::clone(device));
+    visual.gpu.queue = Some(Arc::clone(queue));
     visual.create_terrain_pipeline(device).unwrap();
     visual
 }
@@ -271,35 +271,35 @@ fn render_terrain_in_wind(
 ) -> Vec<u8> {
     use wgpu::util::DeviceExt;
     // Match the runtime's geometry update followed by its GPU upload.
-    visual.chunk_manager.update_with_dynamic_lights(&visual.dynamic_lights).unwrap();
+    visual.sources.chunk_manager.update_with_dynamic_lights(&visual.lighting.dynamic_lights).unwrap();
     visual.update_chunk_meshes().unwrap();
     let (fog_color, fog) = visual.terrain_fog_uniforms();
     let uniforms = TerrainUniforms {
-        pulses: visual.surface_pulses(Vec3::ZERO), wakes: visual.surface_wakes, coastal_rocks: visual.reef_waterlines(), wash: visual.surface_history.samples, sink_rings: Default::default(),
+        pulses: visual.surface_pulses(Vec3::ZERO), wakes: visual.water_fx.surface_wakes, coastal_rocks: visual.reef_waterlines(), wash: visual.water_fx.surface_history.samples, sink_rings: Default::default(),
         water_bursts: Default::default(),
         foliage_wind,
         sun_meadow: visual.sun_meadow(),
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],
-        time: visual.time,
-        grid_center_step: visual.build_grid[..3].try_into().unwrap(),
-        grid_footprint: visual.build_grid[4..8].try_into().unwrap(),
-        grid_tiles: visual.grid_tiles,
-        grid_row: visual.grid_row,
+        time: visual.clock.time,
+        grid_center_step: visual.placement.build_grid[..3].try_into().unwrap(),
+        grid_footprint: visual.placement.build_grid[4..8].try_into().unwrap(),
+        grid_tiles: visual.placement.grid_tiles,
+        grid_row: visual.placement.grid_row,
         fog_color,
-        fog_range: [fog[0], fog[1], visual.build_grid[3], visual.build_grid[8]],
+        fog_range: [fog[0], fog[1], visual.placement.build_grid[3], visual.placement.build_grid[8]],
     };
     let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("live terrain test camera"), contents: bytemuck::bytes_of(&uniforms),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    visual.terrain_camera_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+    visual.gpu.terrain_camera_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("live terrain test camera binding"),
-        layout: visual.terrain_camera_bind_group_layout.as_ref().unwrap(),
+        layout: visual.gpu.terrain_camera_bind_group_layout.as_ref().unwrap(),
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
     }));
     // Match the camera retained by the live upload for CPU chunk culling.
-    visual.terrain_uniforms_uploaded = Some(uniforms);
+    visual.gpu.terrain_uniforms_uploaded = Some(uniforms);
     let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     let bytes_per_row = (width * 4).div_ceil(256) * 256;
     let target = device.create_texture(&wgpu::TextureDescriptor {
@@ -414,14 +414,14 @@ fn replacing_a_map_refreshes_geometry_and_materials_with_the_same_chunk_ids() {
     assert!(matches!(sample(&mut visual, 0.), [190..=255, 0, 0, 255]));
     map.heights.fill(1.);
     map.tile_ndxes.fill(4);
-    let original = visual.ground_resources.as_ref().unwrap().view.clone();
-    let original_corners = visual.ground_resources.as_ref().unwrap().corners.clone();
+    let original = visual.ground.ground_resources.as_ref().unwrap().view.clone();
+    let original_corners = visual.ground.ground_resources.as_ref().unwrap().corners.clone();
     visual.load_heightmap_from_data(map.clone(), None, None).unwrap();
     let raised = sample(&mut visual, 1.);
     assert!(matches!(raised, [0, 0, 190..=255, 255]), "replacement surface {raised:?}");
     assert_eq!(sample(&mut visual, 0.), [0, 0, 0, 255]);
-    assert_eq!(visual.ground_resources.as_ref().unwrap().view, original);
-    assert_ne!(visual.ground_resources.as_ref().unwrap().corners, original_corners);
+    assert_eq!(visual.ground.ground_resources.as_ref().unwrap().view, original);
+    assert_ne!(visual.ground.ground_resources.as_ref().unwrap().corners, original_corners);
 
     // A newly admitted map has separate decoded images, geometry and corners.
     // Only identical ordered pixels can keep the old GPU texture.
@@ -429,16 +429,16 @@ fn replacing_a_map_refreshes_geometry_and_materials_with_the_same_chunk_ids() {
     let mut restored = live_terrain_visual(&device, &queue, &classes, map.clone(), 1.);
     restored.inherit_ground_resources(&mut visual);
     assert!(matches!(sample(&mut restored, 1.), [190..=255, 0, 0, 255]));
-    assert_eq!(restored.ground_resources.as_ref().unwrap().view, original);
+    assert_eq!(restored.ground.ground_resources.as_ref().unwrap().view, original);
 
-    let restored_corners = restored.ground_resources.as_ref().unwrap().corners.clone();
+    let restored_corners = restored.ground.ground_resources.as_ref().unwrap().corners.clone();
     let mut changed = classes;
     changed[0].1 = [0, 255, 0];
     let mut replacement = live_terrain_visual(&device, &queue, &changed, map, 1.);
     replacement.inherit_ground_resources(&mut restored);
     assert!(matches!(sample(&mut replacement, 1.), [0, 190..=255, 0, 255]));
-    assert_ne!(replacement.ground_resources.as_ref().unwrap().view, original);
-    assert_eq!(replacement.ground_resources.as_ref().unwrap().corners, restored_corners);
+    assert_ne!(replacement.ground.ground_resources.as_ref().unwrap().view, original);
+    assert_eq!(replacement.ground.ground_resources.as_ref().unwrap().corners, restored_corners);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -474,8 +474,8 @@ fn live_terrain_quarters_sample_the_authored_pixels_at_a_chunk_seam() {
     map.tile_ndxes[35 + 32] = 1;
     let mut visual = live_terrain_visual(&device, &queue, &[(class.clone(), [255; 3])], map, 0.6);
     let mode = TerrainSamplerMode::current();
-    visual.terrain_sampler_mode = Some(mode);
-    visual.terrain_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
+    visual.gpu.terrain_sampler_mode = Some(mode);
+    visual.gpu.terrain_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
         lod_min_clamp: 0.,
         lod_max_clamp: 0.,
         ..mode.to_descriptor()
@@ -553,9 +553,9 @@ fn shoreline_uses_authored_water_areas_and_leaves_dry_ground_unchanged() {
     );
     let view = texture.create_view(&Default::default());
     let sampler = device.create_sampler(&Default::default());
-    visual.water_texture_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+    visual.water_gpu.water_texture_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
-        layout: visual.water_texture_bind_group_layout.as_ref().unwrap(),
+        layout: visual.water_gpu.water_texture_bind_group_layout.as_ref().unwrap(),
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
@@ -586,7 +586,7 @@ fn shoreline_uses_authored_water_areas_and_leaves_dry_ground_unchanged() {
         &dry[dry_pixel..dry_pixel + 3], &base[dry_pixel..dry_pixel + 3],
         "without a water polygon the global sea height feathered dry ground",
     );
-    assert!(visual.overlay.shoreline_tiles.is_empty());
+    assert!(visual.overlays.overlay.shoreline_tiles.is_empty());
 
     let area = |elevation| TerrainWaterArea {
         points: vec![
@@ -602,15 +602,15 @@ fn shoreline_uses_authored_water_areas_and_leaves_dry_ground_unchanged() {
     let expected: Vec<_> = (1..=3)
         .flat_map(|z| (1..=3).map(move |x| x | (z << 16)))
         .collect();
-    let actual: Vec<_> = visual.overlay.shoreline_tiles.iter().map(|tile| tile.packed_xy).collect();
+    let actual: Vec<_> = visual.overlays.overlay.shoreline_tiles.iter().map(|tile| tile.packed_xy).collect();
     assert_eq!(actual, expected);
-    assert!(visual.overlay.shoreline_tiles.iter().all(|tile| tile.t == [0.25; 4]));
+    assert!(visual.overlays.overlay.shoreline_tiles.iter().all(|tile| tile.t == [0.25; 4]));
     let partial = capture(&mut visual);
     assert_eq!(&partial[dry_pixel..dry_pixel + 3], &base[dry_pixel..dry_pixel + 3]);
 
     visual.set_map_water_areas(Vec::new());
-    assert!(visual.overlay.shoreline_tiles.is_empty());
-    assert!(visual.shoreline_meshes.is_empty());
+    assert!(visual.overlays.overlay.shoreline_tiles.is_empty());
+    assert!(visual.water.shoreline_meshes.is_empty());
 }
 
 /// Read the same meshes with the shipped texture × diffuse pass. The
@@ -623,12 +623,12 @@ fn render_authored_road(
     visual: &mut TerrainVisualImpl,
     transform: Mat4,
 ) -> Vec<u8> {
-    let weathered = visual.placement_road_pipelines.take().unwrap();
-    let time = visual.water_rules.time_of_day;
-    visual.water_rules.time_of_day = game_engine::common::global_data::TimeOfDay::Night as u8;
+    let weathered = visual.roads.placement_road_pipelines.take().unwrap();
+    let time = visual.water.water_rules.time_of_day;
+    visual.water.water_rules.time_of_day = game_engine::common::global_data::TimeOfDay::Night as u8;
     let pixels = render_live_terrain_visual_with_transform(device, queue, visual, transform);
-    visual.water_rules.time_of_day = time;
-    visual.placement_road_pipelines = Some(weathered);
+    visual.water.water_rules.time_of_day = time;
+    visual.roads.placement_road_pipelines = Some(weathered);
     pixels
 }
 
@@ -689,11 +689,11 @@ fn lone_eagle_road_miter_fills_exterior_gap_pixels() {
     let with_miter = render_authored_road(&device, &queue, &mut visual, transform);
 
     let mut ids = Vec::new();
-    visual.road_system.for_each_visible_overlay_source(|_, road| ids.push(road.id));
+    visual.roads.road_system.for_each_visible_overlay_source(|_, road| ids.push(road.id));
     for id in ids {
-        visual.road_system.get_segment_mut(id).unwrap().properties.w3d_miters = [None; 2];
+        visual.roads.road_system.get_segment_mut(id).unwrap().properties.w3d_miters = [None; 2];
     }
-    visual.overlay_gpu_meshes_dirty = true;
+    visual.overlays.overlay_gpu_meshes_dirty = true;
     visual.update_road_meshes().unwrap();
     let without_miter = render_live_terrain_visual_with_transform(
         &device, &queue, &mut visual, transform,
@@ -1081,7 +1081,7 @@ fn footprints_outlive_the_visible_pose_without_recording_hidden_steps() {
         };
         v.admit_projected_unit_shadows(vec![caster], |_| None);
         // Exercise pose routing without requiring a retail texture for this test.
-        v.projected_shadow_gpu.as_mut().unwrap().infantry_masks.insert("shadowi".into());
+        v.overlays.projected_shadow_gpu.as_mut().unwrap().infantry_masks.insert("shadowi".into());
         v.resolve_posed_shadow_casters(|s, _| {
             Some((s.transform, s.size, Some([foot, foot + Vec3::Y, foot + 3. * Vec3::Y, foot + 6. * Vec3::Y])))
         });
@@ -1094,7 +1094,7 @@ fn footprints_outlive_the_visible_pose_without_recording_hidden_steps() {
     // A retained step can hide a live owner without removing the descriptor.
     // It must leave neither a new mark nor a trail across the unseen path.
     pose(&mut visual, 28.);
-    visual.time += 0.1;
+    visual.clock.time += 0.1;
     visual.resolve_posed_shadow_casters(|s, _| {
         s.opacity = 0.;
         let delta = 2.5 * Vec3::X;
@@ -1102,29 +1102,29 @@ fn footprints_outlive_the_visible_pose_without_recording_hidden_steps() {
             s.joints.map(|j| j.map(|p| p + delta))))
     });
     assert_eq!(draw(&mut visual), bare, "hidden caster left a footprint");
-    assert!(visual.projected_shadow_gpu.as_ref().unwrap().footprints.walkers.is_empty());
-    visual.time += 0.1;
+    assert!(visual.overlays.projected_shadow_gpu.as_ref().unwrap().footprints.walkers.is_empty());
+    visual.clock.time += 0.1;
     pose(&mut visual, 28.);
-    visual.time += 0.1;
+    visual.clock.time += 0.1;
     pose(&mut visual, 30.5);
     hide(&mut visual);
     let printed = draw(&mut visual);
     assert!(printed.iter().zip(&bare).any(|(&v, &b)| v.saturating_add(5) < b),
         "losing the last caster erased its grounded footprint");
     assert_eq!(visual.update_projected_unit_shadow_meshes(), 0);
-    visual.time += 0.1;
+    visual.clock.time += 0.1;
     pose(&mut visual, 34.);
     hide(&mut visual);
     assert_eq!(draw(&mut visual), printed, "bridged an unobserved gap");
-    visual.time += 3.;
+    visual.clock.time += 3.;
     let darkness = |image: &[u8]| image.iter().zip(&bare)
         .map(|(&v, &b)| u32::from(b.saturating_sub(v))).sum::<u32>();
     let fading = darkness(&draw(&mut visual));
     assert!(fading > 0 && fading < darkness(&printed));
-    visual.time += 2.;
+    visual.clock.time += 2.;
     assert_eq!(draw(&mut visual), bare);
     pose(&mut visual, 28.);
-    visual.time += 0.1;
+    visual.clock.time += 0.1;
     pose(&mut visual, 30.5);
     hide(&mut visual);
     assert!(darkness(&draw(&mut visual)) > 0);
@@ -1159,8 +1159,8 @@ fn road_light_updates_reuse_scorch_buffers_until_their_inputs_change() {
     assert!(visual.add_scorch([142.0, 152.0, 0.0], 18.0, 0));
     visual.update_road_meshes().unwrap();
     assert!(!visual.scorches_need_gpu_rebuild());
-    let vertex_buffer = visual.scorch_meshes[0].vertex_buffer.clone();
-    let index_buffer = visual.scorch_meshes[0].index_buffer.clone();
+    let vertex_buffer = visual.scorch.meshes[0].vertex_buffer.clone();
+    let index_buffer = visual.scorch.meshes[0].index_buffer.clone();
 
     let mut scene = DisplayLightScene::default();
     assert!(scene.create_pulse(DisplayLightPulse {
@@ -1172,24 +1172,24 @@ fn road_light_updates_reuse_scorch_buffers_until_their_inputs_change() {
         decay_frames: 0,
     }));
     visual.admit_dynamic_lights(scene.lights());
-    assert!(!visual.overlay_gpu_meshes_dirty);
+    assert!(!visual.overlays.overlay_gpu_meshes_dirty);
     visual.update_road_meshes().unwrap();
     // A separate geometry rebuild also reuses the independent scorch meshes.
-    visual.overlay_gpu_meshes_dirty = true;
+    visual.overlays.overlay_gpu_meshes_dirty = true;
     visual.update_road_meshes().unwrap();
-    assert_eq!(visual.scorch_meshes[0].vertex_buffer, vertex_buffer);
-    assert_eq!(visual.scorch_meshes[0].index_buffer, index_buffer);
+    assert_eq!(visual.scorch.meshes[0].vertex_buffer, vertex_buffer);
+    assert_eq!(visual.scorch.meshes[0].index_buffer, index_buffer);
 
     assert!(visual.add_scorch([182.0, 152.0, 0.0], 18.0, 1));
     assert!(visual.scorches_need_gpu_rebuild());
     visual.update_scorch_meshes(&device);
-    let added_buffer = visual.scorch_meshes[0].vertex_buffer.clone();
+    let added_buffer = visual.scorch.meshes[0].vertex_buffer.clone();
     assert_ne!(added_buffer, vertex_buffer);
 
     visual.apply_accepted_height(14, 15, 50);
     assert!(visual.scorches_need_gpu_rebuild());
     visual.update_scorch_meshes(&device);
-    let reshaped_buffer = visual.scorch_meshes[0].vertex_buffer.clone();
+    let reshaped_buffer = visual.scorch.meshes[0].vertex_buffer.clone();
     assert_ne!(reshaped_buffer, added_buffer);
     assert!(!visual.scorches_need_gpu_rebuild());
 
@@ -1198,5 +1198,5 @@ fn road_light_updates_reuse_scorch_buffers_until_their_inputs_change() {
         .unwrap();
     assert!(visual.scorches_need_gpu_rebuild());
     visual.update_scorch_meshes(&device);
-    assert_ne!(visual.scorch_meshes[0].vertex_buffer, reshaped_buffer);
+    assert_ne!(visual.scorch.meshes[0].vertex_buffer, reshaped_buffer);
 }

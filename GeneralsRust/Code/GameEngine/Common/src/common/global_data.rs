@@ -312,30 +312,30 @@ mod tests {
     fn test_global_data_read_success() {
         // Verify normal read access works
         let data = read();
-        assert!(data.camera_height >= 0.0);
+        assert!(data.camera.camera_height >= 0.0);
     }
 
     #[test]
     fn test_global_data_write_success() {
         // Verify normal write access works
         let mut data = write();
-        data.camera_height = 200.0;
-        assert_eq!(data.camera_height, 200.0);
+        data.camera.camera_height = 200.0;
+        assert_eq!(data.camera.camera_height, 200.0);
     }
 
     #[test]
     fn test_global_data_read_safe_success() {
         // Verify safe read API works
         let data = read_safe().expect("read_safe failed");
-        assert!(data.camera_height >= 0.0);
+        assert!(data.camera.camera_height >= 0.0);
     }
 
     #[test]
     fn test_global_data_write_safe_success() {
         // Verify safe write API works
         let mut data = write_safe().expect("write_safe failed");
-        data.camera_height = 175.0;
-        assert_eq!(data.camera_height, 175.0);
+        data.camera.camera_height = 175.0;
+        assert_eq!(data.camera.camera_height, 175.0);
     }
 
     #[test]
@@ -353,10 +353,10 @@ mod tests {
         // Verify write followed by read works
         {
             let mut data = write();
-            data.camera_height = 180.0;
+            data.camera.camera_height = 180.0;
         }
         let data = read();
-        assert_eq!(data.camera_height, 180.0);
+        assert_eq!(data.camera.camera_height, 180.0);
     }
 
     #[test]
@@ -400,41 +400,41 @@ mod tests {
         // Test time of day setting
         let mut data = write();
         data.set_time_of_day(TimeOfDay::Night);
-        assert_eq!(data.time_of_day, TimeOfDay::Night);
+        assert_eq!(data.lighting.time_of_day, TimeOfDay::Night);
     }
 
     #[test]
     fn test_global_data_default_values() {
         // Verify constructor defaults match C++ pre-INI state.
         let data = GlobalData::default();
-        assert_eq!(data.gravity, -1.0);
-        assert_eq!(data.build_speed, 0.0);
-        assert!(data.particle_scale > 0.0);
-        assert_eq!(data.max_particle_count, 0);
-        assert_eq!(data.shroud_color, [1.0, 1.0, 1.0]);
-        assert_eq!(data.clear_alpha, 255);
-        assert_eq!(data.fog_alpha, 127);
-        assert_eq!(data.shroud_alpha, 0);
+        assert_eq!(data.physics.gravity, -1.0);
+        assert_eq!(data.economy.build_speed, 0.0);
+        assert!(data.particles.particle_scale > 0.0);
+        assert_eq!(data.particles.max_particle_count, 0);
+        assert_eq!(data.hud.shroud_color, [1.0, 1.0, 1.0]);
+        assert_eq!(data.hud.clear_alpha, 255);
+        assert_eq!(data.hud.fog_alpha, 127);
+        assert_eq!(data.hud.shroud_alpha, 0);
     }
 
     #[test]
     fn test_global_data_init_reset() {
         let mut data = write();
-        data.camera_height = 123.0;
-        data.use_trees = true;
+        data.camera.camera_height = 123.0;
+        data.terrain.use_trees = true;
         data.set_override("test", GlobalValue::Int(99));
 
         data.init();
-        assert_eq!(data.camera_height, 123.0);
-        assert!(data.use_trees);
+        assert_eq!(data.camera.camera_height, 123.0);
+        assert!(data.terrain.use_trees);
         assert_eq!(
             data.get_override("test").and_then(GlobalValue::as_int),
             Some(99)
         );
 
         data.reset();
-        assert_eq!(data.camera_height, 123.0);
-        assert!(data.use_trees);
+        assert_eq!(data.camera.camera_height, 123.0);
+        assert!(data.terrain.use_trees);
         assert!(data.get_override("test").is_none());
     }
 
@@ -453,7 +453,7 @@ mod tests {
         for i in 0..5 {
             let handle = thread::spawn(move || {
                 let data = read();
-                assert!(data.camera_height >= 0.0);
+                assert!(data.camera.camera_height >= 0.0);
                 i
             });
             handles.push(handle);
@@ -472,7 +472,7 @@ mod tests {
         for i in 0..3 {
             let handle = thread::spawn(move || {
                 let mut data = write();
-                data.camera_height = 100.0 + (i as f32 * 10.0);
+                data.camera.camera_height = 100.0 + (i as f32 * 10.0);
             });
             handles.push(handle);
         }
@@ -488,96 +488,96 @@ mod tests {
     fn test_global_data_camera_settings() {
         // Verify camera settings can be read/written
         let data = read();
-        assert_eq!(data.camera_pitch, 0.0);
-        assert!(data.min_camera_height < data.max_camera_height);
-        assert!(data.min_camera_height > 0.0);
+        assert_eq!(data.camera.camera_pitch, 0.0);
+        assert!(data.camera.min_camera_height < data.camera.max_camera_height);
+        assert!(data.camera.min_camera_height > 0.0);
     }
 
     #[test]
     fn test_global_data_lighting_settings() {
         // Verify lighting configuration
         let data = read();
-        assert!(data.num_global_lights > 0);
-        assert!(data.num_global_lights <= MAX_GLOBAL_LIGHTS as i32);
+        assert!(data.lighting.num_global_lights > 0);
+        assert!(data.lighting.num_global_lights <= MAX_GLOBAL_LIGHTS as i32);
     }
 
     #[test]
     fn test_global_data_water_settings() {
         // Verify water configuration
         let data = read();
-        assert_eq!(data.water_extent_x, 0.0);
-        assert_eq!(data.water_extent_y, 0.0);
+        assert_eq!(data.water.water_extent_x, 0.0);
+        assert_eq!(data.water.water_extent_y, 0.0);
     }
 
     #[test]
     fn test_global_data_constructor_defaults_match_cxx() {
         let data = GlobalData::default();
-        assert_eq!(data.camera_pitch, 0.0);
-        assert!(!data.draw_sky_box);
+        assert_eq!(data.camera.camera_pitch, 0.0);
+        assert!(!data.sky.draw_sky_box);
         assert_eq!(
-            data.vertex_water_attenuation_range,
+            data.water.vertex_water_attenuation_range,
             [0.0; MAX_WATER_GRID_SETTINGS]
         );
-        assert_eq!(data.terrain_ambient, [[0.0, 0.0, 0.0]; MAX_GLOBAL_LIGHTS]);
-        assert_eq!(data.terrain_diffuse, [[0.0, 0.0, 0.0]; MAX_GLOBAL_LIGHTS]);
+        assert_eq!(data.lighting.terrain_ambient, [[0.0, 0.0, 0.0]; MAX_GLOBAL_LIGHTS]);
+        assert_eq!(data.lighting.terrain_diffuse, [[0.0, 0.0, 0.0]; MAX_GLOBAL_LIGHTS]);
         assert_eq!(
-            data.terrain_light_pos,
+            data.lighting.terrain_light_pos,
             [[0.0, 0.0, -1.0]; MAX_GLOBAL_LIGHTS]
         );
-        assert_eq!(data.max_terrain_tracks, 0);
-        assert!(data.level_gain_animation_name.is_empty());
-        assert_eq!(data.level_gain_animation_display_time_seconds, 0.0);
-        assert!(data.get_healed_animation_name.is_empty());
-        assert_eq!(data.max_visible_non_occluder_or_occludee_objects, 512);
-        assert_eq!(data.max_road_segments, 0);
-        assert_eq!(data.max_road_vertex, 0);
-        assert_eq!(data.max_road_index, 0);
-        assert_eq!(data.max_road_types, 0);
-        assert_eq!(data.max_particle_count, 0);
-        assert_eq!(data.max_field_particle_count, 30);
-        assert_eq!(data.auto_fire_particle_small_max, 0);
-        assert_eq!(data.auto_fire_particle_medium_max, 0);
-        assert_eq!(data.auto_fire_particle_large_max, 0);
-        assert_eq!(data.auto_smoke_particle_small_max, 0);
-        assert_eq!(data.auto_smoke_particle_medium_max, 0);
-        assert_eq!(data.auto_smoke_particle_large_max, 0);
-        assert_eq!(data.auto_aflame_particle_max, 0);
-        assert_eq!(data.build_speed, 0.0);
-        assert_eq!(data.min_dist_from_edge_of_map_for_build, 0.0);
-        assert_eq!(data.supply_build_border, 0.0);
-        assert_eq!(data.allowed_height_variation_for_building, 0.0);
-        assert_eq!(data.min_low_energy_production_speed, 0.0);
-        assert_eq!(data.max_low_energy_production_speed, 0.0);
-        assert_eq!(data.low_energy_penalty_modifier, 0.0);
-        assert_eq!(data.multiple_factory, 0.0);
-        assert_eq!(data.command_center_heal_range, 0.0);
-        assert_eq!(data.command_center_heal_amount, 0.0);
-        assert_eq!(data.max_line_build_objects, 0);
-        assert_eq!(data.max_tunnel_capacity, 0);
-        assert_eq!(data.health_bonus, [1.0; LEVEL_COUNT]);
-        assert_eq!(data.default_structure_rubble_height, 1.0);
-        assert_eq!(data.group_select_volume_increment, 0.02);
-        assert_eq!(data.max_unit_select_sounds, 8);
-        assert!(!data.load_screen_render);
-        assert_eq!(data.shake_strong_intensity, 2.5);
-        assert!(!data.sound_3d_pref);
+        assert_eq!(data.tracks.max_terrain_tracks, 0);
+        assert!(data.markers.level_gain_animation_name.is_empty());
+        assert_eq!(data.markers.level_gain_animation_display_time_seconds, 0.0);
+        assert!(data.markers.get_healed_animation_name.is_empty());
+        assert_eq!(data.display.max_visible_non_occluder_or_occludee_objects, 512);
+        assert_eq!(data.terrain.max_road_segments, 0);
+        assert_eq!(data.terrain.max_road_vertex, 0);
+        assert_eq!(data.terrain.max_road_index, 0);
+        assert_eq!(data.terrain.max_road_types, 0);
+        assert_eq!(data.particles.max_particle_count, 0);
+        assert_eq!(data.particles.max_field_particle_count, 30);
+        assert_eq!(data.particles.auto_fire_particle_small_max, 0);
+        assert_eq!(data.particles.auto_fire_particle_medium_max, 0);
+        assert_eq!(data.particles.auto_fire_particle_large_max, 0);
+        assert_eq!(data.particles.auto_smoke_particle_small_max, 0);
+        assert_eq!(data.particles.auto_smoke_particle_medium_max, 0);
+        assert_eq!(data.particles.auto_smoke_particle_large_max, 0);
+        assert_eq!(data.particles.auto_aflame_particle_max, 0);
+        assert_eq!(data.economy.build_speed, 0.0);
+        assert_eq!(data.economy.min_dist_from_edge_of_map_for_build, 0.0);
+        assert_eq!(data.economy.supply_build_border, 0.0);
+        assert_eq!(data.economy.allowed_height_variation_for_building, 0.0);
+        assert_eq!(data.economy.min_low_energy_production_speed, 0.0);
+        assert_eq!(data.economy.max_low_energy_production_speed, 0.0);
+        assert_eq!(data.economy.low_energy_penalty_modifier, 0.0);
+        assert_eq!(data.economy.multiple_factory, 0.0);
+        assert_eq!(data.economy.command_center_heal_range, 0.0);
+        assert_eq!(data.economy.command_center_heal_amount, 0.0);
+        assert_eq!(data.economy.max_line_build_objects, 0);
+        assert_eq!(data.economy.max_tunnel_capacity, 0);
+        assert_eq!(data.balance.health_bonus, [1.0; LEVEL_COUNT]);
+        assert_eq!(data.economy.default_structure_rubble_height, 1.0);
+        assert_eq!(data.controls.group_select_volume_increment, 0.02);
+        assert_eq!(data.controls.max_unit_select_sounds, 8);
+        assert!(!data.media.load_screen_render);
+        assert_eq!(data.shake.shake_strong_intensity, 2.5);
+        assert!(!data.audio.sound_3d_pref);
     }
 
     #[test]
     fn test_global_data_audio_settings() {
         // Verify audio configuration
         let data = read();
-        assert!(data.music_volume_factor >= 0.0);
-        assert!(data.sfx_volume_factor >= 0.0);
-        assert!(data.voice_volume_factor >= 0.0);
+        assert!(data.audio.music_volume_factor >= 0.0);
+        assert!(data.audio.sfx_volume_factor >= 0.0);
+        assert!(data.audio.voice_volume_factor >= 0.0);
     }
 
     #[test]
     fn test_global_data_network_settings() {
         // Verify network configuration
         let data = read();
-        assert!(data.network_fps_history_length > 0);
-        assert!(data.network_latency_history_length > 0);
+        assert!(data.connections.network_fps_history_length > 0);
+        assert!(data.connections.network_latency_history_length > 0);
     }
 
     #[test]

@@ -8,9 +8,9 @@ fn shake_uses_receiving_view_position_and_rules_without_changing_peer() {
     let mut peer = View::new();
     peer.position = Point3::new(1000.0, 0.0, 0.0);
     let mut rules = game_engine::common::global_data::GlobalData::default();
-    rules.shake_normal_intensity = 2.0;
-    rules.max_shake_range = 100.0;
-    rules.max_shake_intensity = 10.0;
+    rules.shake.shake_normal_intensity = 2.0;
+    rules.shake.max_shake_range = 100.0;
+    rules.shake.max_shake_intensity = 10.0;
     first.shake_with_services(
         &Point3::new(50.0, 0.0, 0.0),
         CameraShakeType::Normal,
@@ -39,9 +39,9 @@ fn cpp_shake_overflow_clamps_to_three_after_supplied_impulse() {
     crate::test_support::ensure_ambient_host();
     let mut view = View::new();
     let mut rules = game_engine::common::global_data::GlobalData::default();
-    rules.shake_normal_intensity = 5.0;
-    rules.max_shake_range = 100.0;
-    rules.max_shake_intensity = 4.0;
+    rules.shake.shake_normal_intensity = 5.0;
+    rules.shake.max_shake_range = 100.0;
+    rules.shake.max_shake_intensity = 4.0;
     view.shake_with_services(
         &Point3::new(0.0, 0.0, 0.0),
         CameraShakeType::Normal,

@@ -110,13 +110,13 @@ impl TerrainVisualImpl {
 #[cfg(test)]
 impl TerrainVisualImpl {
     fn observe_surface_motion(&mut self, tick: u32, sources: impl IntoIterator<Item = [f32; 4]>) {
-        if let Some(sample) = self.surface_history.fixture.advance(tick) {
+        if let Some(sample) = self.water_fx.surface_history.fixture.advance(tick) {
             sample.extend(sources.into_iter().filter(|s| s[3] != 0.));
         }
     }
 
     fn project_fixture(&mut self, view: SurfaceView, live: Sources, alpha: Option<f32>) {
-        let deposits = self.surface_history.fixture.clone();
+        let deposits = self.water_fx.surface_history.fixture.clone();
         self.present_surface_wakes(view, live, alpha, &deposits);
     }
 

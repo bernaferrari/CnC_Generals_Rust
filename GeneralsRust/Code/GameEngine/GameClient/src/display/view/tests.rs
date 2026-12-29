@@ -382,7 +382,7 @@ fn test_set_default_view_does_not_mutate_current_camera_immediately() {
     let current_angle = view.angle();
     let current_pitch = view.pitch();
     let global_max = get_global_data()
-        .map(|global| global.read().max_camera_height)
+        .map(|global| global.read().camera.max_camera_height)
         .unwrap_or(view.max_height_above_ground);
     view.set_default_view(0.6, 1.5, 0.75);
 
@@ -403,9 +403,9 @@ fn test_shake_overflow_clamps_to_cpp_constant() {
     view.set_position(&Point3::origin());
     let epicenter = Point3::origin();
     let mut rules = game_engine::common::global_data::GlobalData::default();
-    rules.shake_subtle_intensity = 2.0;
-    rules.max_shake_intensity = 3.0;
-    rules.max_shake_range = 100.0;
+    rules.shake.shake_subtle_intensity = 2.0;
+    rules.shake.max_shake_intensity = 3.0;
+    rules.shake.max_shake_range = 100.0;
     let mut draws = 0;
     for _ in 0..8 {
         view.shake_with_services(&epicenter, CameraShakeType::Subtle, &rules, &mut |_, _| {

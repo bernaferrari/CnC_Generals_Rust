@@ -147,7 +147,7 @@ fn options_checkbox_immediate_effects_match_cpp() {
         let original_move_anchor = ui.get_move_rmb_scroll_anchor();
         let (original_save_camera, original_use_camera) = {
             let global = runtime_global_data::read();
-            (global.save_camera_in_replay, global.use_camera_in_replay)
+            (global.camera.save_camera_in_replay, global.camera.use_camera_in_replay)
         };
 
         let mut messages = Vec::new();
@@ -180,14 +180,14 @@ fn options_checkbox_immediate_effects_match_cpp() {
             false,
             &mut effects
         ));
-        assert!(!runtime_global_data::read().save_camera_in_replay);
+        assert!(!runtime_global_data::read().camera.save_camera_in_replay);
 
         assert!(menu.apply_immediate_checkbox_effect(
             menu.check_use_camera_id,
             false,
             &mut effects
         ));
-        assert!(!runtime_global_data::read().use_camera_in_replay);
+        assert!(!runtime_global_data::read().camera.use_camera_in_replay);
 
         assert!(!menu.apply_immediate_checkbox_effect(99, true, &mut effects));
 
@@ -202,8 +202,8 @@ fn options_checkbox_immediate_effects_match_cpp() {
             .unwrap()
             .set_move_rmb_scroll_anchor(original_move_anchor);
         let mut global = runtime_global_data::write();
-        global.save_camera_in_replay = original_save_camera;
-        global.use_camera_in_replay = original_use_camera;
+        global.camera.save_camera_in_replay = original_save_camera;
+        global.camera.use_camera_in_replay = original_use_camera;
     });
 }
 
@@ -335,8 +335,8 @@ fn options_accept_converges_alternate_mouse_residences_and_publishes_to_main() {
 
     with_global_data_residences_restored(|| {
         let ini_global = game_engine::common::ini::ini_game_data::ensure_global_data();
-        ini_global.write().use_alternate_mouse = false;
-        runtime_global_data::write().use_alternate_mouse = true;
+        ini_global.write().controls.use_alternate_mouse = false;
+        runtime_global_data::write().controls.use_alternate_mouse = true;
 
         OptionsMenu::commit_alternate_mouse_setting(
             true,
@@ -345,8 +345,8 @@ fn options_accept_converges_alternate_mouse_residences_and_publishes_to_main() {
                 .as_deref_mut()
                 .map(|host| &mut host.options),
         );
-        assert!(ini_global.read().use_alternate_mouse);
-        assert!(runtime_global_data::read().use_alternate_mouse);
+        assert!(ini_global.read().controls.use_alternate_mouse);
+        assert!(runtime_global_data::read().controls.use_alternate_mouse);
         assert_eq!(
             effects
                 .menu_host
@@ -363,8 +363,8 @@ fn options_accept_converges_alternate_mouse_residences_and_publishes_to_main() {
                 .as_deref_mut()
                 .map(|host| &mut host.options),
         );
-        assert!(!ini_global.read().use_alternate_mouse);
-        assert!(!runtime_global_data::read().use_alternate_mouse);
+        assert!(!ini_global.read().controls.use_alternate_mouse);
+        assert!(!runtime_global_data::read().controls.use_alternate_mouse);
         assert_eq!(
             effects
                 .menu_host
@@ -435,7 +435,7 @@ fn map_select_start_game_mirrors_selected_map_to_both_global_data_residences() {
         let selected_map = "Maps\\Official\\MapSelectExact.map".to_string();
         let ini_global = game_engine::common::ini::ini_game_data::ensure_global_data();
         ini_global.write().pending_file = "Maps\\Legacy\\Ini.map".to_string();
-        runtime_global_data::write().pending_file = "Maps\\Legacy\\Runtime.map".to_string();
+        runtime_global_data::write().files.pending_file = "Maps\\Legacy\\Runtime.map".to_string();
 
         let mut menu = MapSelectMenu::new();
         menu.selected_map = Some(selected_map.clone());
@@ -443,7 +443,7 @@ fn map_select_start_game_mirrors_selected_map_to_both_global_data_residences() {
 
         assert!(menu.start_game);
         assert_eq!(ini_global.read().pending_file, selected_map);
-        assert_eq!(runtime_global_data::read().pending_file, selected_map);
+        assert_eq!(runtime_global_data::read().files.pending_file, selected_map);
     });
 }
 
@@ -453,7 +453,7 @@ fn map_select_start_game_without_selection_preserves_both_pending_maps() {
     with_global_data_residences_restored(|| {
         let ini_global = game_engine::common::ini::ini_game_data::ensure_global_data();
         ini_global.write().pending_file = "Maps\\Legacy\\Ini.map".to_string();
-        runtime_global_data::write().pending_file = "Maps\\Legacy\\Runtime.map".to_string();
+        runtime_global_data::write().files.pending_file = "Maps\\Legacy\\Runtime.map".to_string();
 
         let mut menu = MapSelectMenu::new();
         WindowEventEffects::with_standalone(|effects| menu.start_game(effects));
@@ -461,7 +461,7 @@ fn map_select_start_game_without_selection_preserves_both_pending_maps() {
         assert!(!menu.start_game);
         assert_eq!(ini_global.read().pending_file, "Maps\\Legacy\\Ini.map");
         assert_eq!(
-            runtime_global_data::read().pending_file,
+            runtime_global_data::read().files.pending_file,
             "Maps\\Legacy\\Runtime.map"
         );
     });

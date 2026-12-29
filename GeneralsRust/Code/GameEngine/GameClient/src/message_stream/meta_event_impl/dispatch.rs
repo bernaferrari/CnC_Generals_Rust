@@ -526,8 +526,8 @@ fn dispatch_map_entry(
     {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.special_power_uses_delay = !global.special_power_uses_delay;
-            ui.message(if global.special_power_uses_delay {
+            global.balance.special_power_uses_delay = !global.balance.special_power_uses_delay;
+            ui.message(if global.balance.special_power_uses_delay {
                 "Special Power (Superweapon) Delay: ON"
             } else {
                 "Special Power (Superweapon) Delay: OFF"

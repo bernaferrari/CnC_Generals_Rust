@@ -476,29 +476,29 @@ mod ground_memory_gpu_tests {
         visual.create_water_pipeline(&device).unwrap();
         visual.create_shroud_overlay_pipelines(&device).unwrap();
         visual.create_river_pipeline(&device).unwrap();
-        assert!(visual.river_gpu.sea_pipeline.is_some());
-        visual.device = Some(Arc::clone(&device));
-        visual.queue = Some(Arc::clone(&queue));
+        assert!(visual.water_gpu.river_gpu.sea_pipeline.is_some());
+        visual.gpu.device = Some(Arc::clone(&device));
+        visual.gpu.queue = Some(Arc::clone(&queue));
         let mut field = EnvironmentField::new(Vec2::new(-32., 16.), 320., 160.);
         field.set_materials(|_| Material::Turf);
         field.blast(Vec2::new(100., 80.), 30., 1.);
 
         visual.sync_ground_memory(None);
-        assert!(visual.ground_memory_gpu.bind_group.is_none());
+        assert!(visual.overlays.ground_memory_gpu.bind_group.is_none());
         assert!(visual.ground_memory_binding().is_some(), "the zero texel keeps group 2 valid");
 
         visual.hold_still(false);
         visual.sync_ground_memory(Some(&field));
         assert_eq!(
-            visual.ground_memory_gpu.key,
+            visual.overlays.ground_memory_gpu.key,
             Some((20, 10, [(-32f32).to_bits(), 16f32.to_bits()], [0, 0]))
         );
         // The first crater allocates the relief and rebinds group 2 with it.
         field.crater(Vec2::new(100., 80.), 24., 1.);
         visual.sync_ground_memory(Some(&field));
         let (cols, rows) = field.relief().dimensions();
-        assert_eq!(visual.ground_memory_gpu.key.unwrap().3, [cols as u32, rows as u32]);
-        assert_eq!(visual.ground_memory_gpu.relief_revision, field.relief().revision());
+        assert_eq!(visual.overlays.ground_memory_gpu.key.unwrap().3, [cols as u32, rows as u32]);
+        assert_eq!(visual.overlays.ground_memory_gpu.relief_revision, field.relief().revision());
         check_surface(&visual, &field, false);
         let mut stain = generals_sim::environment::landscape::Cell::default();
         stain.fallout = 1.;
@@ -508,17 +508,17 @@ mod ground_memory_gpu_tests {
         check_surface(&visual, &field, true);
         field.heat_on(generals_sim::environment::Receiver::Layer(1), Vec2::new(100., 80.), 30., 1.);
         visual.sync_ground_memory(Some(&field));
-        assert!(visual.ground_memory_gpu.deck_rows.is_some());
+        assert!(visual.overlays.ground_memory_gpu.deck_rows.is_some());
         field.reconcile_floors(|_| None);
         visual.sync_ground_memory(Some(&field));
-        assert!(visual.ground_memory_gpu.deck_rows.is_none());
+        assert!(visual.overlays.ground_memory_gpu.deck_rows.is_none());
         field.advance(600.);
         visual.sync_ground_memory(Some(&field));
         check_surface(&visual, &field, false);
         let live = visual.ground_memory_binding().unwrap() as *const BindGroup;
-        assert_ne!(Some(live), visual.ground_memory_gpu.neutral.as_ref().map(|b| b as *const _));
+        assert_ne!(Some(live), visual.overlays.ground_memory_gpu.neutral.as_ref().map(|b| b as *const _));
         visual.sync_ground_memory(None);
-        assert!(visual.ground_memory_gpu.bind_group.is_none());
+        assert!(visual.overlays.ground_memory_gpu.bind_group.is_none());
         queue.submit([]);
         assert!(pollster::block_on(scope.pop()).is_none());
     }
@@ -537,8 +537,8 @@ mod ground_memory_gpu_tests {
     // Run the actual terrain vertex displacement and contamination reads against
     // the live bindings. A CPU-side revision check alone misses stale GPU bytes.
     fn check_surface(visual: &TerrainVisualImpl, field: &EnvironmentField, tainted: bool) {
-        let device = visual.device.as_ref().unwrap();
-        let queue = visual.queue.as_ref().unwrap();
+        let device = visual.gpu.device.as_ref().unwrap();
+        let queue = visual.gpu.queue.as_ref().unwrap();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Ground agreement probe"),
             source: wgpu::ShaderSource::Wgsl(concat!(
@@ -568,7 +568,7 @@ mod ground_memory_gpu_tests {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None, immediate_size: 0,
-            bind_group_layouts: &[Some(&output), None, visual.ground_memory_gpu.layout.as_deref()],
+            bind_group_layouts: &[Some(&output), None, visual.overlays.ground_memory_gpu.layout.as_deref()],
         });
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: None, layout: Some(&layout), module: &shader, entry_point: Some("probe"),
@@ -634,7 +634,7 @@ mod ground_memory_gpu_tests {
             label: None, contents: bytemuck::bytes_of(&data), usage: wgpu::BufferUsages::UNIFORM,
         });
         let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None, layout: visual.terrain_camera_bind_group_layout.as_ref().unwrap(),
+            label: None, layout: visual.gpu.terrain_camera_bind_group_layout.as_ref().unwrap(),
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
         });
         let vertices = [Vec3::new(-1., -1., 0.5), Vec3::new(3., -1., 0.5), Vec3::new(-1., 3., 0.5)]
@@ -662,7 +662,7 @@ mod ground_memory_gpu_tests {
                 }),
                 timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
             });
-            pass.set_pipeline(&visual.terrain_pipeline.as_ref().unwrap().wake);
+            pass.set_pipeline(&visual.gpu.terrain_pipeline.as_ref().unwrap().wake);
             pass.set_bind_group(0, &camera, &[]);
             pass.set_bind_group(1, &materials, &[]);
             pass.set_bind_group(2, visual.ground_memory_binding().unwrap(), &[]);
@@ -692,8 +692,8 @@ mod ground_memory_gpu_tests {
         let (device, queue) = (Arc::new(device), Arc::new(queue));
         let mut visual = TerrainVisualImpl::new();
         visual.create_terrain_pipeline(&device).unwrap();
-        visual.device = Some(Arc::clone(&device));
-        visual.queue = Some(Arc::clone(&queue));
+        visual.gpu.device = Some(Arc::clone(&device));
+        visual.gpu.queue = Some(Arc::clone(&queue));
         let enhanced = centre_pixel(&visual, &device, &queue, 4.);
 
         let mut field = EnvironmentField::new(Vec2::splat(-64.), 128., 128.);

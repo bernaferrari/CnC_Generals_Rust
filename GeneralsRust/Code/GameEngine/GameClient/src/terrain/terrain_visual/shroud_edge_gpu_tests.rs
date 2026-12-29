@@ -13,19 +13,19 @@ fn shroud_visual() -> (TerrainVisualImpl, Arc<wgpu::Device>, Arc<wgpu::Queue>) {
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
     let (device, queue) = (Arc::new(device), Arc::new(queue));
     let mut visual = TerrainVisualImpl::new();
-    visual.device = Some(Arc::clone(&device));
-    visual.queue = Some(Arc::clone(&queue));
+    visual.gpu.device = Some(Arc::clone(&device));
+    visual.gpu.queue = Some(Arc::clone(&queue));
     visual.create_terrain_pipeline(&device).unwrap();
     visual.create_shroud_overlay_pipelines(&device).unwrap();
-    visual.overlay.shroud_width = CELLS as i32;
-    visual.overlay.shroud_height = CELLS as i32;
-    visual.overlay.shroud_cell_size = 10.0;
-    visual.overlay.shroud_tint = Some([255; 3]);
-    visual.overlay.shroud_cells = (0..CELLS * CELLS)
+    visual.overlays.overlay.shroud_width = CELLS as i32;
+    visual.overlays.overlay.shroud_height = CELLS as i32;
+    visual.overlays.overlay.shroud_cell_size = 10.0;
+    visual.overlays.overlay.shroud_tint = Some([255; 3]);
+    visual.overlays.overlay.shroud_cells = (0..CELLS * CELLS)
         .map(|i| if i % CELLS < CELLS / 2 { 0 } else { 255 })
         .collect::<Vec<u8>>()
         .into();
-    visual.shroud_gpu.dirty = true;
+    visual.overlays.shroud_gpu.dirty = true;
     visual.sync_shroud_dest_texture();
     (visual, device, queue)
 }
@@ -53,7 +53,7 @@ fn draw_shroud_row(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wg
         label: None, contents: bytemuck::bytes_of(&data), usage: wgpu::BufferUsages::UNIFORM,
     });
     let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None, layout: visual.terrain_camera_bind_group_layout.as_ref().unwrap(),
+        label: None, layout: visual.gpu.terrain_camera_bind_group_layout.as_ref().unwrap(),
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
     });
     let vertices = [(0., 0.), (span, 0.), (span, span), (0., 0.), (span, span), (0., span)]
@@ -89,9 +89,9 @@ fn draw_shroud_row(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wg
             }),
             timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
         });
-        pass.set_pipeline(visual.shroud_gpu.terrain_pipeline.as_ref().unwrap());
+        pass.set_pipeline(visual.overlays.shroud_gpu.terrain_pipeline.as_ref().unwrap());
         pass.set_bind_group(0, &camera, &[]);
-        pass.set_bind_group(1, visual.shroud_gpu.bind_group.as_ref().unwrap(), &[]);
+        pass.set_bind_group(1, visual.overlays.shroud_gpu.bind_group.as_ref().unwrap(), &[]);
         pass.set_bind_group(2, visual.ground_memory_binding().unwrap(), &[]);
         pass.set_vertex_buffer(0, vertex.slice(..));
         pass.draw(0..6, 0..1);

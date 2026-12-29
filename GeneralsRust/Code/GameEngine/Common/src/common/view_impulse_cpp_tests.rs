@@ -56,15 +56,15 @@ fn original_cpp_enqueue_and_update_match_all_recorded_scalar_bits() {
         let [mut intensity, mut cosine, mut sine, x, y] = input.initial_bits.map(f32::from_bits);
         let mut offset = [x, y];
         let mut rules = GlobalData::default();
-        rules.max_shake_range = f32::from_bits(input.range_bits);
-        rules.max_shake_intensity = f32::from_bits(input.max_intensity_bits);
+        rules.shake.max_shake_range = f32::from_bits(input.range_bits);
+        rules.shake.max_shake_intensity = f32::from_bits(input.max_intensity_bits);
         [
-            rules.shake_subtle_intensity,
-            rules.shake_normal_intensity,
-            rules.shake_strong_intensity,
-            rules.shake_severe_intensity,
-            rules.shake_cine_extreme_intensity,
-            rules.shake_cine_insane_intensity,
+            rules.shake.shake_subtle_intensity,
+            rules.shake.shake_normal_intensity,
+            rules.shake.shake_strong_intensity,
+            rules.shake.shake_severe_intensity,
+            rules.shake.shake_cine_extreme_intensity,
+            rules.shake.shake_cine_insane_intensity,
         ] = input.rule_intensities_bits.map(f32::from_bits);
         let view = input.view_position_bits.map(f32::from_bits);
         let mut draws = 0;

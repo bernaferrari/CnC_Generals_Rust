@@ -658,8 +658,8 @@ mod tests {
     fn frame_tick_emits_set_replay_camera_for_skirmish_when_save_flag() {
         crate::test_support::ensure_ambient_host();
         // C++ LookAtXlat.cpp:459-467 appends camera to this source pass only.
-        let previous = global_data::read().save_camera_in_replay;
-        global_data::write().save_camera_in_replay = true;
+        let previous = global_data::read().camera.save_camera_in_replay;
+        global_data::write().camera.save_camera_in_replay = true;
         for mode in [0, 2, 3] {
             let mut state = crate::core::subsystems::InGameUISubsystem::default();
             let mut view = crate::display::view::View::new();
@@ -684,6 +684,6 @@ mod tests {
                 mode == 0 || mode == 2
             );
         }
-        global_data::write().save_camera_in_replay = previous;
+        global_data::write().camera.save_camera_in_replay = previous;
     }
 }

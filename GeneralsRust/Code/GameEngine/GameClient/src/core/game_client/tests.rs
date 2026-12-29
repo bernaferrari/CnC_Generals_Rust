@@ -608,14 +608,14 @@ use crate::message_stream::game_message::GameMessageType;
             return;
         }
         let global_data = game_engine::common::ini::ini_game_data::ensure_global_data();
-        let saved_no_draw = global_data.read().no_draw;
+        let saved_no_draw = global_data.read().diagnostics.no_draw;
         let saved_logic_frame = gamelogic::system::game_logic::get_game_logic()
             .lock()
             .map(|logic| logic.get_current_frame())
             .unwrap_or(0);
 
         {
-            global_data.write().no_draw = 10;
+            global_data.write().diagnostics.no_draw = 10;
             if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
                 logic.set_current_frame(1);
             }
@@ -624,7 +624,7 @@ use crate::message_stream::game_message::GameMessageType;
         }
 
         {
-            global_data.write().no_draw = 1;
+            global_data.write().diagnostics.no_draw = 1;
             if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
                 logic.set_current_frame(1);
             }
@@ -633,7 +633,7 @@ use crate::message_stream::game_message::GameMessageType;
         }
 
         {
-            global_data.write().no_draw = u32::MAX;
+            global_data.write().diagnostics.no_draw = u32::MAX;
             if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
                 logic.set_current_frame(0);
             }
@@ -641,7 +641,7 @@ use crate::message_stream::game_message::GameMessageType;
             assert!(!client.should_skip_visual_updates_for_no_draw());
         }
 
-        global_data.write().no_draw = saved_no_draw;
+        global_data.write().diagnostics.no_draw = saved_no_draw;
         if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
             logic.set_current_frame(saved_logic_frame);
         }
@@ -773,12 +773,12 @@ use crate::message_stream::game_message::GameMessageType;
         let global_data = get_global_data().expect("global data should be initialized");
         {
             let mut global = global_data.write();
-            global.initial_file = "Maps\\TestMap\\TestMap.map".to_string();
-            global.play_intro = true;
-            global.after_intro = false;
-            global.play_sizzle = true;
-            global.break_the_movie = false;
-            global.allow_exit_out_of_movies = false;
+            global.files.initial_file = "Maps\\TestMap\\TestMap.map".to_string();
+            global.media.play_intro = true;
+            global.media.after_intro = false;
+            global.media.play_sizzle = true;
+            global.media.break_the_movie = false;
+            global.media.allow_exit_out_of_movies = false;
         }
 
         let mut client = GameClient::new().expect("GameClient::new should succeed");
@@ -790,10 +790,10 @@ use crate::message_stream::game_message::GameMessageType;
             .expect("movie fallback should finish without display");
 
         let global = global_data.read();
-        assert!(!global.play_intro);
-        assert!(!global.after_intro);
-        assert!(global.break_the_movie);
-        assert!(global.allow_exit_out_of_movies);
+        assert!(!global.media.play_intro);
+        assert!(!global.media.after_intro);
+        assert!(global.media.break_the_movie);
+        assert!(global.media.allow_exit_out_of_movies);
         assert!(!client.startup_sizzle_pending);
         assert!(!client.startup_movies_active());
     }
@@ -805,9 +805,9 @@ use crate::message_stream::game_message::GameMessageType;
         let global_data = get_global_data().expect("global data should be initialized");
         {
             let mut global = global_data.write();
-            global.initial_file.clear();
-            global.shell_map_on = false;
-            global.shell_map_name = "Maps\\ShellMap\\ShellMap.map".to_string();
+            global.files.initial_file.clear();
+            global.media.shell_map_on = false;
+            global.media.shell_map_name = "Maps\\ShellMap\\ShellMap.map".to_string();
             global.pending_file.clear();
         }
         if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
@@ -822,7 +822,7 @@ use crate::message_stream::game_message::GameMessageType;
         client.message_stream_mut().clear_messages();
         {
             let mut global = global_data.write();
-            global.shell_map_on = true;
+            global.media.shell_map_on = true;
         }
 
         client
@@ -876,7 +876,7 @@ use crate::message_stream::game_message::GameMessageType;
         let global_data = get_global_data().expect("global data should be available for LOD test");
         global_data.write().texture_reduction_factor = 0;
         if let Ok(mut runtime_global) = runtime_global_data::write_safe() {
-            runtime_global.texture_reduction_factor = 0;
+            runtime_global.display.texture_reduction_factor = 0;
         }
         let r3d = ww3d_renderer_3d::Renderer3dState::new();
         ww3d_renderer_3d::rendering::texture_quality::set_texture_reduction(
@@ -890,7 +890,7 @@ use crate::message_stream::game_message::GameMessageType;
             Some(4)
         );
         assert_eq!(global_data.read().texture_reduction_factor, 4);
-        assert_eq!(runtime_global_data::read().texture_reduction_factor, 4);
+        assert_eq!(runtime_global_data::read().display.texture_reduction_factor, 4);
         assert_eq!(
             ww3d_renderer_3d::rendering::texture_quality::texture_reduction(&r3d),
             4
@@ -1295,7 +1295,7 @@ use crate::message_stream::game_message::GameMessageType;
         if let Some(global) = get_global_data() {
             let mut data = global.write();
             data.set_path_user_data(temp.path().to_string_lossy().to_string());
-            data.map_name = "Maps/ReplayRecordSourceParity.map".to_string();
+            data.files.map_name = "Maps/ReplayRecordSourceParity.map".to_string();
             data.pending_file.clear();
         }
 
@@ -1374,7 +1374,7 @@ use crate::message_stream::game_message::GameMessageType;
         if let Some(global) = get_global_data() {
             let mut data = global.write();
             data.set_path_user_data(temp.path().to_string_lossy().to_string());
-            data.map_name = "Maps/ReplayPendingQueueParity.map".to_string();
+            data.files.map_name = "Maps/ReplayPendingQueueParity.map".to_string();
             data.pending_file.clear();
         }
 
@@ -1467,10 +1467,10 @@ use crate::message_stream::game_message::GameMessageType;
         if let Some(global) = get_global_data() {
             let mut data = global.write();
             data.set_path_user_data(temp.path().to_string_lossy().to_string());
-            data.map_name = "Maps/ReplayVersionCombined.map".to_string();
+            data.files.map_name = "Maps/ReplayVersionCombined.map".to_string();
             data.pending_file.clear();
-            data.exe_crc = 0x0102_0304;
-            data.ini_crc = 0x0506_0708;
+            data.files.exe_crc = 0x0102_0304;
+            data.files.ini_crc = 0x0506_0708;
         }
 
         let mut writer = Recorder::new();

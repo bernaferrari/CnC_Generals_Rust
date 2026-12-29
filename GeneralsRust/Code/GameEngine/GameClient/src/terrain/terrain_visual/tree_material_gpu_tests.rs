@@ -8,17 +8,17 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
     let (device, queue) = (Arc::new(device), Arc::new(queue));
     let mut visual = TerrainVisualImpl::new();
-    visual.device = Some(Arc::clone(&device));
-    visual.queue = Some(Arc::clone(&queue));
+    visual.gpu.device = Some(Arc::clone(&device));
+    visual.gpu.queue = Some(Arc::clone(&queue));
     visual.create_terrain_pipeline(&device).unwrap();
     visual.create_shroud_overlay_pipelines(&device).unwrap();
     visual.create_tree_pipeline(&device).unwrap();
-    visual.overlay.shroud_width = 1;
-    visual.overlay.shroud_height = 1;
-    visual.overlay.shroud_cell_size = 1.0;
-    visual.overlay.shroud_cells = Arc::from([128]);
-    visual.overlay.shroud_tint = Some([255; 3]);
-    visual.shroud_gpu.dirty = true;
+    visual.overlays.overlay.shroud_width = 1;
+    visual.overlays.overlay.shroud_height = 1;
+    visual.overlays.overlay.shroud_cell_size = 1.0;
+    visual.overlays.overlay.shroud_cells = Arc::from([128]);
+    visual.overlays.overlay.shroud_tint = Some([255; 3]);
+    visual.overlays.shroud_gpu.dirty = true;
     visual.sync_shroud_dest_texture();
 
     let mut uniforms = TerrainUniforms {
@@ -40,9 +40,9 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         contents: bytemuck::bytes_of(&uniforms),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
-    visual.terrain_camera_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+    visual.gpu.terrain_camera_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("tree readback camera"),
-        layout: visual.terrain_camera_bind_group_layout.as_ref().unwrap(),
+        layout: visual.gpu.terrain_camera_bind_group_layout.as_ref().unwrap(),
         entries: &[wgpu::BindGroupEntry {
             binding: 0,
             resource: camera.as_entire_binding(),
@@ -95,7 +95,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
             wgpu::Extent3d { width, ..atlas_size },
         );
     }
-    visual.tree_atlas_texture = Some(atlas);
+    visual.vegetation.tree_atlas_texture = Some(atlas);
     visual.bind_tree_atlas_group();
     let vertices: Vec<_> = [(-1.0, 0.0, 0.25), (0.0, 1.0, 0.75)]
         .into_iter()
@@ -115,7 +115,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
             })
         })
         .collect();
-    visual.tree_meshes.push(
+    visual.vegetation.tree_meshes.push(
         TerrainVisualImpl::upload_tree_mesh(
             &device,
             &vertices,
@@ -254,7 +254,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     };
     sway.factors[0][0] = -0.5;
     queue.write_buffer(
-        visual.tree_sway_uniform_buffer.as_ref().unwrap(),
+        visual.vegetation.tree_sway_uniform_buffer.as_ref().unwrap(),
         0,
         bytemuck::bytes_of(&sway),
     );
@@ -269,7 +269,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         vertex.tree_effects = [0., 1., -20.];
         vertex.fall[1] = 0.5 + 0.5 * vertex.position[1];
     }
-    visual.tree_meshes = vec![TerrainVisualImpl::upload_tree_mesh(
+    visual.vegetation.tree_meshes = vec![TerrainVisualImpl::upload_tree_mesh(
         &device, &canopy, &[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
     ).unwrap()];
     uniforms.camera_position[3] = 8.;
@@ -345,7 +345,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
             diffuse: u32::MAX,
             tree_effects: [0.0, 1.0, -1.0],
         });
-    visual.tree_meshes = vec![
+    visual.vegetation.tree_meshes = vec![
         TerrainVisualImpl::upload_tree_mesh(&device, &minified, &[0, 1, 2, 0, 2, 3])
             .unwrap(),
     ];
@@ -357,7 +357,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     for vertex in &mut burned {
         vertex.scorch = 1.;
     }
-    visual.tree_meshes =
+    visual.vegetation.tree_meshes =
         vec![TerrainVisualImpl::upload_tree_mesh(&device, &burned, &[0, 1, 2, 0, 2, 3]).unwrap()];
     let charred = render(&visual);
     assert!(
@@ -371,7 +371,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     for vertex in &mut burned {
         vertex.scorch = -1.;
     }
-    visual.tree_meshes =
+    visual.vegetation.tree_meshes =
         vec![TerrainVisualImpl::upload_tree_mesh(&device, &burned, &[0, 1, 2, 0, 2, 3]).unwrap()];
     let hot = render(&visual);
     assert!(hot[2] > charred[2], "active coals add red light");
@@ -379,7 +379,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     for vertex in &mut burned {
         vertex.scorch = -1.7;
     }
-    visual.tree_meshes =
+    visual.vegetation.tree_meshes =
         vec![TerrainVisualImpl::upload_tree_mesh(&device, &burned, &[0, 1, 2, 0, 2, 3]).unwrap()];
     assert_eq!(
         &render(&visual)[0..4], &[255, 0, 0, 255],
@@ -408,8 +408,8 @@ fn tree_mesh_refresh_reuses_buffers_and_accepts_odd_index_counts() {
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
     let mut visual = TerrainVisualImpl::new();
-    visual.device = Some(Arc::new(device));
-    visual.queue = Some(Arc::new(queue));
+    visual.gpu.device = Some(Arc::new(device));
+    visual.gpu.queue = Some(Arc::new(queue));
     let data = TreeModuleData {
         model_name: "ResidentTree".into(),
         texture_name: "ResidentTree.tga".into(),
@@ -417,7 +417,7 @@ fn tree_mesh_refresh_reuses_buffers_and_accepts_odd_index_counts() {
     };
     let place = |visual: &mut TerrainVisualImpl, id| {
         visual
-            .tree_buffer
+            .vegetation.tree_buffer
             .add_tree_from_model(
                 id,
                 Vec3::new(10.0, 20.0, 2.0),
@@ -444,7 +444,7 @@ fn tree_mesh_refresh_reuses_buffers_and_accepts_odd_index_counts() {
     };
     place(&mut visual, 1);
     visual.finish_tree_meshes(None, true, None);
-    let mesh = &visual.tree_meshes[0];
+    let mesh = &visual.vegetation.tree_meshes[0];
     let resident = (
         mesh.vertex_buffer.clone(),
         mesh.dynamic_vertex_buffer.clone(),
@@ -452,18 +452,18 @@ fn tree_mesh_refresh_reuses_buffers_and_accepts_odd_index_counts() {
     );
     assert_eq!(mesh.index_count, 3);
 
-    visual.tree_buffer.remove_tree(1);
+    visual.vegetation.tree_buffer.remove_tree(1);
     visual.finish_tree_meshes(None, true, None);
     assert!(!visual.has_visible_tree_mesh());
 
     place(&mut visual, 2);
     visual.finish_tree_meshes(None, true, None);
-    let mesh = &visual.tree_meshes[0];
+    let mesh = &visual.vegetation.tree_meshes[0];
     assert_eq!(mesh.index_count, 3);
     assert_eq!(mesh.vertex_buffer, resident.0);
     assert_eq!(mesh.dynamic_vertex_buffer, resident.1);
     assert_eq!(mesh.index_buffer, resident.2);
 
-    visual.queue.as_ref().unwrap().submit([]);
-    visual.device.as_ref().unwrap().poll(wgpu::PollType::Poll).unwrap();
+    visual.gpu.queue.as_ref().unwrap().submit([]);
+    visual.gpu.device.as_ref().unwrap().poll(wgpu::PollType::Poll).unwrap();
 }

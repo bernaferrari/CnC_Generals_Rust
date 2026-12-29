@@ -253,9 +253,9 @@ mod tests {
         }
         let mut data = common.system.runtime_global_data.write();
         data.writable.use_shadow_volumes = shadows;
-        data.use_light_map = light;
-        data.use_cloud_map = cloud;
-        data.max_particle_count = particles;
+        data.terrain.use_light_map = light;
+        data.terrain.use_cloud_map = cloud;
+        data.particles.max_particle_count = particles;
     }
 
     fn graphics_details(
@@ -276,9 +276,9 @@ mod tests {
             authored,
             (
                 data.writable.use_shadow_volumes,
-                data.use_light_map,
-                data.use_cloud_map,
-                data.max_particle_count,
+                data.terrain.use_light_map,
+                data.terrain.use_cloud_map,
+                data.particles.max_particle_count,
             ),
         )
     }

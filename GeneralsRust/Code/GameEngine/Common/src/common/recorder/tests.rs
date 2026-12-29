@@ -203,7 +203,7 @@ fn test_replay_dir_and_playback_updates_pending_map_from_header() {
                 let global = ensure_global_data();
                 let mut data = global.write();
                 data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.map_name = map_name.clone();
+                data.files.map_name = map_name.clone();
                 data.pending_file.clear();
             }
 
@@ -278,7 +278,7 @@ fn test_playback_file_clears_shell_map_like_cpp_is_in_game() {
                 let global = ensure_global_data();
                 let mut data = global.write();
                 data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.map_name = "Maps/PlaybackShellClear.map".to_string();
+                data.files.map_name = "Maps/PlaybackShellClear.map".to_string();
                 data.pending_file.clear();
             }
 
@@ -327,7 +327,7 @@ fn test_playback_file_skips_clear_game_data_when_not_in_game() {
                 let global = ensure_global_data();
                 let mut data = global.write();
                 data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.map_name = "Maps/PlaybackNoClear.map".to_string();
+                data.files.map_name = "Maps/PlaybackNoClear.map".to_string();
                 data.pending_file.clear();
             }
 
@@ -372,7 +372,7 @@ fn test_recorder_init_prefers_pending_file_over_map_name() {
             {
                 let mut data = global.write();
                 data.pending_file = "Maps/PendingOverride.map".to_string();
-                data.map_name = "Maps/MapNameFallback.map".to_string();
+                data.files.map_name = "Maps/MapNameFallback.map".to_string();
             }
 
             let mut recorder = Recorder::new();
@@ -400,10 +400,10 @@ fn test_version_playback_detects_header_mismatch_matrix() {
                 let global = ensure_global_data();
                 let mut data = global.write();
                 data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.map_name = "Maps/VersionMatrixReplay.map".to_string();
+                data.files.map_name = "Maps/VersionMatrixReplay.map".to_string();
                 data.pending_file.clear();
-                data.exe_crc = 0x1122_3344;
-                data.ini_crc = 0x5566_7788;
+                data.files.exe_crc = 0x1122_3344;
+                data.files.ini_crc = 0x5566_7788;
             }
 
             let mut writer = Recorder::new();
@@ -624,7 +624,7 @@ fn test_start_recording_preserves_lobby_slots() {
                 let global = ensure_global_data();
                 let mut data = global.write();
                 data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.map_name = "Maps/LobbySlots.map".to_string();
+                data.files.map_name = "Maps/LobbySlots.map".to_string();
                 data.pending_file.clear();
             }
 
@@ -716,7 +716,7 @@ fn test_logic_crc_from_file_reaches_handle_crc_message() {
                 let global = ensure_global_data();
                 let mut data = global.write();
                 data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.map_name = "Maps/CrcPath.map".to_string();
+                data.files.map_name = "Maps/CrcPath.map".to_string();
                 data.pending_file.clear();
             }
 
@@ -806,7 +806,7 @@ fn playback_file_appends_new_game_to_the_message_stream() {
                 let global = ensure_global_data();
                 let mut data = global.write();
                 data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.map_name = "Maps/PlaybackStream.map".to_string();
+                data.files.map_name = "Maps/PlaybackStream.map".to_string();
                 data.pending_file.clear();
             }
 

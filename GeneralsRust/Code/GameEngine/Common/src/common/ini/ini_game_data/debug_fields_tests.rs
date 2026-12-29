@@ -37,88 +37,88 @@ fn parse_private(text: &str) -> INIResult<GlobalData> {
 #[test]
 fn omitted_debug_fields_match_explicit_cpp_constructor_defaults() {
     let data = parse_private("GameData\nEnd\n").unwrap();
-    assert!(!data.wireframe);
-    assert!(!data.state_machine_debug);
-    assert!(data.use_camera_constraints);
-    assert!(data.shroud_on);
-    assert!(!data.fog_of_war_on);
-    assert!(!data.jabber_on && !data.munkee_on);
-    assert!(!data.allow_unselectable_selection);
-    assert!(!data.disable_camera_fade);
-    assert!(!data.disable_scripted_input_disabling);
-    assert!(!data.disable_military_caption);
-    assert_eq!(data.benchmark_timer, -1);
-    assert!(data.check_for_leaks);
-    assert!(!data.v_tune);
-    assert!(!data.debug_camera && !data.debug_visibility);
-    assert_eq!(data.debug_visibility_tile_count, 32);
-    assert_eq!(data.debug_visibility_tile_width, 0.0);
-    assert_eq!(data.debug_visibility_tile_duration, 30);
-    assert_eq!(data.debug_visibility_targettable_color, RGBColor::black());
-    assert_eq!(data.debug_visibility_deshroud_color, RGBColor::black());
-    assert_eq!(data.debug_visibility_gap_color, RGBColor::black());
-    assert_eq!(data.debug_projectile_tile_width, 10.0);
-    assert_eq!(data.debug_projectile_tile_duration, 30);
-    assert_eq!(data.debug_projectile_tile_color, RGBColor::black());
-    assert_eq!(data.debug_threat_map_tile_duration, 30);
-    assert_eq!(data.max_debug_threat, 5000);
-    assert_eq!(data.debug_cash_value_map_tile_duration, 30);
-    assert_eq!(data.max_debug_value, 10000);
-    assert!(!data.debug_ignore_asserts && !data.debug_ignore_stack_trace);
-    assert!(!data.show_collision_extents && !data.show_audio_locations);
-    assert!(!data.save_stats && !data.save_all_stats);
-    assert!(!data.use_local_motd);
-    assert_eq!(data.base_stats_dir, ".\\");
-    assert_eq!(data.motd_path, "MOTD.txt");
-    assert_eq!(data.latency_average, 0);
-    assert_eq!(data.latency_amplitude, 0);
-    assert_eq!(data.latency_period, 0);
-    assert_eq!(data.latency_noise, 0);
-    assert_eq!(data.packet_loss, 0);
-    assert!(!data.extra_logging);
+    assert!(!data.developer.wireframe);
+    assert!(!data.developer.state_machine_debug);
+    assert!(data.developer.use_camera_constraints);
+    assert!(data.developer.shroud_on);
+    assert!(!data.developer.fog_of_war_on);
+    assert!(!data.developer.jabber_on && !data.developer.munkee_on);
+    assert!(!data.developer.allow_unselectable_selection);
+    assert!(!data.developer.disable_camera_fade);
+    assert!(!data.developer.disable_scripted_input_disabling);
+    assert!(!data.developer.disable_military_caption);
+    assert_eq!(data.diagnostics.benchmark_timer, -1);
+    assert!(data.diagnostics.check_for_leaks);
+    assert!(!data.diagnostics.v_tune);
+    assert!(!data.diagnostics.debug_camera && !data.debug_map.debug_visibility);
+    assert_eq!(data.debug_map.debug_visibility_tile_count, 32);
+    assert_eq!(data.debug_map.debug_visibility_tile_width, 0.0);
+    assert_eq!(data.debug_map.debug_visibility_tile_duration, 30);
+    assert_eq!(data.debug_map.debug_visibility_targettable_color, RGBColor::black());
+    assert_eq!(data.debug_map.debug_visibility_deshroud_color, RGBColor::black());
+    assert_eq!(data.debug_map.debug_visibility_gap_color, RGBColor::black());
+    assert_eq!(data.debug_map.debug_projectile_tile_width, 10.0);
+    assert_eq!(data.debug_map.debug_projectile_tile_duration, 30);
+    assert_eq!(data.debug_map.debug_projectile_tile_color, RGBColor::black());
+    assert_eq!(data.debug_map.debug_threat_map_tile_duration, 30);
+    assert_eq!(data.debug_map.max_debug_threat, 5000);
+    assert_eq!(data.debug_map.debug_cash_value_map_tile_duration, 30);
+    assert_eq!(data.debug_map.max_debug_value, 10000);
+    assert!(!data.diagnostics.debug_ignore_asserts && !data.diagnostics.debug_ignore_stack_trace);
+    assert!(!data.diagnostics.show_collision_extents && !data.diagnostics.show_audio_locations);
+    assert!(!data.diagnostics.save_stats && !data.diagnostics.save_all_stats);
+    assert!(!data.developer.use_local_motd);
+    assert_eq!(data.developer.base_stats_dir, ".\\");
+    assert_eq!(data.developer.motd_path, "MOTD.txt");
+    assert_eq!(data.developer.latency_average, 0);
+    assert_eq!(data.developer.latency_amplitude, 0);
+    assert_eq!(data.developer.latency_period, 0);
+    assert_eq!(data.developer.latency_noise, 0);
+    assert_eq!(data.developer.packet_loss, 0);
+    assert!(!data.diagnostics.extra_logging);
 }
 
 #[test]
 fn actual_startup_debug_declarations_populate_existing_typed_fields() {
     let data = parse_private(DEBUG_BLOCK).unwrap();
-    assert!(!data.wireframe);
-    assert!(!data.state_machine_debug);
-    assert!(data.use_camera_constraints);
-    assert!(data.shroud_on);
-    assert!(!data.fog_of_war_on);
-    assert!(!data.show_collision_extents);
-    assert_eq!(data.debug_projectile_tile_width, 5.);
-    assert_eq!(data.debug_projectile_tile_duration, 90);
+    assert!(!data.developer.wireframe);
+    assert!(!data.developer.state_machine_debug);
+    assert!(data.developer.use_camera_constraints);
+    assert!(data.developer.shroud_on);
+    assert!(!data.developer.fog_of_war_on);
+    assert!(!data.diagnostics.show_collision_extents);
+    assert_eq!(data.debug_map.debug_projectile_tile_width, 5.);
+    assert_eq!(data.debug_map.debug_projectile_tile_duration, 90);
     assert_eq!(
-        data.debug_projectile_tile_color,
+        data.debug_map.debug_projectile_tile_color,
         RGBColor::new(0., 0., 100. / 255.)
     );
-    assert_eq!(data.debug_visibility_tile_count, 64);
-    assert_eq!(data.debug_visibility_tile_width, 10.);
-    assert_eq!(data.debug_visibility_tile_duration, 90);
+    assert_eq!(data.debug_map.debug_visibility_tile_count, 64);
+    assert_eq!(data.debug_map.debug_visibility_tile_width, 10.);
+    assert_eq!(data.debug_map.debug_visibility_tile_duration, 90);
     assert_eq!(
-        data.debug_visibility_targettable_color,
+        data.debug_map.debug_visibility_targettable_color,
         RGBColor::new(50. / 255., 0., 0.)
     );
     assert_eq!(
-        data.debug_visibility_deshroud_color,
+        data.debug_map.debug_visibility_deshroud_color,
         RGBColor::new(100. / 255., 100. / 255., 100. / 255.)
     );
-    assert_eq!(data.debug_visibility_gap_color, RGBColor::new(0., 0., 0.));
-    assert_eq!(data.debug_threat_map_tile_duration, 30);
-    assert_eq!(data.max_debug_threat, 5000);
-    assert_eq!(data.debug_cash_value_map_tile_duration, 30);
-    assert_eq!(data.max_debug_value, 10000);
-    assert!(!data.v_tune);
+    assert_eq!(data.debug_map.debug_visibility_gap_color, RGBColor::new(0., 0., 0.));
+    assert_eq!(data.debug_map.debug_threat_map_tile_duration, 30);
+    assert_eq!(data.debug_map.max_debug_threat, 5000);
+    assert_eq!(data.debug_map.debug_cash_value_map_tile_duration, 30);
+    assert_eq!(data.debug_map.max_debug_value, 10000);
+    assert!(!data.diagnostics.v_tune);
     let changed = parse_private("GameData\nWireframe=Yes\nStateMachineDebug=Yes\nUseCameraConstraints=No\nShroudOn=No\nFogOfWarOn=Yes\nShowCollisionExtents=Yes\nVTune=Yes\nEnd\n").unwrap();
     assert!(
-        changed.wireframe
-            && changed.state_machine_debug
-            && changed.fog_of_war_on
-            && changed.show_collision_extents
-            && changed.v_tune
+        changed.developer.wireframe
+            && changed.developer.state_machine_debug
+            && changed.developer.fog_of_war_on
+            && changed.diagnostics.show_collision_extents
+            && changed.diagnostics.v_tune
     );
-    assert!(!changed.use_camera_constraints && !changed.shroud_on);
+    assert!(!changed.developer.use_camera_constraints && !changed.developer.shroud_on);
 }
 #[test]
 fn actual_startup_debug_block_passes_all_receiving_rule_projections() {

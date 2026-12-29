@@ -1770,15 +1770,15 @@ mod tests {
         let global = get_global_data().expect("global data should be initialized");
         {
             let mut data = global.write();
-            data.play_intro = false;
-            data.after_intro = false;
+            data.media.play_intro = false;
+            data.media.after_intro = false;
         }
 
         sync_after_intro_when_intro_disabled();
 
         let data = global.read();
-        assert!(!data.play_intro);
-        assert!(data.after_intro);
+        assert!(!data.media.play_intro);
+        assert!(data.media.after_intro);
     }
 
     #[test]
@@ -1794,10 +1794,10 @@ mod tests {
         let global = get_global_data().expect("global data should be initialized");
         {
             let mut data = global.write();
-            data.initial_file = "Maps\\TestMap\\TestMap.map".to_string();
+            data.files.initial_file = "Maps\\TestMap\\TestMap.map".to_string();
             data.pending_file.clear();
-            data.shell_map_on = true;
-            data.play_intro = true;
+            data.media.shell_map_on = true;
+            data.media.play_intro = true;
         }
 
         let stream_arc = get_message_stream();
@@ -1810,8 +1810,8 @@ mod tests {
 
         let data = global.read();
         assert_eq!(data.pending_file, "Maps\\TestMap\\TestMap.map");
-        assert!(!data.shell_map_on);
-        assert!(!data.play_intro);
+        assert!(!data.media.shell_map_on);
+        assert!(!data.media.play_intro);
         drop(data);
 
         let stream = stream_arc

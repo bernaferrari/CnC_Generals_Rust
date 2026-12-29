@@ -27,7 +27,7 @@ mod tests {
             visual.render_retained_native_view(
                 &Mat4::IDENTITY, &Mat4::IDENTITY, 0., &snow, motion,
             ).unwrap();
-            assert!((visual.time * 30. - elapsed).abs() < 1e-5, "frame {frame}: {}", visual.time);
+            assert!((visual.clock.time * 30. - elapsed).abs() < 1e-5, "frame {frame}: {}", visual.clock.time);
         }
     }
 
@@ -60,9 +60,9 @@ mod tests {
         map.set_raw_height(1, 0, 255);
         let peak = map.world_height_at_index(1, 0);
         assert!(peak > 0.);
-        visual.height_map = Some(map);
+        visual.sources.height_map = Some(map);
         assert_eq!(visual.rendered_ground_height(5., 5., None), Some(0.));
-        let map = visual.height_map.as_mut().unwrap();
+        let map = visual.sources.height_map.as_mut().unwrap();
         map.blended_tiles = vec![BlendTileInfo::default(),
             BlendTileInfo { right_diagonal: 1, ..Default::default() }];
         map.blend_tile_ndxes[0] = 1;
@@ -75,7 +75,7 @@ mod tests {
     fn surface_response_refreshes_with_the_map_and_visible_sources() {
         use crate::terrain::scorch_mesh::ImpactSurface;
         let mut visual = TerrainVisualImpl::new();
-        visual.height_map = Some(HeightMap::new(8, 8, 255., 10.));
+        visual.sources.height_map = Some(HeightMap::new(8, 8, 255., 10.));
         let class = |name: &str| TerrainSourceTileClass {
             name: name.into(), first_tile: 0, num_tiles: 1, width: 1,
         };
@@ -91,11 +91,11 @@ mod tests {
             TerrainSourceTileClass { first_tile: 1, ..class("Snow") },
             TerrainSourceTileClass { first_tile: 1, num_tiles: i32::MAX, ..class("Asphalt") },
         ]);
-        let map = visual.height_map.as_mut().unwrap();
+        let map = visual.sources.height_map.as_mut().unwrap();
         map.tile_ndxes = vec![0; 64];
         map.tile_ndxes[1] = 7;
         map.tile_ndxes[2] = i16::MAX;
-        assert_eq!(visual.source_surfaces.len(), 8192);
+        assert_eq!(visual.sources.source_surfaces.len(), 8192);
         assert_eq!(visual.impact_surface_at(0., 0.), ImpactSurface::Soil);
         assert_eq!(visual.impact_surface_at(10., 0.), ImpactSurface::Snow);
         assert_eq!(visual.impact_surface_at(20., 0.), ImpactSurface::Concrete);
@@ -104,9 +104,9 @@ mod tests {
         let rotor = [5., 22., 15., 40.];
         visual.hold_still(false);
         visual.admit_surface_wakes([hull, hull, hull, hull, rotor].map(|s| [s,s]), 6);
-        assert_eq!(visual.surface_wakes[..5], [rotor, hull, hull, hull, hull]);
+        assert_eq!(visual.water_fx.surface_wakes[..5], [rotor, hull, hull, hull, hull]);
         visual.clear_surface_motion();
-        assert_eq!(visual.surface_wakes, flow_grid::Sources::default());
+        assert_eq!(visual.water_fx.surface_wakes, flow_grid::Sources::default());
     }
 
     #[test]
@@ -114,7 +114,7 @@ mod tests {
         crate::test_support::ensure_ambient_host();
         use crate::terrain::scorch_mesh::ImpactSurface;
         let mut visual = TerrainVisualImpl::new();
-        visual.height_map = Some(HeightMap::new(8, 8, 0., 10.));
+        visual.sources.height_map = Some(HeightMap::new(8, 8, 0., 10.));
         let mut road = runtime_road_segment([0., 0., 40.], [80., 0., 40.], 12., 1., 0, false);
         road.template_name = "PavedRoad".into();
         visual.set_runtime_map_road_segments(&[road], &[]).unwrap();
@@ -123,11 +123,11 @@ mod tests {
 
         let ground = TerrainScorchHeight {
             ground: TerrainReceiverHeight {
-                map: visual.height_map.as_ref().unwrap(),
-                classes: &visual.source_tile_classes,
-                surfaces: &visual.source_surfaces,
+                map: visual.sources.height_map.as_ref().unwrap(),
+                classes: &visual.sources.source_tile_classes,
+                surfaces: &visual.sources.source_surfaces,
             },
-            road_surfaces: &visual.road_impact_surfaces,
+            road_surfaces: &visual.roads.road_impact_surfaces,
         };
         let mut scorches = crate::terrain::scorch_mesh::TerrainScorchBuffer::new();
         assert!(scorches.add_scorch([40., 40., 0.], 8., 0));
@@ -240,40 +240,40 @@ mod tests {
                 |path| (path == "Art/Terrain/OwnerOnlyTerrainArt.tga").then(|| art.clone()),
             ).unwrap();
             let id = visual.texture_id_for_class_name(&class.name).expect("receiver art registered");
-            let texture = visual.texture_system.get_texture(id).unwrap();
+            let texture = visual.sources.texture_system.get_texture(id).unwrap();
             assert!(texture.loaded);
             assert_eq!(texture.dimensions, Some((64, 64)));
-            assert!(visual.texture_rules.iter().any(|rule| rule.texture_id == id));
+            assert!(visual.sources.texture_rules.iter().any(|rule| rule.texture_id == id));
         }
-        assert_eq!(&first.source_tiles[0].as_ref().unwrap().data[..4], &[20, 10, 200, 255]);
-        assert_eq!(&second.source_tiles[0].as_ref().unwrap().data[..4], &[200, 20, 10, 255]);
+        assert_eq!(&first.sources.source_tiles[0].as_ref().unwrap().data[..4], &[20, 10, 200, 255]);
+        assert_eq!(&second.sources.source_tiles[0].as_ref().unwrap().data[..4], &[200, 20, 10, 255]);
         let key = "Art/Terrain/OwnerOnlyTerrainArt.tga";
-        assert_eq!(first.texture_system.peek_decoded_image(key).unwrap().to_rgba8().get_pixel(0, 0).0, [200, 10, 20, 255]);
-        assert_eq!(second.texture_system.peek_decoded_image(key).unwrap().to_rgba8().get_pixel(0, 0).0, [10, 20, 200, 255]);
+        assert_eq!(first.sources.texture_system.peek_decoded_image(key).unwrap().to_rgba8().get_pixel(0, 0).0, [200, 10, 20, 255]);
+        assert_eq!(second.sources.texture_system.peek_decoded_image(key).unwrap().to_rgba8().get_pixel(0, 0).0, [10, 20, 200, 255]);
         let original_id = first.texture_id_for_class_name(&class.name).unwrap();
         first.load_source_tiles_from_texture_classes_with_reader(
             std::slice::from_ref(&class),
             |path| (path == key).then(|| second_art.clone()),
         ).unwrap();
         assert_eq!(first.texture_id_for_class_name(&class.name), Some(original_id));
-        assert_eq!(first.texture_system.peek_decoded_image(key).unwrap().to_rgba8().get_pixel(0, 0).0, [10, 20, 200, 255]);
-        assert_eq!(&first.source_tiles[0].as_ref().unwrap().data[..4], &[200, 20, 10, 255]);
+        assert_eq!(first.sources.texture_system.peek_decoded_image(key).unwrap().to_rgba8().get_pixel(0, 0).0, [10, 20, 200, 255]);
+        assert_eq!(&first.sources.source_tiles[0].as_ref().unwrap().data[..4], &[200, 20, 10, 255]);
     }
 
     fn texture_ranking_fixture(size: u32) -> TerrainVisualImpl {
         let mut visual = TerrainVisualImpl::new();
         let mut heightmap = HeightMap::new(size, size, 255.0, 10.0);
         heightmap.tile_ndxes = (0..size * size).map(|i| ((i % 8) * 16) as i16).collect();
-        visual.height_map = Some(heightmap);
+        visual.sources.height_map = Some(heightmap);
         for i in 0..8 {
             let name = format!("TerrainRankFixture{i}");
-            visual.source_tile_classes.push(TerrainSourceTileClass {
+            visual.sources.source_tile_classes.push(TerrainSourceTileClass {
                 first_tile: i * 4,
                 num_tiles: 4,
                 width: 2,
                 name: name.clone(),
             });
-            visual.texture_system.register_texture(TerrainTexture::new(
+            visual.sources.texture_system.register_texture(TerrainTexture::new(
                 0,
                 name.clone(),
                 format!("Art/Terrain/{name}.tga"),
@@ -315,11 +315,11 @@ mod tests {
         // rebuild every overlay on every presentation frame.
         let device = terrain_test_gpu_device();
         let mut visual = TerrainVisualImpl::new();
-        visual.water_grid_enabled = false;
-        visual.overlay.water_grid_dirty = true;
+        visual.water.water_grid_enabled = false;
+        visual.overlays.overlay.water_grid_dirty = true;
         visual.upload_water_grid_mesh(&device);
-        assert!(visual.water_grid_mesh.is_none());
-        assert!(!visual.overlay.water_grid_dirty);
+        assert!(visual.water.water_grid_mesh.is_none());
+        assert!(!visual.overlays.overlay.water_grid_dirty);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -327,39 +327,39 @@ mod tests {
     fn type_two_sea_plane_reuses_gpu_buffers_until_geometry_changes() {
         let device = Arc::new(terrain_test_gpu_device());
         let mut visual = TerrainVisualImpl::new();
-        visual.device = Some(Arc::clone(&device));
+        visual.gpu.device = Some(Arc::clone(&device));
         visual.config.water_enabled = true;
-        visual.water_rules.water_type = 2;
-        visual.water_rules.extent = [100.0, 120.0];
+        visual.water.water_rules.water_type = 2;
+        visual.water.water_rules.extent = [100.0, 120.0];
         visual.ensure_water_plane(&device).unwrap();
-        let mesh = visual.water_plane.as_ref().unwrap();
+        let mesh = visual.water.water_plane.as_ref().unwrap();
         let vertex = mesh.vertex_buffer.clone();
         let index = mesh.index_buffer.clone();
 
-        visual.water_presentation.standing_water_texture = "new-water".into();
-        visual.water_presentation.additive_blending = true;
+        visual.water.water_presentation.standing_water_texture = "new-water".into();
+        visual.water.water_presentation.additive_blending = true;
         visual.ensure_water_plane(&device).unwrap();
-        let mesh = visual.water_plane.as_ref().unwrap();
+        let mesh = visual.water.water_plane.as_ref().unwrap();
         assert_eq!(mesh.vertex_buffer, vertex);
         assert_eq!(mesh.index_buffer, index);
         assert_eq!(mesh.texture_name, "new-water");
-        assert!(visual.water_additive_blend);
+        assert!(visual.water_gpu.water_additive_blend);
 
-        visual.water_rules.position[2] += 17.0;
+        visual.water.water_rules.position[2] += 17.0;
         visual.ensure_water_plane(&device).unwrap();
-        let mesh = visual.water_plane.as_ref().unwrap();
+        let mesh = visual.water.water_plane.as_ref().unwrap();
         assert_ne!(mesh.vertex_buffer, vertex);
         assert_ne!(mesh.index_buffer, index);
 
         let other_device = terrain_test_gpu_device();
         visual.ensure_water_plane(&other_device).unwrap();
-        assert!(visual.water_plane_inputs.is_none());
+        assert!(visual.water.water_plane_inputs.is_none());
         visual.ensure_water_plane(&device).unwrap();
-        assert!(visual.water_plane_inputs.is_some());
+        assert!(visual.water.water_plane_inputs.is_some());
 
-        visual.water_rules.water_type = 0;
+        visual.water.water_rules.water_type = 0;
         visual.ensure_water_plane(&device).unwrap();
-        assert!(visual.water_plane.is_none());
+        assert!(visual.water.water_plane.is_none());
     }
 
     #[test]
@@ -370,12 +370,12 @@ mod tests {
         heightmap.heights.fill(1.0);
         heightmap.set_raw_height(4, 2, 96);
         visual.load_heightmap_from_data(heightmap, None, None).unwrap();
-        visual.draw_width = 3;
-        visual.draw_height = 4;
+        visual.viewport.draw_width = 3;
+        visual.viewport.draw_height = 4;
         assert_eq!(visual.draw_area_ground_height(), Some(255.0));
         assert_eq!(visual.draw_area_ground_height(), Some(255.0));
 
-        visual.draw_origin_x = 3;
+        visual.viewport.draw_origin_x = 3;
         assert_eq!(visual.draw_area_ground_height(), Some(96.0));
         visual.apply_accepted_height(5, 2, 17);
         assert_eq!(visual.draw_area_ground_height(), Some(17.0));
@@ -437,18 +437,18 @@ mod tests {
 
         let mut visual = TerrainVisualImpl::new();
         visual.config.world_size = (3_500.0, 3_500.0);
-        visual.height_map = Some(HeightMap::new(350, 350, 255.0, 10.0));
+        visual.sources.height_map = Some(HeightMap::new(350, 350, 255.0, 10.0));
         visual.reset_draw_area_state();
         visual.recenter_draw_area_for_view(view, projection, view.inverse().transform_point3(Vec3::ZERO));
-        let eye_centered_origin = (eye.z / 10.0 - visual.draw_height as f32 / 2.0) as i32;
+        let eye_centered_origin = (eye.z / 10.0 - visual.viewport.draw_height as f32 / 2.0) as i32;
         assert!(
-            visual.draw_origin_y > eye_centered_origin + 20,
+            visual.viewport.draw_origin_y > eye_centered_origin + 20,
             "draw window must move toward the visible far terrain"
         );
 
         let horizon_view = Mat4::look_at_rh(eye, eye + Vec3::Z, Vec3::Y);
         visual.recenter_draw_area_for_view(horizon_view, projection, horizon_view.inverse().transform_point3(Vec3::ZERO));
-        assert_eq!(visual.draw_origin_y, eye_centered_origin);
+        assert_eq!(visual.viewport.draw_origin_y, eye_centered_origin);
     }
 
     #[test]
@@ -462,12 +462,12 @@ mod tests {
         heightmap.border_size = 20;
         let mut visual = TerrainVisualImpl::new();
         visual.config.world_size = (1_600.0, 1_600.0);
-        visual.height_map = Some(heightmap);
+        visual.sources.height_map = Some(heightmap);
         visual.reset_draw_area_state();
 
         visual.recenter_draw_area_on_world_position(1_000.0, 1_000.0);
-        assert_eq!(visual.draw_origin_x, 55);
-        assert_eq!(visual.draw_origin_y, 55);
+        assert_eq!(visual.viewport.draw_origin_x, 55);
+        assert_eq!(visual.viewport.draw_origin_y, 55);
         assert_eq!(
             visual.draw_area_bounds_world(),
             (350.0, 350.0, 1_630.0, 1_630.0)
@@ -481,12 +481,12 @@ mod tests {
         heightmap.border_size = 70;
         let mut visual = TerrainVisualImpl::new();
         visual.config.world_size = (600.0, 600.0);
-        visual.height_map = Some(heightmap);
+        visual.sources.height_map = Some(heightmap);
         visual.reset_draw_area_state();
 
         // C++: Int((-9.9 / 10) + 70 - (129 / 2.0)) == 4.
         visual.recenter_draw_area_on_world_position(-9.9, -9.9);
-        assert_eq!((visual.draw_origin_x, visual.draw_origin_y), (4, 4));
+        assert_eq!((visual.viewport.draw_origin_x, visual.viewport.draw_origin_y), (4, 4));
         assert_eq!(
             visual.draw_area_bounds_world(),
             (-660.0, -660.0, 620.0, 620.0)
@@ -659,7 +659,7 @@ mod tests {
         let mut visual = TerrainVisualImpl::new();
         visual.set_runtime_map_road_segments(&roads, &[]).unwrap();
         let (mut start, mut end, mut count) = (None, None, 0);
-        visual.road_system.for_each_visible_overlay_source(|_, segment| {
+        visual.roads.road_system.for_each_visible_overlay_source(|_, segment| {
             count += 1;
             if segment.start.to_array() == corner {
                 start = segment.properties.w3d_miters[0];
@@ -709,7 +709,7 @@ mod tests {
             .unwrap();
         let mut bottom_left = Vec::new();
         visual
-            .road_system
+            .roads.road_system
             .for_each_visible_overlay_source(|_, segment| {
                 if segment
                     .properties
@@ -929,14 +929,14 @@ mod tests {
             scorch_diffuse: [0.2, 0.4, 0.6],
         };
         assert!(visual.admit_static_lighting(first));
-        let height = visual.height_map.as_ref().unwrap().clone();
+        let height = visual.sources.height_map.as_ref().unwrap().clone();
         let first_diffuse = crate::terrain::scorch_mesh::scorch_diffuse_bgra(
-            visual.chunk_manager.static_lighting().ambient,
-            visual.chunk_manager.static_lighting().scorch_diffuse,
+            visual.sources.chunk_manager.static_lighting().ambient,
+            visual.sources.chunk_manager.static_lighting().scorch_diffuse,
         );
-        let first_mesh = visual.scorches.update_scorches(&height, first_diffuse);
+        let first_mesh = visual.scorch.scorches.update_scorches(&height, first_diffuse);
         assert_eq!(first_mesh.vertices[0].diffuse, 0xFF33_6699);
-        assert_eq!(visual.scorches.scorches_in_buffer, 1);
+        assert_eq!(visual.scorch.scorches.scorches_in_buffer, 1);
 
         let changed = crate::terrain::chunk::TerrainStaticLighting {
             lights: Vec::new(),
@@ -944,14 +944,14 @@ mod tests {
             scorch_diffuse: [0.4, 0.8, 0.6],
         };
         assert!(visual.admit_static_lighting(changed));
-        assert_eq!(visual.scorches.scorches_in_buffer, 0);
+        assert_eq!(visual.scorch.scorches.scorches_in_buffer, 0);
         let changed_diffuse = crate::terrain::scorch_mesh::scorch_diffuse_bgra(
-            visual.chunk_manager.static_lighting().ambient,
-            visual.chunk_manager.static_lighting().scorch_diffuse,
+            visual.sources.chunk_manager.static_lighting().ambient,
+            visual.sources.chunk_manager.static_lighting().scorch_diffuse,
         );
-        let changed_mesh = visual.scorches.update_scorches(&height, changed_diffuse);
+        let changed_mesh = visual.scorch.scorches.update_scorches(&height, changed_diffuse);
         assert_eq!(changed_mesh.vertices[0].diffuse, 0xFF66_7F4C);
-        assert_eq!(visual.scorches.scorches_in_buffer, 1);
+        assert_eq!(visual.scorch.scorches.scorches_in_buffer, 1);
         assert_ne!(
             changed_mesh.vertices[0].diffuse,
             first_mesh.vertices[0].diffuse
@@ -971,17 +971,17 @@ mod tests {
         assert!(b.add_scorch([20.0, 10.0, 0.0], 12.0, 1));
         let marks = a.scorch_marks().to_vec();
         let peer_marks = b.scorch_marks().to_vec();
-        a.scorches.scorches_in_buffer = 4;
-        b.scorches.scorches_in_buffer = 8;
+        a.scorch.scorches.scorches_in_buffer = 4;
+        b.scorch.scorches.scorches_in_buffer = 8;
         // The original Int lower-write can narrow -1 to 255. Native delivery
         // must copy that accepted byte, never clamp or compare it a second time.
         a.apply_accepted_height(2, 2, 255);
-        assert_eq!(a.height_map.as_ref().unwrap().get_raw_height(2, 2), 255);
-        assert_eq!(b.height_map.as_ref().unwrap().get_raw_height(2, 2), 0);
+        assert_eq!(a.sources.height_map.as_ref().unwrap().get_raw_height(2, 2), 255);
+        assert_eq!(b.sources.height_map.as_ref().unwrap().get_raw_height(2, 2), 0);
         assert_eq!(a.scorch_marks(), marks);
         assert_eq!(b.scorch_marks(), peer_marks);
-        assert_eq!(a.scorches.scorches_in_buffer, 0);
-        assert_eq!(b.scorches.scorches_in_buffer, 8);
+        assert_eq!(a.scorch.scorches.scorches_in_buffer, 0);
+        assert_eq!(b.scorch.scorches.scorches_in_buffer, 8);
         a.clear_scorches();
         assert!(a.scorch_marks().is_empty());
         assert_eq!(b.scorch_marks(), peer_marks);
@@ -1118,9 +1118,9 @@ mod tests {
                 "FallbackOrderProbe.tga",
             ]
         );
-        assert!(!visual.stand_in_source_tiles[0]);
+        assert!(!visual.sources.stand_in_source_tiles[0]);
         assert_eq!(
-            &visual.source_tiles[0].as_ref().unwrap().data[..4],
+            &visual.sources.source_tiles[0].as_ref().unwrap().data[..4],
             &[9, 8, 7, 255],
         );
     }
@@ -1149,9 +1149,9 @@ mod tests {
                 .unwrap();
             assert_eq!(loaded, expected);
             if expected == 0 {
-                assert!(visual.source_tiles[..4].iter().all(Option::is_none));
+                assert!(visual.sources.source_tiles[..4].iter().all(Option::is_none));
             } else {
-                for (i, tile) in visual.source_tiles[..4].iter().enumerate() {
+                for (i, tile) in visual.sources.source_tiles[..4].iter().enumerate() {
                     assert_eq!(
                         &tile.as_ref().unwrap().data[..4],
                         &[7, (i / 2) as u8, (i % 2) as u8, 255]
@@ -1205,16 +1205,16 @@ mod tests {
             .expect("independent class lanes decode into ordered results");
         assert_eq!(loaded, 3);
         assert_eq!(
-            &visual.source_tiles[0].as_ref().unwrap().data[..4],
+            &visual.sources.source_tiles[0].as_ref().unwrap().data[..4],
             &[20, 10, 200, 255],
         );
         assert_eq!(
-            &visual.source_tiles[1].as_ref().unwrap().data[..4],
+            &visual.sources.source_tiles[1].as_ref().unwrap().data[..4],
             &[200, 20, 10, 255],
         );
-        assert!(!visual.stand_in_source_tiles[0]);
-        assert!(!visual.stand_in_source_tiles[1]);
-        assert!(visual.stand_in_source_tiles[2]);
+        assert!(!visual.sources.stand_in_source_tiles[0]);
+        assert!(!visual.sources.stand_in_source_tiles[1]);
+        assert!(visual.sources.stand_in_source_tiles[2]);
     }
 
     /// Filesystem hydration fans the per-class reads out across worker
@@ -1266,19 +1266,19 @@ mod tests {
         // BGRA swizzle: the decoded tile data must match the authored TGA
         // pixels exactly, whichever worker thread read the bytes.
         assert_eq!(
-            &visual.source_tiles[0].as_ref().unwrap().data[..4],
+            &visual.sources.source_tiles[0].as_ref().unwrap().data[..4],
             &[20, 10, 200, 255],
         );
         assert_eq!(
-            &visual.source_tiles[1].as_ref().unwrap().data[..4],
+            &visual.sources.source_tiles[1].as_ref().unwrap().data[..4],
             &[200, 20, 10, 255],
         );
         assert!(
-            !visual.stand_in_source_tiles[0] && !visual.stand_in_source_tiles[1],
+            !visual.sources.stand_in_source_tiles[0] && !visual.sources.stand_in_source_tiles[1],
             "on-disk classes must resolve to real art"
         );
         assert!(
-            visual.stand_in_source_tiles[2],
+            visual.sources.stand_in_source_tiles[2],
             "the unresolvable class must fall back to the flagged stand-in tile"
         );
     }
