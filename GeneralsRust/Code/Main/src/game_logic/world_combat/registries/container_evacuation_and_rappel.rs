@@ -1,7 +1,51 @@
 //! Container evacuation, rappel and garrison eject flows.
 
-use generals_game_domain::math::PortableMath as _;
 use super::*;
+use generals_game_domain::math::PortableMath as _;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PassengerSource {
+    Local,
+    Cave,
+    Tunnel,
+}
+
+enum UnloadChannel {
+    CombatChinook,
+    BattleBus,
+    TroopCrawler,
+    Transport,
+}
+
+/// The exit geometry and transport type are fixed at the start of a flight
+/// evacuation. Each passenger's identity is rechecked after callbacks.
+struct FlightUnload<'a> {
+    carrier: &'a ActorHandle,
+    source: PassengerSource,
+    channel: UnloadChannel,
+    door: Option<garrison_exit::GarrisonDoor>,
+}
+
+impl FlightUnload<'_> {
+    fn record(&self, world: &mut GameLogic) {
+        // Redirection, unlike the hull type, can change during an exit.
+        if world
+            .objects
+            .resolve(self.carrier)
+            .and_then(|object| object.transit.contained_by)
+            .is_some_and(|outer| world.redirected_containment_owner(outer) == self.carrier.id())
+        {
+            world.record_overlord_bunker_exit();
+            return;
+        }
+        match self.channel {
+            UnloadChannel::CombatChinook => world.record_combat_chinook_unload(),
+            UnloadChannel::BattleBus => world.record_battle_bus_unload(),
+            UnloadChannel::TroopCrawler => world.record_troop_crawler_unload(),
+            UnloadChannel::Transport => world.record_transport_unload(),
+        }
+    }
+}
 
 impl GameLogic {
     pub(crate) fn flush_pending_garrison_really_damaged_ejects_with_effects(
@@ -23,9 +67,13 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ move-to-and-evacuate arrival: dump all occupants near container.
-    /// When `and_exit`, mark the transport sold/destroyed after unload (script exit residual).
-    pub fn evacuate_container_now(&mut self, container_id: ObjectId, and_exit: bool) -> generals_sim::GameLogicResult<bool> {
+    /// Issue passenger exit orders on arrival. The movement command owns
+    /// the return trip when `and_exit` was requested.
+    pub fn evacuate_container_now(
+        &mut self,
+        container_id: ObjectId,
+        and_exit: bool,
+    ) -> generals_sim::GameLogicResult<bool> {
         self.with_own_services_mut(|this| {
             this.evacuate_container_now_with_effects(
                 container_id,
@@ -51,125 +99,44 @@ impl GameLogic {
             return Ok(false);
         }
         let effective = self.redirected_containment_owner(container_id);
-        if effective != container_id {
-            if !self
+        let redirected = effective != container_id;
+        if redirected
+            && !self
                 .host_object(container_id)
                 .is_some_and(|outer| outer.is_alive() && !outer.is_subdued_disabled())
-            {
-                return Ok(false);
-            }
-            let evacuated = self.evacuate_transport_with_effects(
-                effective,
-                false,
-                TransportEvacuationMode::Command,
-                presentation_effects,
-            )?;
-            let empty = self
+        {
+            return Ok(false);
+        }
+        let ordered =
+            self.order_evacuation(effective, and_exit && !redirected, presentation_effects)?;
+        if redirected
+            && and_exit
+            && self
                 .host_object(effective)
-                .is_some_and(|object| object.contained_unit_ids().is_empty());
-            if and_exit && empty {
-                self.finish_transport_return_phase_with_effects(container_id, presentation_effects)?;
-            }
-            return Ok(evacuated);
+                .is_some_and(|c| c.contained_unit_ids().is_empty())
+        {
+            self.finish_transport_return_phase_with_effects(container_id, presentation_effects)?;
         }
-        self.evacuate_transport_with_effects(
-            container_id,
-            and_exit,
-            TransportEvacuationMode::Command,
-            presentation_effects,
-        )
+        Ok(ordered)
     }
 
-    pub(in super::super::super) fn evacuate_chinook_flight_with_effects(
-        &mut self,
-        container_id: ObjectId,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
-        let Some(container_id_birth) = self
-            .objects
-            .get(&container_id)
-            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
-        else {
-            return Ok(false);
-        };
-
-        use generals_sim::chinook::ChinookAiState;
-        if !self.objects.get(&container_id).is_some_and(|obj| {
-            obj.is_alive()
-                && obj.aircraft.chinook_ai.as_ref().is_some_and(|ai| {
-                    matches!(
-                        ai.state,
-                        ChinookAiState::EvacAndTakeoff | ChinookAiState::EvacAndExit
-                    )
-                })
-        }) {
-            return Ok(false);
-        }
-        self.evacuate_transport_with_effects(
-            container_id,
-            false,
-            TransportEvacuationMode::ChinookFlight,
-            presentation_effects,
-        )?;
-        if !self.objects.get(&container_id).is_some_and(|object| {
-            container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                &object.display.visual_draw_identity_token,
-            ))
-        }) {
-            return Ok(false);
-        }
-        let empty = self
-            .objects
-            .get(&container_id)
-            .is_some_and(|obj| obj.contained_unit_ids().is_empty());
-        if empty {
-            // ChinookEvacuateState::onEnter activates the owner's team.
-            self.activate_leftover_team_for_host_object_with_effects(
-                container_id,
-                presentation_effects,
-            );
-        }
-        Ok(empty)
-    }
-
-    pub(super) fn evacuate_transport_with_effects(
+    fn order_evacuation(
         &mut self,
         container_id: ObjectId,
         and_exit: bool,
-        mode: TransportEvacuationMode,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let Some(container_id_birth) = self
-            .objects
-            .get(&container_id)
-            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
-        else {
+        let Some(container) = self.objects.get(&container_id) else {
             return Ok(false);
         };
-
-        let Some((alive, is_chinook_dropper, subdued)) = self.objects.get(&container_id).map(|c| {
-            (
-                c.is_alive(),
-                c.is_combat_chinook_style_container() && c.aircraft.chinook_ai.is_some(),
-                c.is_subdued_disabled(),
-            )
-        }) else {
-            return Ok(false);
-        };
-        if !alive {
+        // DISABLED_SUBDUED holds the doors shut during a Microwave attack.
+        if !container.is_alive() || container.is_subdued_disabled() {
             return Ok(false);
         }
-        // C++ AIUpdateInterface::privateEvacuate / privateExit:
-        // DISABLED_SUBDUED holds the doors shut while a Microwave cooks.
-        if subdued && mode == TransportEvacuationMode::Command {
-            return Ok(false);
-        }
-        // C++ privateEvacuate: markAllPassengersDetected before dump.
-        if mode == TransportEvacuationMode::Command {
-            self.mark_all_passengers_detected(container_id);
-        }
-
-        if is_chinook_dropper && mode == TransportEvacuationMode::Command {
+        let combat_drop = container.is_combat_chinook_style_container()
+            && container.aircraft.chinook_ai.is_some();
+        self.mark_all_passengers_detected(container_id);
+        if combat_drop {
             use generals_sim::chinook::ChinookFlightEntry;
             let mut entry = ChinookFlightEntry::None;
             if let Some(c) = self.objects.get_mut(&container_id) {
@@ -182,8 +149,7 @@ impl GameLogic {
             self.apply_chinook_flight_entry(container_id, entry, presentation_effects)?;
             let doing_drop = self.objects.get(&container_id).is_some_and(|c| {
                 c.aircraft.chinook_ai.as_ref().is_some_and(|ai| {
-                    ai.flight_status
-                        == generals_sim::chinook::ChinookFlightStatus::DoingCombatDrop
+                    ai.flight_status == generals_sim::chinook::ChinookFlightStatus::DoingCombatDrop
                 })
             });
             if doing_drop {
@@ -193,460 +159,213 @@ impl GameLogic {
                     presentation_effects,
                 );
             }
-            // Ordinary evacuation is not container-level unloading.  The
-            // passengers' AI_EXIT states below set WANTS_TO_EXIT; Chinook AI
-            // observes that request, lands, and only then reports free-to-exit.
         }
 
-        if mode == TransportEvacuationMode::Command {
-            // C++ privateEvacuate/orderAllPassengersToExit does not remove the
-            // roster synchronously.  Each rider enters AI_EXIT and remains
-            // contained until its own update passes free-to-exit, isExitBusy,
-            // and reserveDoorForExit.  The combat-drop branch above is the one
-            // Chinook exception because that is a distinct rappel state.
-            let ordered = self.order_owned_passengers_to_exit_with_effects(
-                container_id,
-                false,
-                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
-                presentation_effects,
-            );
-            if let Some(c) = self.objects.get_mut(&container_id) {
-                c.unit_ai_runtime.update_transport_movement(|movement| {
+        // Ordinary passengers enter AI_EXIT. Their own updates wait for
+        // landing, reserve a door and enforce its exit delay.
+        let ordered = self.order_owned_passengers_to_exit_with_effects(
+            container_id,
+            false,
+            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
+            presentation_effects,
+        );
+        if let Some(container) = self.objects.get_mut(&container_id) {
+            container
+                .unit_ai_runtime
+                .update_transport_movement(|movement| {
                     movement.pending_evacuate = false;
                     movement.pending_stream = false;
                 });
-            }
-            return Ok(ordered);
         }
+        Ok(ordered)
+    }
 
+    /// ChinookEvacuateState::onEnter runs removeAllContained(FALSE)
+    /// immediately, even when an ordinary passenger exit would be busy.
+    pub(in super::super::super) fn evacuate_chinook_flight_with_effects(
+        &mut self,
+        container_id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        use generals_sim::chinook::ChinookAiState;
         let Some(container) = self.objects.get(&container_id) else {
             return Ok(false);
         };
-        let is_garrison = container.is_garrison_contain();
-        let is_tunnel = container.is_tunnel_network_style_container();
-        let is_cave = container.is_cave_style_container();
-        let Some(container) = self.objects.get(&container_id) else {
-            return Ok(false);
-        };
-        let evac = if is_garrison {
-            container.garrison_evac_disposition()
-        } else {
-            0
-        };
-        let enclosing = container.is_enclosing_garrison_container();
-        let geom = (*container.geometry_info());
-        let major = if geom.authored {
-            geom.major_radius.max(1.0)
-        } else {
-            20.0
-        };
-        let minor = if geom.authored {
-            geom.minor_radius.max(1.0)
-        } else {
-            20.0
-        };
-        let yaw = container.get_orientation();
-        let building_pos = container.get_position();
-        let mut passengers = self.contained_units_at(container);
-        if passengers.is_empty() && !and_exit {
-            // Still clear pending flags.
-            if let Some(c) = self.objects.get_mut(&container_id) {
-                c.unit_ai_runtime.update_transport_movement(|movement| {
-                    movement.pending_evacuate = false;
-                    movement.pending_exit = false;
-                    movement.pending_stream = false;
-                });
-            }
-
-            return Ok(false);
-        }
-        let uses_exit_busy = mode == TransportEvacuationMode::Command
-            && !is_garrison
-            && self
-                .objects
-                .get(&container_id)
-                .is_some_and(|c| c.uses_transport_contain_exit_busy());
-        if uses_exit_busy
-            && self
-                .objects
-                .get(&container_id)
-                .is_some_and(|c| c.is_transport_exit_busy(self.timing.frame))
-        {
-            if let Some(c) = self.objects.get_mut(&container_id) {
-                c.unit_ai_runtime.update_transport_movement(|movement| {
-                    movement.pending_evacuate = true;
-                    movement.pending_exit = and_exit;
-                });
-            }
-            return Ok(false);
-        }
-        let stagger = uses_exit_busy
-            && self
-                .objects
-                .get(&container_id)
-                .is_some_and(|c| c.transport_exit_delay_frames() > 0);
-        let more_remain = stagger && passengers.len() > 1;
-        let container_is_combat_chinook = self
-            .objects
-            .get(&container_id)
-            .is_some_and(|c| c.is_combat_chinook_style_container());
-        let container_is_battle_bus = self
-            .objects
-            .get(&container_id)
-            .is_some_and(|c| c.is_battle_bus_style_container());
-        let container_is_troop_crawler = self
-            .objects
-            .get(&container_id)
-            .is_some_and(|c| c.is_troop_crawler_style_container());
-        if stagger && passengers.len() > 1 {
-            passengers.truncate(1);
-        }
-
-        // C++ burst start is cliff-adjusted building origin; dest is then
-        // adjustToPossibleDestination so occupants walk out (not Idle at center).
-        let (burst_start, burst_end) = if is_garrison && evac != 1 && evac != 2 {
-            let mut start =
-                garrison_evac_cliff_start(building_pos, yaw, major, &self.pathfinding_system.grid);
-            if enclosing {
-                if let Some(gh) = self.terrain_height_at(start) {
-                    start.y = gh;
-                }
-            }
-            let end = {
-                let owner = self.services.world_services.terrain();
-                let loan = crate::read_or_recover(owner);
-                let ground = PathfindingGround::for_terrain(
-                    loan.geometry(),
-                    self.scenario.map_load.map_loaded,
-                    self.battle.terrain.as_ref(),
-                    &self.pathfinding_system.grid,
-                );
-                garrison_evac_burst_end(start, major, &self.pathfinding_system.grid, &ground)
-            };
-            (Some(start), Some(end))
-        } else {
-            (None, None)
-        };
-
-        // Identity receipts, not mutable passenger copies: earlier riders may
-        // execute authored FX before this original ordered roster reaches a peer.
-        let passenger_births: std::collections::HashMap<_, _> = passengers
-            .iter()
-            .filter_map(|id| {
-                self.objects.get(id).map(|object| {
-                    (
-                        *id,
-                        std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
-                    )
-                })
+        if !container.is_alive()
+            || !container.aircraft.chinook_ai.as_ref().is_some_and(|ai| {
+                matches!(
+                    ai.state,
+                    ChinookAiState::EvacAndTakeoff | ChinookAiState::EvacAndExit
+                )
             })
+        {
+            return Ok(false);
+        }
+
+        let Some(carrier) = self.objects.handle(container_id) else {
+            return Ok(false);
+        };
+        let passengers = self.contained_units_at(container);
+        let had_passengers = !passengers.is_empty();
+        if had_passengers {
+            let unload = FlightUnload {
+                carrier: &carrier,
+                source: if container.is_cave_style_container() {
+                    PassengerSource::Cave
+                } else if container.is_tunnel_network_style_container() {
+                    PassengerSource::Tunnel
+                } else {
+                    PassengerSource::Local
+                },
+                channel: if container.is_combat_chinook_style_container() {
+                    UnloadChannel::CombatChinook
+                } else if container.is_battle_bus_style_container() {
+                    UnloadChannel::BattleBus
+                } else if container.is_troop_crawler_style_container() {
+                    UnloadChannel::TroopCrawler
+                } else {
+                    UnloadChannel::Transport
+                },
+                door: container
+                    .is_garrison_contain()
+                    .then(|| self.garrison_door(container)),
+            };
+            self.unload_flight_passengers(&unload, passengers, effects)?;
+        }
+        let Some(container) = self.objects.resolve_mut(&carrier) else {
+            return Ok(false);
+        };
+        container
+            .unit_ai_runtime
+            .update_transport_movement(|movement| {
+                movement.pending_evacuate = false;
+                movement.pending_exit = false;
+                movement.pending_stream = false;
+            });
+        if had_passengers && let Some(ai) = container.aircraft.chinook_ai.as_mut() {
+            ai.contained_count = 0;
+            ai.wanting_enter_or_exit = false;
+        }
+        let empty = container.contained_unit_ids().is_empty();
+        if empty {
+            self.activate_leftover_team_for_host_object_with_effects(container_id, effects);
+        }
+        Ok(empty)
+    }
+
+    fn unload_flight_passengers(
+        &mut self,
+        unload: &FlightUnload<'_>,
+        passengers: Vec<ObjectId>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let container_id = unload.carrier.id();
+        // Keep original indices for side-door placement. An earlier rider's FX
+        // can destroy a later rider and create a new object with the same ID.
+        let roster: Vec<_> = passengers
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, id)| self.objects.handle(id).map(|rider| (index, rider)))
             .collect();
-        let mut any = false;
-        let mut packing_hackers: Vec<ObjectId> = Vec::new();
-        for (i, pid) in passengers.iter().enumerate() {
-            if !self.objects.get(&container_id).is_some_and(|object| {
-                container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.display.visual_draw_identity_token,
-                ))
-            }) {
-                return Ok(false);
+        let mut packing_hackers = Vec::new();
+        for (index, actor) in roster {
+            let pid = actor.id();
+            if self.objects.resolve(unload.carrier).is_none() {
+                return Ok(());
             }
-            if !self.objects.get(pid).is_some_and(|object| {
-                passenger_births.get(pid).is_some_and(|birth| {
-                    birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.display.visual_draw_identity_token,
-                    ))
-                })
-            }) {
+            if self.objects.resolve(&actor).is_none() {
                 continue;
             }
-            let mut walked_transport = false;
-            let mut side_end: Option<glam::Vec3> = None;
-            if is_cave || is_tunnel {
-                let exited = if is_cave {
-                    self.exit_cave_unit_with_effects(*pid, container_id, presentation_effects)?
-                } else {
-                    self.exit_tunnel_network_unit_with_effects(*pid, container_id, presentation_effects)
-                };
-                if !exited {
-                    continue;
+            let released = match unload.source {
+                PassengerSource::Cave => {
+                    self.exit_cave_unit_with_effects(pid, container_id, effects)?
                 }
-                if !self.objects.get(pid).is_some_and(|object| {
-                    passenger_births.get(pid).is_some_and(|birth| {
-                        birth.ptr_eq(&std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
-                    })
-                }) {
-                    continue;
+                PassengerSource::Tunnel => {
+                    self.exit_tunnel_network_unit_with_effects(pid, container_id, effects)
                 }
-            } else {
-                self.remove_owned_occupant_with_bonus_callback(container_id, *pid, presentation_effects);
+                PassengerSource::Local => {
+                    self.remove_owned_occupant_with_bonus_callback(container_id, pid, effects);
+                    true
+                }
+            };
+            if self.objects.resolve(unload.carrier).is_none() {
+                return Ok(());
             }
-            if let Some(p) = self.objects.get_mut(pid) {
-                // Do not bypass set_contained_by.
-                let containment_actor_id = p.id;
-                if !is_cave && !is_tunnel {
-                    self.release_enclosed_object(containment_actor_id);
-                }
-                let mut p = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
-                p.targeting.target = None;
-                if is_garrison && (evac == 1 || evac == 2) {
-                    let seed = pid.0.wrapping_add(i as u32).wrapping_add(self.timing.frame);
-                    let (start, end) =
-                        garrison_evac_side_points(building_pos, yaw, major, minor, evac, seed);
-                    let _ = p;
-                    if !self.set_owned_object_position_with_effects(
-                        containment_actor_id,
-                        start,
-                        self.timing.frame,
-                        presentation_effects,
-                    ) {
-                        continue;
-                    }
-                    if !self.objects.get(&container_id).is_some_and(|object| {
-                        container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                            &object.display.visual_draw_identity_token,
-                        ))
-                    }) {
-                        return Ok(false);
-                    }
-                    p = match self.objects.get_mut(&containment_actor_id) {
-                        Some(object) => object,
-                        None => continue,
-                    };
-                    p.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-                    side_end = Some(end);
-                } else if is_garrison {
-                    // C++ EVAC_BURST_FROM_CENTER: enclosing occupants snap to
-                    // start (Y to ground), then aiFollowPath to adjusted dest.
-                    if enclosing {
-                        if let Some(start) = burst_start {
-                            let _ = p;
-                            if !self.set_owned_object_position_with_effects(
-                                containment_actor_id,
-                                start,
-                                self.timing.frame,
-                                presentation_effects,
-                            ) {
-                                continue;
-                            }
-                            if !self.objects.get(&container_id).is_some_and(|object| {
-                                container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                                    &object.display.visual_draw_identity_token,
-                                ))
-                            }) {
-                                return Ok(false);
-                            }
-                            p = match self.objects.get_mut(&containment_actor_id) {
-                                Some(object) => object,
-                                None => continue,
-                            };
-                        }
-                    }
-                    p.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-                    if let Some(end) = burst_end {
-                        p.movement.path.clear();
-                        p.movement.path.push(end);
-                        p.movement.path_cursor = p.movement.path.cursor_start();
-                        p.motion.navigation.is_attack_path = false;
-                        p.motion.collision.can_path_through_units = false;
-                        p.orders.last_command_source =
-                            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
-                        p.refresh_follow_path_extra_distance();
-                        p.set_adjust_destinations(!p.motion.locomotor.ultra_accurate);
-                        p.set_destination_with_operation(
-                            end,
-                            &mut self.feedback.movement_events.writer(self.timing.frame),
-                            &mut crate::game_logic::ObjectAudio::queue(
-                                &mut self.queued_audio_events,
-                            ),
-                            self.timing.frame,
-                            &mut presentation_effects
-                                .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                        );
-                    }
-                    p.set_ai_state(
-                        AIState::Moving,
-                        self.timing.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
-                    p.status.moving = true;
-                } else {
-                    // C++ OpenContain::exitObjectViaDoor — walk ExitStart/End.
-                    // Do not teleport to an Idle 8-unit ring.
-                    walked_transport = true;
-                }
-                if is_garrison || is_tunnel || is_cave {
-                    // C++ GarrisonContain/TunnelContain/CaveContain::onRemoving.
-                    p.stamp_safe_occlusion_frame(self.timing.frame);
-                }
+            if !released || self.objects.resolve(&actor).is_none() {
+                continue;
+            }
+            if unload.source == PassengerSource::Local {
+                self.release_enclosed_object(pid);
+            }
+            let Some(rider) = self.objects.resolve_mut(&actor) else {
+                continue;
+            };
+            rider.targeting.target = None;
 
-                // C++ HackInternetAIUpdate::aiDoCommand (HackInternetAIUpdate.cpp:105)
-                // PACKING on evacuate/exit. Cash must stop immediately.
-                if p.thing().template.powers.hack_internet_ai_update.is_some() {
-                    packing_hackers.push(*pid);
-                }
-                any = true;
-            }
-            if let Some(mut end) = side_end {
-                // GarrisonContain.cpp:1548 adjust after setPosition, then follow.
-                let _ = self.adjust_to_possible_destination(*pid, &mut end);
-                if let Some(p) = self.objects.get_mut(pid) {
-                    p.movement.path.clear();
-                    p.movement.path.push(end);
-                    p.movement.path_cursor = p.movement.path.cursor_start();
-                    p.motion.navigation.is_attack_path = false;
-                    p.motion.collision.can_path_through_units = false;
-                    p.orders.last_command_source =
-                        crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
-                    p.refresh_follow_path_extra_distance();
-                    p.set_adjust_destinations(!p.motion.locomotor.ultra_accurate);
-                    p.set_destination_with_operation(
-                        end,
-                        &mut self.feedback.movement_events.writer(self.timing.frame),
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                        self.timing.frame,
-                        &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                    );
-                    p.set_ai_state(
-                        AIState::Moving,
-                        self.timing.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
-                    p.status.moving = true;
-                }
-            }
-            self.resolve_installed_path_layers(*pid);
-            if is_garrison {
-                if let Some(goal) = self
-                    .objects
-                    .get(pid)
-                    .and_then(|p| p.movement.target_position)
-                {
-                    self.register_path_goal(*pid, goal);
-                }
-            }
-            if walked_transport {
-                self.walk_unit_via_open_contain_exit_with_effects(
-                    *pid,
-                    container_id,
-                    presentation_effects,
-                );
-                if !self.objects.get(&container_id).is_some_and(|object| {
-                    container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.display.visual_draw_identity_token,
-                    ))
-                }) {
-                    return Ok(false);
-                }
-                if !self.objects.get(pid).is_some_and(|object| {
-                    passenger_births.get(pid).is_some_and(|birth| {
-                        birth.ptr_eq(&std::sync::Arc::downgrade(
-                            &object.display.visual_draw_identity_token,
-                        ))
-                    })
-                }) {
+            let path = unload
+                .door
+                .as_ref()
+                .map(|door| door.path(pid, index, self.timing.frame));
+            if let Some(path) = &path {
+                if !self.place_garrison_rider(&actor, unload.carrier, path, effects) {
                     continue;
                 }
-            } else if !is_garrison && !is_tunnel && !is_cave
-                && !self.objects.get(&container_id).is_some_and(|container| container.transit.passengers.is_helix_transport)
-            {
-                self.reset_rider_mood_check_on_exit(container_id, *pid);
-                self.play_container_removing_template_sounds(
-                    container_id,
-                    *pid,
-                    presentation_effects,
-                );
+                // Burst movement precedes onRemoving. Side exits adjust their
+                // destination after the rider has been placed and stamped.
+                if !path.side {
+                    self.walk_garrison_path(pid, path.end, effects);
+                }
             }
-            if self
-                .host_object(container_id)
-                .and_then(|child| child.transit.contained_by)
-                .is_some_and(|outer| self.redirected_containment_owner(outer) == container_id)
+            let walk_transport = path.is_none() && unload.source == PassengerSource::Local;
+            let Some(rider) = self.objects.resolve_mut(&actor) else {
+                continue;
+            };
+            if !walk_transport {
+                rider.stamp_safe_occlusion_frame(self.timing.frame);
+            }
+            if rider
+                .thing()
+                .template
+                .powers
+                .hack_internet_ai_update
+                .is_some()
             {
-                self.record_overlord_bunker_exit();
-            } else if container_is_combat_chinook {
-                // Hull-specific channel mirrors the load arm (update.rs:1442);
-                // a Combat Chinook unload is not a generic transport unload.
-                self.record_combat_chinook_unload();
-            } else if container_is_battle_bus {
-                // Hull-specific channel mirrors the load arm (update.rs:1428);
-                // a Battle Bus unload is not a generic transport unload.
-                self.record_battle_bus_unload();
-            } else if container_is_troop_crawler {
-                // China Troop Crawler residual unload — mirrors the Combat
-                // Chinook / Battle Bus hull-specific honesty channels above
-                // (a Troop Crawler evac is not a generic transport unload).
-                self.record_troop_crawler_unload();
+                packing_hackers.push(actor.clone());
+            }
+            if let Some(mut path) = path {
+                if path.side {
+                    let _ = self.adjust_to_possible_destination(pid, &mut path.end);
+                    self.walk_garrison_path(pid, path.end, effects);
+                }
+                self.register_garrison_exit_path(pid);
             } else {
-                self.record_transport_unload();
+                self.resolve_installed_path_layers(pid);
             }
+            if walk_transport {
+                self.walk_unit_via_open_contain_exit_with_effects(pid, container_id, effects);
+                if self.objects.resolve(unload.carrier).is_none() {
+                    return Ok(());
+                }
+                if self.objects.resolve(&actor).is_none() {
+                    continue;
+                }
+            }
+            unload.record(self);
         }
-        if !self.objects.get(&container_id).is_some_and(|object| {
-            container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                &object.display.visual_draw_identity_token,
-            ))
-        }) {
-            return Ok(false);
+        if self.objects.resolve(unload.carrier).is_none() {
+            return Ok(());
         }
-        if is_garrison {
-            // C++ GarrisonContain::removeAllContained → recalcApparentControllingPlayer.
-            self.recalc_garrison_apparent_controller_with_effects(container_id, presentation_effects)?;
+        if unload.door.is_some() {
+            self.recalc_garrison_apparent_controller_with_effects(container_id, effects)?;
         } else {
-            // C++ OpenContain::removeContained / TransportContain
-            // onContainListChange: leaving riders re-evaluate
-            // ArmedRidersUpgradeMyWeaponSet, so the hull drops its
-            // PLAYER_UPGRADE weapon set when the last armed rider exits.
             self.refresh_battle_bus_armed_riders_weapon_set(container_id);
         }
-        for hid in packing_hackers {
-            if self.objects.get(&hid).is_some_and(|object| {
-                passenger_births.get(&hid).is_some_and(|birth| {
-                    birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.display.visual_draw_identity_token,
-                    ))
-                })
-            }) {
-                self.economy.income.hacker_income.stop_hacking(hid);
+        for actor in packing_hackers {
+            if self.objects.resolve(&actor).is_some() {
+                self.economy.income.hacker_income.stop_hacking(actor.id());
             }
         }
-
-        if let Some(c) = self.objects.get_mut(&container_id) {
-            if uses_exit_busy {
-                let delay = c.transport_exit_delay_frames();
-                c.transit.passengers.frame_exit_not_busy = self.timing.frame.saturating_add(delay);
-            }
-            c.unit_ai_runtime.update_transport_movement(|movement| {
-                movement.pending_evacuate = more_remain;
-                movement.pending_stream = more_remain;
-                movement.pending_exit = and_exit && !more_remain;
-            });
-
-            let contained_count = if more_remain {
-                c.contained_unit_ids().len() as u32
-            } else {
-                0
-            };
-            if let Some(ai) = c.aircraft.chinook_ai.as_mut() {
-                ai.contained_count = contained_count;
-                ai.wanting_enter_or_exit = more_remain;
-                if and_exit && !more_remain {
-                    // Keep spawn `original_pos`; do not re-issue evac at the LZ.
-                    ai.begin_takeoff_and_exit();
-                    return Ok(any);
-                }
-            }
-        }
-
-        if and_exit && !more_remain {
-            // The admitted MoveAndEvacuate state owns its saved origin and
-            // transitions through actual movement before requesting deletion.
-            // This contain operation never manufactures a destroyed/body-death latch.
-            self.finish_transport_return_phase_with_effects(container_id, presentation_effects)?;
-        }
-
-        Ok(any)
+        Ok(())
     }
 
     /// C++ `ChinookCombatDropState::update`: rope delay + `aiRappelInto` at `m_rappelSpeed`.

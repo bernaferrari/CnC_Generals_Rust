@@ -28,14 +28,6 @@ mod a10_delivery_tests;
 #[path = "rappel_kill_owner_tests.rs"]
 mod rappel_kill_owner_tests;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TransportEvacuationMode {
-    Command,
-    /// ChinookEvacuateState::onEnter calls removeAllContained(FALSE), without
-    /// the exit-busy polling or stagger used by the ordinary exit command.
-    ChinookFlight,
-}
-
 fn garrison_evac_rand(seed: u32, lo: f32, hi: f32) -> f32 {
     let t = (seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223) >> 8) as f32
         / ((1u32 << 24) as f32);
