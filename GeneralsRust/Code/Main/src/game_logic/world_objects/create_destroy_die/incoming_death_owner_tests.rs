@@ -141,6 +141,8 @@ fn crush_callback_requires_damage_type_independently_of_death_type() {
 #[test]
 fn initial_topple_direction_uses_incoming_source_and_preserves_history() {
     let (mut owner, victim, preferred, incoming) = setup("ActiveBody", true);
+    // The newer rules bring it down on the side that was shot away instead.
+    owner.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     preferred_hit(&mut owner, victim, preferred);
     assert!(hit(
         &mut owner,

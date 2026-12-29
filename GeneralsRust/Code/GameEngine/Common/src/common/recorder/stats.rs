@@ -204,8 +204,8 @@ impl Recorder {
                 };
                 let data = global.read();
                 (
-                    data.save_stats,
-                    stats_directory_from_config(&data.base_stats_dir),
+                    data.diagnostics.save_stats,
+                    stats_directory_from_config(&data.developer.base_stats_dir),
                 )
             };
             if !save_stats || stats_directory.as_os_str().is_empty() {
