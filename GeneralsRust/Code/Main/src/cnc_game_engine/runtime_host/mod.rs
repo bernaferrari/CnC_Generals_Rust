@@ -17,7 +17,73 @@ mod overlay_clicks;
 mod shell_core;
 mod skirmish;
 
+// Command values are explicit opt-ins. For compatibility the environment
+// switches accept anything except the empty string, 0, false and no.
+fn argument<'a>(args: &'a HashMap<String, String>, names: &[&str]) -> Option<&'a str> {
+    names.iter().find_map(|name| args.get(*name)).map(|v| v.trim())
+}
+
+fn affirmative(value: &str) -> bool {
+    value == "1" || value.eq_ignore_ascii_case("yes") || value.eq_ignore_ascii_case("true")
+}
+
+fn enabled_environment_value(value: &str) -> bool {
+    !matches!(value, "" | "0") && !value.eq_ignore_ascii_case("no") && !value.eq_ignore_ascii_case("false")
+}
+
+fn opted_in(args: &HashMap<String, String>, names: &[&str], variable: &str) -> bool {
+    argument(args, names).is_some_and(affirmative)
+        || std::env::var_os(variable).is_some_and(|v| enabled_environment_value(&v.to_string_lossy()))
+}
+
+fn auto_target(args: &HashMap<String, String>) -> bool {
+    opted_in(args, &["auto_target", "pick_any"], "GENERALS_RUNTIME_HOST_AUTO_TARGET")
+}
+
+fn default_template(args: &HashMap<String, String>) -> bool {
+    opted_in(args, &["default_template"], "GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE")
+}
+
+fn alias_fallback(args: &HashMap<String, String>) -> bool {
+    opted_in(args, &["alias_fallback", "soft_alias"], "GENERALS_RUNTIME_HOST_ALIAS_FALLBACK")
+}
+
+fn supply_floor(args: &HashMap<String, String>) -> Option<u32> {
+    let requested = argument(args, &["grant_supplies", "min_supplies"]);
+    let environment = std::env::var_os("GENERALS_RUNTIME_HOST_GRANT_MIN_SUPPLIES");
+    let value = environment.as_deref().map(std::ffi::OsStr::to_string_lossy);
+    requested_floor(requested, value.as_deref())
+}
+
+// 1 enables the default grant. Larger numbers set an explicit minimum.
+fn requested_floor(requested: Option<&str>, environment: Option<&str>) -> Option<u32> {
+    let number = requested.and_then(|v| v.parse::<u32>().ok());
+    if !requested.is_some_and(affirmative)
+        && number.unwrap_or_default() == 0
+        && !environment.is_some_and(enabled_environment_value)
+    {
+        return None;
+    }
+    number.filter(|&n| n > 1)
+        .or_else(|| environment?.trim().parse().ok().filter(|&n| n > 1))
+        .or(Some(25_000))
+}
+
 impl CnCGameEngine {
+    fn auto_select_for_order(
+        &mut self,
+        args: &HashMap<String, String>,
+        pick: impl FnOnce(&crate::presentation_frame::PresentationFrame) -> Option<crate::game_logic::ObjectId>,
+    ) {
+        if self.selection.selected_objects.is_empty()
+            && auto_target(args)
+            && let Some(frame) = self.last_presentation_frame.as_deref()
+            && let Some(id) = pick(frame)
+        {
+            self.host_set_selection(self.current_player_id, vec![id]);
+        }
+    }
+
     pub(super) fn apply_runtime_host_command(&mut self, raw_command: &str) -> Result<(), String> {
         let mut parts = raw_command.split('|');
         let command = parts.next().unwrap_or_default().trim().to_ascii_lowercase();
@@ -247,5 +313,31 @@ impl CnCGameEngine {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod command_options {
+    use super::*;
+
+    #[test]
+    fn primary_argument_precedes_alias_even_when_disabled() {
+        let mut args = HashMap::from([("pick_any".into(), " YeS ".into())]);
+        let names = ["auto_target", "pick_any"];
+        assert!(argument(&args, &names).is_some_and(affirmative));
+        args.insert("auto_target".into(), "0".into());
+        assert!(!argument(&args, &names).is_some_and(affirmative));
+        assert!(!affirmative("enabled"));
+        assert!(enabled_environment_value("enabled"));
+    }
+
+    #[test]
+    fn grants_preserve_explicit_amounts_and_use_the_default_only_when_enabled() {
+        assert_eq!(requested_floor(None, None), None);
+        assert_eq!(requested_floor(Some("invalid"), Some("No")), None);
+        assert_eq!(requested_floor(Some("1"), None), Some(25_000));
+        assert_eq!(requested_floor(Some("yes"), Some("900")), Some(900));
+        assert_eq!(requested_floor(Some("0"), Some("TRUE")), Some(25_000));
+        assert_eq!(requested_floor(Some("450"), Some("900")), Some(450));
     }
 }

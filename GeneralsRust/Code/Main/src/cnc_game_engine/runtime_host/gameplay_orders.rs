@@ -6,23 +6,7 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "upgrade_fail_not_ingame".into();
         } else {
-            // Missing upgrade name is fail-closed (no free default upgrade).
-            // Smoke always passes name=...; harness may set default_template=1
-            // / GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE=1 for legacy bare commands.
-            let allow_default_template = args
-                .get("default_template")
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
+            let allow_default_template = default_template(args);
             let requested = match args.get("name").or_else(|| args.get("upgrade")).cloned() {
                 Some(t) if !t.trim().is_empty() => t,
                 _ if allow_default_template => "UpgradeAmericaRangerCaptureBuilding".to_string(),
@@ -32,11 +16,7 @@ impl CnCGameEngine {
                 }
             };
             // Team via presentation-first local_team_for_ui.
-            let team = Some(self.local_team_for_ui());
-            let Some(team) = team else {
-                self.host.last_gameplay_cmd = "upgrade_fail_no_player".into();
-                return;
-            };
+            let team = self.local_team_for_ui();
             // Prefer selected structure; else any constructed friendly structure.
             let mut producers: Vec<crate::game_logic::ObjectId> = self
                 .selection.selected_objects
@@ -63,24 +43,7 @@ impl CnCGameEngine {
                     }
                 })
                 .collect();
-            // Auto-pick producer/builder when selection empty is opt-in only.
-            // Default fail-closed: retail requires a real selection.
-            // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
-            let allow_auto_target = args
-                .get("auto_target")
-                .or_else(|| args.get("pick_any"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_AUTO_TARGET").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
+            let allow_auto_target = auto_target(args);
             if producers.is_empty() && allow_auto_target {
                 producers = if let Some(frame) = self.last_presentation_frame.as_ref() {
                     frame.alive_upgrade_producer_structure_ids(team)
@@ -89,60 +52,10 @@ impl CnCGameEngine {
                     Vec::new()
                 };
             }
-            // Free supplies floor is opt-in only (default fail-closed).
-            // Retail cash comes from skirmish/map starting resources.
-            // Smoke may set grant_supplies=1 / GENERALS_RUNTIME_HOST_GRANT_MIN_SUPPLIES=1.
-            let allow_grant_supplies = args
-                .get("grant_supplies")
-                .or_else(|| args.get("min_supplies"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1"
-                        || s.eq_ignore_ascii_case("true")
-                        || s.eq_ignore_ascii_case("yes")
-                        || s.parse::<u32>().map(|n| n > 0).unwrap_or(false)
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_GRANT_MIN_SUPPLIES").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
-            if allow_grant_supplies {
-                let floor = args
-                    .get("grant_supplies")
-                    .or_else(|| args.get("min_supplies"))
-                    .and_then(|v| v.trim().parse::<u32>().ok())
-                    .filter(|n| *n > 1)
-                    .or_else(|| {
-                        std::env::var("GENERALS_RUNTIME_HOST_GRANT_MIN_SUPPLIES")
-                            .ok()
-                            .and_then(|v| v.trim().parse::<u32>().ok())
-                            .filter(|n| *n > 1)
-                    })
-                    .unwrap_or(25_000);
+            if let Some(floor) = supply_floor(args) {
                 self.host_ensure_player_min_supplies(floor);
             }
-            // Soft template alias fallbacks are opt-in only (default fail-closed).
-            // Retail commands use the exact requested template name.
-            // Smoke/harness may set alias_fallback=1 / GENERALS_RUNTIME_HOST_ALIAS_FALLBACK=1.
-            let allow_alias_fallback = args
-                .get("alias_fallback")
-                .or_else(|| args.get("soft_alias"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_ALIAS_FALLBACK").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
+            let allow_alias_fallback = alias_fallback(args);
             let mut candidates = vec![requested.as_str()];
             if allow_alias_fallback {
                 candidates.extend([
@@ -198,42 +111,7 @@ impl CnCGameEngine {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let z: f32 = args.get("z").and_then(|s| s.parse().ok()).unwrap_or(0.0);
-            // Empty-selection auto-pick is opt-in only (default fail-closed).
-            // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
-            let allow_auto_target = args
-                .get("auto_target")
-                .or_else(|| args.get("pick_any"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_AUTO_TARGET").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
-            if self.selection.selected_objects.is_empty() && allow_auto_target {
-                // pick local mobile (presentation when available)
-                // Team via presentation-first local_team_for_ui.
-                let team = Some(self.local_team_for_ui());
-                if let Some(team) = team {
-                    let id = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        frame
-                            .alive_selectable_friendly_mobile_ids(team)
-                            .into_iter()
-                            .next()
-                    } else {
-                        // Presentation required (no live get_objects dual-read).
-                        None
-                    };
-                    if let Some(id) = id {
-                        self.host_set_selection(self.current_player_id, vec![id]);
-                    }
-                }
-            }
+            self.auto_select_for_order(args, crate::presentation_frame::PresentationFrame::first_selectable_local_mobile);
             if self.selection.selected_objects.is_empty() {
                 self.host.last_gameplay_cmd = "guard_fail_no_selection".into();
             } else {
@@ -253,41 +131,7 @@ impl CnCGameEngine {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(100.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let z: f32 = args.get("z").and_then(|s| s.parse().ok()).unwrap_or(100.0);
-            // Empty-selection auto-pick is opt-in only (default fail-closed).
-            // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
-            let allow_auto_target = args
-                .get("auto_target")
-                .or_else(|| args.get("pick_any"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_AUTO_TARGET").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
-            if self.selection.selected_objects.is_empty() && allow_auto_target {
-                // Team via presentation-first local_team_for_ui.
-                let team = Some(self.local_team_for_ui());
-                if let Some(team) = team {
-                    let id = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        frame
-                            .alive_selectable_friendly_mobile_ids(team)
-                            .into_iter()
-                            .next()
-                    } else {
-                        // Presentation required (no live get_objects dual-read).
-                        None
-                    };
-                    if let Some(id) = id {
-                        self.host_set_selection(self.current_player_id, vec![id]);
-                    }
-                }
-            }
+            self.auto_select_for_order(args, crate::presentation_frame::PresentationFrame::first_selectable_local_mobile);
             if self.selection.selected_objects.is_empty() {
                 self.host.last_gameplay_cmd = "attack_move_fail_no_selection".into();
             } else {
@@ -303,37 +147,13 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "scatter_fail_not_ingame".into();
         } else {
-            // Empty-selection auto-pick is opt-in only (default fail-closed).
-            // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
-            let allow_auto_target = args
-                .get("auto_target")
-                .or_else(|| args.get("pick_any"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_AUTO_TARGET").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
-            if self.selection.selected_objects.is_empty() && allow_auto_target {
-                // Team via presentation-first local_team_for_ui.
-                let team = Some(self.local_team_for_ui());
-                if let Some(team) = team {
-                    let mut ids = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        frame.alive_selectable_friendly_mobile_ids(team)
-                    } else {
-                        // Presentation required (no live get_objects dual-read).
-                        Vec::new()
-                    };
-                    ids.truncate(12);
-                    if !ids.is_empty() {
-                        self.host_set_selection(self.current_player_id, ids);
-                    }
+            if self.selection.selected_objects.is_empty() && auto_target(args)
+                && let Some(frame) = self.last_presentation_frame.as_ref()
+            {
+                let mut ids = frame.alive_selectable_friendly_mobile_ids(frame.local_team());
+                ids.truncate(12);
+                if !ids.is_empty() {
+                    self.host_set_selection(self.current_player_id, ids);
                 }
             }
             if self.selection.selected_objects.is_empty() {
@@ -422,26 +242,11 @@ impl CnCGameEngine {
                     };
                 }
             }
-            // Free buddy-infantry spawn is opt-in only (default fail-closed).
-            // CreateFormation needs ≥2 mobiles; retail maps must supply them.
-            // Smoke may set spawn_buddy=1 / GENERALS_RUNTIME_HOST_FORMATION_SPAWN_BUDDY=1.
-            let allow_spawn_buddy = args
-                .get("spawn_buddy")
-                .or_else(|| args.get("force_spawn_buddy"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_FORMATION_SPAWN_BUDDY").is_some_and(
-                    |v| {
-                        let s = v.to_string_lossy();
-                        !(s.is_empty()
-                            || s == "0"
-                            || s.eq_ignore_ascii_case("false")
-                            || s.eq_ignore_ascii_case("no"))
-                    },
-                );
+            let allow_spawn_buddy = opted_in(
+                args,
+                &["spawn_buddy", "force_spawn_buddy"],
+                "GENERALS_RUNTIME_HOST_FORMATION_SPAWN_BUDDY",
+            );
             if mobile_sel.len() < 2 && allow_spawn_buddy {
                 if let Some(team) = team {
                     let frame = self.last_presentation_frame.as_ref();
@@ -526,40 +331,14 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "return_supplies_fail_not_ingame".into();
         } else {
-            // Auto-pick unit/structure when selection empty is opt-in only.
-            // Default fail-closed: retail requires a real selection.
-            // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
-            let allow_auto_target = args
-                .get("auto_target")
-                .or_else(|| args.get("pick_any"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_AUTO_TARGET").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
-            // Prefer harvester-like selection only when auto_target opted in.
-            if self.selection.selected_objects.is_empty() && allow_auto_target {
-                // Team via presentation-first local_team_for_ui.
-                let team = Some(self.local_team_for_ui());
-                if let Some(team) = team {
-                    let mut ids = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        frame.alive_selectable_friendly_harvester_ids(team)
-                    } else {
-                        // Presentation required (no live get_objects dual-read).
-                        Vec::new()
-                    };
-                    if ids.is_empty() {
-                        self.ensure_host_mobile_selection();
-                    } else {
-                        self.host_set_selection(self.current_player_id, ids);
-                    }
+            if self.selection.selected_objects.is_empty() && auto_target(args) {
+                let ids = self.last_presentation_frame.as_ref()
+                    .map(|frame| frame.alive_selectable_friendly_harvester_ids(frame.local_team()))
+                    .unwrap_or_default();
+                if ids.is_empty() {
+                    self.ensure_host_mobile_selection();
+                } else {
+                    self.host_set_selection(self.current_player_id, ids);
                 }
             }
             if self.selection.selected_objects.is_empty() {
@@ -654,43 +433,7 @@ impl CnCGameEngine {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(80.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let z: f32 = args.get("z").and_then(|s| s.parse().ok()).unwrap_or(80.0);
-            // Auto-pick unit/structure when selection empty is opt-in only.
-            // Default fail-closed: retail requires a real selection.
-            // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
-            let allow_auto_target = args
-                .get("auto_target")
-                .or_else(|| args.get("pick_any"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_AUTO_TARGET").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
-            // Prefer selected structure producer only when auto_target opted in.
-            if self.selection.selected_objects.is_empty() && allow_auto_target {
-                // Team via presentation-first local_team_for_ui.
-                let team = Some(self.local_team_for_ui());
-                if let Some(team) = team {
-                    let id = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        frame
-                            .alive_upgrade_producer_structure_ids(team)
-                            .into_iter()
-                            .next()
-                    } else {
-                        // Presentation required (no live get_objects dual-read).
-                        None
-                    };
-                    if let Some(id) = id {
-                        self.host_set_selection(self.current_player_id, vec![id]);
-                    }
-                }
-            }
+            self.auto_select_for_order(args, crate::presentation_frame::PresentationFrame::first_local_upgrade_producer);
             if self.selection.selected_objects.is_empty() {
                 self.host.last_gameplay_cmd = "rally_fail_no_structure".into();
             } else {
@@ -811,45 +554,11 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "overcharge_fail_not_ingame".into();
         } else {
-            // Empty-selection auto-pick is opt-in only (default fail-closed).
-            // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
-            let allow_auto_target = args
-                .get("auto_target")
-                .or_else(|| args.get("pick_any"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_AUTO_TARGET").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
-            // Presentation carries the parsed OverchargeBehavior capability;
-            // never auto-pick an arbitrary power-plant name/KindOf.
-            if self.selection.selected_objects.is_empty() && allow_auto_target {
-                // Team via presentation-first local_team_for_ui.
-                let team = Some(self.local_team_for_ui());
-                if let Some(team) = team {
-                    let id = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        frame
-                            .objects
-                            .iter()
-                            .filter(|o| o.team == team && !o.destroyed && o.power.can_toggle_overcharge)
-                            .map(|o| o.id)
-                            .next()
-                    } else {
-                        // Presentation required (no live get_objects dual-read).
-                        None
-                    };
-                    if let Some(id) = id {
-                        self.host_set_selection(self.current_player_id, vec![id]);
-                    }
-                }
-            }
+            self.auto_select_for_order(args, |frame| {
+                frame.objects.iter()
+                    .find(|o| o.team == frame.local_team() && !o.destroyed && o.power.can_toggle_overcharge)
+                    .map(|o| o.id)
+            });
             self.issue_named_command_from_ui("Command_ToggleOvercharge");
             self.host.last_gameplay_cmd = "overcharge_ok".into();
         }

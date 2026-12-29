@@ -536,23 +536,7 @@ impl CnCGameEngine {
             self.host.last_gameplay_cmd = "train_fail_not_ingame".into();
         } else {
             self.host.last_gameplay_cmd = "train_begin".into();
-            // Missing template is fail-closed (no free default unit).
-            // Smoke always passes template=...; harness may set default_template=1
-            // / GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE=1 for legacy bare commands.
-            let allow_default_template = args
-                .get("default_template")
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
+            let allow_default_template = default_template(args);
             let requested = match args.get("template").cloned() {
                 Some(t) if !t.trim().is_empty() => t,
                 _ if allow_default_template => "AmericaInfantryRanger".to_string(),
@@ -563,11 +547,7 @@ impl CnCGameEngine {
             };
             // Prefer presentation local team (no live player roster).
             // Team via presentation-first local_team_for_ui.
-            let team = Some(self.local_team_for_ui());
-            let Some(team) = team else {
-                self.host.last_gameplay_cmd = "train_fail_no_player".into();
-                return;
-            };
+            let team = self.local_team_for_ui();
             let exact_producer = if let Some(id) = args.get("construction_id") {
                 let Some(id) = id.parse::<u32>().ok().filter(|id| {
                     self.runtime_host_construction_status().is_some_and(|status| status.is_ready_for(*id))
@@ -579,26 +559,11 @@ impl CnCGameEngine {
             } else {
                 None
             };
-            // Force-complete unfinished barracks is opt-in only.
-            // Default fail-closed: train against already-constructed producers
-            // (honest retail timing). Enable with force_complete=1 arg or
-            // GENERALS_RUNTIME_HOST_TRAIN_FORCE_COMPLETE=1 for vertical-slice smoke.
-            let allow_force_complete = args
-                .get("force_complete")
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_TRAIN_FORCE_COMPLETE").is_some_and(
-                    |v| {
-                        let s = v.to_string_lossy();
-                        !(s.is_empty()
-                            || s == "0"
-                            || s.eq_ignore_ascii_case("false")
-                            || s.eq_ignore_ascii_case("no"))
-                    },
-                );
+            let allow_force_complete = opted_in(
+                args,
+                &["force_complete"],
+                "GENERALS_RUNTIME_HOST_TRAIN_FORCE_COMPLETE",
+            );
             let mut force_completed: Vec<crate::game_logic::ObjectId> = Vec::new();
             if allow_force_complete && exact_producer.is_none() {
                 let mut unfinished: Vec<crate::game_logic::ObjectId> = if let Some(frame) =
@@ -639,24 +604,7 @@ impl CnCGameEngine {
                     }
                 }
             }
-            // Auto-pick first constructed producer is opt-in only.
-            // Default fail-closed: train needs an explicit producer selection path.
-            // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
-            let allow_auto_target = args
-                .get("auto_target")
-                .or_else(|| args.get("pick_any"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_AUTO_TARGET").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
+            let allow_auto_target = auto_target(args);
             // Prefer force-completed + presentation constructed producers.
             // Live full dual-scan is boot residual or fail-open when presentation
             // still marks force-completed barracks under_construction.
@@ -856,30 +804,11 @@ impl CnCGameEngine {
                         .or_else(|| any.into_iter().next())
                 };
                 if let Some(id) = pick {
-                    // Stamping Barracks building_data is opt-in only.
-                    // Default fail-closed: retail producers already carry building_data
-                    // after honest construction complete. Force-complete / smoke may set
-                    // ensure_barracks=1 or reuse force_complete=1 /
-                    // GENERALS_RUNTIME_HOST_ENSURE_BARRACKS=1.
-                    let allow_ensure_barracks = allow_force_complete
-                        || args
-                            .get("ensure_barracks")
-                            .map(|v| {
-                                let s = v.trim();
-                                s == "1"
-                                    || s.eq_ignore_ascii_case("true")
-                                    || s.eq_ignore_ascii_case("yes")
-                            })
-                            .unwrap_or(false)
-                        || std::env::var_os("GENERALS_RUNTIME_HOST_ENSURE_BARRACKS").is_some_and(
-                            |v| {
-                                let s = v.to_string_lossy();
-                                !(s.is_empty()
-                                    || s == "0"
-                                    || s.eq_ignore_ascii_case("false")
-                                    || s.eq_ignore_ascii_case("no"))
-                            },
-                        );
+                    let allow_ensure_barracks = allow_force_complete || opted_in(
+                        args,
+                        &["ensure_barracks"],
+                        "GENERALS_RUNTIME_HOST_ENSURE_BARRACKS",
+                    );
                     if allow_ensure_barracks {
                         // Authority mutation via GameLogic API (no engine get_object_mut).
                         let stamped = self.host_ensure_barracks_building_data(id);
@@ -929,45 +858,12 @@ impl CnCGameEngine {
                     pick
                 }
             };
-            // Soft template alias fallbacks are opt-in only (default fail-closed).
-            // Retail commands use the exact requested template name.
-            // Smoke/harness may set alias_fallback=1 / GENERALS_RUNTIME_HOST_ALIAS_FALLBACK=1.
-            let allow_alias_fallback = args
-                .get("alias_fallback")
-                .or_else(|| args.get("soft_alias"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_ALIAS_FALLBACK").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
-            // Synthetic GoldenRanger template insert is opt-in only.
-            // Default fail-closed: train only against real retail/map templates.
-            // Smoke/harness may set golden_template=1 /
-            // GENERALS_RUNTIME_HOST_ENSURE_GOLDEN_RANGER=1.
-            let allow_golden_template = args
-                .get("golden_template")
-                .or_else(|| args.get("ensure_golden_ranger"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_ENSURE_GOLDEN_RANGER").is_some_and(
-                    |v| {
-                        let s = v.to_string_lossy();
-                        !(s.is_empty()
-                            || s == "0"
-                            || s.eq_ignore_ascii_case("false")
-                            || s.eq_ignore_ascii_case("no"))
-                    },
-                );
+            let allow_alias_fallback = alias_fallback(args);
+            let allow_golden_template = opted_in(
+                args,
+                &["golden_template", "ensure_golden_ranger"],
+                "GENERALS_RUNTIME_HOST_ENSURE_GOLDEN_RANGER",
+            );
             let mut unit_candidates = vec![requested.as_str()];
             if allow_alias_fallback {
                 unit_candidates.extend(["AmericaInfantryRanger", "USA_Ranger", "USARanger"]);
@@ -996,41 +892,7 @@ impl CnCGameEngine {
                 if allow_golden_template {
                     self.host_ensure_golden_ranger_template();
                 }
-                // Free supplies floor is opt-in only (default fail-closed).
-                // Retail cash comes from skirmish/map starting resources.
-                // Smoke may set grant_supplies=1 / GENERALS_RUNTIME_HOST_GRANT_MIN_SUPPLIES=1.
-                let allow_grant_supplies =
-                    args.get("grant_supplies")
-                        .or_else(|| args.get("min_supplies"))
-                        .map(|v| {
-                            let s = v.trim();
-                            s == "1"
-                                || s.eq_ignore_ascii_case("true")
-                                || s.eq_ignore_ascii_case("yes")
-                                || s.parse::<u32>().map(|n| n > 0).unwrap_or(false)
-                        })
-                        .unwrap_or(false)
-                        || std::env::var_os("GENERALS_RUNTIME_HOST_GRANT_MIN_SUPPLIES")
-                            .is_some_and(|v| {
-                                let s = v.to_string_lossy();
-                                !(s.is_empty()
-                                    || s == "0"
-                                    || s.eq_ignore_ascii_case("false")
-                                    || s.eq_ignore_ascii_case("no"))
-                            });
-                if allow_grant_supplies {
-                    let floor = args
-                        .get("grant_supplies")
-                        .or_else(|| args.get("min_supplies"))
-                        .and_then(|v| v.trim().parse::<u32>().ok())
-                        .filter(|n| *n > 1)
-                        .or_else(|| {
-                            std::env::var("GENERALS_RUNTIME_HOST_GRANT_MIN_SUPPLIES")
-                                .ok()
-                                .and_then(|v| v.trim().parse::<u32>().ok())
-                                .filter(|n| *n > 1)
-                        })
-                        .unwrap_or(25_000);
+                if let Some(floor) = supply_floor(args) {
                     self.host_ensure_player_min_supplies(floor);
                 }
                 // Alias + GoldenRanger enqueue fallbacks are opt-in only.
@@ -1128,25 +990,11 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "select_fail_not_ingame".into();
         } else {
-            // Prefer presentation-frame local team (same residual as status
-            // local_mobile_units / sample_unit_pos). Falling back only to the UI
-            // team residual can desync and leave select_fail_no_mobile while
-            // local_mobile_units=1 — which blocks RMB interactive_gameplay.
-            let pick = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                let frame_team = frame.local_team();
-                let ui_team = self.local_team_for_ui();
-                frame
-                    .first_mobile_friendly_id(frame_team)
-                    .or_else(|| frame.first_mobile_friendly_id(ui_team))
-                    .or_else(|| {
-                        frame
-                            .alive_selectable_friendly_mobile_ids(frame_team)
-                            .into_iter()
-                            .next()
-                    })
-            } else {
-                None
-            };
+            // Keep the same faction-first ordering as the local_mobile_units report.
+            let pick = self.last_presentation_frame.as_ref().and_then(|frame| {
+                frame.first_mobile_friendly_id(frame.local_team())
+                    .or_else(|| frame.first_selectable_local_mobile())
+            });
             if let Some(id) = pick {
                 self.host_set_selection(self.current_player_id, vec![id]);
                 self.host.last_gameplay_cmd = format!("select_ok:{}", id.0);
@@ -1384,11 +1232,7 @@ impl CnCGameEngine {
             self.host.last_gameplay_cmd = "sell_fail_not_ingame".into();
         } else {
             // Team via presentation-first local_team_for_ui.
-            let team = Some(self.local_team_for_ui());
-            let Some(team) = team else {
-                self.host.last_gameplay_cmd = "sell_fail_no_player".into();
-                return;
-            };
+            let team = self.local_team_for_ui();
             // Presentation required for sell identity (no live get_object).
             let mut targets: Vec<crate::game_logic::ObjectId> =
                 crate::game_logic::presentation_selected_sellable_structure_ids(
@@ -1400,23 +1244,11 @@ impl CnCGameEngine {
             // Default fail-closed: sell requires a selected structure.
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_SELL_AUTO_TARGET=1.
             if targets.is_empty() {
-                let allow_auto_target = args
-                    .get("auto_target")
-                    .or_else(|| args.get("pick_structure"))
-                    .map(|v| {
-                        let s = v.trim();
-                        s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                    })
-                    .unwrap_or(false)
-                    || std::env::var_os("GENERALS_RUNTIME_HOST_SELL_AUTO_TARGET").is_some_and(
-                        |v| {
-                            let s = v.to_string_lossy();
-                            !(s.is_empty()
-                                || s == "0"
-                                || s.eq_ignore_ascii_case("false")
-                                || s.eq_ignore_ascii_case("no"))
-                        },
-                    );
+                let allow_auto_target = opted_in(
+                    args,
+                    &["auto_target", "pick_structure"],
+                    "GENERALS_RUNTIME_HOST_SELL_AUTO_TARGET",
+                );
                 if allow_auto_target {
                     targets = if let Some(frame) = self.last_presentation_frame.as_ref() {
                         // Newest id first (mirrors host reverse sort residual).

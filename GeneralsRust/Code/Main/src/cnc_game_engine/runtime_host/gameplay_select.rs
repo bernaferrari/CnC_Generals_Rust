@@ -328,10 +328,7 @@ impl CnCGameEngine {
                 .copied()
                 .or_else(|| {
                     if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        frame
-                            .alive_selectable_friendly_mobile_ids(frame.local_team())
-                            .into_iter()
-                            .next()
+                        frame.first_selectable_local_mobile()
                     } else {
                         // Presentation required (no live get_objects dual-read).
                         None
@@ -472,46 +469,8 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "cancel_production_fail_not_ingame".into();
         } else {
-            // Empty-selection auto-pick is opt-in only (default fail-closed).
-            // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
-            let allow_auto_target = args
-                .get("auto_target")
-                .or_else(|| args.get("pick_any"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_AUTO_TARGET").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
-            // Prefer structure with production queue only when auto_target opted in.
-            if self.selection.selected_objects.is_empty() && allow_auto_target {
-                // Team via presentation-first local_team_for_ui.
-                let team = Some(self.local_team_for_ui());
-                if let Some(team) = team {
-                    let id = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        frame
-                            .alive_upgrade_producer_structure_ids(team)
-                            .into_iter()
-                            .next()
-                    } else {
-                        // Presentation required (no live get_objects dual-read).
-                        None
-                    };
-                    if let Some(id) = id {
-                        self.host_set_selection(self.current_player_id, vec![id]);
-                    }
-                }
-            }
-            let all = args
-                .get("all")
-                .map(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
-                .unwrap_or(false);
+            self.auto_select_for_order(args, crate::presentation_frame::PresentationFrame::first_local_upgrade_producer);
+            let all = argument(args, &["all"]).is_some_and(affirmative);
             let ok = if all {
                 self.cancel_all_selected_production()
             } else {
@@ -675,23 +634,7 @@ impl CnCGameEngine {
             self.host.last_gameplay_cmd = "construct_fail_not_ingame".into();
         } else {
             self.host.last_gameplay_cmd = "construct_begin".into();
-            // Missing template is fail-closed (no free default structure).
-            // Smoke always passes template=...; harness may set default_template=1
-            // / GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE=1 for legacy bare commands.
-            let allow_default_template = args
-                .get("default_template")
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
+            let allow_default_template = default_template(args);
             let requested = match args
                 .get("template")
                 .cloned()
@@ -704,24 +647,7 @@ impl CnCGameEngine {
                     return;
                 }
             };
-            // Soft template alias fallbacks are opt-in only (default fail-closed).
-            // Retail commands use the exact requested template name.
-            // Smoke/harness may set alias_fallback=1 / GENERALS_RUNTIME_HOST_ALIAS_FALLBACK=1.
-            let allow_alias_fallback = args
-                .get("alias_fallback")
-                .or_else(|| args.get("soft_alias"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_ALIAS_FALLBACK").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
+            let allow_alias_fallback = alias_fallback(args);
             // Prefer exact requested; common barracks aliases only when opted in.
             let mut candidates = vec![requested.as_str()];
             if allow_alias_fallback {
@@ -734,11 +660,7 @@ impl CnCGameEngine {
                 .map(|s| (*s).to_string())
                 .unwrap_or(requested);
             // Team via presentation-first local_team_for_ui.
-            let team = Some(self.local_team_for_ui());
-            let Some(team) = team else {
-                self.host.last_gameplay_cmd = "construct_fail_no_player".into();
-                return;
-            };
+            let team = self.local_team_for_ui();
             let player = self.local_player_id_for_ui();
             let owned_builders: Vec<_> = self.last_presentation_frame.as_ref()
                 .map(|frame| frame.alive_construct_builder_ids(team))
@@ -750,45 +672,15 @@ impl CnCGameEngine {
             let mut builders: Vec<_> = self.selection.selected_objects.iter().copied()
                 .filter(|id| owned_builders.contains(id))
                 .collect();
-            let allow_auto_target = args
-                .get("auto_target")
-                .or_else(|| args.get("pick_any"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_AUTO_TARGET").is_some_and(|v| {
-                    let s = v.to_string_lossy();
-                    !(s.is_empty()
-                        || s == "0"
-                        || s.eq_ignore_ascii_case("false")
-                        || s.eq_ignore_ascii_case("no"))
-                });
+            let allow_auto_target = auto_target(args);
             if builders.is_empty() && allow_auto_target {
                 builders = owned_builders;
             }
-            // Free dozer spawn is opt-in only (default fail-closed).
-            // Retail construct requires an existing builder. Vertical-slice smoke
-            // may set spawn_dozer=1 / GENERALS_RUNTIME_HOST_CONSTRUCT_SPAWN_DOZER=1.
-            // Remember spawn pose so construct location needs no live get_object.
-            let allow_spawn_dozer = args
-                .get("spawn_dozer")
-                .or_else(|| args.get("force_spawn_dozer"))
-                .map(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                })
-                .unwrap_or(false)
-                || std::env::var_os("GENERALS_RUNTIME_HOST_CONSTRUCT_SPAWN_DOZER").is_some_and(
-                    |v| {
-                        let s = v.to_string_lossy();
-                        !(s.is_empty()
-                            || s == "0"
-                            || s.eq_ignore_ascii_case("false")
-                            || s.eq_ignore_ascii_case("no"))
-                    },
-                );
+            let allow_spawn_dozer = opted_in(
+                args,
+                &["spawn_dozer", "force_spawn_dozer"],
+                "GENERALS_RUNTIME_HOST_CONSTRUCT_SPAWN_DOZER",
+            );
             if builders.is_empty() && allow_spawn_dozer {
                 let spawn_at = {
                     let cc = self.game_logic.player_command_center_position(player);
@@ -870,14 +762,7 @@ impl CnCGameEngine {
                 }
                 if let Some(p) = found {
                     self.runtime_host_place_and_record_construction(&template, p, builder, player, false);
-                } else if args
-                    .get("auto_target")
-                    .or_else(|| args.get("force_place"))
-                    .map(|v| {
-                        let s = v.trim();
-                        s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                    })
-                    .unwrap_or(false)
+                } else if argument(args, &["auto_target", "force_place"]).is_some_and(affirmative)
                 {
                     // Opt-in residual: place at builder-forward offset when LBC
                     // rejects the whole search (map clutter / footprint mismatch).

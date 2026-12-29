@@ -1282,12 +1282,7 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
         };
-        let team = frame.local_team();
-        let id = frame
-            .alive_selectable_friendly_mobile_ids(team)
-            .into_iter()
-            .next();
-        if let Some(id) = id {
+        if let Some(id) = frame.first_selectable_local_mobile() {
             self.host_set_selection(self.current_player_id, vec![id]);
         }
     }
