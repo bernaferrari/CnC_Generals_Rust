@@ -12,185 +12,86 @@ use std::io::Cursor;
 use ww3d_core::w3d_io::{W3DChunk, W3DReader};
 
 impl W3DLoader {
-    /// Resolve texture indices to actual texture names - matches C++ behavior
-    /// W3D_CHUNK_MAP3_FILENAME may contain texture indices (e.g., "1", "2", "3")
-    /// which need to be resolved against the model.texture_names array
-    ///
-    /// Special case: If texture_names is empty but materials have numeric texture references,
-    /// we need to build a texture array from materials in order (C++ behavior when W3D_CHUNK_TEXTURES is missing)
+    /// Numeric texture references index the model's table. If the table is
+    /// absent, retain the legacy order of distinct named material textures.
     pub(super) fn resolve_texture_indices(&self, model: &mut W3DModel) {
-        // Check if any texture references are numeric indices
-        let has_numeric_indices = model.materials.values().any(|mat| {
-            if let Some(ref tex_ref) = mat.texture_name {
-                tex_ref.parse::<usize>().is_ok()
-            } else {
-                false
+        if model.texture_names.is_empty() {
+            let needs_table = model
+                .materials
+                .values()
+                .chain(model.meshes.iter().map(|mesh| &mesh.material))
+                .filter_map(|material| material.texture_name.as_deref())
+                .any(|name| name.parse::<usize>().is_ok());
+            if !needs_table {
+                return;
             }
-        }) || model.meshes.iter().any(|mesh| {
-            if let Some(ref tex_ref) = mesh.material.texture_name {
-                tex_ref.parse::<usize>().is_ok()
-            } else {
-                false
-            }
-        });
-
-        // If we have numeric indices but no texture_names array, build one from materials
-        if has_numeric_indices && model.texture_names.is_empty() {
-            debug!("Building texture array from materials (W3D_CHUNK_TEXTURES missing)");
-
-            // Collect all actual texture filenames from materials in order they appear
-            let mut collected_textures: Vec<String> = Vec::new();
-
-            for material in model.materials.values() {
-                // Some materials might point to actual filenames (from DC_MAP chunks)
-                if let Some(ref tex_name) = material.texture_name {
-                    // Only add non-numeric filenames - these are actual texture names
-                    if tex_name.parse::<usize>().is_err() && !collected_textures.contains(tex_name)
-                    {
-                        debug!("  Added texture from material: {}", tex_name);
-                        collected_textures.push(tex_name.clone());
-                    }
+            let mut seen = game_engine::common::fast_hash::FxHashSet::default();
+            for name in model
+                .materials
+                .values()
+                .filter_map(|m| m.texture_name.as_deref())
+            {
+                if name.parse::<usize>().is_err() && seen.insert(name) {
+                    model.texture_names.push(name.to_owned());
                 }
             }
-
-            // If we collected any textures, use them as the texture_names array
-            if !collected_textures.is_empty() {
-                debug!(
-                    "Collected {} textures from materials",
-                    collected_textures.len()
-                );
-                model.texture_names = collected_textures;
-            } else {
-                // No actual filenames found - this might be a pure index-based model
-                debug!("No texture filenames in materials, cannot resolve indices");
+            if model.texture_names.is_empty() {
                 return;
             }
         }
 
-        if model.texture_names.is_empty() {
-            debug!(
-                "No texture names loaded from W3D_CHUNK_TEXTURES, skipping texture index resolution"
-            );
-            return;
-        }
-
-        debug!("Resolving texture indices for model: {}", model.name);
-        debug!("  Available textures: {:?}", model.texture_names);
-
-        // Go through each mesh and resolve texture indices
+        let names = &model.texture_names;
+        let resolve = |material: &mut W3DMaterial| {
+            let Some(index) = material
+                .texture_name
+                .as_deref()
+                .and_then(|name| name.parse::<usize>().ok())
+            else {
+                return;
+            };
+            if let Some(name) = names.get(index) {
+                material.texture_name = Some(name.clone());
+            } else {
+                warn!(
+                    "Texture index {index} out of bounds ({} textures)",
+                    names.len()
+                );
+            }
+        };
         for mesh in &mut model.meshes {
-            if mesh.texture_library.is_empty() {
-                mesh.texture_library = model.texture_names.clone();
-            }
-
-            if let Some(ref texture_ref) = mesh.material.texture_name {
-                // Try to parse texture_ref as an index
-                if let Ok(index) = texture_ref.parse::<usize>() {
-                    // It's an index - resolve it
-                    if index < model.texture_names.len() {
-                        let resolved_name = model.texture_names[index].clone();
-                        debug!(
-                            "Resolved texture index {} to texture name: {}",
-                            index, resolved_name
-                        );
-                        mesh.material.texture_name = Some(resolved_name);
-                    } else {
-                        warn!(
-                            "Texture index {} out of bounds (only {} textures available)",
-                            index,
-                            model.texture_names.len()
-                        );
-                    }
-                } else {
-                    // It's a filename, keep as-is
-                    debug!(
-                        "Texture reference '{}' is not an index, keeping as filename",
-                        texture_ref
-                    );
-                }
-            }
-
-            if !mesh.per_pass_stage_texture_ids.is_empty() {
-                let mut per_pass_names = Vec::with_capacity(mesh.per_pass_stage_texture_ids.len());
-                for stages in &mesh.per_pass_stage_texture_ids {
-                    let mut stage_names = Vec::with_capacity(stages.len());
-                    for ids in stages {
-                        let names = ids
-                            .iter()
-                            .filter_map(|texture_id| {
-                                if *texture_id == u32::MAX {
-                                    None
-                                } else {
-                                    mesh.texture_name_from_library(*texture_id)
-                                        .map(|name| name.to_string())
-                                }
-                            })
-                            .collect::<Vec<_>>();
-                        stage_names.push(names);
-                    }
-                    per_pass_names.push(stage_names);
-                }
-                mesh.per_pass_stage_texture_names = per_pass_names;
-
-                if mesh.material.texture_name.is_none() {
-                    mesh.material.texture_name = Self::stage_texture_from_mesh(mesh, 0, 0);
-                }
+            // Mesh-local textures take precedence. A top-level table may
+            // follow its mesh, so bind a missing library here as well.
+            mesh.inherit_texture_library(names);
+            resolve(&mut mesh.material);
+            if mesh.material.texture_name.is_none() && !mesh.per_pass_stage_texture_ids.is_empty() {
+                mesh.material.texture_name = Self::stage_texture_from_mesh(mesh, 0, 0);
             }
         }
-
-        // Also update materials map if they have texture references
-        for (name, material) in &mut model.materials {
-            if let Some(ref texture_ref) = material.texture_name {
-                if let Ok(index) = texture_ref.parse::<usize>() {
-                    if index < model.texture_names.len() {
-                        let resolved_name = model.texture_names[index].clone();
-                        debug!(
-                            "Resolved material '{}' texture index {} to: {}",
-                            name, index, resolved_name
-                        );
-                        let mut updated_material = material.clone();
-                        updated_material.texture_name = Some(resolved_name);
-                        *material = updated_material;
-                    }
-                }
-            }
-        }
+        model.materials.values_mut().for_each(resolve);
     }
 
     pub(super) fn parse_u32_array(&self, data: &[u8]) -> Result<Vec<u32>> {
         if !data.len().is_multiple_of(4) {
             return Err(anyhow!("invalid u32 array length {}", data.len()));
         }
-        let mut values = Vec::with_capacity(data.len() / 4);
-        let mut offset = 0usize;
-        while offset + 4 <= data.len() {
-            values.push(u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]));
-            offset += 4;
-        }
-        Ok(values)
+        Ok(data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect())
     }
 
     pub(super) fn parse_rgba_colors(&self, data: &[u8]) -> Result<Vec<W3dRGBAStruct>> {
-        if !data.len().is_multiple_of(4) {
+        let (colors, tail) = data.as_chunks::<4>();
+        if !tail.is_empty() {
             return Err(anyhow!("invalid RGBA array length {}", data.len()));
         }
-        let mut colors = Vec::with_capacity(data.len() / 4);
-        let mut offset = 0usize;
-        while offset + 4 <= data.len() {
-            colors.push(W3dRGBAStruct {
-                r: data[offset],
-                g: data[offset + 1],
-                b: data[offset + 2],
-                a: data[offset + 3],
-            });
-            offset += 4;
-        }
-        Ok(colors)
+        Ok(colors
+            .iter()
+            .map(|&[r, g, b, a]| W3dRGBAStruct { r, g, b, a })
+            .collect())
     }
 
     pub(super) fn parse_per_face_texcoord_ids(&self, data: &[u8]) -> Result<Vec<[u32; 3]>> {
@@ -200,58 +101,16 @@ impl W3DLoader {
                 data.len()
             ));
         }
-        let mut values = Vec::with_capacity(data.len() / 12);
-        let mut offset = 0usize;
-        while offset + 12 <= data.len() {
-            values.push([
-                u32::from_le_bytes([
-                    data[offset],
-                    data[offset + 1],
-                    data[offset + 2],
-                    data[offset + 3],
-                ]),
-                u32::from_le_bytes([
-                    data[offset + 4],
-                    data[offset + 5],
-                    data[offset + 6],
-                    data[offset + 7],
-                ]),
-                u32::from_le_bytes([
-                    data[offset + 8],
-                    data[offset + 9],
-                    data[offset + 10],
-                    data[offset + 11],
-                ]),
-            ]);
-            offset += 12;
-        }
-        Ok(values)
+        Ok(word_records::<3>(data)
+            .map(|row| row.map(u32::from_le_bytes))
+            .collect())
     }
 
     pub(super) fn parse_texture_stage_chunk(&self, data: &[u8]) -> Result<ParsedTextureStage> {
         let mut stage = ParsedTextureStage::default();
-        let mut offset = 0usize;
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let chunk_size = (raw_chunk_size & 0x7FFF_FFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-            match chunk_type {
+        for chunk in sub_chunks(data) {
+            let chunk_data = chunk.data;
+            match chunk.chunk_type {
                 W3D_CHUNK_TEXTURE_IDS => {
                     stage.texture_ids = self.parse_u32_array(chunk_data)?;
                 }
@@ -263,36 +122,15 @@ impl W3DLoader {
                 }
                 _ => {}
             }
-
-            offset += 8 + chunk_size;
         }
         Ok(stage)
     }
 
     pub(super) fn parse_material_pass_chunk(&self, data: &[u8]) -> Result<ParsedMaterialPass> {
         let mut pass = ParsedMaterialPass::default();
-        let mut offset = 0usize;
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let chunk_size = (raw_chunk_size & 0x7FFF_FFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-            match chunk_type {
+        for chunk in sub_chunks(data) {
+            let chunk_data = chunk.data;
+            match chunk.chunk_type {
                 W3D_CHUNK_VERTEX_MATERIAL_IDS => {
                     pass.vertex_material_ids = self.parse_u32_array(chunk_data)?;
                 }
@@ -315,8 +153,6 @@ impl W3DLoader {
                 }
                 _ => {}
             }
-
-            offset += 8 + chunk_size;
         }
 
         Ok(pass)
@@ -469,39 +305,11 @@ impl W3DLoader {
     ) -> Result<(W3dVertexMaterialStruct, VertexMapperConfig)> {
         let mut material = Self::default_vertex_material();
         let mapper = VertexMapperConfig::default();
-        let mut offset = 0usize;
-
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let chunk_size = (raw_chunk_size & 0x7FFF_FFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                break;
+        for chunk in sub_chunks(data) {
+            let chunk_data = chunk.data;
+            if chunk.chunk_type == W3D_CHUNK_VERTEX_MATERIAL_INFO {
+                material = self.parse_vertex_material_info_chunk(chunk_data)?;
             }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-            match chunk_type {
-                W3D_CHUNK_VERTEX_MATERIAL_INFO => {
-                    material = self.parse_vertex_material_info_chunk(chunk_data)?;
-                }
-                W3D_CHUNK_VERTEX_MATERIAL_NAME
-                | W3D_CHUNK_VERTEX_MAPPER_ARGS0
-                | W3D_CHUNK_VERTEX_MAPPER_ARGS1 => {}
-                _ => {}
-            }
-
-            offset += 8 + chunk_size;
         }
 
         Ok((material, mapper))
@@ -513,35 +321,13 @@ impl W3DLoader {
     ) -> Result<(Vec<W3dVertexMaterialStruct>, Vec<VertexMapperConfig>)> {
         let mut materials = Vec::new();
         let mut mappers = Vec::new();
-        let mut offset = 0usize;
-
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let chunk_size = (raw_chunk_size & 0x7FFF_FFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                break;
-            }
-
-            if chunk_type == W3D_CHUNK_VERTEX_MATERIAL {
-                let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
+        for chunk in sub_chunks(data) {
+            let chunk_data = chunk.data;
+            if chunk.chunk_type == W3D_CHUNK_VERTEX_MATERIAL {
                 let (material, mapper) = self.parse_single_vertex_material_chunk(chunk_data)?;
                 materials.push(material);
                 mappers.push(mapper);
             }
-
-            offset += 8 + chunk_size;
         }
 
         Ok((materials, mappers))
@@ -551,7 +337,6 @@ impl W3DLoader {
     pub(super) fn parse_mesh_chunk(&self, data: &[u8]) -> Result<W3DMesh> {
         debug!("parse_mesh_chunk called, data size: {} bytes", data.len());
         let mut mesh = W3DMesh::new("unknown_mesh".to_string());
-        let mut offset = 0;
         let mut has_valid_mesh_header = false;
 
         let mut vertices: Vec<[f32; 3]> = Vec::new();
@@ -567,52 +352,32 @@ impl W3DLoader {
         // returns an error immediately, so Main fails the whole mesh closed
         // instead of retaining its partial trusted-data link array.
         let mut vertex_influences: Option<Vec<W3dVertInfStruct>> = None;
-        let mut texture_names: Vec<String> = Vec::new(); // C++ MeshLoadContextClass texture array
         // C++ MeshLoadContextClass::PrelitChunkID (meshmdlio.cpp:256-293).
         let mut prelit_chunk_id: Option<u32> = None;
 
-        // Parse mesh sub-chunks with safety counter
-        let mut mesh_chunk_counter = 0;
-        pub(super) const MAX_MESH_CHUNKS: usize = 1000; // Safety limit for mesh chunks
-
-        while offset + 8 <= data.len() && mesh_chunk_counter < MAX_MESH_CHUNKS {
-            mesh_chunk_counter += 1;
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-
-            let _is_container_chunk = (raw_chunk_size & 0x80000000) != 0;
-            let chunk_size = (raw_chunk_size & 0x7FFFFFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                warn!(
-                    "Mesh sub-chunk extends beyond mesh: type 0x{:08X}, size {}",
-                    chunk_type, chunk_size
-                );
-                break;
+        const MAX_MESH_CHUNKS: usize = 1000;
+        for (index, result) in checked_chunks(data).take(MAX_MESH_CHUNKS).enumerate() {
+            if index + 1 == MAX_MESH_CHUNKS {
+                warn!("Mesh chunk parsing hit safety limit ({MAX_MESH_CHUNKS} chunks)");
             }
-
-            // Safety checks for mesh chunks
-            if chunk_size == 0 {
-                warn!(
-                    "Zero-sized mesh chunk detected (type 0x{:08X}) - skipping",
-                    chunk_type
-                );
-                offset += 8;
+            let chunk = match result {
+                Ok(chunk) => chunk,
+                Err(header) => {
+                    warn!(
+                        "Mesh sub-chunk extends beyond mesh: type {:#X}, size {}",
+                        header.chunk_type,
+                        header.actual_size()
+                    );
+                    break;
+                }
+            };
+            let chunk_type = chunk.chunk_type;
+            let chunk_data = chunk.data;
+            let chunk_size = chunk_data.len();
+            if chunk_data.is_empty() {
+                warn!("Skipping empty mesh chunk {chunk_type:#X}");
                 continue;
             }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
             match chunk_type {
                 W3D_CHUNK_MESH_HEADER => {
                     debug!(
@@ -627,7 +392,7 @@ impl W3DLoader {
                     mesh.container_name = header.container_name;
                     mesh.source_attributes = header.flags;
                     // Preserve the existing short-header path and renderer flags.
-                    let source_chunk = &data[offset..offset + 8 + chunk_size];
+                    let source_chunk = chunk.encoded;
                     mesh.source_object_bounds =
                         match W3DReader::new(Cursor::new(source_chunk)).read_chunk() {
                             Ok(W3DChunk::MeshHeader(source)) => Some(SourceMeshBounds {
@@ -680,12 +445,7 @@ impl W3DLoader {
                 | W3D_CHUNK_VERTEX_MATERIALS
                 | W3D_CHUNK_MATERIAL_PASS
                 | W3D_CHUNK_TEXTURES => {
-                    self.read_mesh_material_chunk(
-                        chunk_type,
-                        chunk_data,
-                        &mut mesh,
-                        &mut texture_names,
-                    );
+                    self.read_mesh_material_chunk(chunk_type, chunk_data, &mut mesh);
                 }
                 // C++ MeshModelClass::read_prelit_material (meshmdlio.cpp:1508-1546):
                 // only the wrapper selected from the header is read; its
@@ -695,34 +455,14 @@ impl W3DLoader {
                 | W3D_CHUNK_PRELIT_LIGHTMAP_MULTI_PASS
                 | W3D_CHUNK_PRELIT_LIGHTMAP_MULTI_TEXTURE => {
                     if prelit_chunk_id == Some(chunk_type) {
-                        for (sub_type, sub_data) in mesh_sub_chunks(chunk_data) {
-                            self.read_mesh_material_chunk(
-                                sub_type,
-                                sub_data,
-                                &mut mesh,
-                                &mut texture_names,
-                            );
+                        for sub in sub_chunks(chunk_data) {
+                            self.read_mesh_material_chunk(sub.chunk_type, sub.data, &mut mesh);
                         }
                     }
                 }
                 W3D_CHUNK_MAP3_FILENAME => {
-                    // Extract texture filename from MAP3_FILENAME chunk
-                    // Read null-terminated string directly from chunk data
-                    let mut filename = String::new();
-                    for &byte in chunk_data {
-                        if byte == 0 {
-                            break;
-                        }
-                        if byte.is_ascii() && byte >= 32 {
-                            filename.push(byte as char);
-                        }
-                    }
-                    if !filename.is_empty() {
-                        debug!(
-                            "Found texture filename in W3D_CHUNK_MAP3_FILENAME: {}",
-                            filename
-                        );
-                        mesh.material.texture_name = Some(filename);
+                    if let Some(name) = asset_name(chunk_data) {
+                        mesh.material.texture_name = Some(name);
                     }
                 }
                 W3D_CHUNK_VERTEX_SHADE_INDICES => {
@@ -736,15 +476,6 @@ impl W3DLoader {
                     debug!("Unknown mesh sub-chunk: 0x{:08X}", chunk_type);
                 }
             }
-
-            offset += 8 + chunk_size;
-        }
-
-        if mesh_chunk_counter >= MAX_MESH_CHUNKS {
-            warn!(
-                "⚠️  Mesh chunk parsing hit safety limit ({} chunks)",
-                MAX_MESH_CHUNKS
-            );
         }
 
         if !has_valid_mesh_header {
@@ -783,10 +514,6 @@ impl W3DLoader {
             mesh.vertex_influences = Some(influences);
         }
 
-        if !texture_names.is_empty() {
-            mesh.texture_library = texture_names.clone();
-        }
-
         if mesh.stage_texcoords.is_empty() && !stage0_fallback_texcoords.is_empty() {
             mesh.stage_texcoords.push(stage0_fallback_texcoords);
             mesh.stage_uv_channels = vec![0];
@@ -795,7 +522,7 @@ impl W3DLoader {
             }
         } else if !mesh.stage_texcoords.is_empty() {
             let (unique_layers, stage_channels) =
-                deduplicate_stage_uv_layers(mesh.stage_texcoords.clone());
+                deduplicate_stage_uv_layers(std::mem::take(&mut mesh.stage_texcoords));
             mesh.stage_texcoords = unique_layers;
             mesh.stage_uv_channels = stage_channels;
             if mesh.per_stage_face_texcoord_ids.is_empty() {
@@ -803,39 +530,15 @@ impl W3DLoader {
             }
         }
 
-        if !mesh.per_pass_stage_texture_ids.is_empty() {
-            let mut per_pass_names = Vec::with_capacity(mesh.per_pass_stage_texture_ids.len());
-            for stage_set in &mesh.per_pass_stage_texture_ids {
-                let mut stage_names = Vec::with_capacity(stage_set.len());
-                for ids in stage_set {
-                    let names = ids
-                        .iter()
-                        .filter_map(|texture_id| {
-                            if *texture_id == u32::MAX {
-                                None
-                            } else {
-                                mesh.texture_name_from_library(*texture_id)
-                                    .map(|name| name.to_string())
-                            }
-                        })
-                        .collect::<Vec<_>>();
-                    stage_names.push(names);
-                }
-                per_pass_names.push(stage_names);
-            }
-            mesh.per_pass_stage_texture_names = per_pass_names;
-        }
-
-        // C++ behavior: single-material fallback uses first texture if pass data does not bind one.
-        if mesh.material.texture_name.is_none() && !texture_names.is_empty() {
-            mesh.material.texture_name = Some(texture_names[0].clone());
-        }
+        mesh.bind_stage_textures();
+        // A mesh-local table supplies the single-material fallback before
+        // the first bound stage. Inherited tables only supply stage names.
         if mesh.material.texture_name.is_none() {
-            mesh.material.texture_name = Self::stage_texture_from_mesh(&mesh, 0, 0);
-        }
-
-        if let Some(texture_name) = &mesh.material.texture_name {
-            debug!("Mesh '{}' will use texture: '{}'", mesh.name, texture_name);
+            mesh.material.texture_name = mesh
+                .texture_library
+                .first()
+                .cloned()
+                .or_else(|| Self::stage_texture_from_mesh(&mesh, 0, 0));
         }
 
         // Map W3D shader blend factors to material blend_mode for C++ parity.
@@ -866,13 +569,7 @@ impl W3DLoader {
     /// C++ `MeshModelClass::read_chunks` material arms (meshmdlio.cpp:440-458),
     /// shared with `read_prelit_material`. Other chunk types are ignored,
     /// as in the prelit wrapper's `default:`.
-    fn read_mesh_material_chunk(
-        &self,
-        chunk_type: u32,
-        chunk_data: &[u8],
-        mesh: &mut W3DMesh,
-        texture_names: &mut Vec<String>,
-    ) {
+    fn read_mesh_material_chunk(&self, chunk_type: u32, chunk_data: &[u8], mesh: &mut W3DMesh) {
         let chunk_size = chunk_data.len();
         match chunk_type {
             W3D_CHUNK_MATERIAL_INFO => {
@@ -912,61 +609,28 @@ impl W3DLoader {
             },
             W3D_CHUNK_MATERIAL_PASS => match self.parse_material_pass_chunk(chunk_data) {
                 Ok(pass_data) => {
-                    let mut stage_texture_names = Vec::new();
-                    for texture_ids in &pass_data.stage_texture_ids {
-                        let names = texture_ids
-                            .iter()
-                            .filter_map(|texture_id| {
-                                if *texture_id == u32::MAX {
-                                    return None;
-                                }
-                                texture_names.get(*texture_id as usize).cloned()
-                            })
-                            .collect::<Vec<_>>();
-                        stage_texture_names.push(names);
-                    }
-
                     mesh.passes.push(MaterialPassInfo {
                         vm_id: pass_data.vertex_material_ids.first().copied().unwrap_or(0),
                         shader_id: pass_data.shader_ids.first().copied().unwrap_or(0),
                         texture_count: pass_data.stage_texture_ids.len() as u32,
                     });
                     mesh.per_pass_vertex_material_ids
-                        .push(pass_data.vertex_material_ids.clone());
-                    mesh.per_pass_shader_ids.push(pass_data.shader_ids.clone());
-                    mesh.per_pass_dcg_colors.push(pass_data.dcg_colors.clone());
-                    mesh.per_pass_dig_colors.push(pass_data.dig_colors.clone());
+                        .push(pass_data.vertex_material_ids);
+                    mesh.per_pass_shader_ids.push(pass_data.shader_ids);
+                    mesh.per_pass_dcg_colors.push(pass_data.dcg_colors);
+                    mesh.per_pass_dig_colors.push(pass_data.dig_colors);
                     mesh.per_pass_stage_texture_ids
-                        .push(pass_data.stage_texture_ids.clone());
-                    mesh.per_pass_stage_texture_names.push(stage_texture_names);
-
-                    for (stage_index, stage_uvs) in pass_data.stage_texcoords.iter().enumerate()
-                    {
-                        mesh.stage_texcoords.push(stage_uvs.clone());
-                        mesh.per_stage_face_texcoord_ids.push(
-                            pass_data
-                                .stage_per_face_texcoord_ids
-                                .get(stage_index)
-                                .cloned()
-                                .unwrap_or_default(),
-                        );
-                    }
+                        .push(pass_data.stage_texture_ids);
+                    mesh.stage_texcoords.extend(pass_data.stage_texcoords);
+                    mesh.per_stage_face_texcoord_ids
+                        .extend(pass_data.stage_per_face_texcoord_ids);
                 }
                 Err(err) => {
                     warn!("Failed to parse W3D_CHUNK_MATERIAL_PASS: {}", err);
                 }
             },
             W3D_CHUNK_TEXTURES => {
-                // Parse textures container - C++ read_textures() equivalent
-                debug!(
-                    "Found W3D_CHUNK_TEXTURES inside mesh, size: {} bytes",
-                    chunk_size
-                );
-                // Parse texture names from W3D_CHUNK_TEXTURE/W3D_CHUNK_TEXTURE_NAME
-                if let Ok(names) = self.parse_textures_chunk_into_array(chunk_data) {
-                    debug!("Loaded {} texture(s) for mesh: {:?}", names.len(), names);
-                    texture_names.extend(names);
-                }
+                mesh.texture_library.extend(texture_names_in(chunk_data));
             }
             _ => {}
         }
@@ -1084,191 +748,65 @@ impl W3DLoader {
         data: &[u8],
         expected_count: Option<u32>,
     ) -> Result<Vec<[f32; 3]>> {
-        // In C++: reads vertex count from mesh header, then reads that many W3dVectorStruct (12 bytes each)
-        // No headers or padding in vertex chunk data itself - just raw vertex data
-
-        let vertex_count = if let Some(expected) = expected_count {
-            expected as usize
-        } else {
-            // Fallback: assume data contains only vertices (12 bytes each)
-            data.len() / 12
-        };
-
-        debug!(
-            "parse_vertices_with_count: data.len()={}, expected_count={:?}, using vertex_count={}",
-            data.len(),
-            expected_count,
-            vertex_count
-        );
-
-        // Verify we have enough data for the expected vertices
-        let required_size = vertex_count * 12; // 12 bytes per W3dVectorStruct
-        if data.len() < required_size {
+        // A declared vertex count limits the read. Extra padding is allowed.
+        let count = expected_count.map_or(data.len() / 12, |n| n as usize);
+        if count > data.len() / 12 {
             return Err(anyhow!(
                 "Insufficient vertex data: need {} bytes, have {} (for {} vertices)",
-                required_size,
+                count as u64 * 12,
                 data.len(),
-                vertex_count
+                count
             ));
         }
-
-        let mut vertices = Vec::with_capacity(vertex_count);
-
-        // Read vertices directly as W3dVectorStruct (float32 X, Y, Z)
-        for i in 0..vertex_count {
-            let offset = i * 12;
-            if offset + 12 > data.len() {
-                warn!(
-                    "Vertex {} would exceed data bounds, stopping at {} vertices",
-                    i,
-                    vertices.len()
-                );
-                break;
-            }
-
-            let x = f32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let y = f32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let z = f32::from_le_bytes([
-                data[offset + 8],
-                data[offset + 9],
-                data[offset + 10],
-                data[offset + 11],
-            ]);
-
-            // Validate vertices are reasonable (not NaN, not infinite)
-            if !x.is_finite() || !y.is_finite() || !z.is_finite() {
-                warn!(
-                    "Vertex {} has non-finite coordinates: ({}, {}, {})",
-                    i, x, y, z
-                );
-                continue;
-            }
-
-            vertices.push([x, y, z]);
-
-            // Log first few vertices for debugging
-            if i < 3 {
-                debug!("Vertex {}: ({:.3}, {:.3}, {:.3})", i, x, y, z);
+        let mut vertices = Vec::with_capacity(count);
+        for (index, row) in word_records::<3>(data).take(count).enumerate() {
+            let point = row.map(f32::from_le_bytes);
+            if point.iter().all(|v| v.is_finite()) {
+                vertices.push(point);
+            } else {
+                warn!("Vertex {index} has non-finite coordinates: {point:?}");
             }
         }
-
         if vertices.is_empty() {
             return Err(anyhow!("No valid vertices parsed from data"));
         }
-
-        debug!("Successfully parsed {} vertices", vertices.len());
         Ok(vertices)
     }
 
-    /// Parse normals array
     pub(super) fn parse_normals(&self, data: &[u8]) -> Result<Vec<[f32; 3]>> {
         if !data.len().is_multiple_of(12) {
             return Err(anyhow!("Invalid normals data size: {}", data.len()));
         }
-
-        let normal_count = data.len() / 12;
-        let mut normals = Vec::with_capacity(normal_count);
-
-        for i in 0..normal_count {
-            let offset = i * 12;
-            let x = f32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let y = f32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let z = f32::from_le_bytes([
-                data[offset + 8],
-                data[offset + 9],
-                data[offset + 10],
-                data[offset + 11],
-            ]);
-            normals.push([x, y, z]);
-        }
-
-        Ok(normals)
+        Ok(word_records::<3>(data)
+            .map(|row| row.map(f32::from_le_bytes))
+            .collect())
     }
 
-    /// Parse texture coordinates array
     pub(super) fn parse_texcoords(&self, data: &[u8]) -> Result<Vec<[f32; 2]>> {
         if !data.len().is_multiple_of(8) {
             return Err(anyhow!("Invalid texcoords data size: {}", data.len()));
         }
-
-        let texcoord_count = data.len() / 8;
-        let mut texcoords = Vec::with_capacity(texcoord_count);
-
-        for i in 0..texcoord_count {
-            let offset = i * 8;
-            let u = f32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let v = f32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            // C++ parity: WW3D stores V upside-down in chunk payload and flips on load.
-            texcoords.push([u, 1.0 - v]);
-        }
-
-        Ok(texcoords)
+        // WW3D stores the V coordinate upside down.
+        Ok(word_records::<2>(data)
+            .map(|row| {
+                let [u, v] = row.map(f32::from_le_bytes);
+                [u, 1.0 - v]
+            })
+            .collect())
     }
 
-    /// Parse vertex colors array
     pub(super) fn parse_vertex_colors(&self, data: &[u8]) -> Result<Vec<[f32; 4]>> {
-        let mut colors = Vec::new();
-
-        if data.len().is_multiple_of(3) {
-            let color_count = data.len() / 3;
-            colors.reserve(color_count);
-            for i in 0..color_count {
-                let offset = i * 3;
-                colors.push([
-                    data[offset] as f32 / 255.0,
-                    data[offset + 1] as f32 / 255.0,
-                    data[offset + 2] as f32 / 255.0,
-                    1.0,
-                ]);
-            }
-            return Ok(colors);
+        let channel = |byte| f32::from(byte) / 255.0;
+        // RGB takes precedence when both layouts fit.
+        if let (rgb, []) = data.as_chunks::<3>() {
+            return Ok(rgb
+                .iter()
+                .map(|&[r, g, b]| [channel(r), channel(g), channel(b), 1.0])
+                .collect());
         }
-
-        if data.len().is_multiple_of(4) {
-            let color_count = data.len() / 4;
-            colors.reserve(color_count);
-            for i in 0..color_count {
-                let offset = i * 4;
-                colors.push([
-                    data[offset] as f32 / 255.0,
-                    data[offset + 1] as f32 / 255.0,
-                    data[offset + 2] as f32 / 255.0,
-                    data[offset + 3] as f32 / 255.0,
-                ]);
-            }
-            return Ok(colors);
+        if let (rgba, []) = data.as_chunks::<4>() {
+            return Ok(rgba.iter().map(|pixel| pixel.map(channel)).collect());
         }
-
         Err(anyhow!("Invalid vertex colors data size: {}", data.len()))
     }
 
@@ -1345,407 +883,26 @@ impl W3DLoader {
         Ok(material)
     }
 
-    /// Parse W3D textures container chunk - contains individual texture definitions
-    pub(super) fn parse_textures_chunk(&self, data: &[u8], model: &mut W3DModel) -> Result<()> {
-        let mut offset = 0;
-        let mut texture_count = 0;
-
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let is_container_chunk = (raw_chunk_size & 0x80000000) != 0;
-            let chunk_size = (raw_chunk_size & 0x7FFF_FFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                warn!(
-                    "Invalid texture chunk size: {} at offset {}",
-                    chunk_size, offset
-                );
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
-            match chunk_type {
-                W3D_CHUNK_TEXTURE => {
-                    debug!("Parsing individual texture chunk, size: {}", chunk_size);
-                    if is_container_chunk {
-                        if let Ok(texture_name) = self.parse_single_texture_chunk(chunk_data) {
-                            debug!("Found texture: {}", texture_name);
-                            model.texture_names.push(texture_name);
-                            texture_count += 1;
-                        }
-                    }
+    pub(super) fn parse_materials3_chunk(&self, data: &[u8], model: &mut W3DModel) {
+        for result in checked_chunks(data) {
+            let chunk = match result {
+                Ok(chunk) => chunk,
+                Err(header) => {
+                    warn!("Invalid materials3 chunk size: {}", header.actual_size());
+                    break;
                 }
-                _ => {
-                    debug!(
-                        "Unknown texture sub-chunk: 0x{:08X}, size: {}",
-                        chunk_type, chunk_size
-                    );
-                }
+            };
+            if chunk.chunk_type != W3D_CHUNK_MATERIAL3 || !chunk.is_container {
+                continue;
             }
-
-            offset += 8 + chunk_size;
+            let material = parse_material3(chunk.data);
+            if let Some(texture) = &material.texture_name {
+                model.texture_names.push(texture.clone());
+            }
+            model.materials.insert(material.name.clone(), material);
         }
-
-        debug!("Loaded {} textures from W3D_CHUNK_TEXTURES", texture_count);
-        Ok(())
     }
 
-    /// Parse W3D_CHUNK_TEXTURES and return array of texture names - C++ read_textures() equivalent
-    pub(super) fn parse_textures_chunk_into_array(&self, data: &[u8]) -> Result<Vec<String>> {
-        debug!("parse_textures_chunk_into_array: data.len()={}", data.len());
-        let mut textures = Vec::new();
-        let mut offset = 0;
-
-        // C++ code: for (TextureClass *newtex = ::Load_Texture(cload); newtex != NULL; newtex = ::Load_Texture(cload))
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-
-            // Check for container chunk flag (bit 31 set on chunk size - C++ behavior)
-            let is_container = (raw_chunk_size & 0x80000000) != 0;
-            let chunk_size = (raw_chunk_size & 0x7FFFFFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
-            // C++ Load_Texture checks for W3D_CHUNK_TEXTURE
-            if chunk_type == W3D_CHUNK_TEXTURE && is_container {
-                if let Ok(texture_name) = self.parse_single_texture_chunk(chunk_data) {
-                    textures.push(texture_name);
-                }
-            }
-
-            offset += 8 + chunk_size;
-        }
-
-        debug!("Returning {} textures", textures.len());
-        Ok(textures)
-    }
-
-    /// Parse a single W3D_CHUNK_TEXTURE and extract the texture name
-    pub(super) fn parse_single_texture_chunk(&self, data: &[u8]) -> Result<String> {
-        let mut offset = 0;
-        let mut texture_name: Option<String> = None;
-
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
-            match chunk_type {
-                W3D_CHUNK_TEXTURE_NAME => {
-                    // Read null-terminated string directly from chunk data
-                    let mut name = String::new();
-                    for &byte in chunk_data {
-                        if byte == 0 {
-                            break;
-                        }
-                        if byte.is_ascii() && byte >= 32 {
-                            name.push(byte as char);
-                        }
-                    }
-
-                    if !name.is_empty() {
-                        debug!("Found texture name in W3D_CHUNK_TEXTURE_NAME: {}", name);
-                        texture_name = Some(name);
-                    }
-                }
-                W3D_CHUNK_TEXTURE_INFO => {
-                    debug!("Found W3D_CHUNK_TEXTURE_INFO (not parsing texture properties yet)");
-                    // W3dTextureInfoStruct parsing can be added here later if needed
-                }
-                _ => {
-                    debug!(
-                        "Unknown texture sub-chunk in W3D_CHUNK_TEXTURE: 0x{:08X}",
-                        chunk_type
-                    );
-                }
-            }
-
-            offset += 8 + chunk_size;
-        }
-
-        texture_name.ok_or_else(|| anyhow!("No texture name found in W3D_CHUNK_TEXTURE"))
-    }
-
-    /// Parse W3D MATERIALS3 container chunk - contains material definitions with texture filenames
-    /// This matches the C++ approach: create materials and directly assign texture names
-    pub(super) fn parse_materials3_chunk(&self, data: &[u8], model: &mut W3DModel) -> Result<()> {
-        let mut offset = 0;
-        let mut material_count = 0;
-
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let is_container_chunk = (raw_chunk_size & 0x80000000) != 0;
-            let chunk_size = (raw_chunk_size & 0x7FFF_FFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                warn!(
-                    "Invalid materials3 chunk size: {} at offset {}",
-                    chunk_size, offset
-                );
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
-            match chunk_type {
-                W3D_CHUNK_MATERIAL3 => {
-                    debug!("Parsing individual material3 chunk, size: {}", chunk_size);
-                    if is_container_chunk {
-                        // Parse the complete material (name + properties + texture) like C++ does
-                        if let Ok(material) = self.parse_complete_material3_chunk(chunk_data) {
-                            debug!(
-                                "Found material3: '{}' with texture: {:?}",
-                                material.name, material.texture_name
-                            );
-
-                            // Store the material in the model's materials HashMap
-                            model
-                                .materials
-                                .insert(material.name.clone(), material.clone());
-
-                            // Also add texture name to the model's texture list for loading
-                            if let Some(ref texture_name) = material.texture_name {
-                                model.texture_names.push(texture_name.clone());
-                            }
-                            material_count += 1;
-                        }
-                    }
-                }
-                _ => {
-                    debug!(
-                        "Unknown materials3 sub-chunk: 0x{:08X}, size: {}",
-                        chunk_type, chunk_size
-                    );
-                }
-            }
-
-            offset += 8 + chunk_size;
-        }
-
-        debug!(
-            "Loaded {} complete materials from W3D_CHUNK_MATERIALS3",
-            material_count
-        );
-        Ok(())
-    }
-
-    /// Parse a complete W3D_CHUNK_MATERIAL3 exactly like C++ does:
-    /// 1. Read W3D_CHUNK_MATERIAL3_NAME
-    /// 2. Read W3D_CHUNK_MATERIAL3_INFO (material properties)
-    /// 3. Read W3D_CHUNK_MATERIAL3_DC_MAP -> W3D_CHUNK_MAP3_FILENAME (texture)
-    pub(super) fn parse_complete_material3_chunk(&self, data: &[u8]) -> Result<W3DMaterial> {
-        let mut offset = 0;
-        let mut material = W3DMaterial::default();
-        let mut material_name: Option<String> = None;
-
-        // Parse chunks inside W3D_CHUNK_MATERIAL3 container like C++ does
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let chunk_size = (raw_chunk_size & 0x7FFF_FFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
-            match chunk_type {
-                W3D_CHUNK_MATERIAL3_NAME => {
-                    // 0x0000002D
-                    // Read material name exactly like C++: cload.Read(name,cload.Cur_Chunk_Length());
-                    let mut name = String::new();
-                    for &byte in chunk_data {
-                        if byte == 0 {
-                            break;
-                        }
-                        if byte.is_ascii() && byte >= 32 {
-                            name.push(byte as char);
-                        }
-                    }
-
-                    if !name.is_empty() {
-                        debug!("Found material3 name: {}", name);
-                        material_name = Some(name);
-                    }
-                }
-                W3D_CHUNK_MATERIAL3_INFO => {
-                    // 0x0000002E
-                    // Read W3dMaterial3Struct like C++: cload.Read(&mat,sizeof(W3dMaterial3Struct))
-                    debug!("Parsing W3D_CHUNK_MATERIAL3_INFO, size: {}", chunk_size);
-                    // For now, set basic material properties - we can expand this later
-                    material.diffuse_color = Vec3::new(0.8, 0.8, 0.8);
-                    material.specular_color = Vec3::new(0.2, 0.2, 0.2);
-                    material.shininess = 16.0;
-                    material.opacity = 1.0;
-                }
-                W3D_CHUNK_MATERIAL3_DC_MAP => {
-                    // 0x0000002F - Diffuse Color Map
-                    debug!(
-                        "Found W3D_CHUNK_MATERIAL3_DC_MAP, extracting texture filename like C++"
-                    );
-                    let _is_container_chunk = (chunk_type & 0x80000000) != 0 || chunk_size > 256; // DC_MAP is a container
-
-                    if let Ok(texture_filename) = self.parse_material3_dc_map_chunk(chunk_data) {
-                        debug!(
-                            "C++ style: Found texture filename from DC_MAP: {}",
-                            texture_filename
-                        );
-                        material.texture_name = Some(texture_filename);
-                        material.stage0_mapping.texture_name = material.texture_name.clone();
-                    }
-                }
-                _ => {
-                    debug!("Unknown material3 sub-chunk: 0x{:08X}", chunk_type);
-                }
-            }
-
-            offset += 8 + chunk_size;
-        }
-
-        // Set material name like C++: vmat->Set_Name(name);
-        if let Some(name) = material_name {
-            material.name = name;
-        } else {
-            material.name = "unnamed_material3".to_string();
-        }
-
-        // Set C++ compatible material properties
-        material.stage0_mapping.uv_source = UVSource::UV0;
-        material.stage0_mapping.blend_mode = TextureBlendMode::Modulate;
-        material.blend_mode = BlendMode::Opaque;
-
-        debug!(
-            "Completed material3 parsing: '{}' with texture: {:?}",
-            material.name, material.texture_name
-        );
-
-        Ok(material)
-    }
-
-    /// Parse W3D_CHUNK_MATERIAL3_DC_MAP to extract texture filename
-    pub(super) fn parse_material3_dc_map_chunk(&self, data: &[u8]) -> Result<String> {
-        let mut offset = 0;
-
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
-            match chunk_type {
-                W3D_CHUNK_MAP3_FILENAME => {
-                    // 0x00000030
-                    // Read null-terminated string directly from chunk data
-                    let mut filename = String::new();
-                    for &byte in chunk_data {
-                        if byte == 0 {
-                            break;
-                        }
-                        if byte.is_ascii() && byte >= 32 {
-                            filename.push(byte as char);
-                        }
-                    }
-
-                    if !filename.is_empty() {
-                        debug!(
-                            "Found texture filename in W3D_CHUNK_MAP3_FILENAME: {}",
-                            filename
-                        );
-                        return Ok(filename);
-                    }
-                }
-                _ => {
-                    debug!("Unknown DC_MAP sub-chunk: 0x{:08X}", chunk_type);
-                }
-            }
-
-            offset += 8 + chunk_size;
-        }
-
-        Err(anyhow!(
-            "No texture filename found in W3D_CHUNK_MATERIAL3_DC_MAP"
-        ))
-    }
-
-    /// Parse triangles array - C++ compatible W3dTriStruct format
     pub(super) fn parse_triangles(&self, data: &[u8]) -> Result<Vec<[u32; 3]>> {
         // W3dTriStruct format: 3 x uint32 vertex indices, uint32 attributes, W3dVectorStruct normal, float32 distance
         // Total size: 3*4 + 4 + 3*4 + 4 = 32 bytes per triangle
@@ -1759,45 +916,10 @@ impl W3DLoader {
             ));
         }
 
-        let triangle_count = data.len() / TRI_STRUCT_SIZE;
-        let mut triangles = Vec::with_capacity(triangle_count);
-
-        for i in 0..triangle_count {
-            let offset = i * TRI_STRUCT_SIZE;
-
-            // Read the 3 vertex indices (first 12 bytes of W3dTriStruct)
-            let v0 = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let v1 = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let v2 = u32::from_le_bytes([
-                data[offset + 8],
-                data[offset + 9],
-                data[offset + 10],
-                data[offset + 11],
-            ]);
-
-            // Skip attributes (4 bytes), normal (12 bytes), and distance (4 bytes) for now
-            // We only need the vertex indices for basic rendering
-
-            triangles.push([v0, v1, v2]);
-
-            // Log first few triangles for debugging
-            if i < 3 {
-                debug!("Triangle {}: [{}, {}, {}]", i, v0, v1, v2);
-            }
-        }
-
-        debug!("Successfully parsed {} triangles", triangles.len());
-        Ok(triangles)
+        // The first three of eight words in W3dTriStruct are vertex IDs.
+        Ok(word_records::<8>(data)
+            .map(|&[a, b, c, ..]| [a, b, c].map(u32::from_le_bytes))
+            .collect())
     }
 
     /// Build final mesh from parsed data
@@ -1912,18 +1034,117 @@ pub(super) fn selected_prelit_chunk_id(attributes: u32) -> Option<u32> {
     })
 }
 
-/// Complete sub-chunks of one W3D chunk payload (C++ ChunkLoadClass::Open_Chunk
-/// loop); a truncated trailing header or payload ends the walk.
-fn mesh_sub_chunks(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
-    let mut offset = 0usize;
-    std::iter::from_fn(move || {
-        let header = data.get(offset..offset.checked_add(8)?)?;
-        let chunk_type = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
-        let size = (u32::from_le_bytes([header[4], header[5], header[6], header[7]]) & 0x7FFF_FFFF)
-            as usize;
-        let start = offset + 8;
-        let payload = data.get(start..start.checked_add(size)?)?;
-        offset = start + size;
-        Some((chunk_type, payload))
-    })
+/// File and nested model readers reject malformed compressed animations.
+/// Other truncated payloads retain the already decoded prefix.
+pub(super) fn model_chunks<'a>(
+    data: &'a [u8],
+    scope: &'static str,
+    limit: usize,
+) -> impl Iterator<Item = Result<W3dChunkRef<'a>>> {
+    checked_chunks(data)
+        .take(limit)
+        .enumerate()
+        .filter_map(move |(i, result)| {
+            if i + 1 == limit {
+                warn!("W3D {scope} reached its {limit}-chunk limit");
+            }
+            match result {
+                Err(header) if header.chunk_type == W3D_CHUNK_COMPRESSED_ANIMATION => {
+                    Some(Err(anyhow!("compressed animation exceeds {scope}")))
+                }
+                Err(header) => {
+                    warn!(
+                        "W3D chunk {:#X} exceeds {scope} ({} bytes)",
+                        header.chunk_type,
+                        header.actual_size()
+                    );
+                    None
+                }
+                Ok(chunk) if chunk.data.is_empty() => {
+                    if chunk.chunk_type == W3D_CHUNK_COMPRESSED_ANIMATION {
+                        return Some(Err(anyhow!("empty compressed animation")));
+                    }
+                    warn!("Skipping empty W3D {scope} chunk {:#X}", chunk.chunk_type);
+                    None
+                }
+                Ok(chunk) => Some(Ok(chunk)),
+            }
+        })
+}
+
+fn asset_name(data: &[u8]) -> Option<String> {
+    let name: String = data
+        .iter()
+        .copied()
+        .take_while(|&byte| byte != 0)
+        .filter(|&byte| (32..=127).contains(&byte))
+        .map(char::from)
+        .collect();
+    (!name.is_empty()).then_some(name)
+}
+
+pub(super) fn texture_names_in(data: &[u8]) -> impl Iterator<Item = String> + '_ {
+    checked_chunks(data)
+        .map_while(|result| match result {
+            Ok(chunk) => Some(chunk),
+            Err(header) => {
+                warn!("Invalid W3D texture chunk size: {}", header.actual_size());
+                None
+            }
+        })
+        .filter(|chunk| chunk.chunk_type == W3D_CHUNK_TEXTURE && chunk.is_container)
+        .filter_map(|chunk| {
+            // Texture leaves store a plain length. A tagged leaf ended the old
+            // walk. Of the valid names before it, the last nonempty one wins.
+            sub_chunks(chunk.data)
+                .take_while(|leaf| !leaf.is_container)
+                .filter(|leaf| leaf.chunk_type == W3D_CHUNK_TEXTURE_NAME)
+                .filter_map(|leaf| asset_name(leaf.data))
+                .last()
+        })
+}
+
+fn parse_material3(data: &[u8]) -> W3DMaterial {
+    let mut material = W3DMaterial {
+        name: "unnamed_material3".into(),
+        blend_mode: BlendMode::Opaque,
+        ..Default::default()
+    };
+    material.stage0_mapping.uv_source = UVSource::UV0;
+    material.stage0_mapping.blend_mode = TextureBlendMode::Modulate;
+    for chunk in sub_chunks(data) {
+        match chunk.chunk_type {
+            W3D_CHUNK_MATERIAL3_NAME => {
+                if let Some(name) = asset_name(chunk.data) {
+                    material.name = name;
+                }
+            }
+            W3D_CHUNK_MATERIAL3_INFO => {
+                material.diffuse_color = Vec3::splat(0.8);
+                material.specular_color = Vec3::splat(0.2);
+                material.shininess = 16.0;
+                material.opacity = 1.0;
+            }
+            W3D_CHUNK_MATERIAL3_DC_MAP => {
+                // Unlike texture names, the first nonempty filename wins.
+                let filename = sub_chunks(chunk.data)
+                    .take_while(|leaf| !leaf.is_container)
+                    .filter(|leaf| leaf.chunk_type == W3D_CHUNK_MAP3_FILENAME)
+                    .find_map(|leaf| asset_name(leaf.data));
+                if let Some(name) = filename {
+                    material.stage0_mapping.texture_name = Some(name.clone());
+                    material.texture_name = Some(name);
+                }
+            }
+            _ => {}
+        }
+    }
+    material
+}
+
+/// Complete rows of little-endian words. Each reader decides whether a
+/// partial trailing record is legal for its chunk type.
+fn word_records<const N: usize>(data: &[u8]) -> std::slice::Iter<'_, [[u8; 4]; N]> {
+    let (words, _) = data.as_chunks::<4>();
+    words.as_chunks::<N>().0.iter()
 }

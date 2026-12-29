@@ -532,17 +532,14 @@ impl ForwardPass {
         pass_index: usize,
         cache: &[Arc<VertexMaterialClass>],
     ) {
-        if let Some(vm_ids) = mesh.per_pass_vertex_material_ids.get(pass_index) {
-            if let Some(&vm_id) = vm_ids.first() {
-                if let Some(vm) = cache.get(vm_id as usize) {
-                    pass.vertex_material = Some(Arc::clone(vm));
-                    return;
-                }
-            }
-        }
-
-        if let Some(vm) = cache.first() {
-            pass.vertex_material = Some(Arc::clone(vm));
+        let material = mesh
+            .per_pass_vertex_material_ids
+            .get(pass_index)
+            .and_then(|ids| ids.first())
+            .and_then(|&id| cache.get(id as usize))
+            .or_else(|| cache.first());
+        if let Some(material) = material {
+            pass.vertex_material = Some(Arc::clone(material));
         }
     }
 
@@ -558,21 +555,15 @@ impl ForwardPass {
                 let channel = Self::stage_uv_channel_for(mesh, pass_index, stage);
                 pass.set_stage_uv_channel(stage, channel);
 
-                if let Some(texture_name) =
-                    names.iter().find(|name| Self::is_valid_texture_name(name))
-                {
-                    if let Some(texture) = self.ensure_texture(texture_name.as_str())? {
-                        pass.set_texture(stage, texture);
-                        assigned = true;
-                        continue;
-                    }
-                }
-
-                for fallback in mesh.stage_texture_names_from_ids(pass_index, stage) {
-                    if !Self::is_valid_texture_name(&fallback) {
-                        continue;
-                    }
-                    if let Some(texture) = self.ensure_texture(&fallback)? {
+                let preferred = names
+                    .iter()
+                    .map(String::as_str)
+                    .find(|name| Self::is_valid_texture_name(name));
+                let fallback = mesh
+                    .stage_texture_names(pass_index, stage)
+                    .filter(|name| Self::is_valid_texture_name(name));
+                for name in preferred.into_iter().chain(fallback) {
+                    if let Some(texture) = self.ensure_texture(name)? {
                         pass.set_texture(stage, texture);
                         assigned = true;
                         break;

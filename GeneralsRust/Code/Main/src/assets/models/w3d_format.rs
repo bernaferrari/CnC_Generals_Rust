@@ -419,13 +419,53 @@ pub(super) struct W3dChunkRef<'a> {
     pub(super) chunk_type: u32,
     pub(super) is_container: bool,
     pub(super) data: &'a [u8],
+    /// The bounds reader consumes the original header as well as the payload.
+    pub(super) encoded: &'a [u8],
 }
 
-/// Read one chunk from a known-bounded W3D container.
-///
-/// The generic legacy parser tolerates malformed data to preserve its historical
-/// diagnostics.  HLOD binding is authority for rigid transforms, so malformed
-/// child boundaries must instead fail closed and suppress that HLOD's render path.
+/// Decode one bounded ChunkLoadClass record. A partial header has no type.
+/// An incomplete payload retains its header for the caller's error policy.
+fn read_chunk(
+    data: &[u8],
+) -> Option<Result<W3dChunkRef<'_>, ww3d_assets::chunk_reader::ChunkHeader>> {
+    let (&[a, b, c, d, e, f, g, h], _) = data.split_first_chunk::<8>()?;
+    let header = ww3d_assets::chunk_reader::ChunkHeader {
+        chunk_type: u32::from_le_bytes([a, b, c, d]),
+        chunk_size: u32::from_le_bytes([e, f, g, h]),
+    };
+    let encoded = data.get(..8 + header.actual_size() as usize);
+    Some(
+        encoded
+            .map(|bytes| W3dChunkRef {
+                chunk_type: header.chunk_type,
+                is_container: header.chunk_size & 0x8000_0000 != 0,
+                data: &bytes[8..],
+                encoded: bytes,
+            })
+            .ok_or(header),
+    )
+}
+
+/// A malformed trailing record ends the legacy walk after the valid prefix.
+pub(super) fn checked_chunks(
+    mut data: &[u8],
+) -> impl Iterator<Item = Result<W3dChunkRef<'_>, ww3d_assets::chunk_reader::ChunkHeader>> {
+    std::iter::from_fn(move || {
+        let result = read_chunk(data)?;
+        data = match &result {
+            Ok(chunk) => &data[chunk.encoded.len()..],
+            Err(_) => &[],
+        };
+        Some(result)
+    })
+}
+
+pub(super) fn sub_chunks(data: &[u8]) -> impl Iterator<Item = W3dChunkRef<'_>> {
+    checked_chunks(data).map_while(Result::ok)
+}
+
+/// HLOD and HMODEL bindings require exact boundaries. Report malformed
+/// trailing records and advance the cursor only on success.
 pub(super) fn next_w3d_chunk<'a>(
     data: &'a [u8],
     offset: &mut usize,
@@ -434,48 +474,22 @@ pub(super) fn next_w3d_chunk<'a>(
     if *offset == data.len() {
         return Ok(None);
     }
-    if *offset + 8 > data.len() {
-        return Err(anyhow!(
-            "{} has {} trailing bytes without a chunk header",
-            context,
+    let result = data.get(*offset..).and_then(read_chunk).ok_or_else(|| {
+        anyhow!(
+            "{context} has {} trailing bytes without a chunk header",
             data.len().saturating_sub(*offset)
-        ));
-    }
-
-    let [t0, t1, t2, t3, s0, s1, s2, s3] = data
-        .get(*offset..*offset + 8)
-        .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
-        .ok_or_else(|| {
-            anyhow!(
-                "{} has {} trailing bytes without a chunk header",
-                context,
-                data.len().saturating_sub(*offset)
-            )
-        })?;
-    let chunk_type = u32::from_le_bytes([t0, t1, t2, t3]);
-    let raw_size = u32::from_le_bytes([s0, s1, s2, s3]);
-    let is_container = (raw_size & 0x8000_0000) != 0;
-    let size = (raw_size & 0x7FFF_FFFF) as usize;
-    let payload_start = *offset + 8;
-    let payload_end = payload_start
-        .checked_add(size)
-        .ok_or_else(|| anyhow!("{} chunk size overflow", context))?;
-    if payload_end > data.len() {
-        return Err(anyhow!(
-            "{} chunk 0x{:08X} extends past its container: {} > {}",
-            context,
-            chunk_type,
-            payload_end,
+        )
+    })?;
+    let chunk = result.map_err(|header| {
+        let end = *offset as u64 + 8 + u64::from(header.actual_size());
+        anyhow!(
+            "{context} chunk 0x{:08X} extends past its container: {end} > {}",
+            header.chunk_type,
             data.len()
-        ));
-    }
-
-    *offset = payload_end;
-    Ok(Some(W3dChunkRef {
-        chunk_type,
-        is_container,
-        data: &data[payload_start..payload_end],
-    }))
+        )
+    })?;
+    *offset += chunk.encoded.len();
+    Ok(Some(chunk))
 }
 
 /// Match `HModelDefClass::Load_W3D`'s `strncpy(..., W3D_NAME_LEN)` followed

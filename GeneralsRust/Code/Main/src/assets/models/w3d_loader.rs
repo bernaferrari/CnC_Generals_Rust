@@ -630,17 +630,13 @@ impl W3DLoader {
         pass_index: usize,
         stage_index: usize,
     ) -> Option<String> {
-        if let Some(stage_sets) = mesh.per_pass_stage_texture_names.get(pass_index) {
-            if let Some(names) = stage_sets.get(stage_index) {
-                if let Some(name) = names.iter().find(|n| !n.is_empty()) {
-                    return Some(name.clone());
-                }
-            }
-        }
-
-        mesh.stage_texture_names_from_ids(pass_index, stage_index)
-            .into_iter()
-            .find(|name| !name.is_empty())
+        mesh.per_pass_stage_texture_names
+            .get(pass_index)
+            .and_then(|stages| stages.get(stage_index))
+            .and_then(|names| names.iter().find(|name| !name.is_empty()))
+            .map(String::as_str)
+            .or_else(|| mesh.stage_texture_names(pass_index, stage_index).next())
+            .map(str::to_owned)
     }
 
     /// Parse W3D binary data using the legacy chunk parser (fallback path)
@@ -655,78 +651,17 @@ impl W3DLoader {
         }
 
         let mut model = W3DModel::new(model_name);
-        let mut offset = 0usize;
-
-        // Parse W3D chunks with safety counter to prevent infinite loops
-        let mut chunk_counter = 0;
-        pub(super) const MAX_CHUNKS: usize = 10000; // Safety limit to prevent infinite loops
-
-        while offset + 8 <= data.len() && chunk_counter < MAX_CHUNKS {
-            chunk_counter += 1;
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-
-            // Handle W3D chunk size format: MSB indicates container chunk
-            let is_container_chunk = (raw_chunk_size & 0x80000000) != 0;
-            let chunk_size = (raw_chunk_size & 0x7FFFFFFF) as usize; // Clear MSB to get actual size
-
-            debug!(
-                "W3D chunk: type=0x{:08X}, raw_size=0x{:08X}, size={}, container={}",
-                chunk_type, raw_chunk_size, chunk_size, is_container_chunk
-            );
-
-            if offset + 8 + chunk_size > data.len() {
-                if chunk_type == W3D_CHUNK_COMPRESSED_ANIMATION {
-                    return Err(anyhow!("compressed animation exceeds file"));
-                }
-                warn!(
-                    "W3D chunk extends beyond file: type 0x{:08X}, size {} (raw: 0x{:08X})",
-                    chunk_type, chunk_size, raw_chunk_size
-                );
-                break;
-            }
-
-            // Additional safety checks to prevent infinite loops
-            if chunk_size == 0 {
-                if chunk_type == W3D_CHUNK_COMPRESSED_ANIMATION {
-                    return Err(anyhow!("empty compressed animation"));
-                }
-                warn!(
-                    "Zero-sized chunk detected (type 0x{:08X}) - skipping",
-                    chunk_type
-                );
-                offset += 8; // Skip just the header
-                continue;
-            }
-
-            if chunk_size > data.len() {
-                warn!(
-                    "Chunk size {} exceeds total file size {} - aborting parsing",
-                    chunk_size,
-                    data.len()
-                );
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
+        for result in model_chunks(data, "file", 10_000) {
+            let chunk = result?;
+            let chunk_type = chunk.chunk_type;
+            let is_container_chunk = chunk.is_container;
+            let chunk_data = chunk.data;
+            let chunk_size = chunk_data.len();
             match chunk_type {
                 W3D_CHUNK_MESH => {
                     debug!("Parsing W3D mesh chunk, size: {}", chunk_size);
                     if let Ok(mut mesh) = self.parse_mesh_chunk(chunk_data) {
-                        if mesh.texture_library.is_empty() && !model.texture_names.is_empty() {
-                            mesh.texture_library = model.texture_names.clone();
-                        }
+                        mesh.inherit_texture_library(&model.texture_names);
                         model.meshes.push(mesh);
                     } else {
                         warn!("Failed to parse W3D mesh chunk");
@@ -753,14 +688,14 @@ impl W3DLoader {
                     debug!("Parsing W3D materials3 container, size: {}", chunk_size);
                     // Parse materials3 container - contains material definitions with texture names
                     if is_container_chunk {
-                        self.parse_materials3_chunk(chunk_data, &mut model)?;
+                        self.parse_materials3_chunk(chunk_data, &mut model);
                     }
                 }
                 W3D_CHUNK_TEXTURES => {
                     debug!("Parsing W3D textures container, size: {}", chunk_size);
                     // Parse textures container - contains individual texture definitions
                     if is_container_chunk {
-                        self.parse_textures_chunk(chunk_data, &mut model)?;
+                        model.texture_names.extend(texture_names_in(chunk_data));
                     }
                 }
                 W3D_CHUNK_ANIMATION => {
@@ -831,21 +766,12 @@ impl W3DLoader {
                 _ => {
                     debug!("Unknown W3D chunk type: 0x{:08X}", chunk_type);
                     // If it's a container chunk, try to parse it recursively
-                    if is_container_chunk && chunk_size > 0 {
+                    if is_container_chunk {
                         debug!("  -> Container chunk, parsing recursively");
                         self.parse_container_chunk(chunk_data, &mut model)?;
                     }
                 }
             }
-
-            offset += 8 + chunk_size;
-        }
-
-        if chunk_counter >= MAX_CHUNKS {
-            warn!(
-                "⚠️  W3D chunk parsing hit safety limit ({} chunks) - possible malformed file",
-                MAX_CHUNKS
-            );
         }
 
         if !model.has_prototypes() && !allow_animation_only
@@ -895,61 +821,17 @@ impl W3DLoader {
 
     /// Parse a W3D container chunk recursively
     pub(super) fn parse_container_chunk(&self, data: &[u8], model: &mut W3DModel) -> Result<()> {
-        let mut offset = 0;
-        let mut chunk_counter = 0;
-        pub(super) const MAX_CONTAINER_CHUNKS: usize = 5000; // Safety limit for container chunks
-
-        while offset + 8 <= data.len() && chunk_counter < MAX_CONTAINER_CHUNKS {
-            chunk_counter += 1;
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-
-            let is_container_chunk = (raw_chunk_size & 0x80000000) != 0;
-            let chunk_size = (raw_chunk_size & 0x7FFFFFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                if chunk_type == W3D_CHUNK_COMPRESSED_ANIMATION {
-                    return Err(anyhow!("compressed animation exceeds container"));
-                }
-                warn!(
-                    "Container sub-chunk extends beyond container: type 0x{:08X}, size {}",
-                    chunk_type, chunk_size
-                );
-                break;
-            }
-
-            // Safety checks for container chunks
-            if chunk_size == 0 {
-                if chunk_type == W3D_CHUNK_COMPRESSED_ANIMATION {
-                    return Err(anyhow!("empty compressed animation"));
-                }
-                warn!(
-                    "Zero-sized container chunk detected (type 0x{:08X}) - skipping",
-                    chunk_type
-                );
-                offset += 8;
-                continue;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
+        for result in model_chunks(data, "container", 5_000) {
+            let chunk = result?;
+            let chunk_type = chunk.chunk_type;
+            let is_container_chunk = chunk.is_container;
+            let chunk_data = chunk.data;
+            let chunk_size = chunk_data.len();
             match chunk_type {
                 W3D_CHUNK_MESH => {
                     debug!("Found mesh chunk in container, size: {}", chunk_size);
                     if let Ok(mut mesh) = self.parse_mesh_chunk(chunk_data) {
-                        if mesh.texture_library.is_empty() && !model.texture_names.is_empty() {
-                            mesh.texture_library = model.texture_names.clone();
-                        }
+                        mesh.inherit_texture_library(&model.texture_names);
                         model.meshes.push(mesh);
                     } else {
                         warn!("Failed to parse mesh chunk in container");
@@ -958,9 +840,7 @@ impl W3DLoader {
                 W3D_CHUNK_TEXTURES => {
                     debug!("Found textures chunk in container, size: {}", chunk_size);
                     if is_container_chunk {
-                        if let Err(e) = self.parse_textures_chunk(chunk_data, model) {
-                            warn!("Failed to parse textures chunk: {}", e);
-                        }
+                        model.texture_names.extend(texture_names_in(chunk_data));
                     }
                 }
                 W3D_CHUNK_ANIMATION => {
@@ -1009,7 +889,7 @@ impl W3DLoader {
                     {
                         model.dist_lods.push(dist_lod);
                     }
-                    if is_container_chunk && chunk_size > 0 {
+                    if is_container_chunk {
                         self.parse_container_chunk(chunk_data, model)?;
                     }
                 }
@@ -1019,20 +899,11 @@ impl W3DLoader {
                         chunk_type, chunk_size, is_container_chunk
                     );
                     // Recursively parse nested containers
-                    if is_container_chunk && chunk_size > 0 {
+                    if is_container_chunk {
                         self.parse_container_chunk(chunk_data, model)?;
                     }
                 }
             }
-
-            offset += 8 + chunk_size;
-        }
-
-        if chunk_counter >= MAX_CONTAINER_CHUNKS {
-            warn!(
-                "⚠️  Container chunk parsing hit safety limit ({} chunks)",
-                MAX_CONTAINER_CHUNKS
-            );
         }
 
         Ok(())
@@ -1491,30 +1362,9 @@ impl W3DLoader {
         let mut num_pivots: u32 = 0;
         let mut pivots: Vec<W3dPivot> = Vec::new();
         let mut pivot_fixups: Vec<[[f32; 3]; 4]> = Vec::new();
-        let mut offset = 0usize;
-
-        while offset + 8 <= data.len() {
-            let chunk_type = u32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            let raw_chunk_size = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let chunk_size = (raw_chunk_size & 0x7FFF_FFFF) as usize;
-
-            if offset + 8 + chunk_size > data.len() {
-                break;
-            }
-
-            let chunk_data = &data[offset + 8..offset + 8 + chunk_size];
-
-            match chunk_type {
+        for chunk in sub_chunks(data) {
+            let chunk_data = chunk.data;
+            match chunk.chunk_type {
                 W3D_CHUNK_HIERARCHY_HEADER => {
                     // W3dHierarchyHeader: version(u32) + name[16] + num_pivots(u32) + center[3]
                     if chunk_data.len() < 32 {
@@ -1553,7 +1403,7 @@ impl W3DLoader {
                     let count = if num_pivots > 0 {
                         num_pivots as usize
                     } else {
-                        chunk_size / PIVOT_SIZE
+                        chunk_data.len() / PIVOT_SIZE
                     };
                     pivots.reserve(count);
                     for i in 0..count {
@@ -1595,7 +1445,7 @@ impl W3DLoader {
                     let count = if num_pivots > 0 {
                         num_pivots as usize
                     } else {
-                        chunk_size / FIXUP_SIZE
+                        chunk_data.len() / FIXUP_SIZE
                     };
                     pivot_fixups.reserve(count);
                     for i in 0..count {
@@ -1621,8 +1471,6 @@ impl W3DLoader {
                 }
                 _ => {}
             }
-
-            offset += 8 + chunk_size;
         }
 
         if hierarchy_version.is_some_and(|version| version < W3D_HTREE_ROOT_VERSION) {

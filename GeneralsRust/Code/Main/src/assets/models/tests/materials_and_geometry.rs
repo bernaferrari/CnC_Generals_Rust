@@ -234,3 +234,178 @@ fn admitted_mesh_pose_matches_independent_sampling_and_visibility() {
         }
     }
 }
+
+#[test]
+fn legacy_texture_and_material_names_keep_distinct_precedence() {
+    let texture = [
+        chunk(W3D_CHUNK_TEXTURE_NAME, b"first".to_vec(), false),
+        chunk(
+            W3D_CHUNK_TEXTURE_NAME,
+            b"last\x01\xff.tga\0junk".to_vec(),
+            false,
+        ),
+        chunk(W3D_CHUNK_TEXTURE_NAME, vec![0], false),
+        chunk(W3D_CHUNK_TEXTURE_NAME, b"invalid".to_vec(), true),
+        chunk(W3D_CHUNK_TEXTURE_NAME, b"past invalid".to_vec(), false),
+    ]
+    .concat();
+    let textures = [
+        chunk(W3D_CHUNK_TEXTURE, texture.clone(), false),
+        chunk(W3D_CHUNK_TEXTURE, texture, true),
+        vec![0; 5],
+    ]
+    .concat();
+    let map = [
+        chunk(W3D_CHUNK_MAP3_FILENAME, b"alpha.tga\0".to_vec(), false),
+        chunk(W3D_CHUNK_MAP3_FILENAME, b"beta.tga\0".to_vec(), false),
+    ]
+    .concat();
+    let record = [
+        chunk(W3D_CHUNK_MATERIAL3_NAME, b"metal\0".to_vec(), false),
+        chunk(W3D_CHUNK_MATERIAL3_DC_MAP, map, true),
+    ]
+    .concat();
+    let file = [
+        chunk(W3D_CHUNK_TEXTURES, textures, true),
+        chunk(
+            W3D_CHUNK_MATERIALS3,
+            chunk(W3D_CHUNK_MATERIAL3, record, true),
+            true,
+        ),
+    ]
+    .concat();
+    let model = W3DLoader::new()
+        .parse_w3d_data_legacy(&file, "names".into(), true)
+        .unwrap();
+    assert_eq!(model.texture_names, ["last.tga", "alpha.tga"]);
+    let metal = &model.materials["metal"];
+    assert_eq!(metal.texture_name.as_deref(), Some("alpha.tga"));
+    assert_eq!(metal.stage0_mapping.texture_name, metal.texture_name);
+}
+
+#[test]
+fn malformed_w3d_records_respect_each_reader_boundary() {
+    let mut bytes = chunk(23, vec![], true);
+    let mut truncated = chunk(42, vec![1, 2], false);
+    truncated.pop();
+    bytes.extend(&truncated);
+    let mut cursor = 0;
+    let first = next_w3d_chunk(&bytes, &mut cursor, "HLOD")
+        .unwrap()
+        .unwrap();
+    assert!(first.is_container && first.data.is_empty());
+    assert!(next_w3d_chunk(&bytes, &mut cursor, "HLOD").is_err());
+    assert_eq!(cursor, 8);
+    assert_eq!(sub_chunks(&bytes).count(), 1);
+    assert!(next_w3d_chunk(&bytes[..10], &mut cursor, "HLOD").is_err());
+    assert_eq!(cursor, 8);
+
+    let loader = W3DLoader::new();
+    let mut model = W3DModel::new("truncated".into());
+    loader.parse_container_chunk(&bytes, &mut model).unwrap();
+    for payload in [vec![], vec![1, 2]] {
+        let mut animation = chunk(W3D_CHUNK_COMPRESSED_ANIMATION, payload, true);
+        if animation.len() > 8 {
+            animation.pop();
+        }
+        assert!(
+            loader
+                .parse_container_chunk(&animation, &mut model)
+                .is_err()
+        );
+        assert!(
+            loader
+                .parse_w3d_data_legacy(&animation, "bad".into(), true)
+                .is_err()
+        );
+    }
+    // Even skipped empty records count against the per-container cap.
+    let capped = [chunk(42, vec![], false), chunk(43, vec![1], false)].concat();
+    assert_eq!(model_chunks(&capped, "container", 1).count(), 0);
+    assert_eq!(model_chunks(&capped, "container", 2).count(), 1);
+}
+
+#[test]
+fn texture_stages_bind_once_their_own_library_is_known() {
+    let table = |name: &str| {
+        chunk(
+            W3D_CHUNK_TEXTURES,
+            chunk(
+                W3D_CHUNK_TEXTURE,
+                chunk(W3D_CHUNK_TEXTURE_NAME, name.as_bytes().to_vec(), false),
+                true,
+            ),
+            true,
+        )
+    };
+    let stage = chunk(
+        W3D_CHUNK_TEXTURE_STAGE,
+        [
+            chunk(
+                W3D_CHUNK_TEXTURE_IDS,
+                [u32::MAX, 0, 17]
+                    .into_iter()
+                    .flat_map(u32::to_le_bytes)
+                    .collect(),
+                false,
+            ),
+            chunk(
+                W3D_CHUNK_STAGE_TEXCOORDS,
+                [0.5_f32, 0.25, 1., 0., 0., 0.]
+                    .into_iter()
+                    .flat_map(f32::to_le_bytes)
+                    .collect(),
+                false,
+            ),
+        ]
+        .concat(),
+        true,
+    );
+    let mut payload = prelit_mesh(0, &[])[8..].to_vec();
+    payload.extend(chunk(W3D_CHUNK_MATERIAL_PASS, stage, true));
+    let early = chunk(W3D_CHUNK_MESH, payload.clone(), true);
+    payload.extend(table("local.dds"));
+    let local = chunk(W3D_CHUNK_MESH, payload, true);
+    let file = [early, table("global.dds"), local].concat();
+    let model = W3DLoader::new()
+        .parse_w3d_data_legacy(&file, "stages".into(), false)
+        .unwrap();
+    assert_eq!(model.meshes.len(), 2);
+    for (mesh, name) in model.meshes.iter().zip(["global.dds", "local.dds"]) {
+        assert_eq!(mesh.texture_library, [name]);
+        assert_eq!(mesh.per_pass_stage_texture_names[0][0], [name]);
+        assert_eq!(mesh.stage_texture_names(0, 0).collect::<Vec<_>>(), [name]);
+        assert_eq!(mesh.stage_texcoords[0][0], [0.5, 0.75]);
+        assert_eq!(mesh.material.texture_name.as_deref(), Some(name));
+    }
+}
+
+#[test]
+fn mesh_arrays_distinguish_vertex_padding_from_invalid_records() {
+    let loader = W3DLoader::new();
+    let mut xyz: Vec<_> = [1.0_f32, 2., -3.]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    assert_eq!(loader.parse_normals(&xyz).unwrap(), [[1., 2., -3.]]);
+    xyz.push(0);
+    assert_eq!(
+        loader.parse_vertices_with_count(&xyz, Some(1)).unwrap(),
+        [[1., 2., -3.]]
+    );
+    assert!(loader.parse_vertices_with_count(&xyz, Some(2)).is_err());
+    assert!(loader.parse_normals(&xyz).is_err());
+    assert!(loader.parse_per_face_texcoord_ids(&xyz).is_err());
+    assert!(loader.parse_u32_array(&xyz).is_err());
+    assert!(loader.parse_rgba_colors(&xyz).is_err());
+    assert!(loader.parse_texcoords(&xyz).is_err());
+    assert!(loader.parse_triangles(&xyz).is_err());
+    assert_eq!(
+        loader.parse_vertex_colors(&[0; 12]).unwrap(),
+        [[0., 0., 0., 1.]; 4]
+    );
+    assert_eq!(
+        loader.parse_vertex_colors(&[255, 0, 255, 0]).unwrap(),
+        [[1., 0., 1., 0.]]
+    );
+}

@@ -346,16 +346,42 @@ impl W3DMesh {
         pass_index: usize,
         stage_index: usize,
     ) -> Vec<String> {
+        self.stage_texture_names(pass_index, stage_index)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    pub(crate) fn stage_texture_names(
+        &self,
+        pass: usize,
+        stage: usize,
+    ) -> impl Iterator<Item = &str> {
         self.per_pass_stage_texture_ids
-            .get(pass_index)
-            .and_then(|stages| stages.get(stage_index))
-            .map(|ids| {
-                ids.iter()
-                    .filter_map(|tex_id| self.texture_name_from_library(*tex_id))
-                    .map(|name| name.to_string())
+            .get(pass)
+            .and_then(|stages| stages.get(stage))
+            .into_iter()
+            .flatten()
+            .filter_map(|&id| self.texture_name_from_library(id))
+    }
+
+    pub(super) fn inherit_texture_library(&mut self, names: &[String]) {
+        if self.texture_library.is_empty() && !names.is_empty() {
+            self.texture_library.extend_from_slice(names);
+            self.bind_stage_textures();
+        }
+    }
+
+    pub(super) fn bind_stage_textures(&mut self) {
+        self.per_pass_stage_texture_names = self
+            .per_pass_stage_texture_ids
+            .iter()
+            .enumerate()
+            .map(|(pass, stages)| {
+                (0..stages.len())
+                    .map(|stage| self.stage_texture_names_from_ids(pass, stage))
                     .collect()
             })
-            .unwrap_or_default()
+            .collect();
     }
 }
 
