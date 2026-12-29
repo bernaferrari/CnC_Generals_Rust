@@ -40,14 +40,64 @@ pub(super) fn world_sphere(transform: Mat4, (center, half): (Vec3, Vec3)) -> (Ve
 }
 
 pub(super) struct FrameMeshEntry {
-    pub(super) model: Arc<MeshModelClass>,
+    model: Arc<MeshModelClass>,
     pub(super) is_skinned: bool,
     pub(super) is_empty: bool,
-    pub(super) has_skin_flag: bool,
+    has_skin_flag: bool,
     pub(super) bounds: Option<(Vec3, Vec3)>,
 }
 
-pub(super) fn force_two_sided() -> bool {
+impl FrameMeshEntry {
+    pub(super) fn new(model: Arc<MeshModelClass>) -> Self {
+        use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
+        Self {
+            is_skinned: model.is_skinned(),
+            is_empty: model.vertices.is_empty(),
+            has_skin_flag: model.get_flag(MeshGeometryClass::SKIN),
+            model,
+            bounds: None,
+        }
+    }
+
+    pub(super) fn bounds(&mut self, pass: &mut ForwardPass, item: &RenderItem) -> (Vec3, Vec3) {
+        *self.bounds.get_or_insert_with(|| {
+            mesh_cache_key(&mut pass.mesh_cache_key, item);
+            if let Some(bounds) = pass.rigid_bounds.get(pass.mesh_cache_key.as_str()) {
+                return *bounds;
+            }
+            let bounds = local_bounds(&self.model);
+            pass.rigid_bounds
+                .insert(pass.mesh_cache_key.clone(), bounds);
+            bounds
+        })
+    }
+}
+
+type LightKey = ([u32; 3], Option<[u32; 3]>);
+
+pub(super) struct MeshCache<'a> {
+    palettes: FramePaletteCache<'a>,
+    lights: game_engine::common::fast_hash::FxHashMap<LightKey, Arc<LightEnvironmentClass>>,
+    dynamic_lights: bool,
+    force_two_sided: bool,
+}
+
+impl MeshCache<'_> {
+    pub(super) fn new(lighting: Option<&CachedLighting>) -> Self {
+        Self {
+            palettes: FramePaletteCache::default(),
+            lights: Default::default(),
+            #[cfg(feature = "game_client")]
+            dynamic_lights: lighting
+                .is_some_and(|l| l.dynamic_lights.iter().any(|pulse| pulse.enabled)),
+            #[cfg(not(feature = "game_client"))]
+            dynamic_lights: false,
+            force_two_sided: force_two_sided(),
+        }
+    }
+}
+
+fn force_two_sided() -> bool {
     static FORCE_TWO_SIDED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *FORCE_TWO_SIDED.get_or_init(|| {
         let enabled = std::env::var_os("GENERALS_FORCE_TWO_SIDED").is_some();
@@ -68,14 +118,21 @@ pub(super) fn mesh_cache_key(key: &mut String, item: &RenderItem) {
     key.push_str("::");
     key.push_str(&item.material_key);
     if let Some(livery) = own_colours(item) {
-        key.push_str(if item.field_skin { "::field" } else { "::dyed" });
-        push_usize_ascii(key, livery as usize);
+        let (tag, color) = match livery {
+            Livery::Field(color) => ("::field", color),
+            Livery::Dyed(color) => ("::dyed", color),
+        };
+        key.push_str(tag);
+        push_usize_ascii(key, color as usize);
     }
 }
 
 /// The authored materials of a trim part all carry the artist's stand-in
 /// colour. Give them the owner's.
-fn in_colours<'a>(mesh: &'a crate::assets::models::W3DMesh, item: &RenderItem) -> std::borrow::Cow<'a, crate::assets::models::W3DMesh> {
+fn in_colours<'a>(
+    mesh: &'a crate::assets::models::W3DMesh,
+    item: &RenderItem,
+) -> std::borrow::Cow<'a, crate::assets::models::W3DMesh> {
     let Some(dye) = item.dye.filter(|_| !mesh.vertex_materials.is_empty()) else { return std::borrow::Cow::Borrowed(mesh) };
     let mut mesh = mesh.clone();
     for material in &mut mesh.vertex_materials {
@@ -86,9 +143,21 @@ fn in_colours<'a>(mesh: &'a crate::assets::models::W3DMesh, item: &RenderItem) -
     std::borrow::Cow::Owned(mesh)
 }
 
-/// Models that wear their owner's colour are kept apart, one for each colour.
-pub(super) fn own_colours(item: &RenderItem) -> Option<u32> {
-    (item.field_skin || item.dye.is_some()).then(|| field_model::livery(item.house_color))
+/// Field replacements and dyed trim can share a color but require different
+/// geometry. Both frame and persistent caches must distinguish them.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) enum Livery {
+    Field(u32),
+    Dyed(u32),
+}
+
+pub(super) fn own_colours(item: &RenderItem) -> Option<Livery> {
+    if item.field_skin {
+        Some(Livery::Field(field_model::livery(item.house_color)))
+    } else {
+        item.dye
+            .map(|_| Livery::Dyed(field_model::livery(item.house_color)))
+    }
 }
 
 impl ForwardPass {
@@ -184,49 +253,24 @@ impl ForwardPass {
         let Some(model) = self.ensure_mesh_model(graphics_system, item)? else {
             return Ok(None);
         };
-        self.prepare_resolved_mesh(graphics_system, item, lighting, model)
-    }
-
-    fn prepare_resolved_mesh(
-        &self,
-        graphics_system: &GraphicsSystem,
-        item: &RenderItem,
-        lighting: Option<&CachedLighting>,
-        mesh_model: Arc<MeshModelClass>,
-    ) -> Result<Option<Arc<MeshClass>>> {
-        use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
-        let has_skin_flag = mesh_model.get_flag(MeshGeometryClass::SKIN);
-        self.prepare_resolved_mesh_inner(
+        self.prepare_resolved_mesh(
             graphics_system,
             item,
             lighting,
-            mesh_model,
-            has_skin_flag,
+            &FrameMeshEntry::new(model),
             None,
             None,
-            None,
-            force_two_sided(),
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn prepare_resolved_mesh_inner<'a>(
+    pub(super) fn prepare_resolved_mesh<'a>(
         &self,
         graphics_system: &GraphicsSystem,
         item: &'a RenderItem,
         lighting: Option<&CachedLighting>,
-        mesh_model: Arc<MeshModelClass>,
-        has_skin_flag: bool,
+        entry: &FrameMeshEntry,
         precomputed_world: Option<Mat4>,
-        palette_cache: Option<&mut FramePaletteCache<'a>>,
-        drawable_light_cache: Option<(
-            &mut game_engine::common::fast_hash::FxHashMap<
-                ([u32; 3], Option<[u32; 3]>),
-                Arc<LightEnvironmentClass>,
-            >,
-            bool,
-        )>,
-        force_two_sided: bool,
+        mut cache: Option<&mut MeshCache<'a>>,
     ) -> Result<Option<Arc<MeshClass>>> {
         let requires_exact_palette = matches!(
             &item.bone_palette_source,
@@ -235,9 +279,9 @@ impl ForwardPass {
         );
         // MeshClass::Render processes skin geometry only for SKIN meshes.
         // A rigid HLOD child already carries its animated pivot in mesh_local_transform.
-        let resolved = if item.admitted_skin.is_none() && (requires_exact_palette || has_skin_flag) {
-            match palette_cache {
-                Some(cache) => cache.resolve(item, |model_key| {
+        let resolved = if item.admitted_skin.is_none() && (requires_exact_palette || entry.has_skin_flag) {
+            match cache.as_deref_mut() {
+                Some(cache) => cache.palettes.resolve(item, |model_key| {
                     graphics_system
                         .get_model(model_key)
                         .map(|model| model.as_ref())
@@ -262,7 +306,7 @@ impl ForwardPass {
             if matches!(
                 &item.bone_palette_source,
                 RenderItemBonePaletteSource::HmodelBindPose { .. }
-            ) && !Self::hmodel_skin_mesh_matches_palette(mesh_model.as_ref(), palette)
+            ) && !Self::hmodel_skin_mesh_matches_palette(entry.model.as_ref(), palette)
             {
                 return Ok(None);
             }
@@ -276,7 +320,7 @@ impl ForwardPass {
         // and shadow draws still use the fully interpolated CPU transform.
         mesh.rigid_motion = item.rigid_motion;
         mesh.shadow_length_scale = item.shadow_length_scale;
-        mesh.model = Some(mesh_model);
+        mesh.model = Some(Arc::clone(&entry.model));
         // FOW was captured on the RenderItem during collection. The draw path
         // must carry that snapshot, not consult GameLogic/FOW again.
         let is_ghost = item.render_pass == RenderPass::Ghost
@@ -299,13 +343,13 @@ impl ForwardPass {
             mesh.is_hidden = item.fow_visibility.visibility_alpha <= 0.01;
             if let Some(tint) = item.scene_light_tint {
                 let center = mesh.transform.w_axis.truncate();
-                let env = match drawable_light_cache {
-                    Some((cache, has_dynamic_lights)) => {
+                let env = match cache.as_deref_mut().filter(|_| self.object_scene_lights[0].is_some()) {
+                    Some(cache) => {
                         let key = (
                             tint.0.map(f32::to_bits),
-                            has_dynamic_lights.then(|| center.to_array().map(f32::to_bits)),
+                            cache.dynamic_lights.then(|| center.to_array().map(f32::to_bits)),
                         );
-                        match cache.entry(key) {
+                        match cache.lights.entry(key) {
                             std::collections::hash_map::Entry::Occupied(hit) => {
                                 Some(Arc::clone(hit.get()))
                             }
@@ -340,7 +384,7 @@ impl ForwardPass {
             item.uv_offset_override.map(|offset| [offset.x, offset.y])
         };
         mesh.set_uv_offset_override(uv_override);
-        if force_two_sided {
+        if cache.map_or_else(force_two_sided, |cache| cache.force_two_sided) {
             mesh.is_decal_instance = true;
         }
 

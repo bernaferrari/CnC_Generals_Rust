@@ -208,19 +208,14 @@ fn render_emp_sphere(
         forward
             .render(
                 graphics,
-                items,
-                &Mat4::IDENTITY,
-                &Mat4::IDENTITY,
-                Vec3::new(0., 0., -1.),
-                Some(&lighting),
-                None,
-                false,
-                None,
-                None,
-                Some(&mut capture),
-                None,
-                None,
-                wgpu::Color::BLACK,
+                forward_render::ForwardScene {
+                    lighting: Some(&lighting),
+                    ..forward_render::ForwardScene::new(items, Mat4::IDENTITY, Mat4::IDENTITY, Vec3::new(0., 0., -1.))
+                },
+                forward_render::FrameOverlays {
+                    post_draw_overlay: Some(&mut capture),
+                    ..Default::default()
+                },
             )
             .unwrap();
         let bytes = pixels(&device, &readback);

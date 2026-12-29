@@ -192,20 +192,16 @@ fn locked_drawable_is_excluded_from_capture_redrawn_with_post_filter_camera_befo
         forward
             .render(
                 &mut graphics,
-                &items,
-                &Mat4::IDENTITY,
-                &Mat4::IDENTITY,
-                Vec3::ZERO,
-                None,
-                None,
-                skip_scene,
-                Some(&mut post),
-                Some(binding),
-                Some(&mut paint_overlay),
-                None, // no UI overlay in this isolated filter fixture
-                // This isolated filter fixture installs no native terrain owner.
-                None,
-                wgpu::Color::BLACK,
+                forward_render::ForwardScene {
+                    skip_scene,
+                    locked_binding: Some(binding),
+                    ..forward_render::ForwardScene::new(&items, Mat4::IDENTITY, Mat4::IDENTITY, Vec3::ZERO)
+                },
+                forward_render::FrameOverlays {
+                    post_render: Some(&mut post),
+                    post_draw_overlay: Some(&mut paint_overlay),
+                    ..Default::default()
+                },
             )
             .unwrap();
         let scene = pixels(&device, &scene);
@@ -397,19 +393,11 @@ fn rigid_hanim_uses_the_child_transform_without_sampling_a_skin_palette() {
         forward
             .render(
                 &mut graphics,
-                &[rigid, skin.clone()],
-                &Mat4::IDENTITY,
-                &Mat4::IDENTITY,
-                Vec3::ZERO,
-                None,
-                None,
-                false,
-                None,
-                None,
-                Some(&mut read),
-                None,
-                None,
-                wgpu::Color::BLACK,
+                forward_render::ForwardScene::new(&[rigid, skin.clone()], Mat4::IDENTITY, Mat4::IDENTITY, Vec3::ZERO),
+                forward_render::FrameOverlays {
+                    post_draw_overlay: Some(&mut read),
+                    ..Default::default()
+                },
             )
             .unwrap();
         pixels(&device, &image)
@@ -599,19 +587,14 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
         forward
             .render(
                 &mut graphics,
-                items,
-                &view,
-                &Mat4::IDENTITY,
-                -Vec3::Y * offset,
-                None,
-                None,
-                false,
-                None,
-                None,
-                Some(&mut read),
-                None,
-                Some(&terrain),
-                wgpu::Color::BLACK,
+                forward_render::ForwardScene {
+                    native_terrain: Some(&terrain),
+                    ..forward_render::ForwardScene::new(items, view, Mat4::IDENTITY, -Vec3::Y * offset)
+                },
+                forward_render::FrameOverlays {
+                    post_draw_overlay: Some(&mut read),
+                    ..Default::default()
+                },
             )
             .unwrap();
         let mirror_pixels = pixels(&device, &reflected);
@@ -708,19 +691,14 @@ fn mesh_zoom_keeps_diffuse_lighting_stable_across_camera_distances() {
         forward
             .render(
                 &mut graphics,
-                std::slice::from_ref(&panel),
-                &view,
-                &projection,
-                eye,
-                Some(&lighting),
-                None,
-                false,
-                None,
-                None,
-                Some(&mut read),
-                None,
-                None,
-                wgpu::Color::BLACK,
+                forward_render::ForwardScene {
+                    lighting: Some(&lighting),
+                    ..forward_render::ForwardScene::new(std::slice::from_ref(&panel), view, projection, eye)
+                },
+                forward_render::FrameOverlays {
+                    post_draw_overlay: Some(&mut read),
+                    ..Default::default()
+                },
             )
             .unwrap();
         samples.push(brightness(pixel(&pixels(&device, &scene), 16, 16)));

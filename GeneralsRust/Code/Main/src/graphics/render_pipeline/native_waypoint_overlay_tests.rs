@@ -216,19 +216,14 @@ fn native_waypoint_ribbon_is_textured_always_depth_and_precedes_terrain_bibs() {
             .forward_pass
             .render(
                 &mut graphics,
-                &[],
-                &view,
-                &projection,
-                eye,
-                None,
-                None,
-                false,
-                Some(&mut capture),
-                None,
-                None,
-                None,
-                render.native_terrain.as_ref(),
-                wgpu::Color::BLACK,
+                forward_render::ForwardScene {
+                    native_terrain: render.native_terrain.as_ref(),
+                    ..forward_render::ForwardScene::new(&[], view, projection, eye)
+                },
+                forward_render::FrameOverlays {
+                    post_render: Some(&mut capture),
+                    ..Default::default()
+                },
             )
             .unwrap();
         let (sent, received) = std::sync::mpsc::channel();
@@ -372,7 +367,7 @@ fn mounted_waypoint_overlay_resolves_and_prepares_base_game_assets() {
     let plans = std::mem::take(&mut render.forward_pass.pending_waypoint_overlay);
     let prepared = render
         .forward_pass
-        .prepare_native_waypoint_overlay(&graphics, plans, Vec3::Y * 60.0, Mat4::IDENTITY)
+        .prepare_native_waypoint_overlay(&graphics, &plans, Vec3::Y * 60.0, Mat4::IDENTITY)
         .unwrap();
     assert_eq!(prepared.paths.len(), 1);
     assert_eq!(prepared.paths[0].nodes.len(), 1);

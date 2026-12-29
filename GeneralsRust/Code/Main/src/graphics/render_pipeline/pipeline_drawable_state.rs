@@ -714,6 +714,39 @@ fn should_animate_for_presentation(
     .should_animate(consider_power)
 }
 
+impl ObjectVisualState {
+    /// A Draw state change resets clip-local motion. The installed pose, pause
+    /// state, native bindings and supply latches belong to the Drawable.
+    fn bind_draw_identity(
+        &mut self,
+        identity: &FrozenVisualDrawIdentity,
+        model: &crate::assets::W3DModel,
+        draw_model: &crate::assets::AuthoredDrawModel,
+    ) {
+        if self.identity.as_ref() == Some(identity) {
+            return;
+        }
+        let retain_motion = identity.animation.is_none()
+            && matches!(
+                &self.installed_draw_pose,
+                super::installed_draw_pose::InstalledDrawObject::Ready(pose)
+                    if pose.can_reuse_for(model, draw_model)
+            );
+        if !retain_motion {
+            self.animation = None;
+        }
+        // Recoil may already have arrived before the first identity bind.
+        if self.identity.is_some() {
+            self.recoil_slots = Default::default();
+            self.last_seen_weapon_discharge_sequence = 0;
+        }
+        self.force_bind_pose = false;
+        self.loco_acceleration_pitch_rate = 0.;
+        self.loco_acceleration_roll_rate = 0.;
+        self.identity = Some(identity.clone());
+    }
+}
+
 impl RenderPipeline {
     /// Resolve an exact frozen Draw HAnim without collection-time archive I/O.
     /// Local data is immediately usable; an external companion must already
@@ -728,6 +761,36 @@ impl RenderPipeline {
         }
         let asset_manager = application_assets?.lock().ok()?;
         asset_manager.cached_w3d_draw_animation_binding(model, identity)
+    }
+
+    fn resolve_draw_animation(
+        assets: Option<&Mutex<crate::assets::AssetManager>>,
+        model: &crate::assets::W3DModel,
+        draw_model: &crate::assets::AuthoredDrawModel,
+        identity: &str,
+        cache: &mut FrameAnimationBindingCache,
+    ) -> Option<crate::assets::W3dAnimationBinding> {
+        let key = model as *const crate::assets::W3DModel as usize;
+        if let Some(binding) = cache.get(&key).and_then(|clips| clips.get(identity)) {
+            return Some(binding.clone());
+        }
+        let lookup = || Self::cached_draw_animation_binding(assets, model, identity);
+        let binding = lookup().or_else(|| {
+            // A new clip (for example DYING) may not have been prewarmed.
+            if let Some(assets) = assets
+                && let Ok(mut guard) = assets.lock()
+            {
+                let canonical =
+                    crate::assets::mesh_asset_resolve::canonical_model_key(&draw_model.model_key);
+                guard.try_load_w3d_companion_for_cached_geometry(&canonical, identity);
+            }
+            lookup()
+        })?;
+        cache
+            .entry(key)
+            .or_default()
+            .insert(identity.to_owned(), binding.clone());
+        Some(binding)
     }
 
     /// Capture only exact initialized per-Draw state in deterministic order.
@@ -865,65 +928,7 @@ impl RenderPipeline {
             .drawable_visual_states
             .entry(key)
             .or_default();
-        if state.identity.as_ref() != Some(&identity) {
-            let animation_paused = state.animation_paused;
-            let animation_resume_mode = state.animation_resume_mode.clone();
-            let first_bind = state.identity.is_none();
-            let retained_recoil = first_bind.then(|| state.recoil_slots.clone());
-            let retained_sequence = first_bind.then_some(state.last_seen_weapon_discharge_sequence);
-            let retained_animation = if identity.animation.is_none()
-                && matches!(&state.installed_draw_pose,super::installed_draw_pose::InstalledDrawObject::Ready(pose) if pose.can_reuse_for(model,draw_model))
-            {
-                state.animation.take()
-            } else {
-                None
-            };
-            let installed_draw_pose = std::mem::take(&mut state.installed_draw_pose);
-            let native_source_template = std::mem::take(&mut state.native_source_template);
-            let native_instance_scale = state.native_instance_scale;
-            let native_condition_supported = state.native_condition_supported;
-            let native_condition_bits = state.native_condition_bits;
-            let native_pending_condition = state.native_pending_condition.take();
-            let native_selected_condition = state.native_selected_condition.take();
-            let native_drawable_transform = state.native_drawable_transform;
-            let native_transform_revision = state.native_transform_revision;
-            let native_host_identity = state.native_host_identity.clone();
-            #[cfg(feature = "game_client")]
-            let native_client_binding = state.native_client_binding;
-            #[cfg(feature = "game_client")]
-            let native_supply_draw = state.native_supply_draw;
-            #[cfg(feature = "game_client")]
-            let supply_bones = state.supply_bones.take();
-            *state = ObjectVisualState {
-                animation: retained_animation,
-                installed_draw_pose,
-                native_source_template,
-                native_instance_scale,
-                native_condition_supported,
-                native_condition_bits,
-                native_pending_condition,
-                native_selected_condition,
-                native_drawable_transform,
-                native_transform_revision,
-                native_host_identity,
-                #[cfg(feature = "game_client")]
-                native_client_binding,
-                #[cfg(feature = "game_client")]
-                native_supply_draw,
-                #[cfg(feature = "game_client")]
-                supply_bones,
-                identity: Some(identity.clone()),
-                animation_paused,
-                animation_resume_mode,
-                ..Default::default()
-            };
-            if let Some(recoil_slots) = retained_recoil {
-                state.recoil_slots = recoil_slots;
-            }
-            if let Some(sequence) = retained_sequence {
-                state.last_seen_weapon_discharge_sequence = sequence;
-            }
-        }
+        state.bind_draw_identity(&identity, model, draw_model);
         let (discharges, loco_impulse) = module_discharges(
             visual_plans,
             object_id,
@@ -1004,87 +1009,36 @@ impl RenderPipeline {
             );
             return (None, 0.0, controls);
         };
-        let cache_model_key = model as *const crate::assets::W3DModel as usize;
-        let pre_cached_binding = frame_binding_cache
-            .get(&cache_model_key)
-            .and_then(|inner| inner.get(expected.hierarchy_animation.as_str()))
-            .cloned();
-        let binding_was_cached = pre_cached_binding.is_some();
-        let animation_binding = match pre_cached_binding.or_else(|| {
-            Self::cached_draw_animation_binding(
-                self.forward_pass.application_assets.as_deref(),
-                model,
-                expected.hierarchy_animation.as_str(),
-            )
-        }) {
-            Some(binding) => binding,
-            None => {
-                // On a first-ever miss (e.g. a multi-clip running variant not
-                // warmed by index-0 prewarm or a newly spawned unit's DYING
-                // clip), load once from the mounted archive and memoize so
-                // units never pop into raw bind pose with detached bones.
-                if let Some(assets) = self.forward_pass.application_assets.as_ref()
-                    && let Ok(mut guard) = assets.lock()
-                {
-                    let canonical = crate::assets::mesh_asset_resolve::canonical_model_key(
-                        &draw_model.model_key,
-                    );
-                    guard.try_load_w3d_companion_for_cached_geometry(
-                        &canonical,
-                        expected.hierarchy_animation.as_str(),
-                    );
-                }
-                match Self::cached_draw_animation_binding(
-                    self.forward_pass.application_assets.as_deref(),
-                    model,
-                    expected.hierarchy_animation.as_str(),
-                ) {
-                    Some(binding) => binding,
-                    None => {
-                        discard_unvisualizable_discharges(state, discharges);
-                        let topology = cached_frame_weapon_topology(
-                            frame_topology_cache,
-                            model,
-                            &draw_model.weapon_bone_bindings,
-                        );
-                        Self::notify_unplayable_transition_complete(
-                            &mut native_draw_world.live_draw_playback,
-                            completion_target,
-                            draw_model,
-                        );
-                        return (
-                            None,
-                            0.0,
-                            hidden_muzzle_controls_for_topology(topology.as_deref()),
-                        );
-                    }
-                }
-            }
-        };
-        if !binding_was_cached {
-            frame_binding_cache
-                .entry(cache_model_key)
-                .or_default()
-                .insert(expected.hierarchy_animation.clone(), animation_binding.clone());
-        }
-        let Some((num_frames, frame_rate)) = model.animation_binding_metadata(&animation_binding)
-        else {
+        let mut unavailable = |state: &mut ObjectVisualState| {
             discard_unvisualizable_discharges(state, discharges);
             let topology = cached_frame_weapon_topology(
-                    frame_topology_cache,
-                    model,
-                    &draw_model.weapon_bone_bindings,
-                );
+                frame_topology_cache,
+                model,
+                &draw_model.weapon_bone_bindings,
+            );
             Self::notify_unplayable_transition_complete(
                 &mut native_draw_world.live_draw_playback,
                 completion_target,
                 draw_model,
             );
-            return (
+            (
                 None,
-                0.0,
+                0.,
                 hidden_muzzle_controls_for_topology(topology.as_deref()),
-            );
+            )
+        };
+        let Some(animation_binding) = Self::resolve_draw_animation(
+            self.forward_pass.application_assets.as_deref(),
+            model,
+            draw_model,
+            &expected.hierarchy_animation,
+            frame_binding_cache,
+        ) else {
+            return unavailable(state);
+        };
+        let Some((num_frames, frame_rate)) = model.animation_binding_metadata(&animation_binding)
+        else {
+            return unavailable(state);
         };
         let animation_binding_key = animation_binding.state_key();
         let reset_animation = state.animation.as_ref().is_none_or(|animation| {
@@ -1137,10 +1091,9 @@ impl RenderPipeline {
         // setPauseAnimation reads stored Frame, then Set_Animation resets its
         // Sync baseline; only a preceding actual bone query samples old time.
         state.install_animation_pause(!should_animate, self.animation_sync_ms);
-        let animation = state
-            .animation
-            .as_mut()
-            .expect("initialized animation state");
+        let Some(animation) = state.animation.as_mut() else {
+            return unavailable(state);
+        };
         if let Some(multiplier) = super::stride_fallback::walk_cadence_multiplier(
             draw_model,
             &animation.animation_identity,
@@ -1150,28 +1103,21 @@ impl RenderPipeline {
         ) {
             animation.set_frame_rate_multiplier(multiplier);
         }
-        match &animation.playback_mode {
-            crate::assets::AuthoredDrawAnimationMode::Once
-                if animation.num_frames > 0
-                    && animation.current_frame
-                        == (animation.num_frames.saturating_sub(1) as f32) =>
-            {
-                Self::notify_unplayable_transition_complete(
-                    &mut native_draw_world.live_draw_playback,
-                    completion_target,
-                    draw_model,
-                );
+        use crate::assets::AuthoredDrawAnimationMode::{Once, OnceBackwards};
+        let complete = match &animation.playback_mode {
+            Once => {
+                animation.num_frames > 0
+                    && animation.current_frame == (animation.num_frames - 1) as f32
             }
-            crate::assets::AuthoredDrawAnimationMode::OnceBackwards
-                if animation.current_frame == 0.0 =>
-            {
-                Self::notify_unplayable_transition_complete(
-                    &mut native_draw_world.live_draw_playback,
-                    completion_target,
-                    draw_model,
-                );
-            }
-            _ => {}
+            OnceBackwards => animation.current_frame == 0.,
+            _ => false,
+        };
+        if complete {
+            Self::notify_unplayable_transition_complete(
+                &mut native_draw_world.live_draw_playback,
+                completion_target,
+                draw_model,
+            );
         }
         let current_frame = animation.current_frame;
         let controls = recoil_controls(state, frame_topology_cache);
@@ -1182,6 +1128,40 @@ impl RenderPipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draw_identity_change_resets_clip_motion_and_keeps_drawable_state() {
+        let model = crate::assets::W3DModel::new("test".into());
+        let draw = crate::assets::AuthoredDrawModel::default();
+        let mut identity = FrozenVisualDrawIdentity {
+            source_template_name: "test".into(),
+            model_key: "test".into(),
+            selected_condition_state_index: 0,
+            animation: None,
+        };
+        let mut state = ObjectVisualState {
+            last_seen_weapon_discharge_sequence: 12,
+            animation_paused: true,
+            native_transform_revision: Some(42),
+            ..Default::default()
+        };
+        state.bind_draw_identity(&identity, &model, &draw);
+        assert_eq!(state.last_seen_weapon_discharge_sequence, 12);
+
+        state.force_bind_pose = true;
+        state.loco_acceleration_pitch_rate = 0.5;
+        state.bind_draw_identity(&identity, &model, &draw);
+        assert!(state.force_bind_pose);
+        assert_eq!(state.loco_acceleration_pitch_rate, 0.5);
+
+        identity.selected_condition_state_index = 1;
+        state.bind_draw_identity(&identity, &model, &draw);
+        assert_eq!(state.last_seen_weapon_discharge_sequence, 0);
+        assert!(!state.force_bind_pose);
+        assert_eq!(state.loco_acceleration_pitch_rate, 0.);
+        assert!(state.animation_paused);
+        assert_eq!(state.native_transform_revision, Some(42));
+    }
 
     #[test]
     fn recoil_and_muzzle_follow_original_draws_across_snapshot_restore() {

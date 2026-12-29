@@ -1,44 +1,131 @@
 use super::*;
+use crate::graphics::{
+    occlusion_bridge::OcclusionFrame, ui_radar::NativeRadarFrame, ui_render_pass::NativeUiOverlay,
+};
+use game_engine::common::fast_hash::FxHashMap;
+use ww3d_engine::RenderFrame;
+use ww3d_renderer_3d::{Renderer, rendering::projected_shroud::FrozenProjectedShroudTexture};
+
+pub(in super::super) struct ForwardScene<'a> {
+    pub items: &'a [RenderItem],
+    pub camera: FilterCameraMatrices,
+    pub lighting: Option<&'a CachedLighting>,
+    pub projected_shroud: Option<&'a crate::fow_rendering::ProjectedShroudSnapshot>,
+    pub skip_scene: bool,
+    pub locked_binding: Option<FrozenDirectDrawableSceneCandidate>,
+    #[cfg(feature = "game_client")]
+    pub native_terrain: Option<&'a game_client::terrain::terrain_visual::TerrainVisualImpl>,
+    #[cfg(feature = "game_client")]
+    pub terrain_clear_color: wgpu::Color,
+}
+
+impl<'a> ForwardScene<'a> {
+    pub(in super::super) fn new(
+        items: &'a [RenderItem],
+        view: Mat4,
+        projection: Mat4,
+        position: Vec3,
+    ) -> Self {
+        Self {
+            items,
+            camera: FilterCameraMatrices {
+                view,
+                projection,
+                position,
+            },
+            lighting: None,
+            projected_shroud: None,
+            skip_scene: false,
+            locked_binding: None,
+            #[cfg(feature = "game_client")]
+            native_terrain: None,
+            #[cfg(feature = "game_client")]
+            terrain_clear_color: wgpu::Color::BLACK,
+        }
+    }
+}
+
+type FilterCallback<'a> = dyn FnMut(&mut RenderFrame, &mut GraphicsSystem) -> RendererResult<Option<FilterCameraMatrices>>
+    + 'a;
+type DrawCallback<'a> = dyn FnMut(&mut RenderFrame) -> RendererResult<()> + 'a;
+
+#[derive(Default)]
+pub(in super::super) struct FrameOverlays<'a, 'ui> {
+    pub post_render: Option<&'a mut FilterCallback<'a>>,
+    pub post_draw_overlay: Option<&'a mut DrawCallback<'a>>,
+    pub ui_overlay: Option<&'a mut NativeUiOverlay<'ui>>,
+}
+
+impl FrameOverlays<'_, '_> {
+    fn paint_ui(
+        &mut self,
+        frame: &mut RenderFrame,
+        radar: Option<&NativeRadarFrame>,
+    ) -> RendererResult<()> {
+        if let Some(ui) = self.ui_overlay.as_deref_mut() {
+            ui(frame, radar)?;
+        }
+        Ok(())
+    }
+
+    // W3DView.cpp:1525–1574. The filter may advance the camera. Both the
+    // locked Drawable and HUD must use that same pose, in that order.
+    fn finish(
+        &mut self,
+        frame: &mut RenderFrame,
+        graphics: &mut GraphicsSystem,
+        radar: Option<&NativeRadarFrame>,
+        draw_locked: impl FnOnce(&mut RenderFrame, Option<FilterCameraMatrices>) -> RendererResult<()>,
+    ) -> RendererResult<()> {
+        let updated = match self.post_render.as_deref_mut() {
+            Some(filter) => filter(frame, graphics)?,
+            None => None,
+        };
+        draw_locked(frame, updated)?;
+        if let Some(overlay) = self.post_draw_overlay.as_deref_mut() {
+            overlay(frame)?;
+        }
+        let reprojected = radar
+            .zip(updated)
+            .map(|(radar, camera)| radar.with_matrices(camera.view, camera.projection));
+        self.paint_ui(frame, reprojected.as_ref().or(radar))
+    }
+}
+
+// Position dirties the default projection. The supplied matrices must win.
+fn install_camera(camera: &mut CameraClass, pose: FilterCameraMatrices) {
+    camera.set_position(pose.position);
+    camera.set_view_matrix(pose.view);
+    camera.set_projection_matrix(pose.projection);
+}
+
+#[derive(Default)]
+struct QueuedScene {
+    locked: Vec<Arc<MeshClass>>,
+    #[cfg(feature = "game_client")]
+    reflected: Vec<Arc<MeshClass>>,
+    occlusion: Option<OcclusionFrame>,
+    queued: usize,
+    errors: usize,
+    hidden: usize,
+}
 
 impl ForwardPass {
     pub(in super::super) fn render(
         &mut self,
         graphics_system: &mut GraphicsSystem,
-        render_items: &[RenderItem],
-        view_matrix: &Mat4,
-        projection_matrix: &Mat4,
-        camera_position: Vec3,
-        lighting: Option<&CachedLighting>,
-        projected_shroud: Option<&crate::fow_rendering::ProjectedShroudSnapshot>,
-        skip_scene: bool,
-        mut post_render: Option<
-            &mut dyn FnMut(
-                &mut ww3d_engine::RenderFrame,
-                &mut GraphicsSystem,
-            ) -> RendererResult<Option<FilterCameraMatrices>>,
-        >,
-        locked_binding: Option<FrozenDirectDrawableSceneCandidate>,
-        mut post_draw_overlay: Option<
-            &mut dyn FnMut(&mut ww3d_engine::RenderFrame) -> RendererResult<()>,
-        >,
-        mut ui_overlay: Option<&mut crate::graphics::ui_render_pass::NativeUiOverlay<'_>>,
-        #[cfg(feature = "game_client")] native_terrain: Option<
-            &game_client::terrain::terrain_visual::TerrainVisualImpl,
-        >,
-        #[cfg(feature = "game_client")] terrain_clear_color: wgpu::Color,
+        scene: ForwardScene<'_>,
+        mut overlays: FrameOverlays<'_, '_>,
     ) -> Result<()> {
         #[cfg(feature = "game_client")]
-        let mut pending_effects = std::mem::take(&mut self.pending_client_effects);
-        #[cfg(feature = "game_client")]
-        // Frames drawn while a tick is still running have no new set. Without
-        // the last one every route and rally line would blink at tick rate.
-        let waypoint_overlay = self.pending_waypoint_overlay.clone();
-
+        let pending_effects = std::mem::take(&mut self.pending_client_effects);
+        let mut queued = QueuedScene {
+            occlusion: self.pending_occlusion.take().filter(|_| !scene.skip_scene),
+            ..Default::default()
+        };
         self.texture_dirs.clear();
         self.begin_frame_ms = 0.;
         self.finish_frame_ms = 0.;
-        let mut occlusion = self.pending_occlusion.take().filter(|_| !skip_scene);
-        let native_radar_frame = self.native_radar_frame.clone();
         // Check if renderer is ready before attempting to render
         // This prevents crashes when engine is shutting down or not initialized
         if !self.is_ready() {
@@ -50,6 +137,89 @@ impl ForwardPass {
         // C++ parity: first-use textures should resolve quickly; avoid one-texture-per-frame trickle.
         self.stream_pending_textures(self.texture_stream_budget());
 
+        let shroud = self.prepare_scene_lighting(&scene);
+        if !self.acquire_frame()? {
+            return Ok(());
+        }
+        let view_proj = scene.camera.projection * scene.camera.view;
+        #[cfg(feature = "game_client")]
+        let sea_mirror = scene
+            .native_terrain
+            .filter(|_| !scene.skip_scene)
+            .and_then(|terrain| terrain.sea_mirror_targets(view_proj));
+        #[cfg(feature = "game_client")]
+        let mirror_height = sea_mirror.map(|(level, _, _)| level);
+        #[cfg(not(feature = "game_client"))]
+        let mirror_height = None;
+        let sprites = if scene.skip_scene {
+            Vec::new()
+        } else {
+            self.queue_frame_sprites(graphics_system, scene.items, scene.locked_binding)
+        };
+
+        // Never hold the renderer lock while completing the frame.
+        {
+            let handle = self.renderer.renderer_handle();
+            let mut renderer = match handle.try_lock() {
+                Ok(guard) => guard,
+                Err(error) => {
+                    let poisoned = matches!(error, std::sync::TryLockError::Poisoned(_));
+                    drop(error);
+                    return self.finish_faulted_frame(&mut overlays, poisoned);
+                }
+            };
+            self.configure_renderer(&mut renderer, &scene, shroud);
+            let mut queue = MeshQueue {
+                pass: self,
+                renderer: &mut renderer,
+                graphics: graphics_system,
+                scene: &scene,
+                output: &mut queued,
+                view_proj,
+                planes: extract_frustum_planes(&view_proj),
+                mirror_height,
+                models: FxHashMap::default(),
+                cache: MeshCache::new(scene.lighting),
+            };
+            queue.submit(&sprites);
+        }
+        if !scene.skip_scene {
+            self.finish_frame_sprites(view_proj, scene.lighting);
+        }
+        if let Some(occlusion) = queued.occlusion.take() {
+            occlusion.enqueue(
+                &mut self.renderer,
+                &mut self.occlusion_color_bindings,
+                self.tactical_viewport.normalized_bounds(),
+            );
+        }
+
+        #[cfg(feature = "game_client")]
+        let prepared_waypoints = self.prepare_terrain_effects(graphics_system, &scene, view_proj);
+        self.submit_frame(
+            graphics_system,
+            &scene,
+            overlays,
+            &queued,
+            #[cfg(feature = "game_client")]
+            NativeDraw {
+                pending_effects,
+                sea_mirror,
+                prepared_waypoints,
+            },
+        )?;
+        self.publish_mesh_stats(&queued);
+        Ok(())
+    }
+
+    fn prepare_scene_lighting(
+        &mut self,
+        scene: &ForwardScene<'_>,
+    ) -> Option<FrozenProjectedShroudTexture> {
+        let lighting = scene.lighting;
+        let projected_shroud = scene.projected_shroud;
+        #[cfg(feature = "game_client")]
+        let native_terrain = scene.native_terrain;
         // The receiving terrain has already synced this frame's R8 levels.
         // Draw shares that resource when it is an exact match, or uses its own uploader.
         #[cfg(feature = "game_client")]
@@ -95,6 +265,10 @@ impl ForwardPass {
             )
             .map(Arc::new);
 
+        projected_shroud_binding
+    }
+
+    fn acquire_frame(&mut self) -> Result<bool> {
         // An occluded window must not fail the frame or present into a drawable
         // the compositor will not take.
         let begin = crate::platform::MonotonicInstant::now();
@@ -102,26 +276,16 @@ impl ForwardPass {
             let message = err.to_string();
             if message.contains("surface occluded") || message.contains("surface timeout") {
                 if std::env::var_os("GENERALS_CAMERA_GATE_REQUEST").is_some() {
+                    let state = self.renderer.engine.lock().frame_submit_state();
+                    let state = state.lock();
                     warn!(
                         "ForwardPass::render skipped surface acquisition: {message}; total_owned_submits={} last_frame_submit_count={} frame_is_active={}",
-                        {
-                            let eng = &self.renderer.engine;
-                            let fs = eng.lock().frame_submit_state();
-                            ww3d_engine::total_owned_submits(&fs.lock())
-                        },
-                        {
-                            let eng = &self.renderer.engine;
-                            let fs = eng.lock().frame_submit_state();
-                            ww3d_engine::last_frame_submit_count(&fs.lock())
-                        },
-                        {
-                            let eng = &self.renderer.engine;
-                            let fs = eng.lock().frame_submit_state();
-                            ww3d_engine::frame_is_active(&fs.lock())
-                        }
+                        ww3d_engine::total_owned_submits(&state),
+                        ww3d_engine::last_frame_submit_count(&state),
+                        ww3d_engine::frame_is_active(&state),
                     );
                 }
-                return Ok(());
+                return Ok(false);
             }
             return Err(anyhow::anyhow!(
                 "WW3D renderer begin_frame failed: {message}"
@@ -129,358 +293,88 @@ impl ForwardPass {
         }
 
         self.begin_frame_ms = begin.elapsed().as_secs_f32() * 1000.;
-        let mut locked_meshes = Vec::new();
-        let view_proj = *projection_matrix * *view_matrix;
-        #[cfg(feature = "game_client")]
-        let sea_mirror = native_terrain
-            .filter(|_| !skip_scene)
-            .and_then(|terrain| terrain.sea_mirror_targets(view_proj));
-        #[cfg(feature = "game_client")]
-        let mut reflected_meshes = Vec::new();
 
-        let sprite_stack_handled = if skip_scene {
-            Vec::new()
-        } else {
-            self.queue_frame_sprites(graphics_system, render_items, locked_binding)
-        };
+        Ok(true)
+    }
 
-        // Release the mesh queue lock before end_frame.
-        let (queued_count_total, queue_error_total) = {
-            let renderer_handle = self.renderer.renderer_handle();
-            let mut renderer = match renderer_handle.try_lock() {
-                Ok(guard) => guard,
-                Err(error) => {
-                    let poisoned = matches!(error, std::sync::TryLockError::Poisoned(_));
-                    drop(error);
-                    if !poisoned {
-                        warn!("WW3D renderer handle already locked - skipping mesh queue");
-                    }
-                    // C++ winRepaint still draws the UI after a scene fault.
-                    let mut overlay = |frame: &mut ww3d_engine::RenderFrame| {
-                        if let Some(ui) = ui_overlay.as_deref_mut() {
-                            ui(frame, native_radar_frame.as_ref())
-                        } else {
-                            Ok(())
-                        }
-                    };
-                    let cause = if poisoned { "poison" } else { "contention" };
-                    self.renderer
-                        .end_frame_with_post_render(Some(&mut overlay))
-                        .map_err(|error| anyhow::anyhow!("WW3D frame completion after queue {cause}: {error}"))?;
-                    if poisoned {
-                        return Err(anyhow::anyhow!(
-                            "WW3D renderer handle poisoned - another thread panicked while holding the lock"
-                        ));
-                    }
-                    return Ok(());
-                }
-            };
-
-            // Update camera state - must happen before queueing meshes.
-            // Order matters: set_position marks the camera dirty and would
-            // rebuild the just-installed matrices from view-plane/clip
-            // defaults (90° FOV, near 1, far 1000), so it must run FIRST.
-            // The explicit view/projection are installed last and stay
-            // authoritative (C++ CameraClass::Apply parity: the D3D
-            // projection built from ViewPlane/clip planes is what renders).
-            #[cfg(feature = "game_client")]
-            {
-                self.camera.set_surface_detail(
-                    native_terrain.is_some(),
-                );
-                self.camera.set_reef_waterlines(
-                    native_terrain.map_or([[0.; 4]; 8], |terrain| terrain.reef_waterlines()),
-                );
-                self.camera.set_night_lighting(
-                    native_terrain.is_some_and(|terrain| terrain.night()),
-                );
-            }
-            self.camera.set_position(camera_position);
-            self.camera.set_view_matrix(*view_matrix);
-            self.camera.set_projection_matrix(*projection_matrix);
-            let (viewport_min, viewport_max) = self.tactical_viewport.normalized_bounds();
-            self.camera.set_viewport(viewport_min, viewport_max);
-            renderer.set_camera(self.camera.clone());
-            renderer.set_light_environment(Self::build_light_environment(
-                lighting,
-                &self.renderer.renderer_3d,
+    fn finish_faulted_frame(
+        &mut self,
+        overlays: &mut FrameOverlays<'_, '_>,
+        poisoned: bool,
+    ) -> Result<()> {
+        if !poisoned {
+            warn!("WW3D renderer handle already locked - skipping mesh queue");
+        }
+        // C++ winRepaint still draws the UI after a scene fault.
+        let radar = self.native_radar_frame.as_ref();
+        let mut overlay = |frame: &mut RenderFrame| overlays.paint_ui(frame, radar);
+        let cause = if poisoned { "poison" } else { "contention" };
+        self.renderer
+            .end_frame_with_post_render(Some(&mut overlay))
+            .map_err(|error| {
+                anyhow::anyhow!("WW3D frame completion after queue {cause}: {error}")
+            })?;
+        if poisoned {
+            return Err(anyhow::anyhow!(
+                "WW3D renderer handle poisoned - another thread panicked while holding the lock"
             ));
-            renderer.set_projected_shroud(projected_shroud_binding);
-            Self::log_visibility_probe(
-                render_items,
-                view_matrix,
-                projection_matrix,
-                camera_position,
-            );
-            Self::log_material_probe(render_items);
-
-            if render_items.is_empty() {
-                trace!("ForwardPass::render - presenting empty scene frame");
-            }
-
-            // Queue opaque + transparent geometry for rendering (skipping items handled by sprite_stack)
-            use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
-            let mut queued_count = 0;
-            let mut error_count = 0;
-            let mut hidden_count = 0usize;
-            let planes = extract_frustum_planes(&view_proj);
-            let force_two_sided = force_two_sided();
-            let has_object_scene_lights = self.object_scene_lights[0].is_some();
-            #[cfg(feature = "game_client")]
-            let has_dynamic_lights =
-                lighting.is_some_and(|l| l.dynamic_lights.iter().any(|pulse| pulse.enabled));
-            #[cfg(not(feature = "game_client"))]
-            let has_dynamic_lights = false;
-            let mut frame_meshes: game_engine::common::fast_hash::FxHashMap<
-                (&str, usize, &str, Option<u32>),
-                FrameMeshEntry,
-            > = game_engine::common::fast_hash::FxHashMap::default();
-            let mut frame_palettes = FramePaletteCache::default();
-            let mut frame_drawable_lights: game_engine::common::fast_hash::FxHashMap<
-                ([u32; 3], Option<[u32; 3]>),
-                Arc<LightEnvironmentClass>,
-            > = game_engine::common::fast_hash::FxHashMap::default();
-            let has_sprite_stack_handled = !sprite_stack_handled.is_empty();
-            #[cfg(feature = "game_client")]
-            let mirror_height = sea_mirror.as_ref().map(|(level, _, _)| *level);
-            #[cfg(not(feature = "game_client"))]
-            let mirror_height = None;
-            for (idx, item) in render_items.iter().enumerate() {
-                let is_ghost = match forward_visibility(item) {
-                    ForwardVisibility::Excluded => continue,
-                    ForwardVisibility::Hidden => {
-                        hidden_count += 1;
-                        continue;
-                    }
-                    ForwardVisibility::Ghost => true,
-                    ForwardVisibility::Visible => false,
-                };
-                let casts_shadow = super::super::ruins::casts_volume_shadow(item);
-                if item.shadow_only {
-                    if casts_shadow && let Ok(Some(mesh)) = self.prepare_mesh_instance(graphics_system, item, lighting) {
-                        renderer.queue_shadow_caster(mesh);
-                    }
-                    continue;
-                }
-                let half_built = casts_shadow && item.shadow_rise < 0.999;
-                if half_built && item.shadow_rise > 0.03 {
-                    let mut walls = item.clone();
-                    let foot = Vec3::Y * item.world_matrix.w_axis.y;
-                    walls.world_matrix = Mat4::from_translation(foot)
-                        * Mat4::from_scale(Vec3::new(1., item.shadow_rise, 1.))
-                        * Mat4::from_translation(-foot) * item.world_matrix;
-                    walls.construction_front = None;
-                    if let Ok(Some(mesh)) = self.prepare_mesh_instance(graphics_system, &walls, lighting) {
-                        renderer.queue_shadow_caster(mesh);
-                    }
-                }
-                let casts_shadow = casts_shadow && !half_built;
-                if has_sprite_stack_handled && sprite_stack_handled[idx] {
-                    if !is_ghost
-                        && item.presentation_opacity > 0.01
-                        && (casts_shadow
-                            || occlusion.as_ref().is_some_and(|frame| frame.wants(item)))
-                        && let Ok(Some(mesh)) =
-                            self.prepare_mesh_instance(graphics_system, item, lighting)
-                    {
-                        if casts_shadow {
-                            renderer.queue_shadow_caster(Arc::clone(&mesh));
-                        }
-                        if let Some(frame) = &mut occlusion
-                            && frame.accepts(item, &mesh)
-                        {
-                            frame.push(item.object_id, mesh, view_proj, None);
-                        }
-                    }
-                    queued_count += 1;
-                    continue;
-                }
-
-                #[cfg(feature = "game_client")]
-                if item.sea_mirror_only && sea_mirror.is_none() {
-                    continue;
-                }
-
-                let field_livery = own_colours(item);
-                let mesh_key = (
-                    item.model_name.as_str(),
-                    item.mesh_index,
-                    item.material_key.as_str(),
-                    field_livery,
-                );
-                let entry = match frame_meshes.entry(mesh_key) {
-                    std::collections::hash_map::Entry::Occupied(hit) => hit.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(slot) => {
-                        let model = match self.ensure_mesh_model(graphics_system, item) {
-                            Ok(Some(model)) => model,
-                            Ok(None) => continue,
-                            Err(e) => {
-                                error!("Failed to resolve mesh for item {}: {e}", item.object_id);
-                                error_count += 1;
-                                continue;
-                            }
-                        };
-                        let is_skinned = model.is_skinned();
-                        let is_empty = model.vertices.is_empty();
-                        let has_skin_flag = model.get_flag(MeshGeometryClass::SKIN);
-                        slot.insert(FrameMeshEntry {
-                            model,
-                            is_skinned,
-                            is_empty,
-                            has_skin_flag,
-                            bounds: None,
-                        })
-                    }
-                };
-                let locked =
-                    !skip_scene && filter_scene::is_locked_filter_item(item, locked_binding);
-                // Marker masks also need model-space bounds for animated meshes.
-                // Share the scene cache and transform those bounds with the live bones.
-                if !locked && !entry.is_empty && entry.bounds.is_none()
-                    && (!entry.is_skinned || occlusion.as_ref().is_some_and(|f| f.wants(item)))
-                {
-                    mesh_cache_key(&mut self.mesh_cache_key, item);
-                    entry.bounds = Some(match self.rigid_bounds.get(self.mesh_cache_key.as_str()) {
-                        Some(&bounds) => bounds,
-                        None => {
-                            let bounds = local_bounds(&entry.model);
-                            self.rigid_bounds.insert(self.mesh_cache_key.clone(), bounds);
-                            bounds
-                        }
-                    });
-                }
-                let (visibility, precomputed_world) = if locked
-                    || entry.is_skinned
-                    || entry.is_empty
-                {
-                    (SceneVisibility::Main, None)
-                } else {
-                    // Cache in model space alongside the immutable asset. Test the
-                    // frozen child pose before allocating an instance or lighting it.
-                    let bounds = entry.bounds.expect("nonempty rigid model bounds");
-                    let world_transform = item.world_matrix * item.mesh_local_transform;
-                    let (center, radius) = world_sphere(world_transform, bounds);
-                    (
-                        scene_visibility(&planes, center, radius, camera_position, mirror_height),
-                        Some(world_transform),
-                    )
-                };
-                if visibility == SceneVisibility::Culled
-                    && (!casts_shadow || item.sea_mirror_only)
-                {
-                    continue;
-                }
-                let model = Arc::clone(&entry.model);
-                let has_skin_flag = entry.has_skin_flag;
-                match self.prepare_resolved_mesh_inner(
-                    graphics_system,
-                    item,
-                    lighting,
-                    model,
-                    has_skin_flag,
-                    precomputed_world,
-                    Some(&mut frame_palettes),
-                    has_object_scene_lights
-                        .then_some((&mut frame_drawable_lights, has_dynamic_lights)),
-                    force_two_sided,
-                ) {
-                    Ok(Some(mesh)) => {
-                        // C++ hides the locked Drawable during the refreshed
-                        // filtered scene. Prepare its meshes once, then draw
-                        // them after postRender using the new camera.
-                        if locked {
-                            if !item.sea_mirror_only {
-                                locked_meshes.push(mesh);
-                            }
-                            continue;
-                        }
-                        // Keep offscreen casters in the stencil pass. Skinned
-                        // meshes and locked filter targets retain their own bounds.
-                        if visibility == SceneVisibility::Culled {
-                            if casts_shadow && !item.sea_mirror_only {
-                                renderer.queue_shadow_caster(mesh);
-                            }
-                            continue;
-                        }
-                        #[cfg(feature = "game_client")]
-                        let reflect = sea_mirror.is_some()
-                            && mesh.is_not_hidden_at_all()
-                            && !mesh.is_disabled_by_debugger;
-                        #[cfg(feature = "game_client")]
-                        if item.sea_mirror_only || visibility == SceneVisibility::MirrorOnly {
-                            if casts_shadow && !item.sea_mirror_only {
-                                renderer.queue_shadow_caster(Arc::clone(&mesh));
-                            }
-                            if reflect {
-                                reflected_meshes.push(mesh);
-                            }
-                            continue;
-                        }
-                        let occlusion_mesh = occlusion.as_ref().and_then(|frame| {
-                            frame.accepts(item, &mesh).then(|| Arc::clone(&mesh))
-                        });
-                        // Reflect only accepted visible meshes. The same prepared
-                        // instance carries pose, textures, tint and shroud.
-                        #[cfg(feature = "game_client")]
-                        let reflected = reflect.then(|| Arc::clone(&mesh));
-                        // Queue mesh for rendering
-                        if let Err(e) =
-                            renderer.queue_mesh_with_shadow(mesh, casts_shadow)
-                        {
-                            error!("Failed to queue mesh for item {}: {e:?}", item.object_id);
-                            error_count += 1;
-                            // Continue processing other items instead of failing entire frame
-                            continue;
-                        }
-                        #[cfg(feature = "game_client")]
-                        if let Some(mesh) = reflected {
-                            reflected_meshes.push(mesh);
-                        }
-                        if let (Some(frame), Some(mesh)) = (&mut occlusion, occlusion_mesh) {
-                            frame.push(item.object_id, mesh, view_proj, entry.bounds);
-                        }
-                        queued_count += 1;
-                    }
-                    Ok(None) => {
-                        // Model not available - already logged in prepare_mesh_instance
-                        continue;
-                    }
-                    Err(e) => {
-                        error!("Failed to prepare mesh for item {}: {e}", item.object_id);
-                        error_count += 1;
-                        // Continue processing other items
-                        continue;
-                    }
-                }
-            }
-
-            trace!(
-                "ForwardPass::render - queued {}/{} opaque+transparent items ({} errors, {} hidden-by-alpha)",
-                queued_count,
-                render_items.len(),
-                error_count,
-                hidden_count
-            );
-            (queued_count, error_count)
-        };
-
-        if !skip_scene {
-            self.finish_frame_sprites(view_proj, lighting);
         }
 
-        if let Some(occlusion) = occlusion {
-            occlusion.enqueue(
-                &mut self.renderer,
-                &mut self.occlusion_color_bindings,
-                self.tactical_viewport.normalized_bounds(),
-            );
-        }
+        Ok(())
+    }
 
+    fn configure_renderer(
+        &mut self,
+        renderer: &mut Renderer,
+        scene: &ForwardScene<'_>,
+        shroud: Option<FrozenProjectedShroudTexture>,
+    ) {
         #[cfg(feature = "game_client")]
-        if !skip_scene && let Some(terrain) = native_terrain {
-            let (min, max) = self.tactical_viewport.normalized_bounds();
-            let (to_sun, time, floor) = terrain.sky_state();
-            self.renderer.set_scene_air(ww3d_renderer_3d::rendering::post_process::SceneAir {
+        let native_terrain = scene.native_terrain;
+        #[cfg(feature = "game_client")]
+        {
+            self.camera.set_surface_detail(native_terrain.is_some());
+            self.camera.set_reef_waterlines(
+                native_terrain.map_or([[0.; 4]; 8], |terrain| terrain.reef_waterlines()),
+            );
+            self.camera
+                .set_night_lighting(native_terrain.is_some_and(|terrain| terrain.night()));
+        }
+
+        install_camera(&mut self.camera, scene.camera);
+        let (viewport_min, viewport_max) = self.tactical_viewport.normalized_bounds();
+        self.camera.set_viewport(viewport_min, viewport_max);
+        renderer.set_camera(self.camera.clone());
+        renderer.set_light_environment(Self::build_light_environment(
+            scene.lighting,
+            &self.renderer.renderer_3d,
+        ));
+
+        renderer.set_projected_shroud(shroud);
+        Self::log_visibility_probe(
+            scene.items,
+            &scene.camera.view,
+            &scene.camera.projection,
+            scene.camera.position,
+        );
+        Self::log_material_probe(scene.items);
+        if scene.items.is_empty() {
+            trace!("ForwardPass::render - presenting empty scene frame");
+        }
+    }
+
+    #[cfg(feature = "game_client")]
+    fn prepare_terrain_effects(
+        &mut self,
+        graphics: &GraphicsSystem,
+        scene: &ForwardScene<'_>,
+        view_proj: Mat4,
+    ) -> Option<native_waypoint_overlay::NativeWaypointDraw> {
+        let terrain = scene.native_terrain.filter(|_| !scene.skip_scene)?;
+        let (min, max) = self.tactical_viewport.normalized_bounds();
+        let (to_sun, time, floor) = terrain.sky_state();
+        self.renderer
+            .set_scene_air(ww3d_renderer_3d::rendering::post_process::SceneAir {
                 to_sun,
                 time,
                 floor,
@@ -493,117 +387,104 @@ impl ForwardPass {
                 daylight: terrain.skybox.sky.daylight(),
                 bolt: terrain.skybox.bolt,
             });
-            self.renderer.request_scene_effects(
-                self.scene_effects, *projection_matrix, *view_matrix, [min.x, min.y, max.x, max.y],
-            );
-        }
+        self.renderer.request_scene_effects(
+            self.scene_effects,
+            scene.camera.projection,
+            scene.camera.view,
+            [min.x, min.y, max.x, max.y],
+        );
 
-        #[cfg(feature = "game_client")]
-        let prepared_waypoints = if !skip_scene && native_terrain.is_some() {
-            self.prepare_native_waypoint_overlay(
-                graphics_system,
-                waypoint_overlay,
-                camera_position,
-                view_proj,
-            )
-        } else {
-            None
-        };
+        // Between ticks reuse the previous route and rally paths without
+        // copying all their control points on each display frame.
+        let paths = std::mem::take(&mut self.pending_waypoint_overlay);
+        let draw = self.prepare_native_waypoint_overlay(
+            graphics,
+            &paths,
+            scene.camera.position,
+            view_proj,
+        );
+        self.pending_waypoint_overlay = paths;
+        draw
+    }
 
-        // C++ W3DInGameUI::draw paints the GUI exactly once post-scene
-        // (winRepaint at the end of the frame). A pre-scene flush here
-        // double-paints the UI, double-applies alpha, and consumes button
-        // clock requests in an erased pass (clock rings vanish), so only
-        // the post-frame registration below remains. Error paths above
-        // still enqueue post-frame flushes so the overlay survives 3D faults.
+    fn submit_frame(
+        &mut self,
+        graphics_system: &mut GraphicsSystem,
+        scene: &ForwardScene<'_>,
+        mut overlays: FrameOverlays<'_, '_>,
+        queued: &QueuedScene,
+        #[cfg(feature = "game_client")] mut native: NativeDraw<'_>,
+    ) -> Result<()> {
+        let skip_scene = scene.skip_scene;
+        let radar = self.native_radar_frame.as_ref();
         let renderer_handle = self.renderer.renderer_handle();
         let camera = &mut self.camera;
-        let mut finish_scene = |frame: &mut ww3d_engine::RenderFrame| {
-            let updated_camera = if let Some(callback) = post_render.as_mut() {
-                callback(frame, graphics_system)?
-            } else {
-                None
-            };
-            // A late filter may commit a new receiving camera. Use that exact
-            // submitted pose for the HUD; this only projects, never advances it.
-            let radar_for_draw = native_radar_frame.as_ref().map(|radar| {
-                updated_camera.map_or_else(
-                    || radar.clone(),
-                    |camera| radar.with_matrices(camera.view, camera.projection),
-                )
-            });
-            if !skip_scene && !locked_meshes.is_empty() {
+        let mut finish_scene = |frame: &mut RenderFrame| {
+            overlays.finish(frame, graphics_system, radar, |frame, updated_camera| {
+                if queued.locked.is_empty() {
+                    return Ok(());
+                }
                 let mut renderer = renderer_handle.lock().map_err(|_| {
                     ww3d_renderer_3d::Error::InvalidOperation(
                         "locked Drawable renderer poisoned".into(),
                     )
                 })?;
                 if let Some(updated) = updated_camera {
-                    camera.set_position(updated.position);
-                    camera.set_view_matrix(updated.view);
-                    camera.set_projection_matrix(updated.projection);
+                    install_camera(camera, updated);
                     renderer.set_camera(camera.clone());
                 }
-                renderer.render_mesh_batch_into_frame(frame, &locked_meshes)?;
-            }
-            if let Some(overlay) = post_draw_overlay.as_mut() {
-                overlay(frame)?;
-            }
-            if let Some(ui) = ui_overlay.as_deref_mut() {
-                ui(frame, radar_for_draw.as_ref())?;
-            }
-            Ok(())
+
+                renderer.render_mesh_batch_into_frame(frame, &queued.locked)
+            })
         };
 
         let finish = crate::platform::MonotonicInstant::now();
         // Scene effects finish on this frame, before its UI overlay and submission.
         #[cfg(feature = "game_client")]
         {
+            use ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass;
+            let lighting = scene.lighting;
             let viewport = self.tactical_viewport;
             let particle_renderer = &mut self.particle_renderer;
             if let Some(renderer) = particle_renderer.as_mut() {
                 renderer.set_particle_sun(
-                    lighting.and_then(|l| l.sun_direction).unwrap_or([-0.5, -1., -0.5]),
+                    lighting
+                        .and_then(|l| l.sun_direction)
+                        .unwrap_or([-0.5, -1., -0.5]),
                     lighting.and_then(|l| l.sun_color).unwrap_or([1., 0.9, 0.8]),
                 );
             }
             let waypoint_gpu = self.waypoint_ribbon_gpu.as_ref();
-            let mut draw_waypoints = |frame: &mut ww3d_engine::RenderFrame| {
-                if let Some(waypoints) = prepared_waypoints.as_ref() {
-                    let rect = viewport.attachment_rect(frame.size());
-                    waypoints.record(frame, &renderer_handle, waypoint_gpu, rect)?;
-                }
-                Ok(())
-            };
-            let mut native_pass = |kind, frame: &mut ww3d_engine::RenderFrame| {
-                if kind == ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass::ClientEffects {
-                    return match (particle_renderer.as_mut(), pending_effects.pop_front()) {
-                        (Some(renderer),Some(data))=>Self::record_client_effect_draw(renderer,data,viewport.attachment_rect(frame.size()),frame),
-                        _=>Err(ww3d_renderer_3d::Error::InvalidOperation("native client effect marker has no receiving owner/frame".into())),
-                    };
-                }
-                if kind == ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass::TerrainGround {
-                    if let Some((level, color, depth)) = sea_mirror {
-                        renderer_handle.lock().map_err(|_| {
-                            ww3d_renderer_3d::Error::InvalidOperation("sea mirror renderer poisoned".into())
-                        })?.render_sea_mirror(frame, &reflected_meshes, level, color, depth)?;
-                        if let Some(renderer) = particle_renderer.as_mut() {
-                            for effects in &pending_effects {
-                                if let Some(mirror) = effects.particles.as_ref().and_then(|p| p.mirror.as_ref()) {
-                                    renderer.render_prepared_sea_particles(frame.encoder(), color, depth, mirror);
-                                }
-                            }
-                        }
-                    }
-                }
+            let mut native_pass = |kind, frame: &mut RenderFrame| {
                 let rect = viewport.attachment_rect(frame.size());
+                match kind {
+                    ScopedNativePass::ClientEffects => {
+                        return native.draw_effect(particle_renderer.as_mut(), frame, rect);
+                    }
+                    ScopedNativePass::TerrainGround => {
+                        native.draw_mirror(
+                            &renderer_handle,
+                            particle_renderer.as_mut(),
+                            &queued.reflected,
+                            frame,
+                        )?;
+                    }
+                    _ => {}
+                }
+                let mut draw_waypoints = |frame: &mut RenderFrame| {
+                    if let Some(waypoints) = &native.prepared_waypoints {
+                        waypoints.record(frame, &renderer_handle, waypoint_gpu, rect)?;
+                    }
+                    Ok(())
+                };
                 native_terrain_pass::record(
                     kind,
-                    native_terrain,
+                    scene.native_terrain,
                     frame,
                     rect,
-                    terrain_clear_color,
-                    prepared_waypoints
+                    scene.terrain_clear_color,
+                    native
+                        .prepared_waypoints
                         .as_ref()
                         .map(|_| &mut draw_waypoints as &mut _),
                 )
@@ -622,25 +503,28 @@ impl ForwardPass {
             .map_err(|e| anyhow::anyhow!("WW3D renderer end_frame failed: {e:?}"))?;
 
         self.finish_frame_ms = finish.elapsed().as_secs_f32() * 1000.;
+
+        Ok(())
+    }
+
+    fn publish_mesh_stats(&mut self, queued: &QueuedScene) {
         // The specific draw is part of this frame, after end_frame sampled
         // its ordinary scene counters. Publish its accumulated mesh statistics
         // without reviving old counts on a retained/skip-render offer.
-        if !skip_scene && !locked_meshes.is_empty() {
+        if !queued.locked.is_empty() {
             self.renderer.snapshot_stats();
         }
         let stats = self.renderer.stats();
-        if queued_count_total > 0 {
+        if queued.queued > 0 {
             debug!(
                 "ForwardPass presented: queued={} queue_errors={} draw_calls={} meshes={} tris={}",
-                queued_count_total,
-                queue_error_total,
+                queued.queued,
+                queued.errors,
                 stats.draw_calls,
                 stats.meshes_rendered,
                 stats.triangles_rendered
             );
         }
-
-        Ok(())
     }
 
     /// Slicing and texture decoding must not hold the renderer mutex.
@@ -649,10 +533,12 @@ impl ForwardPass {
         graphics_system: &GraphicsSystem,
         render_items: &[RenderItem],
         locked_binding: Option<FrozenDirectDrawableSceneCandidate>,
-    ) -> Vec<bool> {
-        let Some(sprite_stack) = self.sprite_stack.as_mut() else { return Vec::new() };
+    ) -> Vec<ForwardVisibility> {
+        let Some(sprite_stack) = self.sprite_stack.as_mut() else {
+            return Vec::new();
+        };
         sprite_stack.begin_frame();
-        let mut handled = vec![false; render_items.len()];
+        let mut handled = Vec::with_capacity(render_items.len());
         let device = Arc::clone(&self.device);
         let queue = Arc::clone(&self.queue);
         let assets = self.application_assets.clone();
@@ -660,35 +546,58 @@ impl ForwardPass {
             crate::graphics::sprite_stack::decode_archive_texture_for_slicer(&assets, name)
         };
         for (idx, item) in render_items.iter().enumerate() {
-            if item.sea_mirror_only
-                || matches!(forward_visibility(item), ForwardVisibility::Excluded | ForwardVisibility::Hidden)
-                || filter_scene::is_locked_filter_item(item, locked_binding)
-            {
+            let visibility = forward_visibility(item);
+            handled.push(visibility);
+            let ForwardVisibility::Mesh { ghost } = visibility else {
+                continue;
+            };
+            if item.sea_mirror_only || filter_scene::is_locked_filter_item(item, locked_binding) {
                 continue;
             }
-            let Some(model) = graphics_system.get_model(&item.model_name) else { continue };
-            let Some(mesh) = model.meshes.get(item.mesh_index) else { continue };
+            let Some(model) = graphics_system.get_model(&item.model_name) else {
+                continue;
+            };
+            let Some(mesh) = model.meshes.get(item.mesh_index) else {
+                continue;
+            };
             let pose = if let Some(palette) = &item.admitted_skin {
                 Some(Arc::clone(palette.palette()))
             } else if mesh.vertex_influences.is_some() {
                 Self::sample_bone_palette_for_item_with_model_resolver(item, |name| {
                     graphics_system.get_model(name).map(Arc::as_ref)
-                }).map(Arc::new)
+                })
+                .map(Arc::new)
             } else {
                 None
             };
-            handled[idx] = sprite_stack.queue_item(
-                &device, &queue, mesh, item, &mut decode_tex, pose.as_deref().map(Vec::as_slice),
+            if sprite_stack.queue_item(
+                &device,
+                &queue,
+                mesh,
+                item,
+                &mut decode_tex,
+                pose.as_deref().map(Vec::as_slice),
                 || sample_resolved_hierarchy_bind_pose_palette(model),
-                || self.field_models.replacement(mesh, item.house_color,
-                    model.hierarchy_for_sampled_hlod_or_legacy()),
-            );
+                || {
+                    self.field_models.replacement(
+                        mesh,
+                        item.house_color,
+                        model.hierarchy_for_sampled_hlod_or_legacy(),
+                    )
+                },
+            ) {
+                handled[idx] = ForwardVisibility::Sprite {
+                    mask: !ghost && item.presentation_opacity > 0.01,
+                };
+            }
         }
         handled
     }
 
     fn finish_frame_sprites(&mut self, view_proj: Mat4, lighting: Option<&CachedLighting>) {
-        let Some(sprite_stack) = self.sprite_stack.as_mut() else { return };
+        let Some(sprite_stack) = self.sprite_stack.as_mut() else {
+            return;
+        };
         let sun_dir = lighting
             .and_then(|l| l.sun_direction)
             .map(Vec3::from_array)
@@ -722,25 +631,403 @@ impl ForwardPass {
     }
 }
 
+#[derive(Clone, Copy)]
 enum ForwardVisibility {
     Excluded,
     Hidden,
-    Ghost,
-    Visible,
+    Mesh { ghost: bool },
+    Sprite { mask: bool },
 }
 
 /// Ghost draws survive shroud fading. Sprite slicing and mesh submission
 /// must admit the same items, even when a model falls back to a mesh.
 fn forward_visibility(item: &RenderItem) -> ForwardVisibility {
     if item.presentation_opacity <= 0.
-        || !matches!(item.render_pass, RenderPass::ForwardOpaque | RenderPass::ForwardTransparent | RenderPass::Ghost)
+        || !matches!(
+            item.render_pass,
+            RenderPass::ForwardOpaque | RenderPass::ForwardTransparent | RenderPass::Ghost
+        )
     {
         ForwardVisibility::Excluded
     } else if item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some() {
-        ForwardVisibility::Ghost
+        ForwardVisibility::Mesh { ghost: true }
     } else if item.fow_visibility.visibility_alpha <= 0.01 {
         ForwardVisibility::Hidden
     } else {
-        ForwardVisibility::Visible
+        ForwardVisibility::Mesh { ghost: false }
+    }
+}
+
+#[cfg(feature = "game_client")]
+struct NativeDraw<'a> {
+    pending_effects: std::collections::VecDeque<NativeClientEffectFrame>,
+    sea_mirror: Option<(f32, &'a wgpu::TextureView, &'a wgpu::TextureView)>,
+    prepared_waypoints: Option<native_waypoint_overlay::NativeWaypointDraw>,
+}
+
+#[cfg(feature = "game_client")]
+impl NativeDraw<'_> {
+    fn draw_effect(
+        &mut self,
+        renderer: Option<&mut ParticleRenderer>,
+        frame: &mut RenderFrame,
+        rect: (f32, f32, f32, f32),
+    ) -> RendererResult<()> {
+        match (renderer, self.pending_effects.pop_front()) {
+            (Some(renderer), Some(data)) => {
+                ForwardPass::record_client_effect_draw(renderer, data, rect, frame)
+            }
+            _ => Err(ww3d_renderer_3d::Error::InvalidOperation(
+                "native client effect marker has no receiving owner/frame".into(),
+            )),
+        }
+    }
+
+    // Reflection samples the remaining particle batches without consuming
+    // the ordered effect markers used by the main pass.
+    fn draw_mirror(
+        &self,
+        handle: &std::sync::Mutex<Renderer>,
+        particles: Option<&mut ParticleRenderer>,
+        reflected: &[Arc<MeshClass>],
+        frame: &mut RenderFrame,
+    ) -> RendererResult<()> {
+        let Some((level, color, depth)) = self.sea_mirror else {
+            return Ok(());
+        };
+        handle
+            .lock()
+            .map_err(|_| {
+                ww3d_renderer_3d::Error::InvalidOperation("sea mirror renderer poisoned".into())
+            })?
+            .render_sea_mirror(frame, reflected, level, color, depth)?;
+        if let Some(renderer) = particles {
+            for mirror in self
+                .pending_effects
+                .iter()
+                .filter_map(|effects| effects.particles.as_ref()?.mirror.as_ref())
+            {
+                renderer.render_prepared_sea_particles(frame.encoder(), color, depth, mirror);
+            }
+        }
+        Ok(())
+    }
+}
+
+// A mesh can be absent from the color pass but still contribute a stencil
+// shadow or a sea reflection. Decide before allocating or lighting instances.
+#[derive(Debug, PartialEq, Eq)]
+enum MeshRoute {
+    Skip,
+    Locked,
+    Shadow,
+    Mirror { shadow: bool },
+    Main { shadow: bool },
+}
+
+fn mesh_route(
+    visibility: SceneVisibility,
+    locked: bool,
+    mirror_only: bool,
+    casts_shadow: bool,
+) -> MeshRoute {
+    if locked {
+        return if mirror_only {
+            MeshRoute::Skip
+        } else {
+            MeshRoute::Locked
+        };
+    }
+    let shadow = casts_shadow && !mirror_only;
+    match visibility {
+        SceneVisibility::Culled if shadow => MeshRoute::Shadow,
+        SceneVisibility::Culled => MeshRoute::Skip,
+        SceneVisibility::Main if !mirror_only => MeshRoute::Main { shadow },
+        _ => MeshRoute::Mirror { shadow },
+    }
+}
+
+type ModelKey<'a> = (&'a str, usize, &'a str, Option<mesh_prep::Livery>);
+
+/// These caches borrow the current item list. They expire before frame
+/// callbacks, while QueuedScene retains only the accepted instances.
+struct MeshQueue<'frame, 'items> {
+    pass: &'frame mut ForwardPass,
+    renderer: &'frame mut Renderer,
+    graphics: &'frame GraphicsSystem,
+    scene: &'frame ForwardScene<'items>,
+    output: &'frame mut QueuedScene,
+    view_proj: Mat4,
+    planes: [CullingPlane; 6],
+    mirror_height: Option<f32>,
+    models: FxHashMap<ModelKey<'items>, FrameMeshEntry>,
+    cache: MeshCache<'items>,
+}
+
+impl<'items> MeshQueue<'_, 'items> {
+    fn submit(&mut self, sprites: &[ForwardVisibility]) {
+        for (idx, item) in self.scene.items.iter().enumerate() {
+            let visibility = sprites
+                .get(idx)
+                .copied()
+                .unwrap_or_else(|| forward_visibility(item));
+            match visibility {
+                ForwardVisibility::Excluded => continue,
+                ForwardVisibility::Hidden => {
+                    self.output.hidden += 1;
+                    continue;
+                }
+                ForwardVisibility::Mesh { .. } | ForwardVisibility::Sprite { .. } => {}
+            };
+            let casts_shadow = super::super::ruins::casts_volume_shadow(item);
+            if item.shadow_only {
+                if casts_shadow {
+                    self.queue_shadow(item);
+                }
+                continue;
+            }
+            let half_built = casts_shadow && item.shadow_rise < 0.999;
+            if half_built && item.shadow_rise > 0.03 {
+                let mut walls = item.clone();
+                let foot = Vec3::Y * item.world_matrix.w_axis.y;
+                walls.world_matrix = Mat4::from_translation(foot)
+                    * Mat4::from_scale(Vec3::new(1., item.shadow_rise, 1.))
+                    * Mat4::from_translation(-foot)
+                    * item.world_matrix;
+                walls.construction_front = None;
+
+                self.queue_shadow(&walls);
+            }
+            let casts_shadow = casts_shadow && !half_built;
+            if let ForwardVisibility::Sprite { mask } = visibility {
+                if mask {
+                    self.queue_sprite_mask(item, casts_shadow);
+                }
+                self.output.queued += 1;
+                continue;
+            }
+
+            #[cfg(feature = "game_client")]
+            if item.sea_mirror_only && self.mirror_height.is_none() {
+                continue;
+            }
+            if let Err(error) = self.submit_mesh(item, casts_shadow) {
+                error!(
+                    "Failed to submit mesh for item {}: {error:#}",
+                    item.object_id
+                );
+                self.output.errors += 1;
+            }
+        }
+        trace!(
+            "ForwardPass::render - queued {}/{} opaque+transparent items ({} errors, {} hidden-by-alpha)",
+            self.output.queued,
+            self.scene.items.len(),
+            self.output.errors,
+            self.output.hidden
+        );
+    }
+
+    fn queue_shadow(&mut self, item: &RenderItem) {
+        if let Ok(Some(mesh)) =
+            self.pass
+                .prepare_mesh_instance(self.graphics, item, self.scene.lighting)
+        {
+            self.renderer.queue_shadow_caster(mesh);
+        }
+    }
+
+    fn queue_sprite_mask(&mut self, item: &RenderItem, casts_shadow: bool) {
+        let occlusion = &mut self.output.occlusion;
+        if !casts_shadow && !occlusion.as_ref().is_some_and(|frame| frame.wants(item)) {
+            return;
+        }
+        let Ok(Some(mesh)) =
+            self.pass
+                .prepare_mesh_instance(self.graphics, item, self.scene.lighting)
+        else {
+            return;
+        };
+        if casts_shadow {
+            self.renderer.queue_shadow_caster(Arc::clone(&mesh));
+        }
+        if let Some(frame) = occlusion
+            && frame.accepts(item, &mesh)
+        {
+            frame.push(item.object_id, mesh, self.view_proj, None);
+        }
+    }
+
+    fn submit_mesh(&mut self, item: &'items RenderItem, casts_shadow: bool) -> Result<()> {
+        let key = (
+            item.model_name.as_str(),
+            item.mesh_index,
+            item.material_key.as_str(),
+            own_colours(item),
+        );
+        let entry = match self.models.entry(key) {
+            std::collections::hash_map::Entry::Occupied(hit) => hit.into_mut(),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                let Some(model) = self.pass.ensure_mesh_model(self.graphics, item)? else {
+                    return Ok(());
+                };
+                slot.insert(FrameMeshEntry::new(model))
+            }
+        };
+        let locked = !self.scene.skip_scene
+            && filter_scene::is_locked_filter_item(item, self.scene.locked_binding);
+        let (visibility, world) = if locked || entry.is_empty {
+            (SceneVisibility::Main, None)
+        } else if entry.is_skinned {
+            // Animated meshes use live bone bounds in the occlusion mask.
+            if self
+                .output
+                .occlusion
+                .as_ref()
+                .is_some_and(|frame| frame.wants(item))
+            {
+                entry.bounds(self.pass, item);
+            }
+            (SceneVisibility::Main, None)
+        } else {
+            let world = item.world_matrix * item.mesh_local_transform;
+            let (center, radius) = world_sphere(world, entry.bounds(self.pass, item));
+            (
+                scene_visibility(
+                    &self.planes,
+                    center,
+                    radius,
+                    self.scene.camera.position,
+                    self.mirror_height,
+                ),
+                Some(world),
+            )
+        };
+        let route = mesh_route(visibility, locked, item.sea_mirror_only, casts_shadow);
+        if route == MeshRoute::Skip {
+            return Ok(());
+        }
+        let Some(mesh) = self.pass.prepare_resolved_mesh(
+            self.graphics,
+            item,
+            self.scene.lighting,
+            entry,
+            world,
+            Some(&mut self.cache),
+        )?
+        else {
+            return Ok(());
+        };
+        let bounds = entry.bounds;
+        self.route_mesh(item, mesh, route, bounds)
+    }
+
+    fn route_mesh(
+        &mut self,
+        item: &RenderItem,
+        mesh: Arc<MeshClass>,
+        route: MeshRoute,
+        bounds: Option<(Vec3, Vec3)>,
+    ) -> Result<()> {
+        #[cfg(feature = "game_client")]
+        let reflect = self.mirror_height.is_some()
+            && mesh.is_not_hidden_at_all()
+            && !mesh.is_disabled_by_debugger;
+        match route {
+            MeshRoute::Skip => {}
+            MeshRoute::Locked => self.output.locked.push(mesh),
+            MeshRoute::Shadow => self.renderer.queue_shadow_caster(mesh),
+            MeshRoute::Mirror { shadow } => {
+                if shadow {
+                    self.renderer.queue_shadow_caster(Arc::clone(&mesh));
+                }
+                #[cfg(feature = "game_client")]
+                if reflect {
+                    self.output.reflected.push(mesh);
+                }
+            }
+            MeshRoute::Main { shadow } => {
+                // Share only accepted instances, preserving pose and tint.
+                let mask = self
+                    .output
+                    .occlusion
+                    .as_mut()
+                    .filter(|frame| frame.accepts(item, &mesh));
+                let occluder = mask.map(|frame| (frame, Arc::clone(&mesh)));
+                #[cfg(feature = "game_client")]
+                let reflected = reflect.then(|| Arc::clone(&mesh));
+                self.renderer
+                    .queue_mesh_with_shadow(mesh, shadow)
+                    .map_err(|error| anyhow::anyhow!("queue: {error:?}"))?;
+                #[cfg(feature = "game_client")]
+                if let Some(mesh) = reflected {
+                    self.output.reflected.push(mesh);
+                }
+                if let Some((frame, mesh)) = occluder {
+                    frame.push(item.object_id, mesh, self.view_proj, bounds);
+                }
+                self.output.queued += 1;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn field_skin_and_dyed_trim_use_distinct_frame_and_persistent_models() {
+        let mut item = RenderItem::new(
+            ObjectID(1),
+            "trim".into(),
+            0,
+            Vec3::ZERO,
+            Mat4::IDENTITY,
+            &W3DMaterial::default(),
+            RenderPass::ForwardOpaque,
+        );
+        let mut field_key = String::new();
+        let mut dye_key = String::new();
+        item.field_skin = true;
+        let field = own_colours(&item);
+        mesh_cache_key(&mut field_key, &item);
+        item.field_skin = false;
+        item.dye = Some(Vec3::ONE);
+        mesh_cache_key(&mut dye_key, &item);
+        assert_ne!(field, own_colours(&item));
+        assert_ne!(field_key, dye_key);
+    }
+
+    #[test]
+    fn offscreen_casters_keep_shadows_without_leaking_into_color_pass() {
+        use SceneVisibility::{Culled, MirrorOnly};
+        assert_eq!(mesh_route(Culled, false, false, false), MeshRoute::Skip);
+        assert_eq!(mesh_route(Culled, false, false, true), MeshRoute::Shadow);
+        assert_eq!(
+            mesh_route(MirrorOnly, false, false, true),
+            MeshRoute::Mirror { shadow: true }
+        );
+        assert_eq!(
+            mesh_route(MirrorOnly, false, true, true),
+            MeshRoute::Mirror { shadow: false }
+        );
+        assert_eq!(mesh_route(Culled, false, true, true), MeshRoute::Skip);
+    }
+
+    #[test]
+    fn locked_drawables_bypass_scene_and_never_draw_a_second_mirror_copy() {
+        use SceneVisibility::Main;
+        assert_eq!(mesh_route(Main, true, false, true), MeshRoute::Locked);
+        assert_eq!(mesh_route(Main, true, true, true), MeshRoute::Skip);
+        assert_eq!(
+            mesh_route(Main, false, true, true),
+            MeshRoute::Mirror { shadow: false }
+        );
+        assert_eq!(
+            mesh_route(Main, false, false, true),
+            MeshRoute::Main { shadow: true }
+        );
     }
 }

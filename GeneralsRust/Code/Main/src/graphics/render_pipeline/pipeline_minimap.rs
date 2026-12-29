@@ -471,56 +471,48 @@ impl RenderPipeline {
     }
 
     pub(super) fn refresh_minimap_terrain_base(&mut self) -> Result<()> {
-        let Some(renderer) = self.minimap_renderer.as_ref() else {
+        let Some(renderer) = self.minimap_renderer.as_mut() else {
             return Ok(());
         };
         if !self.minimap_base_needs_refresh {
             return Ok(());
         }
-
-        let dimensions = renderer.dimensions();
-        // Prefer presentation-owned bounds + coarse height grid (no live height re-sample).
-        let (bounds, height_env) = if let Some(pres) = self.presentation_frame.as_ref() {
-            (
-                Some(pres.world_env.world_bounds_vec3()),
-                Some(&pres.world_env),
-            )
-        } else {
-            (None, None)
-        };
-        let base_texture = self.build_minimap_terrain_base_texture(dimensions, bounds, height_env);
-        // Only immutable receiving-owner sampling occurred since the checked
-        // renderer observation; this exclusive self loan cannot replace it.
-        self.minimap_renderer
-            .as_mut()
-            .expect("minimap renderer retained during immutable terrain sampling")
-            .set_base_terrain_texture(base_texture)?;
+        let base_texture = Self::build_minimap_terrain_base_texture(
+            renderer.dimensions(),
+            self.presentation_frame
+                .as_ref()
+                .map(|frame| &frame.world_env),
+            #[cfg(feature = "game_client")]
+            self.native_terrain.as_ref(),
+        );
+        renderer.set_base_terrain_texture(base_texture)?;
         self.minimap_base_needs_refresh = false;
         Ok(())
     }
 
-    pub(super) fn build_minimap_terrain_base_texture(
-        &self,
+    fn build_minimap_terrain_base_texture(
         dimensions: MinimapDimensions,
-        bounds_override: Option<(Vec3, Vec3)>,
         height_env: Option<&crate::presentation_frame::PresentationWorldEnv>,
+        #[cfg(feature = "game_client")] native_terrain: Option<
+            &game_client::terrain::terrain_visual::TerrainVisualImpl,
+        >,
     ) -> Vec<u8> {
         let width = dimensions.width.max(1);
         let height = dimensions.height.max(1);
         let pixel_count = (width * height) as usize;
+        // The coarse presentation grid is the sole source of minimap heights.
+        let Some(env) = height_env
+            .filter(|env| env.height_samples_from_terrain && !env.height_samples.is_empty())
+        else {
+            return vec![255u8; pixel_count * 4];
+        };
         let mut heights = vec![0.0f32; pixel_count];
         let mut has_sample = false;
-
-        let (world_min, world_max) = bounds_override
-            .unwrap_or((Vec3::new(-500.0, 0.0, -500.0), Vec3::new(500.0, 0.0, 500.0)));
+        let (world_min, world_max) = env.world_bounds_vec3();
         let world_span_x = (world_max.x - world_min.x).max(1.0);
         let world_span_z = (world_max.z - world_min.z).max(1.0);
 
         let idx = |x: u32, y: u32| -> usize { (y * width + x) as usize };
-
-        let use_pres_heights = height_env
-            .map(|e| e.height_samples_from_terrain && !e.height_samples.is_empty())
-            .unwrap_or(false);
 
         for y in 0..height {
             for x in 0..width {
@@ -531,19 +523,7 @@ impl RenderPipeline {
                     0.0,
                     world_min.z + v * world_span_z,
                 );
-                let sample = if height_env.is_some() {
-                    // Presentation installed: use coarse grid only (None sample = empty
-                    // cell). Do not dual-read live terrain_height_at.
-                    if use_pres_heights {
-                        height_env.and_then(|e| e.sample_height(world.x, world.z))
-                    } else {
-                        None
-                    }
-                } else {
-                    // Boot/loading without presentation: live residual.
-                    None
-                };
-                if let Some(h) = sample {
+                if let Some(h) = env.sample_height(world.x, world.z) {
                     heights[idx(x, y)] = h;
                     has_sample = true;
                 }
@@ -603,7 +583,7 @@ impl RenderPipeline {
 
         #[cfg(feature = "game_client")]
         {
-            if let Some(visual) = self.native_terrain.as_ref() {
+            if let Some(visual) = native_terrain {
                 let samples = visual.minimap_road_samples(10);
                 let span_norm = world_span_x.max(world_span_z).max(1.0);
 

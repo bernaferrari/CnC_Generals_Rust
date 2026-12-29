@@ -572,19 +572,12 @@ fn draw_forward_shroud(
         .forward_pass
         .render(
             graphics,
-            &[],
-            &view,
-            &projection,
-            eye,
-            None,
-            snapshot,
-            false,
-            None,
-            None,
-            None,
-            None,
-            render.native_terrain.as_ref(),
-            wgpu::Color::BLACK,
+            forward_render::ForwardScene {
+                projected_shroud: snapshot,
+                native_terrain: render.native_terrain.as_ref(),
+                ..forward_render::ForwardScene::new(&[], view, projection, eye)
+            },
+            Default::default(),
         )
         .unwrap();
     render

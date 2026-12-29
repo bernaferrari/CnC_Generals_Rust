@@ -29,10 +29,12 @@ impl NativeInstalledPoseLoan<'_> {
                 u32::try_from(listener.module_index).map_err(|_| "invalid supply module index")?;
             self.validate_binding(&source.identity, binding, index)
                 .map_err(|error| format!("receiving supply binding unavailable: {error:?}"))?;
-            let Some(module) = self.drawable_visual_states.get(&(owner, index)) else {
-                return Err("receiving supply Draw module has no installed lifetime".into());
-            };
-            if module.supply_bones.is_none() {
+            let key = (owner, index);
+            let module = self.drawable_visual_states.get_mut(&key)
+                .ok_or("receiving supply Draw module has no installed lifetime")?;
+            let (pose, latch) = if let Some(latch) = module.supply_bones.as_mut() {
+                (&mut module.installed_draw_pose, latch)
+            } else {
                 // W3DSupplyDraw.cpp:55 and Drawable.cpp:747. The first
                 // pristine query consumes the just-written CARRYING row.
                 // A later range still targets the current RenderObj.
@@ -53,23 +55,15 @@ impl NativeInstalledPoseLoan<'_> {
                         prefix,
                     )?
                 };
-                self.drawable_visual_states
-                    .get_mut(&(owner, index))
-                    .expect("validated supply Draw owner")
-                    .supply_bones = Some(SupplyBoneLatch::new(prefix.clone(), total));
-            }
-            let module = self
-                .drawable_visual_states
-                .get_mut(&(owner, index))
-                .expect("validated supply Draw owner");
-            let latch = module
-                .supply_bones
-                .as_mut()
-                .expect("first supply call latches");
+                let module = self.drawable_visual_states.get_mut(&key)
+                    .ok_or("supply Draw module retired during the initial bone query")?;
+                let latch = module.supply_bones.insert(SupplyBoneLatch::new(prefix.clone(), total));
+                (&mut module.installed_draw_pose, latch)
+            };
             let Some(visibility) = latch.apply_stock(max, current) else {
                 continue;
             };
-            if let InstalledDrawObject::Ready(pose) = &mut module.installed_draw_pose {
+            if let InstalledDrawObject::Ready(pose) = pose {
                 for (ordinal, name) in pose.model.supply_child_indices(&latch.prefix) {
                     if visibility.ordinals.contains(&ordinal) {
                         pose.write_supply_child_visibility(&name, visibility.hidden);
@@ -164,7 +158,8 @@ fn count_public_prefix<'a>(
         let public = public.to_ascii_lowercase();
         // Exact names and numbered families are the only ways this
         // declaration can admit any of the requested public names.
-        if public != prefix && !candidates.contains(&public) {
+        let ordinal = candidates.iter().position(|name| *name == public);
+        if public != prefix && ordinal.is_none() {
             continue;
         }
         let bone = |name: &str| {
@@ -190,11 +185,7 @@ fn count_public_prefix<'a>(
                 }
                 present[index] = true;
             }
-        } else if named(&public)? {
-            let index = candidates
-                .iter()
-                .position(|name| *name == public)
-                .expect("public name is one of the matched numbered candidates");
+        } else if let Some(index) = ordinal && named(&public)? {
             present[index] = true;
         }
     }

@@ -578,33 +578,35 @@ impl RenderPipeline {
             .and_then(|frame| frame.terrain_projected_shroud());
         self.forward_pass.render(
             graphics_system,
-            &self.render_items,
-            view_matrix,
-            projection_matrix,
-            camera_position,
-            self.cached_lighting.as_ref(),
-            projected_shroud,
-            #[cfg(feature = "game_client")]
-            skip_filter_scene,
-            #[cfg(not(feature = "game_client"))]
-            false,
-            #[cfg(feature = "game_client")]
-            Some(&mut finish_filters),
-            #[cfg(not(feature = "game_client"))]
-            None,
-            #[cfg(feature = "game_client")]
-            locked_binding,
-            #[cfg(not(feature = "game_client"))]
-            None,
-            #[cfg(feature = "game_client")]
-            Some(&mut finish_overlay),
-            #[cfg(not(feature = "game_client"))]
-            None,
-            ui_overlay,
-            #[cfg(feature = "game_client")]
-            self.native_terrain.as_ref(),
-            #[cfg(feature = "game_client")]
-            native_terrain_clear_color,
+            forward_render::ForwardScene {
+                lighting: self.cached_lighting.as_ref(),
+                projected_shroud,
+                #[cfg(feature = "game_client")]
+                skip_scene: skip_filter_scene,
+                #[cfg(feature = "game_client")]
+                locked_binding,
+                #[cfg(feature = "game_client")]
+                native_terrain: self.native_terrain.as_ref(),
+                #[cfg(feature = "game_client")]
+                terrain_clear_color: native_terrain_clear_color,
+                ..forward_render::ForwardScene::new(
+                    &self.render_items,
+                    *view_matrix,
+                    *projection_matrix,
+                    camera_position,
+                )
+            },
+            forward_render::FrameOverlays {
+                #[cfg(feature = "game_client")]
+                post_render: Some(&mut finish_filters),
+                #[cfg(not(feature = "game_client"))]
+                post_render: None,
+                #[cfg(feature = "game_client")]
+                post_draw_overlay: Some(&mut finish_overlay),
+                #[cfg(not(feature = "game_client"))]
+                post_draw_overlay: None,
+                ui_overlay,
+            },
         )?;
 
         let forward_elapsed = forward_started.elapsed();

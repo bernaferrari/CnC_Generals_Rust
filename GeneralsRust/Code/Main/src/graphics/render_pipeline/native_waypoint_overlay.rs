@@ -135,7 +135,7 @@ impl ForwardPass {
     pub(super) fn prepare_native_waypoint_overlay(
         &mut self,
         graphics: &GraphicsSystem,
-        paths: Vec<WaypointOverlayPath>,
+        paths: &[WaypointOverlayPath],
         eye: Vec3,
         view_proj: Mat4,
     ) -> Option<NativeWaypointDraw> {
@@ -161,7 +161,7 @@ impl ForwardPass {
         };
         for path in paths {
             let ribbon_start = vertices.len() as u32;
-            append_ribbon(&path, eye, &mut vertices, units_per_pixel);
+            append_ribbon(path, eye, &mut vertices, units_per_pixel);
             let mut nodes = Vec::new();
             // The factory already owns the flag at this endpoint.
             if let Some((model, ambient)) = &node_assets

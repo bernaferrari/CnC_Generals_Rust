@@ -28,10 +28,13 @@ mod palette;
 #[cfg(test)]
 mod tests;
 
-use mesh_prep::{FrameMeshEntry, force_two_sided, local_bounds, mesh_cache_key, own_colours, world_sphere};
-use palette::{FramePaletteCache, sample_resolved_hierarchy_bind_pose_palette};
+pub(super) use frame_render::{ForwardScene, FrameOverlays};
+use mesh_prep::{
+    FrameMeshEntry, MeshCache, local_bounds, mesh_cache_key, own_colours, world_sphere,
+};
 #[cfg(test)]
 use palette::w3d_source_transform_to_render_basis;
+use palette::{FramePaletteCache, sample_resolved_hierarchy_bind_pose_palette};
 
 impl RenderPipeline {
     /// Only the rendering projection is jittered. Picking and simulation
