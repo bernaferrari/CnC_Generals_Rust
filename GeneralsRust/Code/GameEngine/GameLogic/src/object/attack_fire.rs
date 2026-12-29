@@ -104,13 +104,13 @@ mod tests {
         first.attack_fire.observe_shot_target(Some(3));
         assert_eq!(first.attack_fire.pending_victim, Some(3));
 
-        assert!(first.sightings.look.is_invalid());
-        first.sightings.look.how_far = 50.0;
-        first.sightings.shroud.how_far = 20.0;
-        second.sightings.look.how_far = 100.0;
-        first.sightings.look.reset();
-        assert!(first.sightings.look.is_invalid());
-        assert_eq!(first.sightings.shroud.how_far, 20.0);
-        assert_eq!(second.sightings.look.how_far, 100.0);
+        assert!(first.vision.sightings.look.is_invalid());
+        first.vision.sightings.look.how_far = 50.0;
+        first.vision.sightings.shroud.how_far = 20.0;
+        second.vision.sightings.look.how_far = 100.0;
+        first.vision.sightings.look.reset();
+        assert!(first.vision.sightings.look.is_invalid());
+        assert_eq!(first.vision.sightings.shroud.how_far, 20.0);
+        assert_eq!(second.vision.sightings.look.how_far, 100.0);
     }
 }

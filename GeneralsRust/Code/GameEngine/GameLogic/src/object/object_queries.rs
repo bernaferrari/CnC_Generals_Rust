@@ -10,7 +10,7 @@ use super::*;
 impl Object {
     /// Resolve only the retained team identity of this object; never select a global factory.
     pub(crate) fn controlling_player_id_from_pin(&self) -> Result<Option<u32>, String> {
-        match (&self.team_pin, self.team_id) {
+        match (&self.membership.pin, self.membership.id) {
             (Some(team), _) => Ok(team
                 .read()
                 .map_err(|_| "owned team poisoned")?
@@ -21,12 +21,12 @@ impl Object {
     }
 
     pub(crate) fn retained_team(&self) -> Option<Arc<RwLock<Team>>> {
-        self.team_pin.clone()
+        self.membership.pin.clone()
     }
 
     /// AI helper: idle if AI present.
     pub fn ai_idle(&mut self) {
-        if let Some(ai) = &self.ai {
+        if let Some(ai) = &self.installed.ai {
             if let Ok(mut guard) = ai.lock() {
                 if let Err(err) = guard.ai_idle() {
                     log::debug!("Object::ai_idle failed: {err}");
@@ -54,9 +54,8 @@ impl Object {
     }
 
     pub fn get_controlling_player(&self) -> Option<Arc<RwLock<Player>>> {
-        let team = self.get_team()?;
-        let player_index = team.read().ok()?.get_controlling_player_id()? as Int;
-        let players = match self.owner_roster.as_ref() {
+        let player_index = self.get_controlling_player_id()? as Int;
+        let players = match self.membership.roster.as_ref() {
             Some(owner) => owner.upgrade()?,
             None => crate::player::try_player_list()?,
         };
@@ -103,7 +102,8 @@ impl Object {
         other: &Object,
         players: &crate::player::PlayerList,
     ) -> Relationship {
-        let (Some(my_team), Some(their_team)) = (&self.team_pin, &other.team_pin) else {
+        let (Some(my_team), Some(their_team)) = (&self.membership.pin, &other.membership.pin)
+        else {
             return Relationship::Neutral;
         };
         if self.is_undetected_defector() {
@@ -526,7 +526,7 @@ impl Object {
     /// Returns None if no AI module exists or no goal is set
     /// C++ Reference: Object.cpp - getGoalObject()
     pub fn get_goal_object_id(&self) -> Option<ObjectID> {
-        let ai = self.ai.as_ref()?;
+        let ai = self.installed.ai.as_ref()?;
         let guard = ai.lock().ok()?;
         let id = guard.get_goal_object_id();
         if id != INVALID_ID { Some(id) } else { None }
@@ -556,26 +556,21 @@ impl Object {
     /// Get the frame when this object was contained by another object
     /// Used for healing timers and containment tracking
     pub fn get_contained_by_frame(&self) -> UnsignedInt {
-        self.contained_by_frame
+        self.passenger.map_or(0, |link| link.entered)
     }
 
     /// Get the object ID of the container this object is inside, if any
     /// Returns None if the object is not contained
     /// C++ Reference: Object.cpp - getContainedBy()
     pub fn get_contained_by(&self) -> Option<ObjectID> {
-        // Matches C++ Object::getContainedBy() behavior (returns container id).
-        if self.contained_by_id == INVALID_ID {
-            None
-        } else {
-            Some(self.contained_by_id)
-        }
+        self.passenger.map(|link| link.container)
     }
 
     /// Check if this object is inside a container
     ///
     /// Matches C++ Object::isContained() from Object.h line 421
     pub fn is_contained(&self) -> bool {
-        self.contained_by_id != INVALID_ID
+        self.passenger.is_some()
     }
 
     /// C++ ControlBarCommand.cpp:1140 `dozerAI->isTaskPending(DOZER_TASK_BUILD)`.
@@ -690,12 +685,10 @@ impl Object {
 
     /// ID-first container association.
     pub fn set_contained_by_id(&mut self, container_id: ObjectID) -> Result<(), ObjectError> {
-        self.contained_by_id = container_id;
-        if container_id != INVALID_ID {
-            self.contained_by_frame = crate::helpers::TheGameLogic::get_frame();
-        } else {
-            self.contained_by_frame = 0;
-        }
+        self.passenger = (container_id != INVALID_ID).then(|| PassengerLink {
+            container: container_id,
+            entered: self.observation_frame(),
+        });
         Ok(())
     }
 
@@ -727,37 +720,19 @@ impl Object {
     /// Local portion shared by compatibility and supplied Object::onRemovedFrom.
     pub(crate) fn finish_removed_from_local(&mut self) {
         self.clear_status(ObjectStatusMaskType::MASKED | ObjectStatusMaskType::UNSELECTABLE);
-        self.contained_by_id = INVALID_ID;
-        self.contained_by_frame = 0;
+        self.passenger = None;
     }
 
-    /// Get the container this object is inside
-    /// C++ Reference: Object.cpp - Containment system
-    ///
-    /// # Returns
-    /// An optional Arc to the container object
     pub fn get_container_id(&self) -> Option<ObjectID> {
-        if self.contained_by_id == INVALID_ID {
-            None
-        } else {
-            Some(self.contained_by_id)
-        }
+        self.get_contained_by()
     }
 
     pub fn get_indicator_color(&self) -> Color {
-        if self.indicator_color != Color::default() {
-            return self.indicator_color;
-        }
-
         self.with_controlling_player(|guard| guard.get_player_color())
             .unwrap_or(Color::black())
     }
 
     pub fn get_night_indicator_color(&self) -> Color {
-        if self.indicator_color != Color::default() {
-            return self.indicator_color;
-        }
-
         self.with_controlling_player(|guard| guard.get_player_night_color())
             .unwrap_or(Color::black())
     }
@@ -823,12 +798,12 @@ impl Object {
     pub fn get_health_box_position(&self) -> Coord3D {
         let pos = *self.get_position();
         let mut result = Coord3D::new(
-            pos.x + self.health_box_offset.x,
-            pos.y + self.health_box_offset.y,
+            pos.x + self.pose.health_box_offset.x,
+            pos.y + self.pose.health_box_offset.y,
             pos.z
-                + self.geometry_info.get_max_height_above_position()
+                + self.pose.geometry.get_max_height_above_position()
                 + 10.0
-                + self.health_box_offset.z,
+                + self.pose.health_box_offset.z,
         );
 
         if self.is_kind_of(KindOf::MobNexus) {
@@ -844,8 +819,8 @@ impl Object {
         if self.is_kind_of(KindOf::IgnoredInGui) {
             (0.0, 0.0)
         } else {
-            let size = (self.geometry_info.get_major_radius()
-                + self.geometry_info.get_minor_radius())
+            let size = (self.pose.geometry.get_major_radius()
+                + self.pose.geometry.get_minor_radius())
             .min(150.0)
             .max(20.0);
             (3.0, (size * 2.0).max(20.0))

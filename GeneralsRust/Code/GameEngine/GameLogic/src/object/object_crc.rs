@@ -7,7 +7,7 @@ impl Object {
     /// C++ `Object::crc` (`Object.cpp`): privateStatus, transform matrix, id,
     /// upgrades Int64, experienceTracker, health, weaponBonus, damageScalar, weapons.
     pub fn write_crc(&self, crc: &mut WordCrc) {
-        crc.write_u8(self.private_status);
+        crc.write_u8(self.flags.private);
 
         write_matrix3d_crc(crc, &self.get_transform_matrix());
 
@@ -15,7 +15,7 @@ impl Object {
         crc.write_u32(self.id);
 
         // C++ xferUser(&m_objectUpgradesCompleted, sizeof(Int64)).
-        let upgrades = (self.object_upgrades_completed.bits() & 0xFFFF_FFFF_FFFF_FFFF) as i64;
+        let upgrades = (self.construction.upgrades.bits() & 0xFFFF_FFFF_FFFF_FFFF) as i64;
         crc.write_i64(upgrades);
 
         // C++ ExperienceTracker::crc: xferInt(xp) + xferUser(level, sizeof(VeterancyLevel)).
@@ -25,21 +25,16 @@ impl Object {
         }
 
         // C++ always writes health, weaponBonus, damageScalar (body is required).
-        let health = if let Some(body) = &self.body {
-            body.lock().map(|g| g.get_health()).unwrap_or(0.0)
-        } else {
-            0.0
-        };
+        let (health, scalar) = self
+            .installed
+            .body
+            .as_ref()
+            .and_then(|body| body.lock().ok())
+            .map(|body| (body.get_health(), body.get_damage_scalar()))
+            .unwrap_or((0.0, 1.0));
         crc.write_f32(health);
-
         crc.write_u32(self.weapon_bonus_condition.bits());
-
-        let damage_scalar = if let Some(body) = &self.body {
-            body.lock().map(|g| g.get_damage_scalar()).unwrap_or(1.0)
-        } else {
-            1.0
-        };
-        crc.write_f32(damage_scalar);
+        crc.write_f32(scalar);
 
         for slot in 0..WEAPONSLOT_COUNT {
             let slot_ty = match slot {

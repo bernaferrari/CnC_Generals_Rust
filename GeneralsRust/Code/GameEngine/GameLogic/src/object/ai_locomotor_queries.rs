@@ -13,6 +13,7 @@ impl Object {
             // C++ only queries the body when a current locomotor exists.
             // Borrow the already-owned cached interface instead of cloning it.
             let condition = self
+                .installed
                 .body
                 .as_ref()
                 .and_then(|body| body.lock().ok().map(|body| body.get_damage_state()))

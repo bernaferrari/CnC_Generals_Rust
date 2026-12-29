@@ -874,7 +874,7 @@ impl engine_module::Module for BehaviorModuleProxy {
 pub const MAX_TRIGGER_AREA_INFOS: usize = 5;
 pub const MAX_PLAYER_COUNT: usize = crate::common::MAX_PLAYER_COUNT;
 pub const WEAPONSLOT_COUNT: usize = 3;
-pub const DISABLED_COUNT: usize = 13;
+pub const DISABLED_COUNT: usize = DisabledType::CONCRETE.len();
 pub use crate::common::CONSTRUCTION_COMPLETE;
 pub const NEVER: UnsignedInt = 0xFFFFFFFF;
 pub const INVALID_ID: ObjectID = 0;
@@ -891,25 +891,6 @@ enum ObjectPrivateStatusBits {
     UndetectedDefector = 1 << 1,
     Captured = 1 << 2,
     OffMap = 1 << 3,
-}
-
-fn disabled_type_from_index(index: usize) -> Option<DisabledType> {
-    match index {
-        0 => Some(DisabledType::DisabledDefault),
-        1 => Some(DisabledType::DisabledHacked),
-        2 => Some(DisabledType::DisabledEmp),
-        3 => Some(DisabledType::Held),
-        4 => Some(DisabledType::Paralyzed),
-        5 => Some(DisabledType::DisabledUnmanned),
-        6 => Some(DisabledType::DisabledUnderpowered),
-        7 => Some(DisabledType::DisabledFreefall),
-        8 => Some(DisabledType::DisabledAwestruck),
-        9 => Some(DisabledType::DisabledBrainwashed),
-        10 => Some(DisabledType::DisabledSubdued),
-        11 => Some(DisabledType::DisabledScriptDisabled),
-        12 => Some(DisabledType::DisabledScriptUnderpowered),
-        _ => None,
-    }
 }
 
 /// Sighting information for partition management
@@ -1072,103 +1053,119 @@ struct PartitionSightings {
     value: SightingInfo,
 }
 
-/// GameLogic entity and its installed behaviors.
-pub struct Object {
-    // Core identification
-    id: ObjectID,
-    producer_id: ObjectID,
-    /// Copied from the AI before set_position while that mutex is already held.
-    pub cached_main_turret_yaw: f32,
-    pub cached_main_turret_pitch: f32,
-    pub cached_main_turret_valid: bool,
-    pub(crate) attack_fire: attack_fire::AttackFireState,
-    builder_id: ObjectID,
-    name: AsciiString,
-    thing_template: Arc<dyn ThingTemplate>,
-
-    // Status and state
-    status: ObjectStatusMaskType,
-    private_status: u8,
-    script_status: u8,
-
-    // Geometry and position
-    /// C++ Thing::m_transform is authoritative; geometry position/angle are
-    /// derived caches, never a reconstruction of the serialized matrix.
-    transform_matrix: Matrix3D,
-    geometry_info: GeometryInfo,
-    health_box_offset: Coord3D,
-
-    // Team and ownership (ID-first; pin only when team is not factory-registered)
-    team_id: Option<TeamID>,
-    team_pin: Option<Arc<RwLock<Team>>>,
-    /// World roster retained at admission; expired owners never fall back to
-    /// an unrelated active world's same-index player.
-    owner_roster: Option<Weak<RwLock<crate::player::PlayerList>>>,
-    /// World cave tracker supplied at construction, borrowed for create hooks.
-    /// World this Object was assembled in (C++ the GameEngine that owns it):
-    /// its Eva, ControlBar and other per-engine singletons.
-    owner_world: Option<Weak<crate::system::engine_stores::WorldServices>>,
-    original_team_name: AsciiString,
-    indicator_color: Color,
-
-    // Ordered owned behavior views; mutable module state remains in ModuleEntry.
+/// Ordered authored modules own the behavior state. The remaining handles
+/// are installed views of those same entries, never independent copies.
+#[derive(Default)]
+struct InstalledModules {
     behaviors: Vec<BehaviorInterfaceHandle>,
-    modules: Vec<Arc<ModuleEntry>>,
-    module_indices: module_indices::ModuleIndices,
-    update_module_registrations: Vec<InstalledUpdateRegistration>,
+    entries: Vec<Arc<ModuleEntry>>,
+    indices: module_indices::ModuleIndices,
+    updates: Vec<InstalledUpdateRegistration>,
     body: Option<Arc<Mutex<dyn BodyModuleInterface>>>,
     contain: Option<Arc<Mutex<dyn ContainModuleInterface>>>,
     stealth: Option<InstalledStealth>,
     ai: Option<Arc<Mutex<dyn AIUpdateInterface>>>,
     physics: Option<PhysicsInterfaceHandle>,
-
     helpers: ObjectHelpers,
+    ready: bool,
+}
 
-    // Spatial and partition data
+struct ObjectVision {
+    sightings: PartitionSightings,
+    spies: generals_sim::object::VisionSpies,
+    range: Real,
+    clearing_range: Real,
+    shroud_range: Real,
+    visible: [bool; MAX_PLAYER_COUNT],
+    observed_frame: Option<UnsignedInt>,
+}
+
+/// The exact admitted team takes precedence over lookup by restored ID.
+/// An expired roster must not fall through to a peer world's active player.
+#[derive(Default)]
+struct TeamMembership {
+    id: Option<TeamID>,
+    pin: Option<Arc<RwLock<Team>>>,
+    roster: Option<Weak<RwLock<crate::player::PlayerList>>>,
+}
+
+#[derive(Clone, Copy)]
+struct PassengerLink {
+    container: ObjectID,
+    entered: UnsignedInt,
+}
+
+struct Construction {
+    producer: ObjectID,
+    builder: ObjectID,
+    percent: Real,
+    upgrades: UpgradeMaskType,
+}
+
+impl Default for Construction {
+    fn default() -> Self {
+        Self {
+            producer: INVALID_ID,
+            builder: INVALID_ID,
+            percent: CONSTRUCTION_COMPLETE,
+            upgrades: UpgradeMaskType::none(),
+        }
+    }
+}
+
+/// Thing::m_transform remains authoritative. Never reconstruct a serialized
+/// matrix from the derived geometry position and angle.
+struct ObjectPose {
+    matrix: Matrix3D,
+    geometry: GeometryInfo,
+    health_box_offset: Coord3D,
+    layer: PathfindLayerEnum,
+}
+
+struct ObjectFlags {
+    status: ObjectStatusMaskType,
+    private: u8,
+    script: u8,
+    selectable: bool,
+}
+
+/// GameLogic entity and its installed behaviors.
+pub struct Object {
+    id: ObjectID,
+    /// Copied from the AI before set_position while that mutex is already held.
+    pub cached_main_turret_yaw: f32,
+    pub cached_main_turret_pitch: f32,
+    pub cached_main_turret_valid: bool,
+    pub(crate) attack_fire: attack_fire::AttackFireState,
+    name: AsciiString,
+    thing_template: Arc<dyn ThingTemplate>,
+    flags: ObjectFlags,
+    pose: ObjectPose,
+    membership: TeamMembership,
+    owner_world: Option<Weak<crate::system::engine_stores::WorldServices>>,
+    installed: InstalledModules,
     partition_data: Option<Box<PartitionData>>,
     radar_data: Option<Box<RadarObject>>,
-
-    // Vision and detection
-    sightings: PartitionSightings,
-    vision_spies: generals_sim::object::VisionSpies,
-    vision_range: Real,
-    shroud_clearing_range: Real,
-    shroud_range: Real,
-
-    // Containment
-    /// Container object id (INVALID_ID if not contained).
-    contained_by_id: ObjectID,
-    contained_by_frame: UnsignedInt,
-    is_transporting: Bool,
-
-    // Construction and upgrades
-    construction_percent: Real,
-    object_upgrades_completed: UpgradeMaskType,
+    vision: ObjectVision,
+    passenger: Option<PassengerLink>,
+    construction: Construction,
 
     // Group membership
     group_id: Option<u32>,
 
     // Experience and combat
     experience_tracker: Option<Box<ExperienceTracker>>,
-    veterancy_level: VeterancyLevel,
 
     // Weapons and combat
     pub weapon_set: WeaponSet,
     weapon_bonus_condition: WeaponBonusConditionFlags,
-    last_weapon_condition: [u8; WEAPONSLOT_COUNT],
     special_power_bits: SpecialPowerMask,
 
     // Disabled states
-    disabled_mask: DisabledMaskType,
-    disabled_till_frame: [UnsignedInt; DISABLED_COUNT],
-    smc_until: UnsignedInt,
-    special_model_condition_flag: ModelConditionFlags,
+    disables: disabled::DisableState,
 
     // Trigger areas
     trigger_areas: trigger_areas::TriggerAreas,
-
-    // Pathfinding
-    layer: PathfindLayerEnum,
 
     // Formation
     formation_id: FormationID,
@@ -1188,14 +1185,6 @@ pub struct Object {
     // raw pointer; `Option<Box<Drawable>>` would orphan objectless drawables.
     drawable: Option<Arc<RwLock<Drawable>>>,
 
-    // Visibility flags for rendering (per-player fog-of-war)
-    // Track which players can see this object for rendering optimization
-    visibility_flags: [bool; MAX_PLAYER_COUNT],
-    last_visibility_update_frame: Option<UnsignedInt>,
-
-    // Flags
-    is_selectable: bool,
-    modules_ready: bool,
     single_use_command_used: bool,
     is_receiving_difficulty_bonus: bool,
 

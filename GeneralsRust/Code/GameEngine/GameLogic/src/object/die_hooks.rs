@@ -47,10 +47,14 @@ impl Object {
 
     /// C++ GLA rebuild-hole restart + `ai->transferAttack(deadID, holeID)`.
     pub(super) fn on_die_rebuild_hole_transfer(&self) {
-        if !self.status.test_status(ObjectStatusTypes::Reconstructing) {
+        if !self
+            .flags
+            .status
+            .test_status(ObjectStatusTypes::Reconstructing)
+        {
             return;
         }
-        let hole_id = self.producer_id;
+        let hole_id = self.construction.producer;
         if hole_id == INVALID_ID {
             return;
         }
@@ -60,7 +64,7 @@ impl Object {
             return;
         };
         if let Ok(mut hole_guard) = hole.write() {
-            for mut behavior in hole_guard.behaviors.clone() {
+            for mut behavior in hole_guard.installed.behaviors.clone() {
                 if let Ok(mut bg) = behavior.access() {
                     if let Some(rhbi) = bg.get_rebuild_hole_behavior_interface() {
                         rhbi.start_rebuild_process(template.clone(), dead_id);

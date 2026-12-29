@@ -199,26 +199,164 @@ impl ObjectHelpers {
     }
 }
 
+impl InstalledStealth {
+    fn new(controller: StealthUpdateHandle) -> Self {
+        let disguise_identity = crate::lock_or_recover(&controller).disguise_identity_handle();
+        Self {
+            controller,
+            disguise_identity,
+        }
+    }
+}
+
+impl InstalledModules {
+    /// Preserve the C++ construction phases. The last matching interface wins
+    /// within each phase, including malformed duplicate container definitions.
+    fn install(
+        &mut self,
+        entries: Vec<Arc<ModuleEntry>>,
+        object: &Arc<RwLock<Object>>,
+        id: ObjectID,
+        unpublished: bool,
+    ) -> Result<(), String> {
+        self.entries.extend(entries);
+        self.indices
+            .rebuild(self.entries.iter().map(|entry| entry.mask()));
+        for &index in &self.indices.contain {
+            let entry = self
+                .entries
+                .get(index)
+                .ok_or("invalid contain module index")?;
+            if let Some(handle) = entry.with_module(|module| {
+                crate::contain_module_overrides::contain_handle_for_module(module)
+            }) {
+                self.contain = Some(handle);
+            }
+        }
+
+        // Object.cpp:430–436. Retain the entry that supplied the bound interface.
+        for entry in self
+            .entries
+            .iter()
+            .filter(|entry| entry.name() == "PhysicsBehavior")
+        {
+            let installed = entry.with_module(|module| {
+                let Some(module) = module
+                    .as_any_mut()
+                    .downcast_mut::<crate::contain_module_overrides::ActiveBehaviorModule<
+                    crate::object::behavior::physics_update::PhysicsBehaviorUpdate,
+                >>() else {
+                    return false;
+                };
+                module.behavior_mut().bind_construction_owner(object, id);
+                true
+            });
+            if installed {
+                self.physics = Some(PhysicsInterfaceHandle::from_module(
+                    BehaviorModuleHandle::new(Arc::clone(entry)),
+                ));
+            }
+        }
+
+        for entry in self.entries.iter().filter(|entry| entry.has_stealth) {
+            let handle = entry
+                .with_module(|module| {
+                    let module = module
+                        .as_any_mut()
+                        .downcast_mut::<crate::stealth_update::StealthUpdateModule>()?;
+                    Some(module.bind_construction_owner(object, unpublished))
+                })
+                .ok_or("stealth metadata does not match installed module")?;
+            self.stealth = Some(InstalledStealth::new(handle));
+        }
+        Ok(())
+    }
+
+    fn register_updates(&mut self, object_id: ObjectID, publish: bool) {
+        self.updates.clear();
+        for &module_index in &self.indices.update {
+            let Some(entry) = self.entries.get(module_index) else {
+                continue;
+            };
+            let proxy: UpdateModulePtr = Arc::new(RwLock::new(ModuleUpdateProxy::new(
+                Arc::clone(entry),
+                object_id,
+            )));
+            let wake_frame = entry.with_module(|module| {
+                if let Some(slow_death) = (module as &mut dyn Any).downcast_mut::<
+                    crate::object::behavior::slow_death_behavior::SlowDeathBehavior,
+                >() {
+                    slow_death.bind_update_proxy(proxy.clone());
+                }
+                if let Some(spy) = (module as &mut dyn Any).downcast_mut::<
+                    crate::object::update::spy_vision_update::SpyVisionUpdateModule,
+                >() {
+                    spy.behavior_mut().bind_update_proxy(proxy.clone());
+                }
+                initial_update_wake_frame(module)
+            });
+            if publish
+                && let Err(err) = crate::helpers::TheGameLogic::register_update_module(
+                    object_id,
+                    proxy.clone(),
+                    wake_frame,
+                )
+            {
+                warn!(
+                    "Failed to register update module '{}' for object {}: {}",
+                    entry.name(),
+                    object_id,
+                    err
+                );
+            }
+            self.updates.push(InstalledUpdateRegistration {
+                module_index: Some(module_index),
+                module_name: entry.name().clone(),
+                module: proxy,
+            });
+        }
+    }
+
+    fn install_helpers(
+        &mut self,
+        id: ObjectID,
+        template: &dyn ThingTemplate,
+        enabled: Option<bool>,
+    ) {
+        self.helpers.install(id, template, enabled);
+        // Object.cpp:299–437 orders helpers before authored behavior modules.
+        self.behaviors.clear();
+        self.helpers.append_behaviors(&mut self.behaviors);
+        self.behaviors.extend(
+            self.entries
+                .iter()
+                .cloned()
+                .map(BehaviorInterfaceHandle::template),
+        );
+    }
+
+    pub(super) fn upgrades(&self) -> impl Iterator<Item = &Arc<ModuleEntry>> {
+        self.indices
+            .upgrade
+            .iter()
+            .filter_map(|&index| self.entries.get(index))
+    }
+
+    pub(super) fn release_after_callbacks(&mut self) {
+        self.ai = None;
+        self.physics = None;
+        self.indices = Default::default();
+        self.behaviors.clear();
+        self.entries.clear();
+        self.body = None;
+        self.ready = false;
+    }
+}
+
 impl Object {
     // Module access
     pub fn get_body_module(&self) -> Option<Arc<Mutex<dyn BodyModuleInterface>>> {
-        self.body.clone()
-    }
-
-    /// Iterate the module entries referenced by an interface-handle index list.
-    pub(super) fn interface_entries(
-        &self,
-        indices: &[usize],
-    ) -> impl Iterator<Item = &Arc<ModuleEntry>> {
-        indices
-            .iter()
-            .filter_map(move |index| self.modules.get(*index))
-    }
-
-    /// Snapshot (Arc-cloned) entries for an interface-handle index list, for
-    /// sites that must escape the `self` borrow (e.g. `&mut self` callbacks).
-    pub(super) fn interface_entry_snapshots(&self, indices: &[usize]) -> Vec<Arc<ModuleEntry>> {
-        self.interface_entries(indices).cloned().collect()
+        self.installed.body.clone()
     }
 
     /// Compatibility alias that mirrors the original C++ Object API.
@@ -228,24 +366,27 @@ impl Object {
 
     #[allow(dead_code)]
     pub(crate) fn set_body_module(&mut self, body: Option<Arc<Mutex<dyn BodyModuleInterface>>>) {
-        self.body = body;
+        self.installed.body = body;
     }
 
     pub fn get_contain(&self) -> Option<Arc<Mutex<dyn ContainModuleInterface>>> {
-        self.contain.clone()
+        self.installed.contain.clone()
     }
 
     pub fn set_contain(&mut self, contain: Option<Arc<Mutex<dyn ContainModuleInterface>>>) {
-        self.contain = contain;
+        self.installed.contain = contain;
     }
 
     /// Whether this object currently holds occupants.
     pub fn is_transporting(&self) -> Bool {
-        self.is_transporting
+        self.has_contained_objects()
     }
 
     pub fn get_stealth(&self) -> Option<StealthUpdateHandle> {
-        self.stealth.as_ref().map(|stealth| Arc::clone(&stealth.controller))
+        self.installed
+            .stealth
+            .as_ref()
+            .map(|stealth| Arc::clone(&stealth.controller))
     }
 
     pub fn is_stealthed(&self) -> bool {
@@ -253,19 +394,21 @@ impl Object {
     }
 
     pub fn set_stealth_module(&mut self, controller: StealthUpdateHandle) {
-        let disguise_identity = crate::lock_or_recover(&controller).disguise_identity_handle();
-        self.stealth = Some(InstalledStealth {
-            controller,
-            disguise_identity,
-        });
+        self.installed.stealth = Some(InstalledStealth::new(controller));
     }
 
     pub fn disguise_identity(&self) -> Option<crate::stealth_update::DisguiseIdentity> {
-        self.stealth.as_ref()?.disguise_identity.read().clone()
+        self.installed
+            .stealth
+            .as_ref()?
+            .disguise_identity
+            .read()
+            .clone()
     }
 
     pub fn disguised_player_index(&self) -> Option<Int> {
-        self.stealth
+        self.installed
+            .stealth
             .as_ref()?
             .disguise_identity
             .read()
@@ -274,7 +417,7 @@ impl Object {
     }
 
     pub fn get_ai_update_interface(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
-        self.ai.clone()
+        self.installed.ai.clone()
     }
 
     pub fn get_ai(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
@@ -282,11 +425,11 @@ impl Object {
     }
 
     pub fn set_ai_update_interface(&mut self, ai: Option<Arc<Mutex<dyn AIUpdateInterface>>>) {
-        self.ai = ai;
+        self.installed.ai = ai;
     }
 
     pub fn attach_ai_update_to_module(&mut self, ai: Arc<Mutex<dyn AIUpdateInterface>>) {
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             entry.with_module(|module| {
                 if let Some(ai_module) = (module as &mut dyn Any)
                     .downcast_mut::<crate::object::update::ai_update_interface::AIUpdateInterfaceModule>()
@@ -307,7 +450,7 @@ impl Object {
         F: FnMut(&mut dyn DockUpdateInterface) -> R,
     {
         let mut func = func;
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let result =
                 entry.with_module(|module| module.get_dock_update_interface().map(&mut func));
 
@@ -324,7 +467,7 @@ impl Object {
         F: FnMut(&mut dyn RailedTransportDockUpdateInterface) -> R,
     {
         let mut func = func;
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let result = entry.with_module(|module| {
                 module
                     .get_railed_transport_dock_update_interface()
@@ -345,7 +488,7 @@ impl Object {
         ) -> R,
     {
         let mut func = func;
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let result = entry
                 .with_module(|module| module.get_overcharge_behavior_interface().map(&mut func));
 
@@ -354,7 +497,7 @@ impl Object {
             }
         }
 
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let result = {
                 let Ok(mut guard) = behavior.access() else {
@@ -373,7 +516,8 @@ impl Object {
     /// publication precedes deadline/active state just as in C++ extendRadar.
     pub fn extend_radar_at(&mut self, frame: UnsignedInt) {
         let Some(entry) = self
-            .modules
+            .installed
+            .entries
             .iter()
             .find(|entry| {
                 entry.name().as_str() == "RadarUpdate"
@@ -399,9 +543,13 @@ impl Object {
     /// duplicate classes).
     fn find_update_module_entry(&self, module_name: &str) -> Option<(usize, &Arc<ModuleEntry>)> {
         let name = AsciiString::from(module_name);
-        self.modules.iter().enumerate().find(|(_, entry)| {
-            entry.name() == &name && (entry.mask().0 & ModuleInterfaceType::UPDATE.0) != 0
-        })
+        self.installed
+            .entries
+            .iter()
+            .enumerate()
+            .find(|(_, entry)| {
+                entry.name() == &name && (entry.mask().0 & ModuleInterfaceType::UPDATE.0) != 0
+            })
     }
 
     /// Find an update module by name.
@@ -420,7 +568,8 @@ impl Object {
     ) -> Option<(BehaviorModuleHandle, Option<UpdateModulePtr>)> {
         let (index, entry) = self.find_update_module_entry(module_name)?;
         let registration = self
-            .update_module_registrations
+            .installed
+            .updates
             .iter()
             .find(|registration| registration.module_index == Some(index))
             .map(|registration| Arc::clone(&registration.module));
@@ -436,12 +585,12 @@ impl Object {
         data: &ModuleDataHandle,
     ) -> Option<UpdateModulePtr> {
         let mut registrations = self
-            .update_module_registrations
+            .installed.updates
             .iter()
             .filter(|registration| {
                 registration
                     .module_index
-                    .and_then(|index| self.modules.get(index))
+                    .and_then(|index| self.installed.entries.get(index))
                     .is_some_and(|entry| ModuleDataHandle::ptr_eq(entry.data(), data))
             });
         let registration = registrations.next()?;
@@ -453,26 +602,27 @@ impl Object {
 
     /// Find a legacy behavior module by name (behavior list only).
     pub fn find_update_behavior(&self, module_name: &str) -> Option<BehaviorInterfaceHandle> {
-        self.behaviors
+        self.installed
+            .behaviors
             .iter()
             .find(|module| module.matches_name(module_name))
             .cloned()
     }
 
     pub fn get_behavior_modules(&self) -> Vec<BehaviorInterfaceHandle> {
-        self.behaviors.iter().cloned().collect()
+        self.installed.behaviors.clone()
     }
 
     pub(crate) fn status_damage_helper(
         &mut self,
     ) -> Option<&mut crate::object::helper::StatusDamageHelper> {
-        self.helpers.status_damage.as_deref_mut()
+        self.installed.helpers.status_damage.as_deref_mut()
     }
 
     /// C++ Object.cpp:299-384 — helpers first on `m_behaviors`, then template modules.
     pub(super) fn install_ctor_helpers(&mut self, repulsors_enabled: Option<bool>) {
-        self.helpers.install(self.id, self.thing_template.as_ref(), repulsors_enabled);
-        self.rebuild_behavior_list();
+        self.installed
+            .install_helpers(self.id, self.thing_template.as_ref(), repulsors_enabled);
     }
 
     /// C++ Object.cpp:458-462 — call onObjectCreated in m_behaviors list order
@@ -487,10 +637,13 @@ impl Object {
             let owner = object
                 .read()
                 .map_err(|_| "object lock poisoned before creation callbacks")?;
-            (owner.modules.clone(), !owner.ambient_lifecycle_admitted)
+            (
+                owner.installed.entries.clone(),
+                !owner.ambient_lifecycle_admitted,
+            )
         };
         for entry in &modules {
-            entry.with_module(|module| {
+            entry.with_module(|module| -> Result<(), String> {
                 if entry.name.as_str().eq_ignore_ascii_case("CaveContain")
                     && matches!(
                         crate::contain_module_overrides::ContainModuleDataKind::from_module_data(
@@ -515,7 +668,7 @@ impl Object {
                         if let Err(error) = result {
                             warn!("CaveContain on_owner_created failed: {}", error);
                         }
-                        return;
+                        return Ok(());
                     }
                 }
                 if unpublished {
@@ -524,30 +677,21 @@ impl Object {
                     {
                         if contain
                             .lock()
-                            .expect("construction contain poisoned")
+                            .map_err(|_| "construction contain poisoned")?
                             .owned_tunnel_creation_needed()
                             .is_some()
                         {
                             // Tunnel registration requires the receiving Player tracker.
                             // Preserve its pending creation edge for the native callback.
-                            return;
+                            return Ok(());
                         }
                     }
                 }
-                module.on_object_created()
-            });
+                module.on_object_created();
+                Ok(())
+            })?;
         }
         Ok(())
-    }
-
-    /// `get_behavior_modules()` == C++ Object.cpp:299-384 helper order, then template modules.
-    pub(super) fn rebuild_behavior_list(&mut self) {
-        let mut behaviors = Vec::new();
-        self.helpers.append_behaviors(&mut behaviors);
-        for entry in &self.modules {
-            behaviors.push(BehaviorInterfaceHandle::template(Arc::clone(entry)));
-        }
-        self.behaviors = behaviors;
     }
 
     pub fn with_spawn_behavior_full_interface<R, F>(&self, f: F) -> Option<R>
@@ -555,7 +699,7 @@ impl Object {
         F: FnMut(&mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface) -> R,
     {
         let mut f = f;
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let result = entry.with_module(|module| {
                 module_spawn_behavior_full_interface(module).map(&mut f)
             });
@@ -568,7 +712,7 @@ impl Object {
     }
 
     pub fn get_object_exit_interface(&self) -> Option<ExitInterfaceHandle> {
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let has_exit =
                 entry.with_module(|module| module.get_production_exit_behavior().is_some());
             if has_exit {
@@ -576,7 +720,7 @@ impl Object {
             }
         }
 
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let has_exit = {
                 let Ok(mut guard) = behavior.access() else {
@@ -590,7 +734,7 @@ impl Object {
             }
         }
 
-        if let Some(contain) = &self.contain {
+        if let Some(contain) = &self.installed.contain {
             return Some(ExitInterfaceHandle::contain(Arc::clone(contain)));
         }
 
@@ -598,11 +742,11 @@ impl Object {
     }
 
     pub fn get_physics(&self) -> Option<PhysicsInterfaceHandle> {
-        self.physics.clone()
+        self.installed.physics.clone()
     }
 
     pub fn set_physics(&mut self, physics: Option<impl Into<PhysicsInterfaceHandle>>) {
-        self.physics = physics.map(Into::into);
+        self.installed.physics = physics.map(Into::into);
     }
 
     /// Iterate over modules that advertise a given interface mask.
@@ -611,7 +755,8 @@ impl Object {
         &self,
         interface: ModuleInterfaceType,
     ) -> Vec<BehaviorModuleHandle> {
-        self.modules
+        self.installed
+            .entries
             .iter()
             .filter(|entry| (entry.mask().0 & interface.0) != 0)
             .map(|entry| BehaviorModuleHandle::new(Arc::clone(entry)))
@@ -620,7 +765,8 @@ impl Object {
 
     /// Retrieve all registered behavior modules.
     pub fn behavior_modules(&self) -> Vec<BehaviorModuleHandle> {
-        self.modules
+        self.installed
+            .entries
             .iter()
             .cloned()
             .map(BehaviorModuleHandle::new)
@@ -751,71 +897,10 @@ impl Object {
                 .write()
                 .map_err(|_| "object lock poisoned during module installation")?;
 
-            guard.modules.extend(modules_to_install.into_iter());
-            {
-                let owner: &mut Object = &mut guard;
-                owner.module_indices.rebuild(owner.modules.iter().map(|entry| entry.mask()));
-            }
-
-            // C++ Object.cpp:406–412 installs m_contain from the same authored
-            // module instance before ANY onObjectCreated callback (458–462).
-            // Preserve authored order even for malformed duplicate containers,
-            // whose release-build C++ behavior selects the last interface.
-            for position in 0..guard.module_indices.contain.len() {
-                let index = guard.module_indices.contain[position];
-                let handle = guard.modules[index].with_module(|module| {
-                    crate::contain_module_overrides::contain_handle_for_module(module)
-                });
-                if let Some(handle) = handle {
-                    guard.set_contain(Some(handle));
-                }
-            }
-
-            // C++ Object.cpp:430–436 exposes the physics interface from the
-            // same authored module before onObjectCreated. Bind the exact
-            // construction owner while we already hold its Object borrow.
-            for index in 0..guard.modules.len() {
-                let entry = &guard.modules[index];
-                if entry.name() != "PhysicsBehavior" {
-                    continue;
-                }
-                let installed = entry.with_module(|module| {
-                    let Some(module) = module
-                        .as_any_mut()
-                        .downcast_mut::<crate::contain_module_overrides::ActiveBehaviorModule<
-                        crate::object::behavior::physics_update::PhysicsBehaviorUpdate,
-                    >>() else {
-                        return false;
-                    };
-                    module
-                        .behavior_mut()
-                        .bind_construction_owner(object, guard.id);
-                    true
-                });
-                if installed {
-                    // The cache retains this entry. No temporary list is needed
-                    // while its Object's module list is already borrowed.
-                    let physics = PhysicsInterfaceHandle::from_module(BehaviorModuleHandle::new(
-                        Arc::clone(entry),
-                    ));
-                    guard.set_physics(Some(physics));
-                }
-            }
-
-            for index in 0..guard.modules.len() {
-                let entry = &guard.modules[index];
-                if !entry.has_stealth {
-                    continue;
-                }
-                let handle = entry.with_module(|module| {
-                    let module = module
-                        .as_any_mut()
-                        .downcast_mut::<crate::stealth_update::StealthUpdateModule>()
-                        .expect("typed stealth metadata");
-                    module.bind_construction_owner(object, unpublished)
-                });
-                guard.set_stealth_module(handle);
-            }
+            let id = guard.id;
+            guard
+                .installed
+                .install(modules_to_install, object, id, unpublished)?;
 
             guard.experience_tracker = Some(Box::new(ExperienceTracker::new(guard.id)));
             // C++ Object.cpp:454-456 — starting rank from Player::getProductionVeterancyLevel.
@@ -848,57 +933,8 @@ impl Object {
                 guard.on_veterancy_level_changed(old_level, new_level, true);
             }
 
-            // The module list, authored update indices and registration list
-            // are disjoint fields. Keep the proxy's retained entry, but borrow
-            // the installation walk instead of cloning a temporary snapshot.
-            let owner: &mut Object = &mut guard;
-            let object_id = owner.id;
-            owner.update_module_registrations.clear();
-            for &module_index in &owner.module_indices.update {
-                let Some(entry) = owner.modules.get(module_index) else {
-                    continue;
-                };
-                let proxy: UpdateModulePtr = Arc::new(RwLock::new(ModuleUpdateProxy::new(
-                    Arc::clone(entry),
-                    object_id,
-                )));
-                let wake_frame = entry.with_module(|module| {
-                    if let Some(slow_death) = (module as &mut dyn Any).downcast_mut::<
-                        crate::object::behavior::slow_death_behavior::SlowDeathBehavior,
-                    >() {
-                        slow_death.bind_update_proxy(proxy.clone());
-                    }
-                    if let Some(spy) = (module as &mut dyn Any).downcast_mut::<
-                        crate::object::update::spy_vision_update::SpyVisionUpdateModule,
-                    >() {
-                        spy.behavior_mut().bind_update_proxy(proxy.clone());
-                    }
-                    initial_update_wake_frame(module)
-                });
-                if let Err(err) = if owner.ambient_lifecycle_admitted {
-                    crate::helpers::TheGameLogic::register_update_module(
-                        object_id,
-                        proxy.clone(),
-                        wake_frame,
-                    )
-                } else {
-                    Ok(())
-                } {
-                    warn!(
-                        "Failed to register update module '{}' for object {}: {}",
-                        entry.name(),
-                        object_id,
-                        err
-                    );
-                }
-                owner
-                    .update_module_registrations
-                    .push(InstalledUpdateRegistration {
-                        module_index: Some(module_index),
-                        module_name: entry.name().clone(),
-                        module: proxy,
-                    });
-            }
+            let publish = guard.ambient_lifecycle_admitted;
+            guard.installed.register_updates(id, publish);
 
             // Helpers first on m_behaviors, then template modules (Object.cpp:299-437).
             guard.install_ctor_helpers(repulsors_enabled);
@@ -943,7 +979,8 @@ impl Object {
         object
             .write()
             .map_err(|_| "object lock poisoned after creation callbacks")?
-            .modules_ready = true;
+            .installed
+            .ready = true;
 
         // Apply battle plan bonuses after creation callbacks and modulesReady.
         // The write is taken only when
@@ -979,7 +1016,7 @@ impl Object {
         ) -> R,
     {
         let mut func = func;
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             if let Ok(mut guard) = behavior.access() {
                 if let Some(parking) = guard.get_parking_place_behavior_interface() {
@@ -988,7 +1025,7 @@ impl Object {
             }
         }
 
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let result = entry.with_module(|module| {
                 module.get_parking_place_behavior().map(|behavior| {
                     let mut adapter = CommonParkingPlaceAdapter { behavior };
@@ -1014,7 +1051,7 @@ impl Object {
         ) -> R,
     {
         let mut func = func;
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             if let Ok(mut guard) = behavior.access() {
                 if let Some(control) = guard.get_parking_place_owner_control_interface() {
@@ -1023,7 +1060,7 @@ impl Object {
             }
         }
 
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let result = entry.with_module(|module| {
                 if let Some(module) = module
                     .as_any_mut()
@@ -1054,7 +1091,7 @@ impl Object {
     // ========================================================================
 
     pub fn get_projectile_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let Ok(mut guard) = behavior.access() else {
                 continue;
@@ -1068,7 +1105,7 @@ impl Object {
     }
 
     pub fn get_production_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let Ok(mut guard) = behavior.access() else {
                 continue;
@@ -1082,7 +1119,7 @@ impl Object {
     }
 
     pub fn get_dock_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let Ok(mut guard) = behavior.access() else {
                 continue;

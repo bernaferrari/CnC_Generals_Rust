@@ -7,17 +7,45 @@
 use super::object_impl_imports::*;
 use super::*;
 
+impl ObjectFlags {
+    pub(super) fn has_private(&self, bit: ObjectPrivateStatusBits) -> bool {
+        self.private & bit as u8 != 0
+    }
+
+    pub(super) fn set_private(&mut self, bit: ObjectPrivateStatusBits, set: bool) {
+        if set {
+            self.private |= bit as u8;
+        } else {
+            self.private &= !(bit as u8);
+        }
+    }
+
+    fn set_script(&mut self, bit: ObjectScriptStatusBit, set: bool) -> Option<DisabledType> {
+        if (self.script & bit as u8 != 0) == set {
+            return None;
+        }
+        self.script ^= bit as u8;
+        match bit {
+            ObjectScriptStatusBit::ScriptDisabled => Some(DisabledType::DisabledScriptDisabled),
+            ObjectScriptStatusBit::ScriptUnderpowered => {
+                Some(DisabledType::DisabledScriptUnderpowered)
+            }
+            _ => None,
+        }
+    }
+}
+
 impl Object {
     pub fn is_airborne_target(&self) -> bool {
         self.test_status(ObjectStatusTypes::AirborneTarget)
     }
 
     pub fn get_status_bits(&self) -> ObjectStatusMaskType {
-        self.status
+        self.flags.status
     }
 
     pub fn test_status(&self, bit: ObjectStatusTypes) -> bool {
-        self.status.test(bit)
+        self.flags.status.test(bit)
     }
 
     pub fn check_and_detonate_booby_trap(&self, victim: Option<&Object>) -> bool {
@@ -129,17 +157,17 @@ impl Object {
     ) {
         use crate::common::types::ObjectStatusTypes;
 
-        let old_status = self.status;
+        let old_status = self.flags.status;
 
         // Apply the status change (C++ line 958-961)
         if set {
-            self.status |= object_status;
+            self.flags.status |= object_status;
         } else {
-            self.status &= !object_status;
+            self.flags.status &= !object_status;
         }
 
         // Only process side effects if status actually changed (C++ line 963)
-        if self.status == old_status {
+        if self.flags.status == old_status {
             return;
         }
 
@@ -163,6 +191,7 @@ impl Object {
         // Under construction status side effects (C++ lines 985-1031).
         // Potential-collision iterate; enemies detonate; allies/neutrals silent destroy.
         if self
+            .flags
             .status
             .test_status(ObjectStatusTypes::UnderConstruction)
             != old_status.test_status(ObjectStatusTypes::UnderConstruction)
@@ -295,42 +324,19 @@ impl Object {
 
     // Script status management
     pub fn test_script_status_bit(&self, bit: ObjectScriptStatusBit) -> bool {
-        (self.script_status & (bit as u8)) != 0
+        (self.flags.script & (bit as u8)) != 0
     }
 
     pub fn set_script_status(&mut self, bit: ObjectScriptStatusBit, set: bool) {
-        let old_script_status = self.script_status;
-        if set {
-            self.script_status |= bit as u8;
-        } else {
-            self.script_status &= !(bit as u8);
-        }
-
-        if self.script_status == old_script_status {
+        // Only these two script transitions affect visibility and disable timers.
+        let Some(kind) = self.flags.set_script(bit, set) else {
             return;
-        }
-
-        let disabled_changed = (self.script_status & ObjectScriptStatusBit::ScriptDisabled as u8)
-            != (old_script_status & ObjectScriptStatusBit::ScriptDisabled as u8);
-        if disabled_changed {
-            self.handle_partition_cell_maintenance();
-            if (self.script_status & ObjectScriptStatusBit::ScriptDisabled as u8) != 0 {
-                self.set_disabled(DisabledType::DisabledScriptDisabled);
-            } else {
-                self.clear_disabled(DisabledType::DisabledScriptDisabled);
-            }
-        }
-
-        let underpowered_changed = (self.script_status
-            & ObjectScriptStatusBit::ScriptUnderpowered as u8)
-            != (old_script_status & ObjectScriptStatusBit::ScriptUnderpowered as u8);
-        if underpowered_changed {
-            self.handle_partition_cell_maintenance();
-            if (self.script_status & ObjectScriptStatusBit::ScriptUnderpowered as u8) != 0 {
-                self.set_disabled(DisabledType::DisabledScriptUnderpowered);
-            } else {
-                self.clear_disabled(DisabledType::DisabledScriptUnderpowered);
-            }
+        };
+        self.handle_partition_cell_maintenance();
+        if set {
+            self.set_disabled(kind);
+        } else {
+            self.clear_disabled(kind);
         }
     }
 
@@ -339,15 +345,13 @@ impl Object {
     }
 
     pub fn is_undetected_defector(&self) -> bool {
-        (self.private_status & ObjectPrivateStatusBits::UndetectedDefector as u8) != 0
+        self.flags
+            .has_private(ObjectPrivateStatusBits::UndetectedDefector)
     }
 
     pub fn set_undetected_defector_flag(&mut self, value: bool) {
-        if value {
-            self.private_status |= ObjectPrivateStatusBits::UndetectedDefector as u8;
-        } else {
-            self.private_status &= !(ObjectPrivateStatusBits::UndetectedDefector as u8);
-        }
+        self.flags
+            .set_private(ObjectPrivateStatusBits::UndetectedDefector, value);
     }
 
     pub fn set_undetected_defector(&mut self, value: bool) {
@@ -360,7 +364,7 @@ impl Object {
 
     // Geometry and positioning
     pub fn get_geometry_info(&self) -> &GeometryInfo {
-        &self.geometry_info
+        &self.pose.geometry
     }
 
     /// Clear selection for all players.
@@ -421,7 +425,7 @@ impl Object {
             return true;
         }
 
-        self.is_selectable
+        self.flags.selectable
             && !self.test_status(ObjectStatusTypes::Unselectable)
             && !self.is_effectively_dead()
     }
@@ -477,16 +481,16 @@ impl Object {
 
     /// Check if object is effectively dead
     pub fn is_effectively_dead(&self) -> bool {
-        (self.private_status & ObjectPrivateStatusBits::EffectivelyDead as u8) != 0
+        self.flags
+            .has_private(ObjectPrivateStatusBits::EffectivelyDead)
     }
 
     /// Mark object as effectively dead
     pub(crate) fn set_effectively_dead(&mut self, dead: bool) {
+        self.flags
+            .set_private(ObjectPrivateStatusBits::EffectivelyDead, dead);
         if dead {
-            self.private_status |= ObjectPrivateStatusBits::EffectivelyDead as u8;
             self.on_die_remove_from_radar();
-        } else {
-            self.private_status &= !(ObjectPrivateStatusBits::EffectivelyDead as u8);
         }
     }
 
@@ -526,7 +530,7 @@ impl Object {
     // ========================================================================
 
     pub fn is_salvage_crate(&self) -> bool {
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let Ok(guard) = behavior.access() else {
                 continue;

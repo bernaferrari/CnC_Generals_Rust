@@ -15,16 +15,16 @@ impl Object {
         if self.test_status(ObjectStatusTypes::UnderConstruction) {
             return self.get_geometry_info().get_bounding_circle_radius();
         }
-        self.shroud_clearing_range
+        self.vision.clearing_range
     }
 
     /// C++ `Object::setShroudClearingRange` (Object.cpp:5159-5191).
     pub fn set_shroud_clearing_range(&mut self, range: Real) {
         let range = range.max(0.0);
-        if range == self.shroud_clearing_range {
+        if range == self.vision.clearing_range {
             return;
         }
-        self.shroud_clearing_range = range;
+        self.vision.clearing_range = range;
         let pos = *self.get_position();
         if pos.x != 0.0 || pos.y != 0.0 || pos.z != 0.0 {
             self.handle_partition_cell_maintenance();
@@ -33,11 +33,9 @@ impl Object {
 
     /// The saved C++ private bit is updated at transform and boundary phases.
     pub(crate) fn refresh_off_map_status(&mut self, extent: &crate::common::Region3D) {
-        if extent.is_in_region_no_z(self.get_position()) {
-            self.private_status &= !(ObjectPrivateStatusBits::OffMap as u8);
-        } else {
-            self.private_status |= ObjectPrivateStatusBits::OffMap as u8;
-        }
+        let off_map = !extent.is_in_region_no_z(self.get_position());
+        self.flags
+            .set_private(ObjectPrivateStatusBits::OffMap, off_map);
     }
 
     /// C++ `Object::getShroudedStatus` (Object.cpp:1778-1788).

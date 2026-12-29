@@ -1,4 +1,4 @@
-//! Split-out inherent `disabled state, upgrades, production, construction` methods for [`Object`].
+//! Split-out inherent `upgrades, production, construction` methods for [`Object`].
 //!
 //! Child of `object` so private `Object` fields remain visible.
 
@@ -133,141 +133,6 @@ fn finish_prepared_upgrade(module: &mut dyn Module, prepared: &PreparedUpgrade, 
 
 impl Object {
 
-    // Disabled state management
-    pub fn get_disabled_flags(&self) -> DisabledMaskType {
-        self.disabled_mask
-    }
-
-    pub fn is_disabled(&self) -> bool {
-        self.disabled_mask.any()
-    }
-
-    pub fn is_disabled_by_type(&self, disabled_type: DisabledType) -> bool {
-        self.disabled_mask.test(disabled_type)
-    }
-
-    pub fn set_disabled(&mut self, disabled_type: DisabledType) {
-        // C++ Object.cpp:2044-2047: setDisabled is exactly the FOREVER form of
-        // setDisabledUntil, including power pauses, containment propagation,
-        // spawn-slave propagation, the deadline slot, and the edge callback.
-        self.set_disabled_until(disabled_type, FOREVER);
-    }
-
-    pub fn clear_disabled(&mut self, disabled_type: DisabledType) -> bool {
-        // C++ Object.cpp:2217-2221: reject DISABLED_ANY rather than clearing all bits.
-        if disabled_type == DisabledType::DisabledAny {
-            return false;
-        }
-        if !self.is_disabled_by_type(disabled_type) {
-            return false;
-        }
-
-        // C++ Object.cpp lines 2203-2239: Play audio feedback for re-enabled structures/vehicles
-        // Only play audio for specific disable types that affect power/EMP/subdued/hacked
-        if matches!(
-            disabled_type,
-            DisabledType::DisabledUnderpowered
-                | DisabledType::DisabledEmp
-                | DisabledType::DisabledSubdued
-                | DisabledType::DisabledHacked
-        ) {
-            let any_power_disable_remaining = [
-                DisabledType::DisabledUnderpowered,
-                DisabledType::DisabledEmp,
-                DisabledType::DisabledSubdued,
-                DisabledType::DisabledHacked,
-            ]
-            .into_iter()
-            .any(|other_type| other_type != disabled_type && self.is_disabled_by_type(other_type));
-
-            if !any_power_disable_remaining {
-                // Play appropriate audio event for re-enabled object
-                if let Some(audio) = crate::helpers::TheAudio::of_object(self) {
-                    let misc_audio = audio.misc_audio_ini();
-                    let sound_name = if self.is_kind_of(KindOf::Structure) {
-                        misc_audio
-                            .building_reenabled
-                            .playable_event_name()
-                            .to_string()
-                    } else if self.is_kind_of(KindOf::Vehicle) {
-                        misc_audio
-                            .vehicle_reenabled
-                            .playable_event_name()
-                            .to_string()
-                    } else {
-                        String::new()
-                    };
-
-                    if !sound_name.is_empty() {
-                        let mut event =
-                            game_engine::common::audio::AudioEventRts::with_event_name(&sound_name);
-                        let pos = self.get_position();
-                        event.set_position(&game_engine::common::system::geometry::Coord3D::new(
-                            pos.x, pos.y, pos.z,
-                        ));
-                        audio.add_audio_event(&event);
-                    }
-                }
-            }
-        }
-
-        // C++ Object.cpp line 2253-2257: HELD never pauses special powers, other types do
-        if disabled_type != DisabledType::Held && self.is_disabled_by_type(disabled_type) {
-            self.pause_all_special_powers(false); // unpause = false means decrement pause count
-        }
-
-        // Handle contained rider disable state propagation (C++ lines 2259-2268)
-        if let Some(contain) = &self.contain {
-            if let Ok(contain_guard) = contain.lock() {
-                if let Some(rider_id) = contain_guard.get_rider_id() {
-                    let _ = crate::object::registry::OBJECT_REGISTRY.with_object_mut(
-                        rider_id,
-                        |rider_guard| {
-                            // If this was a FOREVER disable, clear the rider's matching disable
-                            if let Some(index) = self.get_disabled_type_index(disabled_type) {
-                                if self.disabled_till_frame[index] == FOREVER {
-                                    let _ = rider_guard.clear_disabled(disabled_type);
-                                }
-                            }
-                        },
-                    );
-                }
-            }
-        }
-
-        // Handle spawns-as-weapons objects (C++ lines 2270-2280)
-        if self.is_kind_of(KindOf::SpawnsAreTheWeapons) {
-            self.order_spawn_slaves_to_clear_disabled(disabled_type);
-        }
-
-        let was_disabled_type = self.is_disabled_by_type(disabled_type);
-        let was_disabled = self.is_disabled();
-        self.disabled_mask.clear(disabled_type);
-        if let Some(index) = self.get_disabled_type_index(disabled_type) {
-            self.disabled_till_frame[index] = NEVER;
-        }
-
-        // C++ lines 2288-2296: Clear tint status if no longer disabled by non-exception types
-        let flags_minus_exceptions = Self::flags_requiring_disabled_tint(self.disabled_mask);
-        if flags_minus_exceptions.is_empty() {
-            if let Some(drawable) = &self.drawable {
-                if let Ok(mut draw_guard) = drawable.write() {
-                    draw_guard.clear_tint_status(crate::object::drawable::TintStatus::DISABLED);
-                }
-            }
-        }
-
-        // C++ line 2299: check disabled status for edge detection
-        self.check_disabled_status();
-
-        // C++ lines 2302-2304: if no longer disabled at all, call edge function
-        if was_disabled && !self.is_disabled() {
-            self.on_disabled_edge(false);
-        }
-
-        was_disabled_type
-    }
-
     /// Friend access to a typed module by NameKeyType.
     /// Mirrors C++ `Object::findModule(key)` followed by a static_cast to the
     /// requested type. Searches behaviors first (matching C++ order), then the
@@ -292,7 +157,7 @@ impl Object {
     {
         let mut func = Some(func);
 
-        for behavior_arc in &self.behaviors {
+        for behavior_arc in &self.installed.behaviors {
             let mut behavior_arc = behavior_arc.clone();
             let Ok(mut guard) = behavior_arc.access() else {
                 continue;
@@ -306,7 +171,7 @@ impl Object {
             }
         }
 
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let result = entry.with_module(|module| {
                 if module.get_module_name_key() == key {
                     if let Some(f) = func.take() {
@@ -339,37 +204,17 @@ impl Object {
         self.with_friend_module(key, func)
     }
 
-    /// Get the spawn behavior interface if this object has one.
-    /// Used for handling spawns-as-weapons disable propagation.
-    #[allow(dead_code)]
-    pub(super) fn get_spawn_behavior_interface(
-        &self,
-    ) -> Option<Arc<Mutex<dyn SpawnBehaviorInterface>>> {
-        None // Placeholder - spawn behavior is accessed directly through behaviors
-    }
-
-    /// Call order_slaves_to_clear_disabled on any spawn behavior modules
-    pub(super) fn order_spawn_slaves_to_clear_disabled(&mut self, disabled_type: DisabledType) {
-        for behavior in &mut self.behaviors {
-            if let Ok(mut guard) = behavior.access() {
-                if let Some(spawn) = guard.get_spawn_behavior_interface() {
-                    let _ = spawn.order_slaves_to_clear_disabled(disabled_type);
-                    return;
-                }
-            }
-        }
-    }
-
     /// The selected leaf AI has no Dozer component. These admitted default
     /// behavior callbacks and zero power/radar effects are the same original
     /// onDisabledEdge route without reacquiring its already borrowed UnitAI.
     pub(crate) fn validate_owned_leaf_held(&self) -> Result<(), String> {
         if self.get_template().get_energy_production() > 0
-            || !self.module_indices.upgrade.is_empty()
+            || !self.installed.indices.upgrade.is_empty()
         {
             return Err("owned leaf HELD does not admit power/radar upgrade callbacks".into());
         }
         if self
+            .installed
             .behaviors
             .iter()
             .any(|behavior| !behavior.has_owned_default_disabled_callback())
@@ -388,8 +233,8 @@ impl Object {
             );
         }
         self.validate_owned_leaf_held()?;
-        let has_foreign_collision = self.module_indices.collide.iter().any(|&index| {
-            !self.modules[index]
+        let has_foreign_collision = self.installed.indices.collide.iter().any(|&index| {
+            !self.installed.entries[index]
                 .try_with_module(|module| {
                     module
                         .as_any()
@@ -414,7 +259,7 @@ impl Object {
     }
 
     pub(super) fn dispatch_disabled_behavior_callbacks(&mut self, becoming_disabled: bool) {
-        for behavior in &mut self.behaviors {
+        for behavior in &mut self.installed.behaviors {
             if let Ok(mut guard) = behavior.access() {
                 guard.on_disabled_edge(becoming_disabled);
             }
@@ -431,7 +276,7 @@ impl Object {
 
         let mut radar_disable_proof: Option<bool> = None;
         let mut power_bonus_applied = false;
-        for entry in self.interface_entries(&self.module_indices.upgrade) {
+        for entry in self.installed.upgrades() {
             entry.with_module(|module| {
                 if let Some(radar) = module
                     .as_any()
@@ -468,7 +313,7 @@ impl Object {
                 if power_bonus_applied {
                     power_to_adjust += energy_bonus;
                 }
-                for entry in &self.modules {
+                for entry in &self.installed.entries {
                     let is_overcharge_active = entry.with_module(|module| {
                         module
                             .get_overcharge_behavior_interface()
@@ -479,7 +324,7 @@ impl Object {
                         break;
                     }
                 }
-                for behavior in &mut self.behaviors {
+                for behavior in &mut self.installed.behaviors {
                     if let Ok(guard) = behavior.access() {
                         if let Some(overcharge) = guard
                             .as_any()
@@ -499,22 +344,6 @@ impl Object {
         }
     }
 
-    pub fn check_disabled_status(&mut self) {
-        // Check timers and clear expired disabled states
-        let current_frame = crate::helpers::TheGameLogic::get_frame();
-        for i in 0..DISABLED_COUNT {
-            if self.disabled_till_frame[i] != NEVER {
-                if current_frame >= self.disabled_till_frame[i] {
-                    if let Some(disabled_type) = disabled_type_from_index(i) {
-                        self.clear_disabled(disabled_type);
-                    } else {
-                        self.disabled_till_frame[i] = NEVER;
-                    }
-                }
-            }
-        }
-    }
-
     // Upgrade management
     pub fn has_upgrade(&self, upgrade_template: &UpgradeTemplate) -> bool {
         let mask = upgrade_template.mask();
@@ -523,7 +352,7 @@ impl Object {
         }
         // Convert UpgradeMask to UpgradeMaskType
         let mask_bits = UpgradeMaskType::from_bits_retain(mask.bits());
-        self.object_upgrades_completed.contains(mask_bits)
+        self.construction.upgrades.contains(mask_bits)
     }
 
     /// C++ `Object::affectedByUpgrade` (`Object.cpp:4444-4469`).
@@ -536,7 +365,7 @@ impl Object {
                 mask_to_check = player.get_completed_upgrade_mask();
             }
         }
-        mask_to_check = mask_to_check | self.object_upgrades_completed;
+        mask_to_check = mask_to_check | self.construction.upgrades;
         let upgrade_bits = UpgradeMaskType::from_bits_retain(upgrade_template.mask().bits());
         mask_to_check = mask_to_check | upgrade_bits;
         if mask_to_check.is_empty() {
@@ -544,7 +373,7 @@ impl Object {
         }
 
         let mut would = false;
-        for entry in self.interface_entries(&self.module_indices.upgrade) {
+        for entry in self.installed.upgrades() {
             entry.with_module(|module| {
                 if upgrade_module_can_upgrade(module, mask_to_check) {
                     would = true;
@@ -555,7 +384,7 @@ impl Object {
             }
         }
 
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let Ok(mut guard) = behavior.access() else {
                 continue;
@@ -570,7 +399,7 @@ impl Object {
     }
 
     pub fn completed_upgrades(&self) -> UpgradeMaskType {
-        self.object_upgrades_completed
+        self.construction.upgrades
     }
 
     pub fn give_upgrade(&mut self, upgrade_template: &UpgradeTemplate) {
@@ -580,7 +409,7 @@ impl Object {
 
         // Object.cpp:4474–4484 always rechecks after setting the granted bits,
         // including repeated non-stackable grants and non-null zero-mask input.
-        self.object_upgrades_completed.insert(mask_bits);
+        self.construction.upgrades.insert(mask_bits);
         self.update_upgrade_modules_from_player();
     }
 
@@ -591,7 +420,8 @@ impl Object {
         loading_map: Option<bool>,
         radar_grant: &mut dyn FnMut(&mut Object, bool),
     ) {
-        self.object_upgrades_completed
+        self.construction
+            .upgrades
             .insert(UpgradeMaskType::from_bits_retain(upgrade.mask().bits()));
         if self
             .get_status_bits()
@@ -601,7 +431,7 @@ impl Object {
             return;
         }
         self.apply_upgrade_modules_with_loading_state(
-            completed_player_upgrades | self.object_upgrades_completed,
+            completed_player_upgrades | self.construction.upgrades,
             loading_map,
             radar_grant,
         );
@@ -632,7 +462,7 @@ impl Object {
         // C++ Object.cpp:2421-2436 — `maskToCheck = player | object` is only
         // the argument to `attemptUpgrade`. Never write player bits into
         // `m_objectUpgradesCompleted`.
-        let combined_bits = player_mask | self.object_upgrades_completed;
+        let combined_bits = player_mask | self.construction.upgrades;
         self.apply_upgrade_modules(combined_bits);
     }
 
@@ -649,9 +479,9 @@ impl Object {
         }
         // C++ Object.cpp:4491-4503 always clears the object bit (no-op if
         // unset) then `resetUpgrade` on every upgrade module.
-        self.object_upgrades_completed.remove(mask);
+        self.construction.upgrades.remove(mask);
 
-        for entry in self.interface_entries(&self.module_indices.upgrade) {
+        for entry in self.installed.upgrades() {
             entry.with_module(|module| {
                 remove_upgrade_module(module, mask);
             });
@@ -702,7 +532,7 @@ impl Object {
         }
         // Preserve authored module order and the original eligibility mask.
         // Synchronous effects run after releasing the installed module guard.
-        for entry in self.interface_entry_snapshots(&self.module_indices.upgrade) {
+        for entry in self.installed.upgrades().cloned().collect::<Vec<_>>() {
             let prepared = entry.with_module(|module| prepare_upgrade_module(module, mask));
             if let Some(prepared) = prepared {
                 prepared.with_mux(|mux| {
@@ -741,46 +571,17 @@ impl Object {
         }
     }
 
-    pub(super) fn get_disabled_type_index(&self, _disabled_type: DisabledType) -> Option<usize> {
-        // Convert disabled type to an index in `disabled_till_frame`.
-        //
-        // The C++ engine stores per-disabled-type expiration frames (see Object.cpp).
-        // We keep a fixed array for parity; the mapping needs to remain stable.
-        let index = match _disabled_type {
-            DisabledType::DisabledDefault => 0,
-            DisabledType::DisabledHacked => 1,
-            DisabledType::DisabledEmp => 2,
-            DisabledType::Held => 3,
-            DisabledType::Paralyzed => 4,
-            DisabledType::DisabledUnmanned | DisabledType::Unmanned => 5,
-            DisabledType::DisabledUnderpowered => 6,
-            DisabledType::DisabledFreefall => 7,
-            DisabledType::DisabledAwestruck => 8,
-            DisabledType::DisabledBrainwashed => 9,
-            DisabledType::DisabledSubdued => 10,
-            DisabledType::DisabledScriptDisabled => 11,
-            DisabledType::DisabledScriptUnderpowered => 12,
-            DisabledType::DisabledAny => return None,
-        };
-
-        if index < DISABLED_COUNT {
-            Some(index)
-        } else {
-            None
-        }
-    }
-
     /// C++ `Object::getConstructionPercent()` — raw `Real`, unclamped.
     /// Completed buildings store `CONSTRUCTION_COMPLETE` (`-1`); selling can go to `-50`.
     pub fn get_construction_percent(&self) -> Real {
-        self.construction_percent
+        self.construction.percent
     }
 
     /// C++ `Object::setConstructionPercent(Real)` — stores the raw value with no 0..100 clamp.
     pub fn set_construction_percent(&mut self, percent: f32) {
-        self.construction_percent = percent;
+        self.construction.percent = percent;
         // C++ completed = -1; selling drives below 0. `pct >= 0` is still under construction.
-        let under_construction = self.construction_percent >= 0.0;
+        let under_construction = self.construction.percent >= 0.0;
         self.set_status(
             ObjectStatusMaskType::from(ObjectStatusTypes::UnderConstruction),
             under_construction,
@@ -794,13 +595,13 @@ impl Object {
         let mut set_flags = ModelConditionFlags::empty();
         if !under_construction {
             set_flags |= ModelConditionFlags::CONSTRUCTION_COMPLETE;
-        } else if self.construction_percent <= 0.0 {
+        } else if self.construction.percent <= 0.0 {
             set_flags |= ModelConditionFlags::AWAITING_CONSTRUCTION;
         } else {
             // Object.h:376 only stores the percent. Keep the Core port's
             // combined status/model setter on the scaffold's own match, as
             // DozerAIUpdate.cpp:337/548/2236 do for their model transitions.
-            let active_builder = match self.builder_id {
+            let active_builder = match self.construction.builder {
                 INVALID_ID => false,
                 builder => match self.owning_world_services() {
                     Some(world) => world.object_registry().with_object(builder, Self::is_alive),
@@ -824,7 +625,7 @@ impl Object {
 
     /// True while construction percent is `>= 0`. Completed is `-1`; selling is negative.
     pub fn is_under_construction(&self) -> bool {
-        self.construction_percent >= 0.0
+        self.construction.percent >= 0.0
     }
 
     /// C++ parity: Object::hasProductionInQueue()
@@ -869,7 +670,7 @@ impl Object {
         let player_id = self.get_controlling_player_id().unwrap_or(0) as ObjectID;
         let (build_cost, build_time) = self.calc_unit_cost_and_time(template);
 
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let queued = entry.with_module(|module| {
                 module.get_production_queue_behavior().map(|kind| {
                     kind.queue_unit(template_name.clone(), build_cost, build_time, player_id)
@@ -881,7 +682,7 @@ impl Object {
             }
         }
 
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let Ok(mut behavior_guard) = behavior.access() else {
                 continue;
@@ -910,7 +711,7 @@ impl Object {
         let player_id = self.get_controlling_player_id().unwrap_or(0) as ObjectID;
         let (build_cost, build_time) = self.calc_unit_cost_and_time(template);
 
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let queued = entry.with_module(|module| {
                 module.get_production_queue_behavior().map(|kind| {
                     kind.queue_unit_with_production_id(
@@ -928,7 +729,7 @@ impl Object {
             }
         }
 
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let Ok(mut behavior_guard) = behavior.access() else {
                 continue;
@@ -970,7 +771,7 @@ impl Object {
             )
         };
 
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let queued = entry.with_module(|module| {
                 module.get_production_queue_behavior().map(|kind| {
                     kind.queue_upgrade(upgrade_name.clone(), build_cost, build_time, player_id)
@@ -982,7 +783,7 @@ impl Object {
             }
         }
 
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let Ok(mut behavior_guard) = behavior.access() else {
                 continue;
@@ -1005,7 +806,7 @@ impl Object {
     pub(super) fn cancel_upgrade_via_production(&self, upgrade: &Arc<UpgradeTemplate>) -> bool {
         let upgrade_name = upgrade.get_name().to_string();
 
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let canceled = entry.with_module(|module| {
                 module.get_production_queue_behavior().and_then(|kind| {
                     if kind.cancel_upgrade(&upgrade_name) {
@@ -1021,7 +822,7 @@ impl Object {
             }
         }
 
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let Ok(mut behavior_guard) = behavior.access() else {
                 continue;
@@ -1042,7 +843,7 @@ impl Object {
     }
 
     pub(super) fn cancel_unit_via_production_id(&self, production_id: u32) -> bool {
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             let canceled = entry.with_module(|module| {
                 module.get_production_queue_behavior().and_then(|kind| {
                     if kind.cancel_unit_by_production_id(production_id) {
@@ -1058,7 +859,7 @@ impl Object {
             }
         }
 
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             let Ok(mut behavior_guard) = behavior.access() else {
                 continue;
@@ -1100,7 +901,7 @@ impl Object {
     }
 
     pub(super) fn cancel_and_refund_all_production_for_capture_or_defection(&mut self) {
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             entry.with_module(|module| {
                 if let Some(kind) = module.get_production_queue_behavior() {
                     kind.cancel_and_refund_all();
@@ -1108,7 +909,7 @@ impl Object {
             });
         }
 
-        for behavior in &mut self.behaviors {
+        for behavior in &mut self.installed.behaviors {
             let Ok(mut behavior_guard) = behavior.access() else {
                 continue;
             };

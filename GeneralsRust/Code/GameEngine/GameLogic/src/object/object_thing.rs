@@ -16,7 +16,7 @@ impl DrawableExt for Object {
 
         if self.drawable.is_some() {
             let time_of_day = TimeOfDay::Morning;
-            for entry in &self.modules {
+            for entry in &self.installed.entries {
                 entry.with_module(|module| {
                     module.on_drawable_bound_to_object();
                     module.preload_assets(time_of_day);
@@ -49,7 +49,7 @@ impl Thing for Object {
     }
 
     fn get_angle(&self) -> Real {
-        self.geometry_info.angle
+        self.pose.geometry.angle
     }
 
     fn set_angle(&mut self, angle: Real) {
@@ -63,7 +63,8 @@ impl engine_module::Object for Object {
     }
 
     fn get_behavior_modules(&self) -> Vec<Arc<dyn engine_module::Module>> {
-        self.modules
+        self.installed
+            .entries
             .iter()
             .map(|entry| {
                 Arc::new(BehaviorModuleProxy::new(Arc::clone(entry)))
@@ -105,6 +106,12 @@ impl Object {
         } else {
             crate::system::engine_stores::try_active_services()
         }
+    }
+
+    /// Timers and containment transitions share the receiving session's frame.
+    pub(super) fn observation_frame(&self) -> UnsignedInt {
+        self.observation_services()
+            .map_or(0, |world| world.logic_frame())
     }
 
     /// Fixture Objects built outside assembly join `world` as if assembled there.
@@ -192,7 +199,8 @@ impl ModuleObjectTrait for ObjectThingHandle {
     fn get_behavior_modules(&self) -> Vec<Arc<dyn engine_module::Module>> {
         self.with_object(|object| {
             object
-                .modules
+                .installed
+                .entries
                 .iter()
                 .map(|entry| {
                     Arc::new(BehaviorModuleProxy::new(Arc::clone(entry)))
@@ -390,7 +398,7 @@ impl ObjectArcExt for Arc<std::sync::RwLock<Object>> {
     fn is_special_zero_slot_container(&self) -> bool {
         if let Ok(guard) = self.read() {
             // Check if this object has a contain module
-            if let Some(contain) = &guard.contain {
+            if let Some(contain) = &guard.installed.contain {
                 if let Ok(contain_guard) = contain.lock() {
                     // A zero-slot container has a max capacity of 0
                     // This is typical for parachute containers

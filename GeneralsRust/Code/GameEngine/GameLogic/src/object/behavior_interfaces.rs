@@ -170,7 +170,8 @@ impl BehaviorInterfaceHandle {
             || !other.is_kind_of(KindOf::Immobile)
             || owner.get_projectile_update_interface().is_some()
             || owner
-                .modules
+                .installed
+                .entries
                 .iter()
                 .any(|entry| entry.name() == "DumbProjectileBehavior")
             || other.get_physics().is_some()

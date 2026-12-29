@@ -14,10 +14,6 @@ impl Object {
         &mut self,
         mut receiving: Option<&mut crate::system::game_logic::GameLogic>,
     ) {
-        for slot in 0..WEAPONSLOT_COUNT {
-            self.last_weapon_condition[slot] = 0xFF;
-        }
-
         let registered = match self.owning_world_services() {
             Some(world) => world.object_registry().get_object(self.id),
             None => OBJECT_REGISTRY.get_object(self.id),
@@ -99,7 +95,7 @@ impl Object {
 
     fn fill_special_power_bits_from_modules(&mut self) {
         let mut bits = SpecialPowerMask::default();
-        for behavior in &mut self.behaviors {
+        for behavior in &mut self.installed.behaviors {
             let Ok(mut guard) = behavior.access() else {
                 continue;
             };
@@ -160,7 +156,7 @@ impl Object {
             .unwrap_or(1.0);
 
         if (health_factor - 1.0).abs() > f32::EPSILON {
-            if let Some(body) = &self.body {
+            if let Some(body) = &self.installed.body {
                 if let Ok(mut body_guard) = body.lock() {
                     let max_health = body_guard.get_max_health();
                     let new_max = if apply {

@@ -13,10 +13,10 @@ impl Object {
     pub fn set_geometry_info(&mut self, mut geom: GeometryInfo) {
         // CPP GeometryInfo is shape, not Thing's pose. Retain derived caches
         // when callers replace Rust's combined geometry view.
-        geom.position = self.transform_matrix.w_axis.truncate();
-        geom.angle = self.geometry_info.angle;
-        geom.height_above_terrain = self.geometry_info.height_above_terrain;
-        self.geometry_info = geom;
+        geom.position = self.pose.matrix.w_axis.truncate();
+        geom.angle = self.pose.geometry.angle;
+        geom.height_above_terrain = self.pose.geometry.height_above_terrain;
+        self.pose.geometry = geom;
         if self.partition_data.is_some() {
             self.replace_partition_geometry();
         }
@@ -37,9 +37,10 @@ impl Object {
             }
             return;
         };
-        let geometry = crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
-            &self.geometry_info.shape,
-        );
+        let geometry =
+            crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
+                &self.pose.geometry.shape,
+            );
         let replaced = crate::write_or_recover(&world.logic_managers().partition)
             .replace_object_geometry(self.id, *self.get_position(), geometry, self.get_orientation());
         if !replaced {
@@ -67,7 +68,7 @@ impl Object {
 
     /// C++ `Object::setGeometryInfoZ` (Object.cpp:764-770).
     pub fn set_geometry_info_z(&mut self, new_z: Real) {
-        self.geometry_info.set_max_height_above_position(new_z);
+        self.pose.geometry.set_max_height_above_position(new_z);
         if let Some(drawable) = &self.drawable {
             if let Ok(mut draw_guard) = drawable.write() {
                 draw_guard.react_to_geometry_change();
@@ -77,7 +78,7 @@ impl Object {
 
     /// C++ `Object::setSelectable` (Object.cpp:2991-2997).
     pub fn set_selectable(&mut self, selectable: bool) {
-        self.is_selectable = selectable;
+        self.flags.selectable = selectable;
         if let Some(drawable) = &self.drawable {
             if let Ok(mut draw_guard) = drawable.write() {
                 draw_guard.set_selectable(selectable);
@@ -102,7 +103,7 @@ impl Object {
 
     /// C++ `Object::setStatus` REPULSOR arm (Object.cpp:965-970).
     pub(super) fn wake_repulsor_helper_for_status(&mut self) {
-        let Some(helper) = &mut self.helpers.repulsor else {
+        let Some(helper) = &mut self.installed.helpers.repulsor else {
             return;
         };
         let wake_frame =

@@ -59,11 +59,11 @@ impl Object {
     /// Runs per-frame object maintenance and module-facing update hooks that are currently
     /// available in this port.
     pub fn update(&mut self, _delta_time: f32) -> Result<(), String> {
-        let current_frame = crate::helpers::TheGameLogic::get_frame();
-        self.check_disabled_status();
+        let current_frame = self.observation_frame();
+        self.expire_disables(current_frame);
         self.update_firing_tracker(current_frame);
 
-        if let Some(contain) = &self.contain {
+        if let Some(contain) = &self.installed.contain {
             if let Ok(mut contain_guard) = contain.lock() {
                 if let Err(err) = contain_guard.update() {
                     log::warn!("Object {} contain update failed: {}", self.id, err);
@@ -73,7 +73,7 @@ impl Object {
 
         // Clear repulsor status once the helper's wake frame is reached.
         let mut should_clear_repulsor = false;
-        if let Some(helper) = &mut self.helpers.repulsor {
+        if let Some(helper) = &mut self.installed.helpers.repulsor {
             should_clear_repulsor = helper.should_clear(current_frame);
             if should_clear_repulsor {
                 helper.mark_cleared();
@@ -85,16 +85,6 @@ impl Object {
             ));
         }
 
-        if self.special_model_condition_flag != ModelConditionFlags::empty()
-            && self.smc_until != NEVER
-            && current_frame >= self.smc_until
-        {
-            let flag = self.special_model_condition_flag;
-            self.clear_model_condition_state(flag);
-            self.special_model_condition_flag = ModelConditionFlags::empty();
-            self.smc_until = NEVER;
-        }
-
         if self.is_undetected_defector() {
             let is_dead = self.is_effectively_dead();
             let is_firing = self
@@ -102,8 +92,7 @@ impl Object {
                 .test(ObjectStatusTypes::IsFiringWeapon);
             let drawable = self.get_drawable();
             let has_drawable = drawable.is_some();
-            let helper_effect = self.helpers.defection.as_mut().map(|helper| {
-                let current_frame = crate::helpers::TheGameLogic::get_frame();
+            let helper_effect = self.installed.helpers.defection.as_mut().map(|helper| {
                 let mut clear_defector = false;
                 let mut play_tick = false;
                 let mut play_ding = false;
@@ -174,25 +163,25 @@ impl Object {
         // this update loop.
         let body = self.get_body_module();
 
-        if let Some(helper) = &mut self.helpers.subdual_damage {
+        if let Some(helper) = &mut self.installed.helpers.subdual_damage {
             let _ = helper.update_in_owner(current_frame, body.as_ref());
         }
 
-        let mut status_helper = self.helpers.status_damage.take();
+        let mut status_helper = self.installed.helpers.status_damage.take();
         if let Some(helper) = status_helper.as_mut() {
             if helper.has_active_status() && helper.get_frame_to_heal() <= current_frame {
                 let _ = helper.update_in_owner(current_frame, self);
             }
         }
-        self.helpers.status_damage = status_helper;
+        self.installed.helpers.status_damage = status_helper;
 
-        let mut temp_helper = self.helpers.temp_weapon_bonus.take();
+        let mut temp_helper = self.installed.helpers.temp_weapon_bonus.take();
         if let Some(helper) = temp_helper.as_mut() {
             if helper.has_active_bonus() && helper.get_frame_to_remove() <= current_frame {
                 let _ = helper.update_in_owner(current_frame, self);
             }
         }
-        self.helpers.temp_weapon_bonus = temp_helper;
+        self.installed.helpers.temp_weapon_bonus = temp_helper;
 
         if self.get_last_shot_fired_frame() == current_frame {
             self.set_status(
@@ -219,7 +208,7 @@ impl Object {
         current_frame: UnsignedInt,
         sleep: UpdateSleepTime,
     ) {
-        if self.update_module_registrations.is_empty() {
+        if self.installed.updates.is_empty() {
             return;
         }
 
@@ -229,7 +218,7 @@ impl Object {
             UpdateSleepTime::Frames(frames) => current_frame.saturating_add(frames).min(FOREVER),
         };
 
-        for registration in &self.update_module_registrations {
+        for registration in &self.installed.updates {
             let _ = crate::helpers::TheGameLogic::register_update_module(
                 self.id,
                 registration.module.clone(),
@@ -262,14 +251,15 @@ impl Object {
     pub fn update_module_registrations(
         &self,
     ) -> impl ExactSizeIterator<Item = &UpdateModulePtr> + '_ {
-        self.update_module_registrations
+        self.installed
+            .updates
             .iter()
             .map(|registration| &registration.module)
     }
 
     /// Check if object is moving
     pub fn is_moving(&self) -> bool {
-        if let Some(ai) = &self.ai {
+        if let Some(ai) = &self.installed.ai {
             if let Ok(ai_guard) = ai.lock() {
                 return ai_guard.is_moving();
             }
@@ -279,7 +269,7 @@ impl Object {
 
     /// Check if object is idle
     pub fn is_idle(&self) -> bool {
-        if let Some(ai) = &self.ai {
+        if let Some(ai) = &self.installed.ai {
             if let Ok(ai_guard) = ai.lock() {
                 return ai_guard.is_idle();
             }
@@ -335,7 +325,7 @@ impl Object {
         };
 
         if owners_differ {
-            if let Some(ai) = &self.ai {
+            if let Some(ai) = &self.installed.ai {
                 log::debug!("Object {} AI going idle due to capture", self.id);
                 ai.ai_idle(CommandSourceType::FromAi);
             }
@@ -345,14 +335,14 @@ impl Object {
 
         // Rip through the behavior modules and call the onCapture for any modules that care
         log::debug!("Object {} notifying behavior modules of capture", self.id);
-        for entry in &self.modules {
+        for entry in &self.installed.entries {
             entry.with_module(|module| {
                 notify_behavior_utility_capture(module, old_owner.as_ref(), new_owner.as_ref());
             });
         }
 
         let mut contain_notified = false;
-        if let Some(contain) = &self.contain {
+        if let Some(contain) = &self.installed.contain {
             if let Ok(mut contain_guard) = contain.lock() {
                 if let Err(err) =
                     contain_guard.on_capture(self, old_owner.as_ref(), new_owner.as_ref())
@@ -363,7 +353,7 @@ impl Object {
             }
         }
 
-        for behavior in &self.behaviors {
+        for behavior in &self.installed.behaviors {
             let mut behavior = behavior.clone();
             if let Ok(mut behavior_guard) = behavior.access() {
                 behavior_guard.on_capture(old_owner.as_ref(), new_owner.as_ref());
@@ -385,7 +375,7 @@ impl Object {
         }
 
         if owners_differ {
-            let upgrade_modules = self.modules.clone();
+            let upgrade_modules = self.installed.entries.clone();
             for entry in &upgrade_modules {
                 if let Some(radar) = radar.as_mut() {
                     let prepared = entry.with_module(|module| {
@@ -468,8 +458,9 @@ impl Object {
     /// Set the captured status flag
     /// C++ Reference: Object.cpp lines 1971-1979
     pub fn set_captured(&mut self, is_captured: bool) {
+        self.flags
+            .set_private(ObjectPrivateStatusBits::Captured, is_captured);
         if is_captured {
-            self.private_status |= ObjectPrivateStatusBits::Captured as u8;
             log::debug!("Object {} marked as captured", self.id);
         } else {
             // This should never happen according to C++ comments
@@ -477,13 +468,12 @@ impl Object {
                 "Clearing Captured Status for object {}. This should never happen.",
                 self.id
             );
-            self.private_status &= !(ObjectPrivateStatusBits::Captured as u8);
         }
     }
 
     /// Check if object is captured
     pub fn is_captured(&self) -> bool {
-        (self.private_status & ObjectPrivateStatusBits::Captured as u8) != 0
+        self.flags.has_private(ObjectPrivateStatusBits::Captured)
     }
 
     /// Trigger an event on this object
@@ -573,9 +563,9 @@ impl Object {
         .with_parameter(
             "position".to_string(),
             ScriptValue::Coord3D([
-                self.geometry_info.position.x,
-                self.geometry_info.position.y,
-                self.geometry_info.position.z,
+                self.pose.geometry.position.x,
+                self.pose.geometry.position.y,
+                self.pose.geometry.position.z,
             ]),
         );
 
@@ -722,7 +712,7 @@ impl Object {
         self.friend_set_undetected_defector(defection_type > 0);
         // C++ starts the timer only if m_defectionHelper was already attached.
         let is_undetected_defector = self.is_undetected_defector();
-        if let Some(helper) = &mut self.helpers.defection {
+        if let Some(helper) = &mut self.installed.helpers.defection {
             let current_frame = crate::helpers::TheGameLogic::get_frame();
             helper.start_defection_timer(
                 defection_type as UnsignedInt,

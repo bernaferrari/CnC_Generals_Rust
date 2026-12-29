@@ -66,12 +66,46 @@ fn checked_receiving_terrain_extent(
     Ok(Some(active_compatibility_extent(&terrain)))
 }
 
+impl ObjectPose {
+    pub(super) fn new(geometry: GeometryInfo) -> Self {
+        Self {
+            matrix: Matrix3D::from_translation(geometry.position)
+                * Matrix3D::from_rotation_z(geometry.angle),
+            geometry,
+            health_box_offset: Coord3D::new(0.0, 0.0, 0.0),
+            layer: PathfindLayerEnum::Ground,
+        }
+    }
+
+    fn commit(
+        &mut self,
+        matrix: &Matrix3D,
+        cached_pose: Option<(Coord3D, Real)>,
+        height: Real,
+    ) -> (bool, bool) {
+        // Thing.cpp:226-241 copies the rows directly. Translation does not
+        // require decomposition: finite shear/singular bases are valid rows.
+        let (translation, new_angle) = cached_pose
+            .unwrap_or_else(|| (matrix.w_axis.truncate(), cpp_matrix_z_rotation(matrix)));
+        let old_pos = self.geometry.position;
+        let old_angle = self.geometry.angle;
+        self.matrix = *matrix;
+        self.geometry.position = translation;
+        self.geometry.angle = new_angle;
+        self.geometry.height_above_terrain = height;
+
+        let pos_diff = is_position_different(old_pos, translation);
+        let ang_diff = (old_angle - new_angle).abs() > 0.01;
+        (pos_diff, ang_diff)
+    }
+}
+
 impl Object {
     /// Get unit direction vector in 2D (x, y) based on the object's facing angle.
     /// Returns (cos(angle), sin(angle)) representing the forward direction.
     /// C++ Reference: Object::getUnitDirectionVector2D
     pub fn get_unit_direction_vector_2d(&self) -> (f32, f32) {
-        let angle = self.geometry_info.angle;
+        let angle = self.pose.geometry.angle;
         (angle.p_cos(), angle.p_sin())
     }
 
@@ -127,9 +161,12 @@ impl Object {
                 .try_read()
                 .map_err(|_| "Object transform terrain is already borrowed")?;
             let ground = crate::helpers::TheTerrainLogic::get_layer_height_in(
-                &terrain, position.x, position.y, self.layer,
+                &terrain,
+                position.x,
+                position.y,
+                self.pose.layer,
             );
-            let extent = is_position_different(self.geometry_info.position, position)
+            let extent = is_position_different(self.pose.geometry.position, position)
                 .then(|| active_compatibility_extent(&terrain));
             (position.z - ground, extent)
         } else {
@@ -153,7 +190,7 @@ impl Object {
         let (pos_diff, ang_diff) = self.apply_transform_local(matrix, cached_pose, height);
         if pos_diff || ang_diff {
             self.react_contain_to_transform();
-            self.sync_compatibility_collision_pose(Some(self.geometry_info.angle));
+            self.sync_compatibility_collision_pose(Some(self.pose.geometry.angle));
         }
         if pos_diff {
             self.set_trigger_area_flags_with_context(frame, changed);
@@ -172,7 +209,7 @@ impl Object {
         let Ok(mut collision) = world.logic_managers().collision.write() else {
             return;
         };
-        let position = self.geometry_info.position;
+        let position = self.pose.geometry.position;
         let collision_pos =
             crate::object::collide::Coord3D::new(position.x, position.y, position.z);
         let result = match angle {
@@ -181,7 +218,7 @@ impl Object {
         };
         if result.is_err() {
             let geometry = Self::collision_geometry_from_bounds(
-                &self.geometry_info,
+                &self.pose.geometry,
                 self.get_template_geometry_type(),
             );
             let _ = collision.register_object(self.id, collision_pos, geometry, None);
@@ -195,31 +232,19 @@ impl Object {
         cached_pose: Option<(Coord3D, Real)>,
         height: Real,
     ) -> (bool, bool) {
-        // Thing.cpp:226-241 copies the rows directly. Translation does not
-        // require decomposition: finite shear/singular bases are valid rows.
-        let (translation, new_angle) = cached_pose
-            .unwrap_or_else(|| (matrix.w_axis.truncate(), cpp_matrix_z_rotation(matrix)));
-        let old_pos = self.geometry_info.position;
-        let old_angle = self.geometry_info.angle;
-        self.transform_matrix = *matrix;
-        self.geometry_info.position = translation;
-        self.geometry_info.angle = new_angle;
-        self.geometry_info.height_above_terrain = height;
-
+        let changed = self.pose.commit(matrix, cached_pose, height);
         if let Some(drawable) = &self.drawable {
             if let Ok(mut drawable) = drawable.write() {
                 drawable.set_transform(*matrix);
             }
         }
-        let pos_diff = is_position_different(old_pos, translation);
-        let ang_diff = (old_angle - new_angle).abs() > 0.01;
-        (pos_diff, ang_diff)
+        changed
     }
 
     /// Inert factory construction: install pose without admitting effects.
     pub(super) fn set_prepared_position(&mut self, position: &Coord3D) {
-        self.transform_matrix.w_axis = position.extend(1.0);
-        self.geometry_info.position = *position;
+        self.pose.matrix.w_axis = position.extend(1.0);
+        self.pose.geometry.position = *position;
     }
 
     pub fn get_multi_logical_bone_matrix(
@@ -323,7 +348,7 @@ impl Object {
 
     /// Get object position
     pub fn get_position(&self) -> &Coord3D {
-        &self.geometry_info.position
+        &self.pose.geometry.position
     }
 
     pub fn get_template_geometry_type(
@@ -334,7 +359,7 @@ impl Object {
 
     /// Get object orientation (radians)
     pub fn get_orientation(&self) -> Real {
-        self.geometry_info.angle
+        self.pose.geometry.angle
     }
 
     /// Tiny fudge so "on ground" (z ~= layer height) is not treated as airborne.
@@ -349,7 +374,7 @@ impl Object {
 
     /// Get height above the terrain.
     pub fn get_height_above_terrain(&self) -> Real {
-        self.geometry_info.height_above_terrain
+        self.pose.geometry.height_above_terrain
     }
 
     /// C++ Object::calculateHeightAboveTerrain (Object.cpp:2751).
@@ -364,7 +389,10 @@ impl Object {
             return self.get_height_above_terrain();
         };
         let ground = crate::helpers::TheTerrainLogic::get_layer_height_in(
-            &terrain, pos.x, pos.y, self.layer,
+            &terrain,
+            pos.x,
+            pos.y,
+            self.pose.layer,
         );
         pos.z - ground
     }
@@ -395,7 +423,7 @@ impl Object {
 
     /// Set object position
     pub fn set_position(&mut self, position: &Coord3D) -> Result<(), String> {
-        let moved = is_position_different(self.geometry_info.position, *position);
+        let moved = is_position_different(self.pose.geometry.position, *position);
 
         let services = self
             .observation_services()
@@ -409,12 +437,15 @@ impl Object {
         let height_at_pose = |position: Coord3D| {
             position.z
                 - crate::helpers::TheTerrainLogic::get_layer_height_in(
-                    &terrain, position.x, position.y, self.layer,
+                    &terrain,
+                    position.x,
+                    position.y,
+                    self.pose.layer,
                 )
         };
         if self.is_kind_of(KindOf::StickToTerrainSlope) {
             let mut matrix = Matrix3D::IDENTITY;
-            terrain.align_on_terrain(self.geometry_info.angle, position, true, &mut matrix);
+            terrain.align_on_terrain(self.pose.geometry.angle, position, true, &mut matrix);
             let height = height_at_pose(matrix.w_axis.truncate());
             let extent = active_compatibility_extent(&terrain);
             drop(terrain);
@@ -432,9 +463,9 @@ impl Object {
         let extent = moved.then(|| active_compatibility_extent(&terrain));
         let height = height_at_pose(*position);
         drop(terrain);
-        self.transform_matrix.w_axis = position.extend(1.0);
-        self.geometry_info.position = *position;
-        self.geometry_info.height_above_terrain = height;
+        self.pose.matrix.w_axis = position.extend(1.0);
+        self.pose.geometry.position = *position;
+        self.pose.geometry.height_above_terrain = height;
         self.sync_compatibility_collision_pose(None);
         if !self.is_kind_of(KindOf::Projectile) && !self.is_kind_of(KindOf::Inert) {
             let area_tracker = crate::scripting::engine::get_area_tracker();
@@ -472,6 +503,7 @@ impl Object {
 
     fn react_contain_to_transform(&mut self) {
         let use_turret = self
+            .installed
             .contain
             .as_ref()
             .and_then(|contain| contain.try_lock().ok())
@@ -508,9 +540,9 @@ impl Object {
         } else {
             Some(self.get_multi_logical_bone_matrix("FIREPOINT", 32))
         };
-        let position = self.geometry_info.position;
+        let position = self.pose.geometry.position;
         if let Some(bones) = bones {
-            if let Some(contain) = &self.contain {
+            if let Some(contain) = &self.installed.contain {
                 if let Ok(mut guard) = contain.try_lock() {
                     if let Some(hidden) = guard.drawable_hidden_after_transform() {
                         if let Some(drawable) = self.get_drawable() {
@@ -520,7 +552,7 @@ impl Object {
                     guard.redeploy_riders_at(&position, &bones);
                 }
             }
-        } else if let Some(contain) = &self.contain {
+        } else if let Some(contain) = &self.installed.contain {
             if let Ok(guard) = contain.try_lock() {
                 if let Some(hidden) = guard.drawable_hidden_after_transform() {
                     if let Some(drawable) = self.get_drawable() {
@@ -677,9 +709,9 @@ impl Object {
 
     /// Set object orientation (stored on geometry info; rendering updates occur elsewhere).
     pub fn set_orientation(&mut self, angle: Real) -> Result<(), String> {
-        let position = self.transform_matrix.w_axis.truncate();
+        let position = self.pose.matrix.w_axis.truncate();
         let mut matrix = Matrix3D::from_translation(position) * Matrix3D::from_rotation_z(angle);
-        let position_changed = is_position_different(self.geometry_info.position, position);
+        let position_changed = is_position_different(self.pose.geometry.position, position);
         let extent = if self.is_kind_of(KindOf::StickToTerrainSlope) {
             let services = self
                 .observation_services()
@@ -697,7 +729,7 @@ impl Object {
         };
         // Thing.cpp:174-219 aligns the matrix but retains its pre-alignment
         // position and the existing altitude caches.
-        let height = self.geometry_info.height_above_terrain;
+        let height = self.pose.geometry.height_above_terrain;
         self.set_transform_matrix_with_pose_and_extent(
             &matrix,
             Some((position, normalize_orientation_angle(angle))),
@@ -712,7 +744,7 @@ impl Object {
     /// C++ `Object::isOffMap` — the private OFF_MAP status bit, updated by
     /// the transform paths and `friend_notifyOfNewMapBoundary`.
     pub fn is_off_map(&self) -> bool {
-        self.private_status & (ObjectPrivateStatusBits::OffMap as u8) != 0
+        self.flags.private & (ObjectPrivateStatusBits::OffMap as u8) != 0
     }
 
     //=========================================================================
@@ -733,7 +765,7 @@ impl Object {
     /// # Returns
     /// The transformation matrix for this object (position, rotation, scale)
     pub fn get_transform_matrix(&self) -> Mat4 {
-        self.transform_matrix
+        self.pose.matrix
     }
 
     //=========================================================================
@@ -742,7 +774,7 @@ impl Object {
 
     /// C++ `Object::getLayer` (Object.h:380).
     pub fn get_layer(&self) -> PathfindLayerEnum {
-        self.layer
+        self.pose.layer
     }
 
     /// C++ `Object::setLayer` (Object.cpp:2699-2714).
@@ -751,10 +783,10 @@ impl Object {
     /// the source object's pathfind layer (bridge/wall) instead of dropping to
     /// ground. Pathfinder occupancy is refreshed when TheAI is available.
     pub fn set_layer(&mut self, layer: PathfindLayerEnum) {
-        if layer == self.layer {
+        if layer == self.pose.layer {
             return;
         }
-        self.layer = layer;
+        self.pose.layer = layer;
     }
 }
 

@@ -91,19 +91,22 @@ fn notify_deleted_module(
     }
 }
 
+impl TeamMembership {
+    fn new(team: Option<Arc<RwLock<Team>>>) -> Self {
+        let mut membership = Self::default();
+        membership.bind(team);
+        membership
+    }
+
+    fn bind(&mut self, team: Option<Arc<RwLock<Team>>>) {
+        self.id = team
+            .as_ref()
+            .and_then(|team| team.read().ok().map(|team| team.get_id()));
+        self.pin = team;
+    }
+}
+
 impl Object {
-    pub(super) fn disabled_tint_exceptions() -> DisabledMaskType {
-        let mut exceptions = DisabledMaskType::none();
-        exceptions.set_disabled(DisabledType::Held);
-        exceptions.set_disabled(DisabledType::DisabledScriptDisabled);
-        exceptions.set_disabled(DisabledType::DisabledUnmanned);
-        exceptions
-    }
-
-    pub(super) fn flags_requiring_disabled_tint(flags: DisabledMaskType) -> DisabledMaskType {
-        flags.difference(Self::disabled_tint_exceptions())
-    }
-
     /// Creates a new Object instance with no predetermined ID.
     pub fn new(
         thing_template: Arc<dyn ThingTemplate>,
@@ -183,7 +186,7 @@ impl Object {
             },
         );
         let constructor_template = obj.thing_template.clone();
-        obj.owner_roster = owner_roster.as_ref().map(Arc::downgrade);
+        obj.membership.roster = owner_roster.as_ref().map(Arc::downgrade);
         obj.owner_world = cave_system.as_ref().map(|world| world.world().clone());
         obj.ambient_lifecycle_admitted = publish;
         match assembly {
@@ -262,103 +265,47 @@ impl Object {
     ) -> Self {
         // Detached construction retains the explicit identity without admitting
         // membership, publishing an object, or running team transfer callbacks.
-        let team_id = team
-            .as_ref()
-            .and_then(|team| team.read().ok().map(|team| team.get_id()));
-        let geometry_info = thing_template.get_template_geometry_info();
+        let membership = TeamMembership::new(team);
+        let pose = ObjectPose::new(thing_template.get_template_geometry_info());
         let thing_template = thing_template.constructor_final_override().unwrap_or(thing_template);
-        let transform_matrix = Matrix3D::from_translation(geometry_info.position)
-            * Matrix3D::from_rotation_z(geometry_info.angle);
         Self {
             id: object_id,
-            producer_id: INVALID_ID,
             cached_main_turret_yaw: 0.0,
             cached_main_turret_pitch: 0.0,
             cached_main_turret_valid: false,
             attack_fire: Default::default(),
-            builder_id: INVALID_ID,
             name: AsciiString::new(),
-            thing_template: Arc::clone(&thing_template),
-
-            status: object_status_mask,
-            private_status: 0,
-            script_status: 0,
-
-            transform_matrix,
-            geometry_info,
-            health_box_offset: Coord3D::new(0.0, 0.0, 0.0),
-
-            team_id,
-            team_pin: team,
-            owner_roster: None,
+            pose,
+            membership,
             owner_world: None,
-            original_team_name: AsciiString::new(),
-            indicator_color: Color::default(),
-
-            behaviors: Vec::new(),
-            modules: Vec::new(),
-            module_indices: Default::default(),
-            update_module_registrations: Vec::new(),
-            body: None,
-            contain: None,
-            stealth: None,
-            ai: None,
-            physics: None,
-
-            helpers: Default::default(),
-
+            installed: Default::default(),
             partition_data: Some(Box::new(PartitionData::new())),
             radar_data: None,
-
-            sightings: Default::default(),
-            vision_spies: Default::default(),
-            vision_range: thing_template.calc_vision_range(),
-            shroud_clearing_range: {
-                let range = thing_template.calc_shroud_clearing_range();
-                if range < 0.0 {
-                    thing_template.calc_vision_range()
-                } else {
-                    range
-                }
-            },
-            shroud_range: 0.0,
-
-            contained_by_id: INVALID_ID,
-            contained_by_frame: 0,
-            is_transporting: false,
-
-            construction_percent: CONSTRUCTION_COMPLETE,
-            object_upgrades_completed: UpgradeMaskType::none(),
-
+            vision: ObjectVision::new(thing_template.as_ref()),
+            passenger: None,
+            construction: Default::default(),
             group_id: None,
             experience_tracker: None,
-            veterancy_level: VeterancyLevel::Regular,
 
             weapon_set: WeaponSet::new(),
             weapon_bonus_condition: WeaponBonusConditionFlags::empty(),
-            last_weapon_condition: [0; WEAPONSLOT_COUNT],
             special_power_bits: SpecialPowerMask::default(),
 
-            disabled_mask: DisabledMaskType::none(),
-            disabled_till_frame: [NEVER; DISABLED_COUNT],
-            smc_until: NEVER,
-            special_model_condition_flag: ModelConditionFlags::empty(),
+            disables: Default::default(),
 
             trigger_areas: Default::default(),
-
-            layer: PathfindLayerEnum::Ground,
-
             formation_id: FormationID::NONE,
 
             command_set_string_override: AsciiString::new(),
             drawable: None,
 
-            // Initialize visibility flags - by default all players see the object (will be updated by rendering)
-            visibility_flags: [true; MAX_PLAYER_COUNT],
-            last_visibility_update_frame: None,
-
-            is_selectable: thing_template.is_kind_of(KindOf::Selectable),
-            modules_ready: false,
+            flags: ObjectFlags {
+                status: object_status_mask,
+                private: 0,
+                script: 0,
+                selectable: thing_template.is_kind_of(KindOf::Selectable),
+            },
+            thing_template,
             single_use_command_used: false,
             is_receiving_difficulty_bonus: false,
             lifecycle: ObjectLifecycle::Alive,
@@ -383,8 +330,8 @@ impl Object {
     pub fn run_on_create(&mut self) {
         self.install_template_weapons();
         self.run_create_hooks(false);
-        if self.helpers.firing_tracker.is_none() && self.weapon_set.has_any_weapons() {
-            self.helpers.firing_tracker = Some(Box::new(FiringTracker::new(self.id)));
+        if self.installed.helpers.firing_tracker.is_none() && self.weapon_set.has_any_weapons() {
+            self.installed.helpers.firing_tracker = Some(Box::new(FiringTracker::new(self.id)));
         }
     }
 
@@ -465,7 +412,7 @@ impl Object {
                 return false;
             }
             object.lifecycle = ObjectLifecycle::DestroyNotified;
-            object.status.set_status(ObjectStatusTypes::Destroyed);
+            object.flags.status.set_status(ObjectStatusTypes::Destroyed);
             true
         });
         if marked_destroyed == Some(true) {
@@ -482,7 +429,7 @@ impl Object {
         mut deletion: Option<&mut (dyn super::ObjectDeletionServices + '_)>,
     ) {
         release_destroy_container(owner);
-        let Some(modules) = owner.with_mut(|object| object.modules.clone()) else {
+        let Some(modules) = owner.with_mut(|object| object.installed.entries.clone()) else {
             return;
         };
         for entry in modules {
@@ -502,10 +449,12 @@ impl Object {
                         if let Some(player) =
                             controller.and_then(|id| players.get_player(id as PlayerIndex))
                         {
-                            player
-                                .write()
-                                .expect("deleted radar owner poisoned")
-                                .remove_radar_owned(proof, &mut **radar);
+                            match player.write() {
+                                Ok(mut player) => player.remove_radar_owned(proof, &mut **radar),
+                                Err(_) => {
+                                    log::error!("Deleted radar owner poisoned during removal")
+                                }
+                            }
                         }
                         // CPP commits executed=false even when there is no player.
                         entry.with_module(|module| {
@@ -569,7 +518,7 @@ impl Object {
         }
         self.on_destroy();
         self.lifecycle = ObjectLifecycle::Finalized;
-        for module in self.update_module_registrations.drain(..) {
+        for module in self.installed.updates.drain(..) {
             service(
                 self.id,
                 ObjectDestroyServiceAction::UnregisterUpdateModule(module.module),
@@ -622,7 +571,7 @@ impl Object {
 
         // C++ module destructors run here, after team/group cleanup and
         // before the module list is released.
-        for entry in self.modules.clone() {
+        for entry in &self.installed.entries {
             let worker = entry.with_module(|module| {
                 module
                     .as_any_mut()
@@ -636,13 +585,7 @@ impl Object {
 
         // C++ deletes modules only after team/group cleanup. Release interface
         // proxies too: each refers to the same module, not an independent state.
-        self.ai = None;
-        self.physics = None;
-        self.module_indices.upgrade.clear();
-        self.behaviors.clear();
-        self.modules.clear();
-        self.body = None;
-        self.modules_ready = false;
+        self.installed.release_after_callbacks();
 
         let object_id = self.id;
         self.id = INVALID_ID;
@@ -698,11 +641,11 @@ impl Object {
 
     // Producer/Builder relationships
     pub fn get_producer_id(&self) -> ObjectID {
-        self.producer_id
+        self.construction.producer
     }
 
     pub fn set_producer_id(&mut self, producer_id: ObjectID) {
-        self.producer_id = producer_id;
+        self.construction.producer = producer_id;
     }
 
     // Team management
@@ -710,27 +653,30 @@ impl Object {
     pub fn get_team(&self) -> Option<Arc<RwLock<Team>>> {
         // An admitted team is an identity, not a request to find another
         // session's team with the same serialized id.
-        if let Some(team) = &self.team_pin {
-            return Some(Arc::clone(team));
+        if let Some(team) = self.retained_team() {
+            return Some(team);
         }
-        if let Some(id) = self.team_id {
-            if let Ok(factory) = crate::team::get_team_factory().lock() {
-                if let Some(team) = factory.instances().find_by_id(id) {
-                    return Some(team);
-                }
-            }
+        let id = self.membership.id?;
+        if let Some(owner) = &self.owner_world {
+            return owner
+                .upgrade()?
+                .team_factory()
+                .lock()
+                .ok()?
+                .instances()
+                .find_by_id(id);
         }
-        self.team_pin.clone()
+        crate::team::get_team_factory()
+            .lock()
+            .ok()?
+            .instances()
+            .find_by_id(id)
     }
 
     pub fn get_team_id(&self) -> Option<TeamID> {
-        if self.team_id.is_some() {
-            return self.team_id;
-        }
-        self.team_pin
-            .as_ref()
-            .and_then(|t| t.read().ok())
-            .map(|g| g.get_id())
+        self.membership
+            .id
+            .or_else(|| Some(self.membership.pin.as_ref()?.read().ok()?.get_id()))
     }
 
     pub fn set_team(
@@ -763,15 +709,7 @@ impl Object {
             None
         };
 
-        self.set_or_restore_team(resolved_team.clone(), false)?;
-        // set_or_restore_team stores the resolved team (factory id or pin), so
-        // the follow-up get_team() re-resolve would only re-take the team
-        // factory lock to return the same handle; read it directly.
-        self.original_team_name = resolved_team
-            .as_ref()
-            .and_then(|team_ref| team_ref.read().ok().map(|g| g.get_name().clone()))
-            .unwrap_or_else(AsciiString::new);
-        Ok(())
+        self.set_or_restore_team(resolved_team, false)
     }
 
     // Status management
@@ -828,12 +766,14 @@ impl Object {
                 .ok()
                 .and_then(|team| team.get_controlling_player_id())
                 .and_then(|id| players.get_player(id as PlayerIndex))
-                .is_some_and(|player| {
-                    !player
+                .map(|player| {
+                    player
                         .read()
-                        .expect("capture player poisoned")
-                        .is_player_active()
-                });
+                        .map(|player| !player.is_player_active())
+                        .map_err(|_| "capture player poisoned")
+                })
+                .transpose()?
+                .unwrap_or(false);
             if inactive {
                 players.get_neutral_player().and_then(|player| {
                     player
@@ -847,18 +787,7 @@ impl Object {
         } else {
             None
         };
-        self.set_or_restore_team_with_radar_services(
-            resolved.clone(),
-            false,
-            Some(players),
-            radar,
-            power,
-        )?;
-        self.original_team_name = resolved
-            .as_ref()
-            .and_then(|team| team.read().ok().map(|team| team.get_name().clone()))
-            .unwrap_or_else(AsciiString::new);
-        Ok(())
+        self.set_or_restore_team_with_radar_services(resolved, false, Some(players), radar, power)
     }
 
     fn set_or_restore_team_with_radar_services(
@@ -920,8 +849,8 @@ impl Object {
                 })
             };
             if let Some(player) = old_player {
-                let mut player = player.write().expect("capture old player poisoned");
-                if self.modules_ready && player.get_num_battle_plans_active() > 0 {
+                let mut player = player.write().map_err(|_| "capture old player poisoned")?;
+                if self.installed.ready && player.get_num_battle_plans_active() > 0 {
                     player.remove_battle_plan_bonuses_for_object(self);
                 }
                 if let Some(services) = power.as_deref_mut() {
@@ -940,10 +869,7 @@ impl Object {
 
         // Keep the exact admitted team. ID-only restored objects may resolve
         // through their restore boundary until they are explicitly rebound.
-        self.team_id = team
-            .as_ref()
-            .and_then(|team| team.read().ok().map(|team| team.get_id()));
-        self.team_pin = team;
+        self.membership.bind(team);
 
         let new_team = self.get_team();
         let new_team_id = self.get_team_id();
@@ -971,14 +897,14 @@ impl Object {
             let new_player = if let Some(players) = players {
                 new_player_id.and_then(|id| players.get_player(id as PlayerIndex).cloned())
             } else {
-                let __player_list_arc = player_list();
-        let Ok(players) = __player_list_arc.read() else {
-                    return Ok(());
-                };
+                let roster = player_list();
+                let players = roster.read().map_err(|_| "capture roster poisoned")?;
                 new_player_id.and_then(|id| players.get_player(id as PlayerIndex).cloned())
             };
             if let Some(player_handle) = new_player {
-                let mut player = player_handle.write().expect("capture new player poisoned");
+                let mut player = player_handle
+                    .write()
+                    .map_err(|_| "capture new player poisoned")?;
                 if let Some(services) = power.as_deref_mut() {
                     let index = player.get_player_index();
                     let brownout = player.change_owned_membership_power(self, true, services.frame());
@@ -993,7 +919,7 @@ impl Object {
                 } else {
                     player.add_owned_object_for_object(self);
                 }
-                if self.modules_ready && player.get_num_battle_plans_active() > 0 {
+                if self.installed.ready && player.get_num_battle_plans_active() > 0 {
                     player.apply_battle_plan_bonuses_for_object(self);
                 }
             }
@@ -1249,7 +1175,7 @@ impl Object {
         // Unauthored helper fixtures have no tag to visit. Factory-installed
         // containment always took its original authored position above.
         if !authored_contain {
-            if let Some(contain) = self.contain.clone() {
+            if let Some(contain) = self.installed.contain.clone() {
                 if let Ok(mut contain) = contain.lock() {
                     if let Err(error) = contain.on_die_with_owner(self, damage_info) {
                         log::warn!("Object {} contain on_die failed: {}", self.id, error);
@@ -1363,10 +1289,10 @@ impl Object {
         self.on_die_fade_terrain_decal();
 
         // Objects that were spawned from something need to tell their spawner that they have died
-        if self.producer_id != INVALID_ID {
+        if self.construction.producer != INVALID_ID {
             let mut spawn_damage = damage_info.clone();
             let _ = crate::object::registry::OBJECT_REGISTRY.with_object_mut(
-                self.producer_id,
+                self.construction.producer,
                 |spawner| {
                     spawner.with_spawn_behavior_full_interface(|spawn_behavior| {
                         let _ = spawn_behavior.on_spawn_death(self.id, &mut spawn_damage);
@@ -1381,8 +1307,13 @@ impl Object {
         // Notify team of object death. The script stays queued for the normal
         // flush so a busy script engine does not drop every pending team script.
         if let Some(world) = self.owning_world_services() {
-            let team = self.team_pin.clone().or_else(|| {
-                world.team_factory().lock().ok()?.instances().find_by_id(self.team_id?)
+            let team = self.membership.pin.clone().or_else(|| {
+                world
+                    .team_factory()
+                    .lock()
+                    .ok()?
+                    .instances()
+                    .find_by_id(self.membership.id?)
             });
             if let Some(team) = team
                 && let Ok(team) = team.read()
@@ -1439,15 +1370,17 @@ impl Object {
     /// Create an object for save/load when ThingFactory cannot rebuild the template yet.
     pub fn new_for_xfer_load(id: ObjectID, max_health: f32) -> Self {
         let template = Arc::new(DefaultThingTemplate::new("XferLoadObject".to_string()));
+        Self::with_initial_body(id, max_health, template)
+    }
+
+    fn with_initial_body(id: ObjectID, max_health: f32, template: Arc<dyn ThingTemplate>) -> Self {
+        use crate::object::body::active_body::{ActiveBody, ActiveBodyModuleData};
+
         let mut obj = Self::new_raw(template, id, ObjectStatusMaskType::none(), None);
-        let mut module_data = crate::object::body::active_body::ActiveBodyModuleData::default();
-        module_data.max_health = max_health;
-        module_data.initial_health = max_health;
-        // Element type is anchored by `obj.body = Some(body)` below.
-        let body = Arc::new(Mutex::new(
-            crate::object::body::active_body::ActiveBody::new_with_owner(module_data, obj.get_id()),
-        ));
-        obj.body = Some(body);
+        let mut data = ActiveBodyModuleData::default();
+        data.max_health = max_health;
+        data.initial_health = max_health;
+        obj.installed.body = Some(Arc::new(Mutex::new(ActiveBody::new_with_owner(data, id))));
         obj.install_ctor_helpers(None);
         obj
     }
@@ -1465,24 +1398,13 @@ impl Object {
         max_health: f32,
         template: Arc<dyn ThingTemplate>,
     ) -> Self {
-        let mut obj = Self::new_raw(template, id, ObjectStatusMaskType::none(), None);
-        let mut module_data = crate::object::body::active_body::ActiveBodyModuleData::default();
-        module_data.max_health = max_health;
-        module_data.initial_health = max_health;
-        // Element type is anchored by `obj.body = Some(body)` below.
-        let body = Arc::new(Mutex::new(
-            crate::object::body::active_body::ActiveBody::new_with_owner(module_data, obj.get_id()),
-        ));
-        obj.body = Some(body);
-        obj.install_ctor_helpers(None);
-        obj
+        Self::with_initial_body(id, max_health, template)
     }
-
 }
 
 impl Drop for Object {
     fn drop(&mut self) {
-        if !self.modules_ready {
+        if !self.installed.ready {
             return;
         }
         // The destructor tail reads the bound WorldServices; with none bound

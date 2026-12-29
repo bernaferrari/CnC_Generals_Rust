@@ -18,7 +18,7 @@ impl super::Object {
         &self,
         name: &str,
     ) -> Result<game_engine::common::thing::update_module::UpdateModulePtr, String> {
-        let mut entries = self.modules.iter().enumerate().filter(|(_, entry)| {
+        let mut entries = self.installed.entries.iter().enumerate().filter(|(_, entry)| {
             entry.name().as_str() == name
                 && (entry.mask().0
                     & game_engine::common::thing::module::ModuleInterfaceType::UPDATE.0)
@@ -29,7 +29,8 @@ impl super::Object {
             return Err("duplicate installed update descriptors".into());
         }
         let mut registrations = self
-            .update_module_registrations
+            .installed
+            .updates
             .iter()
             .filter(|registration| registration.module_index == Some(index));
         let proxy = registrations

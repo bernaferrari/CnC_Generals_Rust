@@ -1,7 +1,4 @@
-//! Object disable-enter / invulnerable helpers (C++ Object.cpp).
-//!
-//! `set_disabled_until` enter-path, dozer cancel on disable-edge, and
-//! `go_invulnerable` live here so `object_upgrade.rs` stays a dispatcher.
+//! Object disable timers, propagation, effects and invulnerability (Object.cpp).
 
 #![allow(unused_imports)]
 
@@ -10,111 +7,193 @@ use super::*;
 use crate::object::behavior::auto_heal_behavior::AutoHealBehavior;
 use crate::object::update::ai_update::dozer_ai_update::DozerTask;
 
-impl Object {
-    /// C++ `Object::setDisabledUntil` (Object.cpp:2050-2187).
-    pub fn set_disabled_until(&mut self, disabled_type: DisabledType, frame: UnsignedInt) {
-        // C++ Object.cpp:2052-2058: DISABLED_ANY is not a concrete disable bit.
-        if disabled_type == DisabledType::DisabledAny {
-            return;
-        }
-        let edge_case = !self.is_disabled();
+/// Expirations and flags must be indexed by the same canonical disable type.
+pub(super) struct DisableState {
+    flags: DisabledMaskType,
+    until: [UnsignedInt; DISABLED_COUNT],
+}
 
-        if disabled_type == DisabledType::DisabledUnmanned && !self.is_kind_of(KindOf::Drone) {
+impl Default for DisableState {
+    fn default() -> Self {
+        Self {
+            flags: DisabledMaskType::empty(),
+            until: [NEVER; DISABLED_COUNT],
+        }
+    }
+}
+
+impl DisableState {
+    const POWER: DisabledMaskType = DisabledMaskType::DISABLED_UNDERPOWERED
+        .union(DisabledMaskType::DISABLED_EMP)
+        .union(DisabledMaskType::DISABLED_SUBDUED)
+        .union(DisabledMaskType::DISABLED_HACKED);
+    const UNTINTED: DisabledMaskType = DisabledMaskType::HELD
+        .union(DisabledMaskType::DISABLED_SCRIPT_DISABLED)
+        .union(DisabledMaskType::DISABLED_UNMANNED);
+
+    /// Sound is played only for the first power disable or the last recovery.
+    fn power_edge(&self, kind: DisabledType, entering: bool) -> bool {
+        let mut power = self.flags & Self::POWER;
+        if !Self::POWER.test(kind) {
+            return false;
+        }
+        if !entering {
+            power.clear(kind);
+        }
+        power.is_empty()
+    }
+
+    fn set(&mut self, kind: DisabledType, index: usize, until: UnsignedInt, enabled: bool) {
+        self.until[index] = until;
+        if enabled {
+            self.flags.set_disabled(kind);
+        } else {
+            self.flags.clear(kind);
+        }
+    }
+}
+
+impl Object {
+    pub fn get_disabled_flags(&self) -> DisabledMaskType {
+        self.disables.flags
+    }
+
+    pub fn is_disabled(&self) -> bool {
+        self.disables.flags.any()
+    }
+
+    pub fn is_disabled_by_type(&self, disabled_type: DisabledType) -> bool {
+        self.disables.flags.test(disabled_type)
+    }
+
+    pub fn set_disabled(&mut self, disabled_type: DisabledType) {
+        // C++ Object.cpp:2044-2047: setDisabled is exactly the FOREVER form of
+        // setDisabledUntil, including power pauses, containment propagation,
+        // spawn-slave propagation, the deadline slot, and the edge callback.
+        self.set_disabled_until(disabled_type, FOREVER);
+    }
+
+    /// C++ Object.cpp:2050–2187. Repeated requests can still have audio or
+    /// unmanned effects even when the timer is unchanged.
+    pub fn set_disabled_until(&mut self, kind: DisabledType, frame: UnsignedInt) {
+        let Some(index) = kind.index() else { return };
+        let was_disabled = self.is_disabled();
+        let unmanned = kind == DisabledType::DisabledUnmanned && !self.is_kind_of(KindOf::Drone);
+        if unmanned {
             self.play_misc_audio_at_position(|misc| {
                 misc.splatter_vehicle_pilots_brain
                     .playable_event_name()
                     .to_string()
             });
-        } else if matches!(
-            disabled_type,
-            DisabledType::DisabledUnderpowered
-                | DisabledType::DisabledEmp
-                | DisabledType::DisabledSubdued
-                | DisabledType::DisabledHacked
-        ) {
-            let already_power_disabled = [
-                DisabledType::DisabledUnderpowered,
-                DisabledType::DisabledEmp,
-                DisabledType::DisabledSubdued,
-                DisabledType::DisabledHacked,
-            ]
-            .into_iter()
-            .any(|other| self.is_disabled_by_type(other));
-            if !already_power_disabled {
-                if self.is_kind_of(KindOf::Structure) {
-                    self.play_misc_audio_at_position(|misc| {
-                        misc.building_disabled.playable_event_name().to_string()
-                    });
-                } else if self.is_kind_of(KindOf::Vehicle) {
-                    self.play_misc_audio_at_position(|misc| {
-                        misc.vehicle_disabled.playable_event_name().to_string()
-                    });
-                }
-            }
+        } else if self.disables.power_edge(kind, true) {
+            self.play_power_sound(true);
         }
 
-        let type_index = self.get_disabled_type_index(disabled_type);
-        let frame_changed = type_index
-            .map(|index| self.disabled_till_frame[index] != frame)
-            .unwrap_or(true);
-
-        if frame_changed {
-            if disabled_type != DisabledType::Held && !self.is_disabled_by_type(disabled_type) {
+        if self.disables.until[index] != frame {
+            if kind != DisabledType::Held && !self.is_disabled_by_type(kind) {
                 self.pause_all_special_powers(true);
             }
-
-            if let Some(index) = type_index {
-                self.disabled_till_frame[index] = frame;
+            let now = self.observation_frame();
+            self.disables.set(kind, index, frame, frame > now);
+            if self.is_disabled()
+                && !DisableState::UNTINTED.test(kind)
+                && let Some(drawable) = &self.drawable
+                && let Ok(mut drawable) = drawable.write()
+            {
+                drawable.set_tint_status(crate::object::drawable::TintStatus::DISABLED);
             }
-            let now = crate::helpers::TheGameLogic::get_frame();
-            if frame > now {
-                self.disabled_mask.set_disabled(disabled_type);
-            } else {
-                self.disabled_mask.clear(disabled_type);
-            }
-
-            if self.is_disabled() {
-                if !matches!(
-                    disabled_type,
-                    DisabledType::Held
-                        | DisabledType::DisabledScriptDisabled
-                        | DisabledType::DisabledUnmanned
-                ) {
-                    if let Some(drawable) = &self.drawable {
-                        if let Ok(mut draw_guard) = drawable.write() {
-                            draw_guard
-                                .set_tint_status(crate::object::drawable::TintStatus::DISABLED);
-                        }
-                    }
-                }
-            }
-
-            if let Some(contain) = &self.contain {
-                if let Ok(contain_guard) = contain.lock() {
-                    if let Some(rider_id) = contain_guard.get_rider_id() {
-                        if let Some(rider) =
-                            crate::helpers::TheGameLogic::find_object_by_id(rider_id)
-                        {
-                            if let Ok(mut rider_guard) = rider.write() {
-                                rider_guard.set_disabled_until(disabled_type, frame);
-                            }
-                        }
-                    }
-                }
-            }
-
-            if self.is_kind_of(KindOf::SpawnsAreTheWeapons) {
-                self.order_spawn_slaves_disabled_until(disabled_type, frame);
-            }
+            self.with_rider(|rider| rider.set_disabled_until(kind, frame));
+            self.notify_spawn_disables(kind, Some(frame));
         }
-
-        if disabled_type == DisabledType::DisabledUnmanned && !self.is_kind_of(KindOf::Drone) {
+        if unmanned {
             self.handle_unmanned_disable_side_effects();
         }
-
-        if edge_case {
+        if !was_disabled {
             self.on_disabled_edge(true);
         }
+    }
+
+    /// C++ Object.cpp:2217–2306. Only a permanent disable is explicitly
+    /// cleared on the rider. Finite timers expire on the rider's own update.
+    pub fn clear_disabled(&mut self, kind: DisabledType) -> bool {
+        let Some(index) = kind.index() else {
+            return false;
+        };
+        if !self.is_disabled_by_type(kind) {
+            return false;
+        }
+        if self.disables.power_edge(kind, false) {
+            self.play_power_sound(false);
+        }
+        if kind != DisabledType::Held {
+            self.pause_all_special_powers(false);
+        }
+        if self.disables.until[index] == FOREVER {
+            self.with_rider(|rider| {
+                rider.clear_disabled(kind);
+            });
+        }
+        self.notify_spawn_disables(kind, None);
+        self.disables.set(kind, index, NEVER, false);
+        if self
+            .disables
+            .flags
+            .difference(DisableState::UNTINTED)
+            .is_empty()
+            && let Some(drawable) = &self.drawable
+            && let Ok(mut drawable) = drawable.write()
+        {
+            drawable.clear_tint_status(crate::object::drawable::TintStatus::DISABLED);
+        }
+        self.check_disabled_status();
+        if !self.is_disabled() {
+            self.on_disabled_edge(false);
+        }
+        true
+    }
+
+    pub fn check_disabled_status(&mut self) {
+        self.expire_disables(self.observation_frame());
+    }
+
+    pub(super) fn expire_disables(&mut self, now: UnsignedInt) {
+        for (index, kind) in DisabledType::CONCRETE.into_iter().enumerate() {
+            let until = self.disables.until[index];
+            if until != NEVER && now >= until {
+                self.clear_disabled(kind);
+            }
+        }
+    }
+
+    /// Release the containment guard before invoking callbacks on another object.
+    fn with_rider(&self, notify: impl FnOnce(&mut Object)) {
+        let rider = self
+            .installed
+            .contain
+            .as_ref()
+            .and_then(|contain| contain.lock().ok()?.get_rider_id());
+        if let Some(id) = rider
+            && id != self.id
+            && let Some(world) = self.observation_services()
+        {
+            world.object_registry().with_object_mut(id, notify);
+        }
+    }
+
+    fn play_power_sound(&self, disabled: bool) {
+        let structure = self.is_kind_of(KindOf::Structure);
+        if !structure && !self.is_kind_of(KindOf::Vehicle) {
+            return;
+        }
+        self.play_misc_audio_at_position(|misc| {
+            let event = match (structure, disabled) {
+                (true, true) => &misc.building_disabled,
+                (true, false) => &misc.building_reenabled,
+                (false, true) => &misc.vehicle_disabled,
+                (false, false) => &misc.vehicle_reenabled,
+            };
+            event.playable_event_name().to_string()
+        });
     }
 
     fn play_misc_audio_at_position(
@@ -137,17 +216,23 @@ impl Object {
         audio.add_audio_event(&event);
     }
 
-    fn order_spawn_slaves_disabled_until(
-        &mut self,
-        disabled_type: DisabledType,
-        frame: UnsignedInt,
-    ) {
-        for behavior in &mut self.behaviors {
-            if let Ok(mut guard) = behavior.access() {
-                if let Some(spawn) = guard.get_spawn_behavior_interface() {
-                    let _ = spawn.order_slaves_disabled_until(disabled_type, frame);
-                    return;
+    fn notify_spawn_disables(&mut self, kind: DisabledType, until: Option<UnsignedInt>) {
+        if !self.is_kind_of(KindOf::SpawnsAreTheWeapons) {
+            return;
+        }
+        for behavior in &mut self.installed.behaviors {
+            if let Ok(mut guard) = behavior.access()
+                && let Some(spawn) = guard.get_spawn_behavior_interface()
+            {
+                match until {
+                    Some(frame) => {
+                        let _ = spawn.order_slaves_disabled_until(kind, frame);
+                    }
+                    None => {
+                        let _ = spawn.order_slaves_to_clear_disabled(kind);
+                    }
                 }
+                break;
             }
         }
     }
@@ -181,6 +266,7 @@ impl Object {
     fn handle_unmanned_disable_side_effects(&mut self) {
         if self.has_car_bomb_weapon_template_set() {
             let sniper_id = self
+                .installed
                 .body
                 .as_ref()
                 .and_then(|body| body.lock().ok())
@@ -214,7 +300,7 @@ impl Object {
         if !becoming_disabled {
             return;
         }
-        let Some(ai) = self.ai.clone() else {
+        let Some(ai) = self.installed.ai.clone() else {
             return;
         };
         let Ok(mut ai_guard) = ai.lock() else {

@@ -223,6 +223,40 @@ pub enum DisabledType {
     Unmanned, // Alias for DisabledUnmanned
 }
 
+impl DisabledType {
+    /// Object.cpp uses this order both for mask bits and for expiry callbacks.
+    pub const CONCRETE: [Self; 13] = [
+        Self::DisabledDefault,
+        Self::DisabledHacked,
+        Self::DisabledEmp,
+        Self::Held,
+        Self::Paralyzed,
+        Self::DisabledUnmanned,
+        Self::DisabledUnderpowered,
+        Self::DisabledFreefall,
+        Self::DisabledAwestruck,
+        Self::DisabledBrainwashed,
+        Self::DisabledSubdued,
+        Self::DisabledScriptDisabled,
+        Self::DisabledScriptUnderpowered,
+    ];
+
+    /// The wildcard can be queried but cannot own a timer or a bit.
+    pub const fn index(self) -> Option<usize> {
+        match self {
+            Self::DisabledAny => None,
+            Self::Unmanned => Some(Self::DisabledUnmanned as usize),
+            kind => Some(kind as usize),
+        }
+    }
+
+    fn mask(self) -> DisabledMaskType {
+        self.index().map_or_else(DisabledMaskType::empty, |index| {
+            DisabledMaskType::from_bits_retain(1 << index)
+        })
+    }
+}
+
 bitflags! {
     /// Disabled mask (matching C++ DisabledMaskType)
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,70 +288,17 @@ impl DisabledMaskType {
 
     pub fn test(&self, disabled_type: DisabledType) -> bool {
         match disabled_type {
-            DisabledType::DisabledDefault => self.contains(Self::DISABLED_DEFAULT),
-            DisabledType::DisabledHacked => self.contains(Self::DISABLED_HACKED),
-            DisabledType::DisabledEmp => self.contains(Self::DISABLED_EMP),
-            DisabledType::Held => self.contains(Self::HELD),
-            DisabledType::Paralyzed => self.contains(Self::PARALYZED),
-            DisabledType::DisabledSubdued => self.contains(Self::DISABLED_SUBDUED),
-            DisabledType::DisabledUnmanned | DisabledType::Unmanned => {
-                self.contains(Self::DISABLED_UNMANNED)
-            }
-            DisabledType::DisabledUnderpowered => self.contains(Self::DISABLED_UNDERPOWERED),
-            DisabledType::DisabledFreefall => self.contains(Self::DISABLED_FREEFALL),
-            DisabledType::DisabledAwestruck => self.contains(Self::DISABLED_AWESTRUCK),
-            DisabledType::DisabledBrainwashed => self.contains(Self::DISABLED_BRAINWASHED),
-            DisabledType::DisabledScriptDisabled => self.contains(Self::DISABLED_SCRIPT_DISABLED),
-            DisabledType::DisabledScriptUnderpowered => {
-                self.contains(Self::DISABLED_SCRIPT_UNDERPOWERED)
-            }
             DisabledType::DisabledAny => self.any(),
+            kind => self.intersects(kind.mask()),
         }
     }
 
     pub fn set_disabled(&mut self, disabled_type: DisabledType) {
-        match disabled_type {
-            DisabledType::DisabledDefault => *self |= Self::DISABLED_DEFAULT,
-            DisabledType::DisabledHacked => *self |= Self::DISABLED_HACKED,
-            DisabledType::DisabledEmp => *self |= Self::DISABLED_EMP,
-            DisabledType::Held => *self |= Self::HELD,
-            DisabledType::Paralyzed => *self |= Self::PARALYZED,
-            DisabledType::DisabledSubdued => *self |= Self::DISABLED_SUBDUED,
-            DisabledType::DisabledUnmanned | DisabledType::Unmanned => {
-                *self |= Self::DISABLED_UNMANNED
-            }
-            DisabledType::DisabledUnderpowered => *self |= Self::DISABLED_UNDERPOWERED,
-            DisabledType::DisabledFreefall => *self |= Self::DISABLED_FREEFALL,
-            DisabledType::DisabledAwestruck => *self |= Self::DISABLED_AWESTRUCK,
-            DisabledType::DisabledBrainwashed => *self |= Self::DISABLED_BRAINWASHED,
-            DisabledType::DisabledScriptDisabled => *self |= Self::DISABLED_SCRIPT_DISABLED,
-            DisabledType::DisabledScriptUnderpowered => *self |= Self::DISABLED_SCRIPT_UNDERPOWERED,
-            DisabledType::DisabledAny => {} // No-op for aggregated state
-        }
+        self.insert(disabled_type.mask());
     }
 
     pub fn clear(&mut self, disabled_type: DisabledType) {
-        match disabled_type {
-            DisabledType::DisabledDefault => *self &= !Self::DISABLED_DEFAULT,
-            DisabledType::DisabledHacked => *self &= !Self::DISABLED_HACKED,
-            DisabledType::DisabledEmp => *self &= !Self::DISABLED_EMP,
-            DisabledType::Held => *self &= !Self::HELD,
-            DisabledType::Paralyzed => *self &= !Self::PARALYZED,
-            DisabledType::DisabledSubdued => *self &= !Self::DISABLED_SUBDUED,
-            DisabledType::DisabledUnmanned | DisabledType::Unmanned => {
-                *self &= !Self::DISABLED_UNMANNED
-            }
-            DisabledType::DisabledUnderpowered => *self &= !Self::DISABLED_UNDERPOWERED,
-            DisabledType::DisabledFreefall => *self &= !Self::DISABLED_FREEFALL,
-            DisabledType::DisabledAwestruck => *self &= !Self::DISABLED_AWESTRUCK,
-            DisabledType::DisabledBrainwashed => *self &= !Self::DISABLED_BRAINWASHED,
-            DisabledType::DisabledScriptDisabled => *self &= !Self::DISABLED_SCRIPT_DISABLED,
-            DisabledType::DisabledScriptUnderpowered => {
-                *self &= !Self::DISABLED_SCRIPT_UNDERPOWERED
-            }
-            // C++ Object.cpp:2217-2221: DISABLED_ANY is a query wildcard, not a clearable bit.
-            DisabledType::DisabledAny => {}
-        }
+        self.remove(disabled_type.mask());
     }
 }
 
@@ -374,5 +355,32 @@ pub trait UpdateModuleInterface: Send + Sync {
     /// INI module name. Default empty so unnamed updates do not match a reschedule.
     fn module_name(&self) -> &str {
         ""
+    }
+}
+
+#[cfg(test)]
+mod disabled_mask_tests {
+    use super::{DisabledMaskType as Mask, DisabledType as Kind};
+
+    #[test]
+    fn disable_timers_share_mask_order_and_alias_without_a_wildcard_bit() {
+        let mut flags = Mask::none();
+        for (index, kind) in Kind::CONCRETE.into_iter().enumerate() {
+            assert_eq!(kind.index(), Some(index));
+            flags.set_disabled(kind);
+            assert_eq!(flags.bits(), 1 << index);
+            assert!(flags.test(Kind::DisabledAny));
+            flags.clear(Kind::DisabledAny);
+            assert!(flags.test(kind));
+            flags.clear(kind);
+            assert!(!flags.any());
+        }
+        flags.set_disabled(Kind::DisabledAny);
+        assert!(!flags.any());
+        flags.set_disabled(Kind::Unmanned);
+        assert_eq!(flags, Mask::DISABLED_UNMANNED);
+        assert_eq!(Kind::Unmanned.index(), Kind::DisabledUnmanned.index());
+        flags.clear(Kind::DisabledUnmanned);
+        assert!(!flags.any());
     }
 }
