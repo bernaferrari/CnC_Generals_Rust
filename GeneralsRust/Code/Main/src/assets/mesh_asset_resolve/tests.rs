@@ -454,6 +454,12 @@ fn body_damage_model_key_residual() {
         model_key_with_body_damage("avhummer", 1, false).to_ascii_lowercase(),
         "avhummerd"
     );
+    for key in ["AVHummerD", "Tank_RD", "Tree_DiE", "House_RUBBLE", "Å"] {
+        assert_eq!(
+            model_key_with_body_damage(key, 3, true),
+            remap_model_key_alias(key)
+        );
+    }
     // Unknown base stays pristine (fail-closed).
     assert_eq!(
         model_key_with_body_damage("missingunitxyz", 2, false),

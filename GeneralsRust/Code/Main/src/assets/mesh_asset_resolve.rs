@@ -538,8 +538,6 @@ pub fn honesty_retail_basename_residual_ok() -> bool {
         && retail_w3d_basename_residuals().len() >= 20
 }
 
-/// Model key from a template (presentation parity with get_model_name + alias).
-
 /// C++ W3DDraw module condition model residual (host fail-closed suffix peel).
 ///
 /// Retail draw modules swap meshes on DAMAGED / REALLYDAMAGED / RUBBLE / DYING.
@@ -561,7 +559,7 @@ pub fn model_key_with_body_damage(base_key: &str, body_damage_state: u8, dying: 
     } else {
         return base;
     };
-    pick_body_damage_model_key(&base, want)
+    pick_body_damage_model_key(base, want)
 }
 
 /// Wave 491: presentation mesh key from body damage + sold/death model-condition residual.
@@ -601,23 +599,18 @@ enum BodyMeshWant {
     RubbleOrDying,
 }
 
-fn pick_body_damage_model_key(base: &str, want: BodyMeshWant) -> String {
-    let lower = base.to_ascii_lowercase();
-    if lower.ends_with('d')
-        || lower.ends_with("rd")
-        || lower.ends_with("_d")
-        || lower.ends_with("_rd")
-        || lower.ends_with("die")
-        || lower.ends_with("_die")
-        || lower.ends_with("rubble")
-    {
-        return base.to_string();
+fn pick_body_damage_model_key(mut base: String, want: BodyMeshWant) -> String {
+    // "d" also covers rd, _rd and _d. Do not append a second damage suffix.
+    if ["d", "die", "rubble"].iter().any(|suffix| {
+        base.len()
+            .checked_sub(suffix.len())
+            .and_then(|start| base.get(start..))
+            .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix))
+    }) {
+        return base;
     }
-    // Explicit host residual alias (highest priority).
-    if !matches!(want, BodyMeshWant::Damaged) || true {
-        if let Some(dmg) = explicit_damaged_model_key(base) {
-            return remap_model_key_alias(dmg);
-        }
+    if let Some(damaged) = explicit_damaged_model_key(&base) {
+        return remap_model_key_alias(damaged);
     }
     let suffixes: &[&str] = match want {
         BodyMeshWant::Damaged => &["d", "_d"],
@@ -626,28 +619,21 @@ fn pick_body_damage_model_key(base: &str, want: BodyMeshWant) -> String {
             &["d", "_d", "rd", "_rd", "die", "_die", "rubble", "_rubble"]
         }
     };
-    for suf in suffixes {
-        let candidate = format!("{base}{suf}");
-        if common_model_key_known(&candidate) {
-            return remap_model_key_alias(&candidate);
+    // Reuse the output string across all candidates. Unknown models keep
+    // the pristine key, including its original case.
+    let pristine_len = base.len();
+    for suffix in suffixes {
+        base.push_str(suffix);
+        let known = common_unit_model_keys()
+            .iter()
+            .chain(explicit_body_damage_model_aliases())
+            .any(|(_, key)| key.eq_ignore_ascii_case(&base));
+        if known {
+            return remap_model_key_alias(&base);
         }
+        base.truncate(pristine_len);
     }
-    base.to_string()
-}
-
-fn common_model_key_known(key: &str) -> bool {
-    let lower = key.to_ascii_lowercase();
-    common_unit_model_keys()
-        .iter()
-        .any(|(_, k)| k.eq_ignore_ascii_case(&lower))
-        || honesty_has_explicit_damage_model_alias(&lower)
-}
-
-/// Explicit host residual damage-model aliases (base → damaged key).
-fn honesty_has_explicit_damage_model_alias(lower_candidate: &str) -> bool {
-    explicit_body_damage_model_aliases()
-        .iter()
-        .any(|(_, dmg)| dmg.eq_ignore_ascii_case(lower_candidate))
+    base
 }
 
 /// Host residual map: pristine model key → preferred damaged mesh key.
@@ -668,10 +654,10 @@ pub fn explicit_body_damage_model_aliases() -> &'static [(&'static str, &'static
 
 /// Resolve damaged model key via explicit alias table first.
 pub fn explicit_damaged_model_key(base: &str) -> Option<&'static str> {
-    let lower = remap_model_key_alias(base).to_ascii_lowercase();
+    let canonical = remapped_model_key(base);
     explicit_body_damage_model_aliases()
         .iter()
-        .find(|(b, _)| b.eq_ignore_ascii_case(&lower))
+        .find(|(b, _)| b.eq_ignore_ascii_case(canonical))
         .map(|(_, d)| *d)
 }
 
@@ -1231,10 +1217,10 @@ pub fn try_load_w3d_from_asset_manager(
     // Keep the normal AssetManager loader/cache and its existing archive path
     // variants for files not present in extracted roots.
     for key in keys {
-        if let Ok(model) = manager.load_w3d_model(key) {
-            if !model.meshes.is_empty() {
-                return Some(model);
-            }
+        if let Ok(model) = manager.load_w3d_model(key)
+            && !model.meshes.is_empty()
+        {
+            return Some(model);
         }
     }
     None
