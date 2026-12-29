@@ -270,6 +270,16 @@ pub struct ParticleRotationProperty {
     orientation_rng_state: u64,
 }
 
+impl Default for ParticleRotationProperty {
+    fn default() -> Self {
+        Self {
+            base: ParticleProperty::new(),
+            orient_random: 0.0,
+            orientation_rng_state: default_seed::<(f32, u8)>(),
+        }
+    }
+}
+
 impl ParticleRotationProperty {
 
     pub fn set_orient_random(&mut self, orient_random: f32) {
@@ -299,3 +309,27 @@ pub type ParticleFrameProperty = ParticleProperty<f32>;
 
 /// Particle blur time property
 pub type ParticleBlurTimeProperty = ParticleProperty<f32>;
+
+/// Keyframes for one particle type. Each buffer owns its random streams.
+#[derive(Debug, Clone)]
+pub struct ParticleCurves {
+    pub color: ParticleColorProperty,
+    pub opacity: ParticleOpacityProperty,
+    pub size: ParticleSizeProperty,
+    pub rotation: ParticleRotationProperty,
+    pub frame: ParticleFrameProperty,
+    pub blur_time: ParticleBlurTimeProperty,
+}
+
+impl Default for ParticleCurves {
+    fn default() -> Self {
+        Self {
+            color: ParticleProperty::new(),
+            opacity: ParticleProperty::new(),
+            size: ParticleProperty::new(),
+            rotation: ParticleRotationProperty::default(),
+            frame: ParticleProperty::new(),
+            blur_time: ParticleProperty::new(),
+        }
+    }
+}

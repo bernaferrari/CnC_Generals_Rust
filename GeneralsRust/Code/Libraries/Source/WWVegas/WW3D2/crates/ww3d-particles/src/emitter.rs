@@ -3,12 +3,9 @@
 //! This module implements the ParticleEmitterClass which creates and manages
 //! particle effects, emitting particles into a ParticleBuffer.
 
-use super::buffer::{FrameMode, NewParticle, ParticleBuffer, RenderMode};
-use super::properties::*;
-// use super::point_group::PointGroup;
-// use super::streak::*;
-// use super::line_renderer::*;
+use super::buffer::{NewParticle, ParticleBuffer};
 use glam::{Mat4, Quat, Vec3, Vec4Swizzles};
+use std::num::NonZeroUsize;
 
 /// Vec3 randomizer for position and velocity randomization
 #[derive(Debug, Clone)]
@@ -31,134 +28,65 @@ impl Vec3Randomizer {
     }
 }
 
-fn gcd_u32(mut a: u32, mut b: u32) -> u32 {
-    while b != 0 {
-        let tmp = b;
-        b = a % b;
-        a = tmp;
-    }
-    a
-}
-
-/// Particle emitter class - creates and manages particle effects
+/// A source owns its buffer until its final particles have expired.
 #[derive(Debug)]
 pub struct ParticleEmitter {
-    // Emission parameters
-    pub emit_rate_ms: u32, // Milliseconds between emissions
-    pub burst_size: usize,
-    pub one_time_burst_size: usize,
-    pub one_time_burst: bool,
-
-    // Position and velocity
-    pub position_randomizer: Option<Vec3Randomizer>,
-    pub velocity_randomizer: Option<Vec3Randomizer>,
-    pub base_velocity: Vec3,
-    pub outward_velocity: f32,
-    pub velocity_inherit_factor: f32,
-
-    // Timing
-    pub emit_remainder: u32,
-    pub prev_quaternion: Quat,
-    pub prev_origin: Vec3,
-    pub active: bool,
-    pub first_time: bool,
-    pub particles_left: i32,
-    pub max_particles: usize,
-
-    // State
-    pub is_complete: bool,
+    interval_ms: u32,
+    burst_size: NonZeroUsize,
+    pending_burst: Option<NonZeroUsize>,
+    launch: ParticleLaunch,
+    emit_remainder: u32,
+    previous_pose: Option<(Quat, Vec3)>,
+    paused: bool,
+    remaining: Option<usize>,
+    limit: Option<NonZeroUsize>,
     pub name: String,
     pub remove_on_complete: bool,
     pub is_in_scene: bool,
-    pub current_group_id: u8,
-
-    // Buffer reference
-    pub buffer: Option<ParticleBuffer>,
-
-    // Timing
-    pub current_time_ms: u32,
-    /// Optional engine sync clock (ms). 0 = accumulate deltas only.
+    current_group_id: u8,
+    buffer: ParticleBuffer,
+    current_time_ms: u32,
     sync_time_ms: u32,
+    current_transform: Mat4,
+}
 
-    // Transform
-    pub current_transform: Mat4,
+/// Timing and lifetime budget of one source. A missing limit means continuous emission.
+#[derive(Debug, Clone, Copy)]
+pub struct Emission {
+    pub bursts_per_second: f32,
+    pub burst_size: NonZeroUsize,
+    pub particle_limit: Option<NonZeroUsize>,
+}
+
+/// Initial velocity, spread and motion inherited from the moving source.
+#[derive(Debug, Clone, Default)]
+pub struct ParticleLaunch {
+    pub position_spread: Option<Vec3Randomizer>,
+    pub velocity_spread: Option<Vec3Randomizer>,
+    pub velocity: Vec3,
+    pub outward_velocity: f32,
+    pub velocity_inherit_factor: f32,
 }
 
 impl ParticleEmitter {
-    /// Create a new particle emitter
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        emit_rate: f32, // particles per second
-        burst_size: usize,
-        pos_randomizer: Option<Vec3Randomizer>,
-        base_vel: Vec3,
-        vel_randomizer: Option<Vec3Randomizer>,
-        out_vel: f32,
-        vel_inherit_factor: f32,
-        color_prop: ParticleColorProperty,
-        opacity_prop: ParticleOpacityProperty,
-        size_prop: ParticleSizeProperty,
-        mut rotation_prop: ParticleRotationProperty,
-        _orient_random: f32,
-        frame_prop: ParticleFrameProperty,
-        blur_time_prop: ParticleBlurTimeProperty,
-        acceleration: Vec3,
-        max_age: f32,      // in seconds
-        future_start: f32, // in seconds
-        render_mode: RenderMode,
-        frame_mode: FrameMode,
-        max_particles: usize,
-        max_buffer_size: usize,
-        _pingpong: bool,
-    ) -> Self {
-        let emit_rate_ms = if emit_rate > 0.0 {
-            (1000.0 / emit_rate) as u32
+    /// Start a source with its own particle storage and animation curves.
+    pub fn new(emission: Emission, launch: ParticleLaunch, buffer: ParticleBuffer) -> Self {
+        let rate = emission.bursts_per_second;
+        let emit_rate_ms = if rate.is_finite() && rate > 0.0 {
+            ((1000.0 / rate) as u32).max(1)
         } else {
             1000
         };
-
-        rotation_prop.set_orient_random(_orient_random);
-
-        let buffer = Some(ParticleBuffer::new(
-            max_buffer_size,
-            color_prop,
-            opacity_prop,
-            size_prop,
-            rotation_prop,
-            frame_prop,
-            blur_time_prop,
-            acceleration,
-            (max_age * 1000.0) as u32,
-            (future_start * 1000.0) as u32,
-            render_mode,
-            frame_mode,
-            None, // point_group will be created later
-            None, // line_renderer will be created later
-            None, // line_group_renderer will be created later
-        ));
-
         Self {
-            emit_rate_ms,
-            burst_size: burst_size.max(1),
-            one_time_burst_size: 0,
-            one_time_burst: false,
-            position_randomizer: pos_randomizer,
-            velocity_randomizer: vel_randomizer,
-            base_velocity: base_vel,
-            outward_velocity: out_vel,
-            velocity_inherit_factor: vel_inherit_factor,
+            interval_ms: emit_rate_ms,
+            burst_size: emission.burst_size,
+            pending_burst: None,
+            launch,
             emit_remainder: 0,
-            prev_quaternion: Quat::IDENTITY,
-            prev_origin: Vec3::ZERO,
-            active: true,
-            first_time: true,
-            particles_left: if max_particles > 0 {
-                max_particles as i32
-            } else {
-                -1
-            },
-            max_particles,
-            is_complete: false,
+            previous_pose: None,
+            paused: false,
+            remaining: emission.particle_limit.map(NonZeroUsize::get),
+            limit: emission.particle_limit,
             name: String::new(),
             remove_on_complete: false,
             is_in_scene: false,
@@ -173,36 +101,34 @@ impl ParticleEmitter {
     /// Reset the emitter
     pub fn reset(&mut self) {
         self.emit_remainder = 0;
-        self.prev_quaternion = Quat::IDENTITY;
-        self.prev_origin = Vec3::ZERO;
-        self.active = true;
-        self.first_time = true;
-        self.particles_left = if self.max_particles > 0 {
-            self.max_particles as i32
-        } else {
-            -1
-        };
-        self.is_complete = false;
+        self.previous_pose = None;
+        self.paused = false;
+        self.pending_burst = None;
+        self.remaining = self.limit.map(NonZeroUsize::get);
+        self.buffer.is_emitter_dead = false;
         self.current_group_id = 0;
         self.current_time_ms = 0;
+        self.sync_time_ms = 0;
         self.current_transform = Mat4::IDENTITY;
     }
 
-    /// Start emitting particles
     pub fn start(&mut self) {
-        self.active = true;
+        self.paused = false;
         self.current_group_id = self.current_group_id.wrapping_add(1);
-        self.first_time = true;
+        self.previous_pose = None;
     }
 
-    /// Stop emitting particles
     pub fn stop(&mut self) {
-        self.active = false;
+        self.paused = true;
     }
 
-    /// Check if emitter is stopped
     pub fn is_stopped(&self) -> bool {
-        !self.active
+        self.paused || self.is_complete()
+    }
+
+    /// Override the next burst and emit it on the next active frame.
+    pub fn request_burst(&mut self, size: NonZeroUsize) {
+        self.pending_burst = Some(size);
     }
 
     /// Set the current transform for the emitter
@@ -210,14 +136,13 @@ impl ParticleEmitter {
         self.current_transform = transform;
     }
 
-    /// Emit particles for this frame using the accumulated transform
     /// Drive the optional engine sync clock (ms). 0 disables sync override.
     pub fn set_sync_time(&mut self, sync_time_ms: u32) {
         self.sync_time_ms = sync_time_ms;
     }
 
     pub fn update(&mut self, delta_time_ms: u32) {
-        if !self.active || self.is_complete {
+        if self.is_stopped() {
             return;
         }
 
@@ -237,181 +162,143 @@ impl ParticleEmitter {
         let current_quat = Quat::from_mat4(&current_transform);
         let current_origin = current_transform.w_axis.xyz();
 
-        if self.first_time {
-            self.prev_quaternion = current_quat;
-            self.prev_origin = current_origin;
-            self.first_time = false;
-        }
-
-        let prev_quat = self.prev_quaternion;
-        let prev_origin = self.prev_origin;
-
-        let emit_rate_ms = self.emit_rate_ms.max(1);
-
-        // Prevent excessive loop iterations for very large frame times similar to the C++ behaviour.
-        if frame_time > emit_rate_ms.saturating_mul(100) {
-            if let Some(ref buffer) = self.buffer {
-                let buffer_size = buffer.get_max_particles().max(1);
-                let gcd = gcd_u32(buffer_size as u32, self.burst_size as u32).max(1);
-                let bursts = (buffer_size as u32) / gcd;
-                let cycle_time = emit_rate_ms.saturating_mul(bursts);
-                frame_time = if cycle_time > 1 {
-                    frame_time % cycle_time
-                } else {
-                    1
-                };
-            }
-        }
-
-        self.emit_remainder = self.emit_remainder.saturating_add(frame_time);
-
-        let frame_time_f = if frame_time == 0 {
-            1.0
-        } else {
-            frame_time as f32
+        let (prev_quat, prev_origin) = self
+            .previous_pose
+            .replace((current_quat, current_origin))
+            .unwrap_or((current_quat, current_origin));
+        let Some(batch) = self.schedule(frame_time) else {
+            return;
         };
+        let inherited = (current_origin - prev_origin)
+            * (self.launch.velocity_inherit_factor / frame_time.max(1) as f32);
 
-        let mut alpha = 1.0 - (self.emit_remainder as f32 / frame_time_f);
-        let d_alpha = emit_rate_ms as f32 / frame_time_f;
-
-        let emitter_inherited_velocity = if self.velocity_inherit_factor != 0.0 && frame_time > 0 {
-            (current_origin - prev_origin) * (self.velocity_inherit_factor / frame_time_f)
-        } else {
-            Vec3::ZERO
-        };
-
-        // Handle one-time burst
-        if self.one_time_burst && self.emit_remainder < emit_rate_ms {
-            self.emit_remainder = emit_rate_ms;
-        }
-
-        let mut pending_one_time_burst = self.one_time_burst;
-        while self.emit_remainder >= emit_rate_ms {
-            self.emit_remainder -= emit_rate_ms;
-            alpha += d_alpha;
-
-            let lerp_factor = alpha.clamp(0.0, 1.0);
-            let interp_quat = prev_quat.slerp(current_quat, lerp_factor);
-            let interp_origin = prev_origin.lerp(current_origin, lerp_factor);
-            let spawn_time = self.current_time_ms.saturating_sub(self.emit_remainder);
-
-            let burst_size = if pending_one_time_burst {
-                pending_one_time_burst = false;
-                self.one_time_burst = false;
-                self.one_time_burst_size.max(1)
-            } else {
-                self.burst_size
-            };
-
-            if self.emit_particles(
-                burst_size,
-                spawn_time,
-                interp_quat,
-                interp_origin,
-                emitter_inherited_velocity,
-            ) {
-                break;
-            }
-        }
-
-        self.prev_quaternion = current_quat;
-        self.prev_origin = current_origin;
-    }
-
-    fn emit_particles(
-        &mut self,
-        desired_count: usize,
-        spawn_time: u32,
-        interp_quat: Quat,
-        interp_origin: Vec3,
-        emitter_velocity: Vec3,
-    ) -> bool {
-        let Some(ref mut buffer) = self.buffer else {
-            return false;
-        };
-
-        if desired_count == 0 {
-            return false;
-        }
-
-        let actual_count = if self.particles_left > 0 {
-            desired_count.min(self.particles_left as usize)
-        } else {
-            desired_count
-        };
-
-        if actual_count == 0 {
-            self.is_complete = true;
-            self.active = false;
-            return true;
-        }
-
-        for _ in 0..actual_count {
-            let new_particle = Self::create_new_particle_static(
-                interp_quat,
-                interp_origin,
-                self.base_velocity,
-                self.outward_velocity,
-                emitter_velocity,
+        // The queue overwrites its oldest entries. Sample only particles that
+        // can survive that overwrite, even after a long pause or huge burst.
+        let first = batch.count.saturating_sub(self.buffer.queue_limit() as u64);
+        for index in first..batch.count {
+            let age = batch.age_ms(index);
+            let blend = 1.0 - age as f32 / frame_time.max(1) as f32;
+            let particle = self.launch.spawn(
+                prev_quat.slerp(current_quat, blend),
+                prev_origin.lerp(current_origin, blend),
+                inherited,
                 self.current_group_id,
-                self.position_randomizer.as_ref(),
-                self.velocity_randomizer.as_ref(),
-                spawn_time,
+                self.current_time_ms.saturating_sub(age),
             );
-            buffer.add_new_particle(new_particle);
+            self.buffer.add_new_particle(particle);
         }
-
-        if self.particles_left > 0 {
-            self.particles_left -= actual_count as i32;
-            if self.particles_left <= 0 {
-                self.is_complete = true;
-                self.active = false;
-                if let Some(ref mut buffer) = self.buffer {
-                    buffer.emitter_is_dead();
-                }
-                return true;
-            }
-        }
-
-        false
     }
 
-    /// Create a single new particle (static method to avoid borrowing issues)
-    fn create_new_particle_static(
+    fn schedule(&mut self, frame_ms: u32) -> Option<BurstBatch> {
+        let interval = u64::from(self.interval_ms);
+        let elapsed = u64::from(self.emit_remainder) + u64::from(frame_ms);
+        let override_size = self.pending_burst.take();
+        let elapsed = if override_size.is_some() {
+            elapsed.max(interval)
+        } else {
+            elapsed
+        };
+        let bursts = elapsed / interval;
+        self.emit_remainder = (elapsed % interval) as u32;
+        if bursts == 0 {
+            return None;
+        }
+
+        let first_size = override_size.unwrap_or(self.burst_size).get() as u64;
+        let regular_size = self.burst_size.get() as u64;
+        let mut count = first_size.saturating_add((bursts - 1).saturating_mul(regular_size));
+        if let Some(left) = &mut self.remaining {
+            count = count.min(*left as u64);
+            *left -= count as usize;
+            if *left == 0 {
+                self.buffer.emitter_is_dead();
+            }
+        }
+        Some(BurstBatch {
+            count,
+            first_size,
+            regular_size,
+            interval,
+            elapsed,
+        })
+    }
+
+    /// Get max particles
+    pub fn get_max_particles(&self) -> usize {
+        self.limit.map_or(0, NonZeroUsize::get)
+    }
+
+    /// Check if emitter is complete
+    pub fn is_complete(&self) -> bool {
+        self.remaining == Some(0)
+    }
+
+    pub fn buffer(&self) -> &ParticleBuffer {
+        &self.buffer
+    }
+
+    pub fn buffer_mut(&mut self) -> &mut ParticleBuffer {
+        &mut self.buffer
+    }
+
+    pub(crate) fn ready_to_remove(&self) -> bool {
+        self.remove_on_complete && self.buffer.is_complete()
+    }
+}
+
+struct BurstBatch {
+    count: u64,
+    first_size: u64,
+    regular_size: u64,
+    interval: u64,
+    elapsed: u64,
+}
+
+impl BurstBatch {
+    fn age_ms(&self, index: u64) -> u32 {
+        let burst = if index < self.first_size {
+            0
+        } else {
+            1 + (index - self.first_size) / self.regular_size
+        };
+        // Only due bursts are scheduled. The oldest is at most one frame old.
+        (self.elapsed - (burst + 1) * self.interval) as u32
+    }
+}
+
+impl ParticleLaunch {
+    fn spawn(
+        &self,
         interp_quat: Quat,
         interp_origin: Vec3,
-        base_velocity: Vec3,
-        outward_velocity: f32,
         emitter_velocity: Vec3,
         current_group_id: u8,
-        position_randomizer: Option<&Vec3Randomizer>,
-        velocity_randomizer: Option<&Vec3Randomizer>,
         spawn_timestamp: u32,
     ) -> NewParticle {
         // Generate position with randomization
-        let mut local_position = Vec3::ZERO;
-        if let Some(pos_rand) = position_randomizer {
-            local_position = pos_rand.randomize();
-        }
+        let local_position = self
+            .position_spread
+            .as_ref()
+            .map_or(Vec3::ZERO, Vec3Randomizer::randomize);
 
         // Transform position to world space
         let position = interp_quat.mul_vec3(local_position) + interp_origin;
 
         // Generate velocity
-        let mut velocity = base_velocity;
+        let mut velocity = self.velocity;
 
         // Add outward velocity if specified
-        if outward_velocity != 0.0 {
+        if self.outward_velocity != 0.0 {
             let outward_dir = if local_position.length_squared() > 0.0 {
                 local_position.normalize()
             } else {
                 Vec3::X
             };
-            velocity += outward_dir * outward_velocity;
+            velocity += outward_dir * self.outward_velocity;
         }
 
         // Add velocity randomization
-        if let Some(vel_rand) = velocity_randomizer {
+        if let Some(vel_rand) = &self.velocity_spread {
             velocity += vel_rand.randomize();
         }
 
@@ -428,43 +315,8 @@ impl ParticleEmitter {
             group_id: current_group_id,
         }
     }
-
-    /// Get max particles
-    pub fn get_max_particles(&self) -> usize {
-        self.max_particles
-    }
-
-    /// Check if emitter is complete
-    pub fn is_complete(&self) -> bool {
-        self.is_complete
-    }
-
-    /// Check if remove on complete is enabled
-    pub fn is_remove_on_complete_enabled(&self) -> bool {
-        self.remove_on_complete
-    }
-
-    /// Get buffer reference
-    pub fn get_buffer(&self) -> Option<&ParticleBuffer> {
-        self.buffer.as_ref()
-    }
-
-    /// Get mutable buffer reference
-    pub fn get_buffer_mut(&mut self) -> Option<&mut ParticleBuffer> {
-        self.buffer.as_mut()
-    }
-
 }
 
-/// Default remove on complete setting - thread-safe using AtomicBool
-///
-/// Matches C++ part_emt.cpp line 68: Initialized to true (for editing purposes)
-///
-/// SAFETY NOTE: C++ implementation uses plain `static bool` without synchronization.
-/// Rust implementation uses AtomicBool for thread safety, which is a safety improvement
-/// over the C++ original. This allows safe concurrent access if the game engine
-/// spawns particle emitters from multiple threads. The atomic load/store with
-/// Relaxed ordering has minimal performance overhead while eliminating race conditions.
 use std::sync::atomic::Ordering;
 
 impl ParticleEmitter {
@@ -472,5 +324,81 @@ impl ParticleEmitter {
     pub fn default_remove_on_complete(runtime: &crate::process_state::ParticlesState) -> bool {
         runtime.default_remove_on_complete.load(Ordering::Relaxed)
     }
+}
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FrameMode, ParticleBufferSettings, ParticleCurves, RenderMode};
+    use std::time::Duration;
+
+    fn source(limit: Option<NonZeroUsize>) -> ParticleEmitter {
+        let emission = Emission {
+            bursts_per_second: 10.0,
+            burst_size: NonZeroUsize::new(2).expect("nonzero burst"),
+            particle_limit: limit,
+        };
+        let settings = ParticleBufferSettings {
+            capacity: NonZeroUsize::new(8).expect("nonzero capacity"),
+            acceleration: -Vec3::Y,
+            lifetime: Duration::from_millis(1500),
+            start_delay: Duration::ZERO,
+            render_mode: RenderMode::QuadParticles,
+            frame_mode: FrameMode::Frame2x2,
+            ping_pong: true,
+        };
+        let mut curves = ParticleCurves::default();
+        curves.rotation.set_orient_random(0.25);
+        ParticleEmitter::new(
+            emission,
+            ParticleLaunch::default(),
+            ParticleBuffer::new(settings, curves),
+        )
+    }
+
+    #[test]
+    fn final_burst_is_truncated_and_reset_replenishes_the_budget() {
+        let mut finite = source(NonZeroUsize::new(3));
+        let mut continuous = source(None);
+        finite.update(99);
+        assert_eq!(finite.remaining, Some(3));
+        finite.update(1);
+        assert_eq!(finite.remaining, Some(1));
+        continuous.update(200);
+        finite.update(100);
+        assert!(finite.is_complete());
+        assert_eq!(finite.remaining, Some(0));
+        assert!(!continuous.is_complete());
+        finite.reset();
+        assert_eq!(finite.remaining, Some(3));
+        assert!(!finite.is_complete());
+        let buffer = finite.buffer();
+        assert!(!buffer.is_emitter_dead);
+        assert!(buffer.ping_pong_enabled);
+        assert_eq!(buffer.max_age_ms, 1500);
+        assert_eq!(buffer.rotation_property.orient_random, 0.25);
+    }
+
+    #[test]
+    fn long_frame_charges_the_full_budget_but_only_queues_the_newest_particles() {
+        let mut emitter = source(NonZeroUsize::new(1000));
+        emitter.update(u32::MAX);
+        assert!(emitter.is_complete());
+        emitter.buffer_mut().update(0);
+        assert_eq!(emitter.buffer().get_active_count(), 8);
+    }
+
+    #[test]
+    fn auto_removal_waits_for_the_last_visible_particle() {
+        let mut emitter = source(NonZeroUsize::new(1));
+        emitter.remove_on_complete = true;
+        emitter.request_burst(NonZeroUsize::MIN);
+        emitter.update(0);
+        assert!(emitter.is_complete());
+        assert!(!emitter.ready_to_remove());
+        emitter.buffer_mut().update(1499);
+        assert!(!emitter.ready_to_remove());
+        emitter.buffer_mut().update(1);
+        assert!(emitter.ready_to_remove());
+    }
 }

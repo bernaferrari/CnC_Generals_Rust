@@ -24,12 +24,13 @@ pub(crate) use gpu_upload::MISSING_TEXTURE_PIXEL;
 pub(super) use gpu_upload::material_batch_index_data;
 
 use self::gpu_upload::MeshFallbackTextures;
-use self::material_binds::{drawable_additive_ambient, mesh_bone_palette, should_force_two_sided};
+use self::material_binds::{mesh_bone_palette, should_force_two_sided};
+use super::indirect_draw::{GpuIndirectDrawSystem, IndirectBatchDraw, IndirectFramePlan};
 use super::shadow_cache::ShadowVolumeCache;
 use super::{
     DX8FVFCategoryContainer, FrameUniformArena, MaterialBlendMode, MaterialPassClass, MeshClass,
     MeshModelClass, MeshRenderStats, RenderInfoClass, TextureClass, VertexFormat, W3dResult,
-    WgpuMaterialBinds, WgpuPipelineManager, compute_stage_masks, material_properties,
+    WgpuMaterialBinds, WgpuPipelineManager, compute_stage_masks,
 };
 use crate::rendering::projected_shroud::{
     FrozenProjectedShroudTexture, ProjectedShroudMaterialPassContract, ProjectedShroudProjection,
@@ -37,9 +38,10 @@ use crate::rendering::projected_shroud::{
 use crate::rendering::shader_system::shader::DepthMaskType;
 use crate::rendering::wgpu_renderer::gpu_anim_library::GpuAnimLibrary;
 use crate::rendering::wgpu_renderer::indirect_draw::IndirectDrawSystem;
-use super::indirect_draw::{GpuIndirectDrawSystem, IndirectBatchDraw, IndirectFramePlan};
-use crate::rendering::wgpu_renderer::wgpu_material_binds::{ModelGroupCache, SingleDynamicGroupCache};
-use crate::rendering::wgpu_renderer::wgpu_pipeline_manager::{MESH_MODEL_GROUP, OcclusionMaskLayer, SkinLayout};
+use crate::rendering::wgpu_renderer::wgpu_material_binds::{
+    ModelDraw, ModelGroupCache, SingleDynamicGroupCache,
+};
+use crate::rendering::wgpu_renderer::wgpu_pipeline_manager::{OcclusionMaskLayer, SkinLayout};
 use glam::{Mat4, Vec3, Vec4};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -690,13 +692,13 @@ impl MeshRenderManager {
         let camera_binds =
             self.bind_camera_dynamic(pipeline.as_ref(), render_info, arena, resources)?;
         let model_binds = WgpuMaterialBinds::model(
-            self.gpu_device.as_ref(), pipeline.as_ref(), 1, &mesh.transform, render_info,
-            0, 0, 0, 0, 0, None,
-            [projection.uv_scale[0], projection.uv_scale[1], projection.uv_offset[0], projection.uv_offset[1]],
-            [0.0; 4], [0.0; 4],
-            [projection.shroud_color[0], projection.shroud_color[1], projection.shroud_color[2], 1.0],
-            glam::Vec3::ZERO, arena, Some(1.0), Some(1.0), Some(1.0),
-            Some(&self.cascade_placeholder), &mut self.model_groups,
+            self.gpu_device.as_ref(),
+            pipeline.as_ref(),
+            render_info,
+            ModelDraw::projected_shroud(mesh.transform, projection),
+            arena,
+            &self.cascade_placeholder,
+            &mut self.model_groups,
         )?;
 
         resources.set_pipeline(render_pass, Arc::clone(&pipeline));
@@ -824,30 +826,24 @@ impl MeshRenderManager {
         let camera_binds =
             self.bind_camera_dynamic(pipeline.as_ref(), render_info, arena, resources)?;
 
-        let vertex_material = pass.get_vertex_material();
-        let (material_diffuse, material_specular, material_emissive) =
-            material_properties(vertex_material);
-        let additive_ambient = drawable_additive_ambient(render_info, vertex_material);
+        // Batched skins already carry per-instance opacity.
         let opacity = if resources.skin_count > 0 { 1.0 } else { mesh.presentation_opacity() };
-        let material_overrides = [
-            render_info.alpha_override * opacity,
-            render_info.material_pass_alpha_override,
-            render_info.material_pass_emissive_override,
-            0.0,
-        ];
-        let (visibility_alpha, visibility_falloff, is_explored) =
-            mesh.frozen_fow_visibility().model_uniform_values();
-
+        let draw = ModelDraw::surface(
+            mesh,
+            render_info,
+            &stage_masks,
+            prepared.stone_mask,
+            pass.get_vertex_material(),
+            opacity,
+        );
         let model_binds = WgpuMaterialBinds::model(
-            self.gpu_device.as_ref(), pipeline.as_ref(), MESH_MODEL_GROUP, &mesh.transform,
-            render_info, stage_masks.mask,
-            // Bits 13-15 select the refined stone finish, snow, and grey variants.
-            stage_masks.cube_mask | prepared.stone_mask,
-            stage_masks.hints, stage_masks.alpha_mask, stage_masks.uv_channels,
-            mesh.construction_front, material_diffuse, material_specular, material_emissive,
-            material_overrides, additive_ambient, arena,
-            Some(visibility_alpha), Some(visibility_falloff), Some(is_explored),
-            Some(&self.cascade_placeholder), &mut self.model_groups,
+            self.gpu_device.as_ref(),
+            pipeline.as_ref(),
+            render_info,
+            draw,
+            arena,
+            &self.cascade_placeholder,
+            &mut self.model_groups,
         )?;
         resources.retain_buffer(Arc::clone(&camera_binds.buffer));
         resources.retain_buffer(Arc::clone(&model_binds.model_buffer));

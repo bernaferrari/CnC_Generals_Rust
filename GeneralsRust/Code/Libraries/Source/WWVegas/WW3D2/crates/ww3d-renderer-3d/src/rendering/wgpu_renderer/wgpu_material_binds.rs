@@ -111,20 +111,27 @@ struct CameraUniform {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
-struct ModelUniform {
-    model: Mat4,
-    normal_matrix: Mat4,
-    texture_stage_mask: [u32; 4],
-    texture_stage_uv_map: [u32; 4],
-    material_diffuse: [f32; 4],
-    material_specular: [f32; 4],
-    material_emissive: [f32; 4],
-    material_overrides: [f32; 4],
+pub(crate) struct ModelUniform {
+    pub(crate) model: Mat4,
+    pub(crate) normal_matrix: Mat4,
+    pub(crate) texture_stage_mask: [u32; 4],
+    pub(crate) texture_stage_uv_map: [u32; 4],
+    pub(crate) material_diffuse: [f32; 4],
+    pub(crate) material_specular: [f32; 4],
+    pub(crate) material_emissive: [f32; 4],
+    pub(crate) material_overrides: [f32; 4],
     // Fog-of-war visibility fields (Week 7 rendering integration)
-    visibility_alpha: f32,   // 0.0 (hidden) to 1.0 (fully visible)
-    visibility_falloff: f32, // Gradient strength for smooth transitions
-    is_explored: f32,        // 1.0 = explored territory, 0.0 = unexplored
-    visibility_pad: f32,     // Padding for alignment (12-byte boundary)
+    pub(crate) visibility_alpha: f32, // 0.0 (hidden) to 1.0 (fully visible)
+    pub(crate) visibility_falloff: f32, // Gradient strength for smooth transitions
+    pub(crate) is_explored: f32,      // 1.0 = explored territory, 0.0 = unexplored
+    pub(crate) visibility_pad: f32,   // Padding for alignment (12-byte boundary)
+}
+
+/// Per-draw values prepared by the mesh pass before allocating GPU resources.
+pub(crate) struct ModelDraw {
+    pub(crate) slot: u32,
+    pub(crate) uniform: ModelUniform,
+    pub(crate) additive_ambient: Vec3,
 }
 
 #[repr(C)]
@@ -375,66 +382,21 @@ impl WgpuMaterialBinds {
         })
     }
 
-    pub fn model(
+    pub(crate) fn model(
         gpu: &GpuDevice,
         pipeline: &wgpu::RenderPipeline,
-        slot: u32,
-        model: &Mat4,
         render_info: &RenderInfoClass,
-        texture_stage_mask: u8,
-        cube_stage_mask: u32,
-        texture_stage_hints: u32,
-        texture_alpha_mask: u32,
-        texture_stage_uv_bits: u32,
-        construction_front: Option<(f32, u32)>,
-        material_diffuse: [f32; 4],
-        material_specular: [f32; 4],
-        material_emissive: [f32; 4],
-        material_overrides: [f32; 4],
-        drawable_additive_ambient: Vec3,
+        draw: ModelDraw,
         arena: &mut FrameUniformArena,
-        // FOW visibility parameters (optional)
-        visibility_alpha: Option<f32>,
-        visibility_falloff: Option<f32>,
-        is_explored: Option<f32>,
-        live_csm: Option<&LiveCascadeShadowMap>,
+        csm: &LiveCascadeShadowMap,
         group_cache: &mut ModelGroupCache,
     ) -> Result<ModelBinds> {
-        let normal_matrix = model.inverse().transpose();
-        let stage_mask_u32 = texture_stage_mask as u32;
-        let cube_mask_u32 = cube_stage_mask;
-        let stage_info = [
-            stage_mask_u32,
-            texture_stage_hints,
-            texture_alpha_mask,
-            cube_mask_u32,
-        ];
-        let model_uniform = ModelUniform {
-            model: *model,
-            normal_matrix,
-            texture_stage_mask: stage_info,
-            // Reuse the spare lanes without changing the model uniform ABI.
-            texture_stage_uv_map: [
-                texture_stage_uv_bits,
-                construction_front.unwrap_or_default().0.to_bits(),
-                construction_front.map_or(0, |(_, mode)| 1 + mode),
-                if cube_stage_mask & (1 << 15) != 0 {
-                    render_info.camera.reef_level(model.w_axis.x, model.w_axis.z)
-                        .unwrap_or(f32::NEG_INFINITY).to_bits()
-                } else { 0 },
-            ],
-            material_diffuse,
-            material_specular,
-            material_emissive,
-            material_overrides,
-            // Use provided FOW visibility values or defaults
-            visibility_alpha: visibility_alpha.unwrap_or(1.0),
-            visibility_falloff: visibility_falloff.unwrap_or(1.0),
-            is_explored: is_explored.unwrap_or(1.0),
-            visibility_pad: 0.0,
-        };
-
-        let lighting_uniform = build_lighting_uniform(render_info, drawable_additive_ambient);
+        let ModelDraw {
+            slot,
+            uniform: model_uniform,
+            additive_ambient,
+        } = draw;
+        let lighting_uniform = build_lighting_uniform(render_info, additive_ambient);
 
         let model_slice = arena.allocate(gpu, bytemuck::bytes_of(&model_uniform), 256)?;
         let lighting_slice = arena.allocate(gpu, bytemuck::bytes_of(&lighting_uniform), 256)?;
@@ -450,14 +412,6 @@ impl WgpuMaterialBinds {
         let bind_group = match group_cache.get(&key) {
             Some(group) => Arc::clone(&group.bind_group),
             None => {
-                let dummy_csm;
-                let csm = match live_csm {
-                    Some(existing) => existing,
-                    None => {
-                        dummy_csm = LiveCascadeShadowMap::dummy(gpu.wgpu_device());
-                        &dummy_csm
-                    }
-                };
                 let group = Arc::new(gpu.wgpu_device().create_bind_group(
                     &wgpu::BindGroupDescriptor {
                         label: Some("Model BG"),

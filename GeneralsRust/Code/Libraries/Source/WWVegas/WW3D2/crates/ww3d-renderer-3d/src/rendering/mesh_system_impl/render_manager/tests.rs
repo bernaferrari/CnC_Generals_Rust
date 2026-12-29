@@ -19,6 +19,50 @@ use std::sync::Arc;
 use ww3d_core::w3d_format::{W3dTriangleStruct, W3dVectorStruct, W3dVertInfStruct};
 use ww3d_gpu::device::GpuDevice;
 
+#[test]
+fn projected_shroud_uses_projection_lanes_and_clear_visibility() {
+    let projection = super::ProjectedShroudProjection {
+        uv_scale: [0.5, 0.75],
+        uv_offset: [-0.25, 0.125],
+        shroud_color: [0.1, 0.2, 0.3],
+        content_fingerprint: 17,
+    };
+    let draw = super::ModelDraw::projected_shroud(Mat4::IDENTITY, projection);
+    assert_eq!(draw.slot, 1);
+    assert_eq!(draw.uniform.material_diffuse, [0.5, 0.75, -0.25, 0.125]);
+    assert_eq!(draw.uniform.material_overrides, [0.1, 0.2, 0.3, 1.0]);
+    assert_eq!(draw.uniform.texture_stage_mask, [0; 4]);
+    assert_eq!(draw.uniform.visibility_alpha, 1.0);
+}
+
+#[test]
+fn mesh_uniform_packs_construction_and_preserves_frozen_visibility() {
+    let mut mesh = MeshClass::new();
+    mesh.construction_front = Some((12.5, 1));
+    mesh.set_frozen_fow_visibility(super::super::FrozenFowVisibility::new(0.23, 0.61, 0.47));
+    let info = RenderInfoClass::new(Arc::new(CameraClass::new()));
+    let stages = super::super::materials::StageMasks {
+        mask: 3,
+        cube_mask: 1,
+        hints: 4,
+        alpha_mask: 2,
+        uv_channels: 5,
+    };
+    let draw = super::ModelDraw::surface(&mesh, &info, &stages, 1 << 13, None, 0.25);
+    let uniform = draw.uniform;
+    assert_eq!(uniform.texture_stage_mask, [3, 4, 2, 1 | (1 << 13)]);
+    assert_eq!(uniform.texture_stage_uv_map, [5, 12.5f32.to_bits(), 2, 0]);
+    assert_eq!(uniform.material_overrides[0], info.alpha_override * 0.25);
+    assert_eq!(
+        (
+            uniform.visibility_alpha,
+            uniform.visibility_falloff,
+            uniform.is_explored
+        ),
+        (0.23, 0.61, 0.47)
+    );
+}
+
 fn request_test_gpu(
     label: Option<&str>,
     downlevel_limits: bool,

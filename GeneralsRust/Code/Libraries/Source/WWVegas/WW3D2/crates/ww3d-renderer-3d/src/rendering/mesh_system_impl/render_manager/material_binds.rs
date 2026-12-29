@@ -2,6 +2,7 @@
 //! group helpers for [`MeshRenderManager`].
 
 use super::super::bind_cache::StageResources;
+use super::super::materials::{StageMasks, material_properties};
 use super::draw_pass::{LastColorBuffer, LastMaterialBind, LastSkinnedBind};
 use super::{MeshRenderManager, RenderPassResources};
 use crate::material_system::{
@@ -12,7 +13,9 @@ use crate::rendering::frame_uniform_arena::FrameUniformArena;
 use crate::rendering::lighting_system::LightEnvironmentClass;
 use crate::rendering::mesh_system::{MeshClass, sampler_descriptor_for_settings};
 use crate::rendering::projected_shroud::FrozenProjectedShroudTexture;
-use crate::rendering::wgpu_renderer::wgpu_material_binds::WgpuMaterialBinds;
+use crate::rendering::wgpu_renderer::wgpu_material_binds::{
+    ModelDraw, ModelUniform, WgpuMaterialBinds,
+};
 use crate::rendering::wgpu_renderer::wgpu_pipeline_manager::{
     MAX_TEXTURE_STAGES, MESH_DIFFUSE_COLOR_BINDING, MESH_MODEL_GROUP, MESH_TEXTURE_GROUP,
     MESH_UV_GROUP,
@@ -22,6 +25,88 @@ use log::warn;
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use ww3d_core::errors::W3DResult as W3dResult;
+
+impl ModelDraw {
+    pub(super) fn projected_shroud(
+        model: Mat4,
+        projection: super::ProjectedShroudProjection,
+    ) -> Self {
+        let [sx, sy] = projection.uv_scale;
+        let [ox, oy] = projection.uv_offset;
+        let [r, g, b] = projection.shroud_color;
+        Self {
+            slot: 1,
+            additive_ambient: Vec3::ZERO,
+            uniform: ModelUniform {
+                model,
+                normal_matrix: model.inverse().transpose(),
+                // The projection shader reads UV scale/offset and tint from the material lanes.
+                material_diffuse: [sx, sy, ox, oy],
+                material_overrides: [r, g, b, 1.0],
+                visibility_alpha: 1.0,
+                visibility_falloff: 1.0,
+                is_explored: 1.0,
+                ..bytemuck::Zeroable::zeroed()
+            },
+        }
+    }
+
+    pub(super) fn surface(
+        mesh: &MeshClass,
+        info: &RenderInfoClass,
+        stages: &StageMasks,
+        stone_mask: u32,
+        material: Option<&VertexMaterialClass>,
+        opacity: f32,
+    ) -> Self {
+        let model = mesh.transform;
+        let (material_diffuse, material_specular, material_emissive) =
+            material_properties(material);
+        let (visibility_alpha, visibility_falloff, is_explored) =
+            mesh.frozen_fow_visibility().model_uniform_values();
+        // Bits 13–15 select the refined stone finish, snow and grey variants.
+        let cube_mask = stages.cube_mask | stone_mask;
+        let reef_bits = if cube_mask & (1 << 15) != 0 {
+            info.camera
+                .reef_level(model.w_axis.x, model.w_axis.z)
+                .unwrap_or(f32::NEG_INFINITY)
+                .to_bits()
+        } else {
+            0
+        };
+        let (front, mode) = mesh
+            .construction_front
+            .map_or((0, 0), |(height, mode)| (height.to_bits(), mode + 1));
+        Self {
+            slot: MESH_MODEL_GROUP,
+            additive_ambient: drawable_additive_ambient(info, material),
+            uniform: ModelUniform {
+                model,
+                normal_matrix: model.inverse().transpose(),
+                texture_stage_mask: [
+                    u32::from(stages.mask),
+                    stages.hints,
+                    stages.alpha_mask,
+                    cube_mask,
+                ],
+                texture_stage_uv_map: [stages.uv_channels, front, mode, reef_bits],
+                material_diffuse,
+                material_specular,
+                material_emissive,
+                material_overrides: [
+                    info.alpha_override * opacity,
+                    info.material_pass_alpha_override,
+                    info.material_pass_emissive_override,
+                    0.0,
+                ],
+                visibility_alpha,
+                visibility_falloff,
+                is_explored,
+                visibility_pad: 0.0,
+            },
+        }
+    }
+}
 
 pub(super) struct CameraDynamicBind {
     pub(super) bind_group: Arc<wgpu::BindGroup>,

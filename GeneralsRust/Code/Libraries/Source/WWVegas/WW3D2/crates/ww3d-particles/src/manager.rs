@@ -3,11 +3,9 @@
 //! This module provides a manager class that implements the ParticleSystem trait
 //! for integration with the renderer scene system.
 
-use super::buffer::{FrameMode, RenderMode};
 use super::emitter::ParticleEmitter;
-use super::properties::*;
 use super::sorting_renderer::{BoundingSphere, SortingRenderer};
-use glam::{Mat4, Vec3};
+use glam::Mat4;
 use std::sync::Arc;
 use wgpu::{Device, Queue, RenderPass};
 
@@ -39,7 +37,6 @@ impl ParticleSystemManager {
     pub fn emitter_count(&self) -> usize {
         self.emitters.len()
     }
-
 }
 
 impl super::ParticleSystem for ParticleSystemManager {
@@ -47,14 +44,11 @@ impl super::ParticleSystem for ParticleSystemManager {
         // Update particle emitters and their buffers
         for emitter in &mut self.emitters {
             emitter.update(delta_time_ms);
-            if let Some(buffer) = emitter.get_buffer_mut() {
-                buffer.update(delta_time_ms);
-            }
+            emitter.buffer_mut().update(delta_time_ms);
         }
 
         // Remove completed emitters if they have auto-remove enabled
-        self.emitters
-            .retain(|emitter| !(emitter.is_complete() && emitter.is_remove_on_complete_enabled()));
+        self.emitters.retain(|emitter| !emitter.ready_to_remove());
     }
 
     fn emit(&mut self, transform: Mat4) {
@@ -74,7 +68,7 @@ impl super::ParticleSystem for ParticleSystemManager {
     fn active_particle_count(&self) -> usize {
         self.emitters
             .iter()
-            .filter_map(|emitter| emitter.get_buffer().map(|buffer| buffer.get_active_count()))
+            .map(|emitter| emitter.buffer().get_active_count())
             .sum()
     }
 
@@ -98,32 +92,30 @@ impl super::ParticleSystem for ParticleSystemManager {
 impl ParticleSystemManager {
     /// Collect particle geometry and submit to sorting renderer
     fn collect_particle_geometry(&mut self) {
-        for emitter in &mut self.emitters {
-            if let Some(buffer) = emitter.get_buffer() {
-                if buffer.get_active_count() > 0 {
-                    if let Some(geometry) = buffer.sorting_geometry_snapshot() {
-                        let Ok(polygon_count) = u16::try_from(geometry.indices.len()) else {
-                            continue;
-                        };
-                        let Ok(vertex_count) = u16::try_from(geometry.vertices.len()) else {
-                            continue;
-                        };
-                        let sphere = buffer.get_bounding_sphere();
-                        let bounding_sphere = BoundingSphere::new(sphere.center, sphere.radius);
+        for emitter in &self.emitters {
+            let buffer = emitter.buffer();
+            let Some(geometry) = buffer.sorting_geometry_snapshot() else {
+                continue;
+            };
+            let Ok(polygon_count) = u16::try_from(geometry.indices.len()) else {
+                continue;
+            };
+            let Ok(vertex_count) = u16::try_from(geometry.vertices.len()) else {
+                continue;
+            };
+            let sphere = buffer.get_bounding_sphere();
+            let bounding_sphere = BoundingSphere::new(sphere.center, sphere.radius);
 
-                        self.sorting_renderer.insert_indexed_triangles(
-                            bounding_sphere,
-                            0,
-                            polygon_count,
-                            0,
-                            vertex_count,
-                            &geometry.vertices,
-                            &geometry.indices,
-                            &self.world_view_matrix,
-                        );
-                    }
-                }
-            }
+            self.sorting_renderer.insert_indexed_triangles(
+                bounding_sphere,
+                0,
+                polygon_count,
+                0,
+                vertex_count,
+                &geometry.vertices,
+                &geometry.indices,
+                &self.world_view_matrix,
+            );
         }
     }
 }
