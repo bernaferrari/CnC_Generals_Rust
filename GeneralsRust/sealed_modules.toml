@@ -134,7 +134,7 @@ note = "Unit/isolation tests for static/dynamic LOD authority."
 [[module]]
 path = "Code/Main/src/graphics/render_pipeline/pipeline_execute.rs"
 cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient"
-note = "Startup once-log is OnceLock set-once (not mutable process state); 0 counted globals."
+note = "ModelLoading carries the per-frame deferred request budget through all collectors. Synchronous bridge loads do not consume it."
 
 [[module]]
 path = "Code/Main/src/graphics/render_pipeline/pipeline_prewarm.rs"
@@ -154,7 +154,7 @@ note = "Garrison inventory latch owned on ControlBarContext; 6 process atomics r
 [[module]]
 path = "Code/Main/src/assets/mesh_asset_resolve.rs"
 cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient"
-note = "MeshResolveState owned by AssetManager/LiveAssetResolver; honesty+missing-W3D off process atomics; 4->0 globals."
+note = "MeshResolveState belongs to the receiving asset manager. A cached miss avoids path generation. Exact-case archive probes retain their authored order."
 
 [[module]]
 path = "Code/Main/src/release_candidate.rs"
@@ -164,7 +164,7 @@ note = "MissingAssetDiagnostics owned by AssetManager/TextureManager/MeshResolve
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/control_bar/control_bar_multi_select.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarMultiSelect.cpp"
-note = "Multi-select intersection latch owned per client; 6 process atomics removed; peels take &mut MultiSelectLatch."
+note = "Per-client roster filtering feeds the shared CommandStrip intersection. control_bar_residual_latches tests two receiving bars with independent overrides."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/control_bar/control_bar_resizer.rs"
@@ -243,7 +243,7 @@ note = "FxClientState owns light scene + audio/decal/pulse hooks on GameClient::
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/fx_owned_light_scene.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Display/W3DDisplay.cpp"
+cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp"
 note = "DisplayLightScene owns pulse admission and dynamic light fade; 0 process globals."
 
 [[module]]
@@ -273,13 +273,13 @@ note = "BeaconDisplayState on GameClient::drawables.beacons; TLS+residual atomic
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/display/client_draw_schedule_state.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Display/W3DDisplay.cpp"
-note = "ClientDrawScheduleState owns sync-time and display/cpu frame latches; 0 process globals."
+cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp"
+note = "ClientDrawScheduleState admits each client frame once and owns its wrapping sync clock."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/display/client_draw_schedule.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Display/W3DDisplay.cpp"
-note = "Draw schedule peels use GameClient::draw_schedule; removed SYNC_TIME/LAST_* atomics."
+cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp"
+note = "GameClient::draw_schedule samples freeze state once per draw. Tests observe the receiving client and verify thaw and duplicate draws."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/effects/ray_effect_system.rs"
