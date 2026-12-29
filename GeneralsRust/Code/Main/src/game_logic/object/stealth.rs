@@ -20,37 +20,6 @@ impl Object {
         self.status.disguised
     }
 
-    /// C++ `StealthUpdate::loadPostProcess` + `changeVisualDisguise` restore.
-    /// Persist writes identity/transition; this rebuilds the apparent look
-    /// after load without replaying halfpoint FX.
-    pub fn restore_disguise_from_save(
-        &mut self,
-        as_template: Option<String>,
-        as_team: Option<Team>,
-        as_player_id: Option<u32>,
-        pending_template: Option<String>,
-        pending_team: Option<Team>,
-        pending_player_id: Option<u32>,
-        disguised: bool,
-        transition_frames: u32,
-        transitioning_to: bool,
-        halfpoint: bool,
-    ) {
-        self.sensors.disguise.shown_template = as_template.filter(|name| !name.is_empty());
-        self.sensors.disguise.shown_team = as_team;
-        self.sensors.disguise.shown_player_id = as_player_id;
-        self.sensors.disguise.pending_template = pending_template.filter(|name| !name.is_empty());
-        self.sensors.disguise.pending_team = pending_team;
-        self.sensors.disguise.pending_player_id = pending_player_id;
-        self.set_status_disguised(disguised);
-        self.status.disguise.frames = transition_frames;
-        self.set_status_disguise_transitioning_to(transitioning_to);
-        self.set_status_disguise_halfpoint_reached(halfpoint);
-        if transition_frames == 0 {
-            self.status.disguise.opacity = 1.0;
-        }
-    }
-
     /// Looks like something else to everybody, and is nobody's secret.
     pub(crate) fn dress_as(&mut self, template: Option<&str>) {
         self.sensors.disguise.shown_template = template.map(str::to_owned);

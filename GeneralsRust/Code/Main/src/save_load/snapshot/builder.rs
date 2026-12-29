@@ -34,29 +34,19 @@ impl SnapshotBuilder {
         let mut trigger_map: HashMap<u32, ObjectTriggerSnapshot> =
             lock_or_recover(&game_logic.host_trigger_world)
                 .capture()
-            .into_iter()
-            .map(|entry| {
-                (
-                    entry.object_id,
-                    ObjectTriggerSnapshot {
-                        i_x: entry.i_x,
-                        i_y: entry.i_y,
-                        entered_or_exited_frame: entry.entered_or_exited_frame,
-                        slots: entry
-                            .slots
-                            .into_iter()
-                            .map(|slot| ObjectTriggerSlotSnapshot {
-                                trigger_id: slot.trigger_id,
-                                trigger_name: slot.trigger_name,
-                                is_inside: slot.is_inside,
-                                entered: slot.entered,
-                                exited: slot.exited,
-                            })
-                            .collect(),
-                    },
-                )
-            })
-            .collect();
+                .into_iter()
+                .map(|entry| {
+                    (
+                        entry.object_id,
+                        ObjectTriggerSnapshot {
+                            i_x: entry.i_x,
+                            i_y: entry.i_y,
+                            entered_or_exited_frame: entry.entered_or_exited_frame,
+                            slots: entry.slots,
+                        },
+                    )
+                })
+                .collect();
 
         for (id, object) in game_logic.host_objects().registered() {
             // A partial object set is not a valid saved world. Preserve the
@@ -99,7 +89,6 @@ impl SnapshotBuilder {
         object: &Object,
         trigger_entry: Option<ObjectTriggerSnapshot>,
     ) -> SaveLoadResult<ObjectSnapshot> {
-        // Snapshot the object's state
         let status = self.snapshot_object_status(game_logic, object);
         let object_type = self.snapshot_object_type(game_logic, object)?;
         let weapon_discharge_marker = object.weapon_discharge_marker();
@@ -137,94 +126,17 @@ impl SnapshotBuilder {
             slots: Vec::new(),
         }));
 
-        let contained_by_frame = game_logic.contained_by_frame_for_snapshot(object.id);
-        let original_team = object.work.building_data.as_ref().and_then(|b| b.original_team);
-        let has_heal = object.condition.healing.sole_healing_benefactor.is_some()
-            || object.condition.healing.sole_healing_benefactor_expiration_frame != 0;
-        let has_formation = object.motion.navigation.formation_id != 0;
-        let has_decal = object.display.appearance.terrain_decal.decal_type != 8 || object.display.appearance.terrain_decal.size != 0.0;
-        let has_opacity = (object.display.appearance.camo_friendly_opacity - 1.0).abs() > f32::EPSILON;
-        let persist_tail = (has_heal
-            || contained_by_frame.is_some()
-            || original_team.is_some()
-            || has_formation
-            || has_decal
-            || has_opacity)
-            .then(|| ObjectPersistTail {
-                sole_healing_benefactor: object.condition.healing.sole_healing_benefactor,
-                sole_healing_benefactor_expiration_frame: object
-                    .condition.healing.sole_healing_benefactor_expiration_frame,
-                contained_by_frame,
-                original_team,
-                original_garrison_player_id: object
-                    .work.building_data
-                    .as_ref()
-                    .and_then(|b| b.original_garrison_player_id),
-                formation_id: object.motion.navigation.formation_id,
-                formation_offset: [object.motion.navigation.formation_offset.x, object.motion.navigation.formation_offset.y],
-                stealth_opacity: object.display.appearance.camo_friendly_opacity,
-                terrain_decal_type: object.display.appearance.terrain_decal.decal_type,
-                terrain_decal_size: object.display.appearance.terrain_decal.size,
-            });
-
-        let disguise = (object.status.disguised
-            || object.sensors.disguise.shown_template.is_some()
-            || object.sensors.disguise.pending_template.is_some()
-            || object.status.disguise.frames != 0)
-            .then(|| ObjectDisguiseSnapshot {
-                disguise_as_template: object.sensors.disguise.shown_template.clone().unwrap_or_default(),
-                disguise_as_team: disguise_team_to_u8(object.sensors.disguise.shown_team),
-                disguise_as_player_id: object.sensors.disguise.shown_player_id,
-                disguise_pending_template: object
-                    .sensors.disguise.pending_template
-                    .clone()
-                    .unwrap_or_default(),
-                disguise_pending_team: disguise_team_to_u8(object.sensors.disguise.pending_team),
-                disguise_pending_player_id: object.sensors.disguise.pending_player_id,
-                disguised: object.status.disguised,
-                disguise_transition_frames: object.status.disguise.frames,
-                disguise_transitioning_to: object.status.disguise.gaining,
-                disguise_halfpoint_reached: object.status.disguise.halfpoint_reached,
-            });
-
-        let subdual = (object.active_body_ledger.subdual_damage != 0.0
-            || object.active_body_ledger.subdual_heal_countdown != 0)
-            .then_some(ObjectSubdualSnapshot {
-                current_subdual_damage: object.active_body_ledger.subdual_damage,
-                healing_step_countdown: object.active_body_ledger.subdual_heal_countdown,
-            });
-
-        let rebuild_hole = (object.life.rebuild_hole.present
-            || object.life.rebuild_hole.template_name.is_some()
-            || object.life.rebuild_hole.ready_frame != 0
-            || object.life.rebuild_hole.spawner_id.is_some()
-            || object.life.rebuild_hole.worker_id.is_some()
-            || object.life.rebuild_hole.reconstructing_id.is_some())
-            .then(|| {
-                let mut hole = (*object.life.rebuild_hole).clone();
-                hole.template_name = hole.template_name.take().filter(|name| !name.is_empty());
-                hole.spawner_id = hole.spawner_id.filter(|id| id.0 != 0);
-                hole.worker_id = hole.worker_id.filter(|id| id.0 != 0);
-                hole.reconstructing_id = hole.reconstructing_id.filter(|id| id.0 != 0);
-                hole
-            });
-
-        let mob_member = if object.squad.angry_mob_member {
-            game_logic
-                .special_ops.unit_abilities.mob_member_slaved_updates
-                .get_valid(
-                    object.id,
-                    object.display.visual_object_generation,
-                    game_logic.host_visual_world_epoch(),
-                )
-                .map(|runtime| MobMemberSnapshot {
-                    slaver: object.squad.angry_mob_nexus_id,
-                    self_tasking: object.squad.mob_member_self_tasking,
-                    state: runtime.state,
-                })
-        } else {
-            None
-        };
+        let persist_tail = ObjectPersistTail::capture(game_logic, object);
+        let disguise = ObjectDisguiseSnapshot::capture(object);
+        let body = &object.active_body_ledger;
+        let subdual = (body.subdual_damage != 0.0 || body.subdual_heal_countdown != 0).then_some(
+            ObjectSubdualSnapshot {
+                current_subdual_damage: body.subdual_damage,
+                healing_step_countdown: body.subdual_heal_countdown,
+            },
+        );
+        let rebuild_hole = Self::snapshot_rebuild_hole(object);
+        let mob_member = MobMemberSnapshot::capture(game_logic, object);
 
         let experience_scalar = if object.veterancy.experience_scalar.is_finite() {
             object.veterancy.experience_scalar
@@ -251,19 +163,7 @@ impl SnapshotBuilder {
             status,
             stealth: super::object_stealth::ObjectStealthSnapshot::capture(object)?,
             debris_draw: object.display.appearance.debris_draw.as_deref().cloned(),
-            lifecycle: {
-                let mut lifecycle = object.capture_object_lifecycle().map_err(|error| {
-                    SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
-                })?;
-                lifecycle.weapon_set.validate()?;
-                lifecycle.special_ability = super::object_ability::ObjectAbilitySnapshot::capture(game_logic, object);
-                lifecycle.validate_ability_state()?;
-                lifecycle.runtime = Box::new(super::object_runtime::ObjectRuntimeSnapshot::capture(game_logic, object)?);
-                lifecycle.proximity_updates = game_logic.host_objects().proximity_updates(object.id).cloned();
-                lifecycle.validate_proximity_updates()
-                    .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
-                Box::new(lifecycle)
-            },
+            lifecycle: Self::snapshot_lifecycle(game_logic, object)?,
             native_die: super::native_die_persist::NativeDieObjectSnapshot::capture(object)?,
             spawn_behavior: super::spawn_behavior_persist::capture(game_logic, object),
             // C++ Object::xfer uses getBodyModule()->getHealth() (the live
@@ -364,6 +264,45 @@ impl SnapshotBuilder {
         })
     }
 
+    fn snapshot_lifecycle(
+        game_logic: &GameLogic,
+        object: &Object,
+    ) -> SaveLoadResult<Box<super::object_lifecycle::ObjectLifecycleSnapshot>> {
+        let mut lifecycle = object.capture_object_lifecycle().map_err(|error| {
+            SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
+        })?;
+        lifecycle.weapon_set.validate()?;
+        lifecycle.special_ability =
+            super::object_ability::ObjectAbilitySnapshot::capture(game_logic, object);
+        lifecycle.validate_ability_state()?;
+        lifecycle.runtime = Box::new(super::object_runtime::ObjectRuntimeSnapshot::capture(
+            game_logic, object,
+        )?);
+        lifecycle.proximity_updates = game_logic
+            .host_objects()
+            .proximity_updates(object.id)
+            .cloned();
+        lifecycle
+            .validate_proximity_updates()
+            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
+        Ok(Box::new(lifecycle))
+    }
+
+    fn snapshot_rebuild_hole(
+        object: &Object,
+    ) -> Option<generals_sim::rebuild_hole::RebuildHoleState> {
+        let hole = &*object.life.rebuild_hole;
+        if hole == &generals_sim::rebuild_hole::RebuildHoleState::default() {
+            return None;
+        }
+        let mut hole = hole.clone();
+        hole.template_name = hole.template_name.filter(|name| !name.is_empty());
+        hole.spawner_id = hole.spawner_id.filter(|id| id.0 != 0);
+        hole.worker_id = hole.worker_id.filter(|id| id.0 != 0);
+        hole.reconstructing_id = hole.reconstructing_id.filter(|id| id.0 != 0);
+        Some(hole)
+    }
+
     fn snapshot_object_status(
         &self,
         game_logic: &GameLogic,
@@ -450,6 +389,8 @@ impl SnapshotBuilder {
         object: &Object,
     ) -> SaveLoadResult<ObjectModulesSnapshot> {
         let mut modules = ObjectModulesSnapshot::default();
+        let passengers = &object.transit.passengers;
+        let kind = object.get_template().transport.contain_module.kind;
         let transform = object.get_transform_matrix().to_cols_array();
         if !transform.iter().all(|value| value.is_finite()) {
             return Err(SaveLoadError::Corrupted(format!(
@@ -458,11 +399,8 @@ impl SnapshotBuilder {
         }
         modules.object_transform = Some(transform);
 
-        if let Some(player_id) = object.transit.passengers.player_who_entered {
-            if game_logic.get_player(player_id).is_none()
-                || object.get_template().transport.contain_module.kind
-                    == crate::game_logic::ContainModuleKind::None
-            {
+        if let Some(player_id) = passengers.player_who_entered {
+            if game_logic.get_player(player_id).is_none() || kind == ContainModuleKind::None {
                 return Err(SaveLoadError::Corrupted(
                     "OpenContain entrant has no receiving player or container".into(),
                 ));
@@ -470,42 +408,40 @@ impl SnapshotBuilder {
             modules.open_contain_entered = Some(player_id);
         }
 
-        if object.transit.passengers.containment_door.remaining() != 0 {
-            if object.get_template().transport.contain_module.kind
-                == crate::game_logic::ContainModuleKind::None
-            {
+        if passengers.containment_door.remaining() != 0 {
+            if kind == ContainModuleKind::None {
                 return Err(SaveLoadError::Corrupted(
                     "OpenContain door timer has no receiving container".into(),
                 ));
             }
-            modules.open_contain_door = Some(object.transit.passengers.containment_door.remaining());
+            modules.open_contain_door = Some(passengers.containment_door.remaining());
         }
 
-        if object.get_template().transport.contain_module.kind.is_cave_contain() {
+        if kind.is_cave_contain() {
             modules.cave_contain = Some(generals_sim::cave::CaveContainSnapshot {
-                needs_build_complete: object.transit.passengers.cave_needs_build_complete,
-                cave_index: object.transit.passengers.cave_index,
+                needs_build_complete: passengers.cave_needs_build_complete,
+                cave_index: passengers.cave_index,
             });
         }
 
         modules.active_weapon_status = Some(object.armament.firing.weapon_fire_status);
 
-        if object.ai_state() == crate::game_logic::AIState::Panic && object.unit_ai_runtime.panic().is_none()
-        {
-            return Err(SaveLoadError::Corrupted(
-                "AI_PANIC object is missing its owned continuation".to_owned(),
-            ));
-        }
-        if object.ai_state() != crate::game_logic::AIState::Panic && object.unit_ai_runtime.panic().is_some()
-        {
-            return Err(SaveLoadError::Corrupted(
-                "AI_PANIC continuation is attached to a non-panic object".to_owned(),
-            ));
-        }
-
-        if let Some(panic) = object.unit_ai_runtime.panic() {
-            modules.panic = Some(crate::game_logic::object::PanicSaveState::capture(panic, object));
-        }
+        modules.panic = match (object.ai_state(), object.unit_ai_runtime.panic()) {
+            (AIState::Panic, Some(panic)) => Some(
+                crate::game_logic::object::PanicSaveState::capture(panic, object),
+            ),
+            (AIState::Panic, None) => {
+                return Err(SaveLoadError::Corrupted(
+                    "AI_PANIC object is missing its owned continuation".into(),
+                ));
+            }
+            (_, Some(_)) => {
+                return Err(SaveLoadError::Corrupted(
+                    "AI_PANIC continuation is attached to a non-panic object".into(),
+                ));
+            }
+            (_, None) => None,
+        };
 
         modules.dozer_tasks = Some(super::dozer_task_module::DozerTaskModuleSnapshot::capture_module(object)?);
 
@@ -671,17 +607,7 @@ impl SnapshotBuilder {
                     i_x: entry.i_x,
                     i_y: entry.i_y,
                     entered_or_exited_frame: entry.entered_or_exited_frame,
-                    slots: entry
-                        .slots
-                        .iter()
-                        .map(|slot| generals_sim::scripting::HostTriggerSlotPersist {
-                            trigger_id: slot.trigger_id,
-                            trigger_name: slot.trigger_name.clone(),
-                            is_inside: slot.is_inside,
-                            entered: slot.entered,
-                            exited: slot.exited,
-                        })
-                        .collect(),
+                    slots: entry.slots.clone(),
                 })
             })
             .collect();
@@ -710,10 +636,12 @@ impl SnapshotBuilder {
                         .map(crate::assets::mesh_asset_resolve::mesh_scale_from_template)
                 });
 
-            if let Some(tail) = &saved.persist_tail {
-                if let Some(frame) = tail.contained_by_frame {
-                    contain_frames.push((id, frame));
-                }
+            if let Some(frame) = saved
+                .persist_tail
+                .as_ref()
+                .and_then(|tail| tail.contained_by_frame)
+            {
+                contain_frames.push((id, frame));
             }
 
             if let Some(rods) = saved.power_plant_rods {
@@ -752,31 +680,7 @@ impl SnapshotBuilder {
             object.set_command_set_override(override_name);
 
             if let Some(entry) = &saved.disguise {
-                object.display.appearance.drawable_instance_scale = replacement_scale.unwrap_or_else(|| {
-                    crate::assets::mesh_asset_resolve::mesh_scale_from_template(
-                        object.get_template(),
-                    )
-                });
-                object.restore_disguise_from_save(
-                    if entry.disguise_as_template.is_empty() {
-                        None
-                    } else {
-                        Some(entry.disguise_as_template.clone())
-                    },
-                    disguise_team_from_u8(entry.disguise_as_team),
-                    entry.disguise_as_player_id,
-                    if entry.disguise_pending_template.is_empty() {
-                        None
-                    } else {
-                        Some(entry.disguise_pending_template.clone())
-                    },
-                    disguise_team_from_u8(entry.disguise_pending_team),
-                    entry.disguise_pending_player_id,
-                    entry.disguised,
-                    entry.disguise_transition_frames,
-                    entry.disguise_transitioning_to,
-                    entry.disguise_halfpoint_reached,
-                );
+                entry.apply(object, replacement_scale);
             }
 
             if let Some(spies) = saved.vision_spies {
@@ -787,29 +691,8 @@ impl SnapshotBuilder {
             }
 
             if let Some(entry) = &saved.persist_tail {
-                object.condition.healing.sole_healing_benefactor = entry.sole_healing_benefactor;
-                object.condition.healing.sole_healing_benefactor_expiration_frame =
-                    entry.sole_healing_benefactor_expiration_frame;
-                object.set_formation(
-                    entry.formation_id,
-                    glam::Vec2::new(entry.formation_offset[0], entry.formation_offset[1]),
-                );
+                entry.apply(object);
                 max_formation_id = max_formation_id.max(entry.formation_id);
-                object.display.appearance.camo_friendly_opacity = entry.stealth_opacity;
-                object.display.appearance.terrain_decal.decal_type = entry.terrain_decal_type;
-                object.display.appearance.terrain_decal.size = entry.terrain_decal_size;
-                if let Some(team) = entry.original_team {
-                    if object.work.building_data.is_none() {
-                        object.work.building_data =
-                            Some(Box::new(crate::game_logic::buildings::BuildingData::new(
-                                crate::game_logic::buildings::BuildingType::Bunker,
-                            )));
-                    }
-                    if let Some(building) = object.work.building_data.as_mut() {
-                        building.original_team = Some(team);
-                        building.original_garrison_player_id = entry.original_garrison_player_id;
-                    }
-                }
             }
 
             object.armament.firing.leech_range_active_primary = saved.leech_range_active[0];
@@ -1014,20 +897,6 @@ impl SnapshotBuilder {
         })
     }
 
-    #[allow(dead_code)] // Save system: will be wired to full save/load integration
-    fn snapshot_weather(&self, _game_logic: &GameLogic) -> SaveLoadResult<WeatherSnapshot> {
-        // Capture copies the runtime state verbatim (no re-normalization);
-        // `WeatherSnapshot` is the sim weather type itself.
-        Ok(_game_logic.weather_state().clone())
-    }
-
-    /// Capture the host skirmish-AI rows that own offline build/attack
-    /// decisions.  This intentionally excludes transient pathfinder caches;
-    /// those are rebuilt from the restored objects and terrain.
-    fn snapshot_ai_players(&self, game_logic: &GameLogic) -> SaveLoadResult<Vec<AIPlayerSnapshot>> {
-        Ok(game_logic.snapshot_host_ai_players_for_save())
-    }
-
     /// Capture pending/completed host superweapon strikes so mid-flight loads
     /// still impact after remaining delay frames elapse.
     fn snapshot_special_power_strikes(
@@ -1043,15 +912,12 @@ impl SnapshotBuilder {
 
     /// Capture pending/completed host upgrade research so mid-flight loads
     /// still complete with unlocks after restore.
-    fn snapshot_host_upgrades(
-        &self,
-        game_logic: &GameLogic,
-    ) -> SaveLoadResult<HostUpgradeRegistrySnapshot> {
+    fn snapshot_host_upgrades(&self, game_logic: &GameLogic) -> HostUpgradeRegistrySnapshot {
         let reg = game_logic.host_upgrades();
-        Ok(HostUpgradeRegistrySnapshot {
+        HostUpgradeRegistrySnapshot {
             next_id: reg.next_id(),
             entries: reg.entries_snapshot(),
-        })
+        }
     }
 
     pub(super) fn sorted_unique_strings<I>(iter: I) -> Vec<String>
@@ -1091,6 +957,129 @@ impl SnapshotBuilder {
         game_logic.restore_helipad_motions(&snapshot.airfield_parking.helipad_motions);
         game_logic.restore_flight_deck_occupancy(&snapshot.airfield_parking.flight_decks);
         game_logic.restore_airfield_healing(&snapshot.airfield_parking.healing);
+    }
+}
+
+impl MobMemberSnapshot {
+    fn capture(game_logic: &GameLogic, object: &Object) -> Option<Self> {
+        if !object.squad.angry_mob_member {
+            return None;
+        }
+        let runtime = game_logic
+            .special_ops
+            .unit_abilities
+            .mob_member_slaved_updates
+            .get_valid(
+                object.id,
+                object.display.visual_object_generation,
+                game_logic.host_visual_world_epoch(),
+            )?;
+        Some(Self {
+            slaver: object.squad.angry_mob_nexus_id,
+            self_tasking: object.squad.mob_member_self_tasking,
+            state: runtime.state,
+        })
+    }
+}
+
+impl ObjectPersistTail {
+    fn capture(game_logic: &GameLogic, object: &Object) -> Option<Self> {
+        let healing = &object.condition.healing;
+        let building = object.work.building_data.as_ref();
+        let navigation = &object.motion.navigation;
+        let appearance = &object.display.appearance;
+        let tail = Self {
+            sole_healing_benefactor: healing.sole_healing_benefactor,
+            sole_healing_benefactor_expiration_frame: healing
+                .sole_healing_benefactor_expiration_frame,
+            contained_by_frame: game_logic.contained_by_frame_for_snapshot(object.id),
+            original_team: building.and_then(|b| b.original_team),
+            original_garrison_player_id: building.and_then(|b| b.original_garrison_player_id),
+            formation_id: navigation.formation_id,
+            formation_offset: navigation.formation_offset.to_array(),
+            stealth_opacity: appearance.camo_friendly_opacity,
+            terrain_decal_type: appearance.terrain_decal.decal_type,
+            terrain_decal_size: appearance.terrain_decal.size,
+        };
+        (tail.sole_healing_benefactor.is_some()
+            || tail.sole_healing_benefactor_expiration_frame != 0
+            || tail.contained_by_frame.is_some()
+            || tail.original_team.is_some()
+            || tail.formation_id != 0
+            || tail.terrain_decal_type != 8
+            || tail.terrain_decal_size != 0.0
+            || (tail.stealth_opacity - 1.0).abs() > f32::EPSILON)
+            .then_some(tail)
+    }
+
+    fn apply(&self, object: &mut Object) {
+        let healing = &mut object.condition.healing;
+        healing.sole_healing_benefactor = self.sole_healing_benefactor;
+        healing.sole_healing_benefactor_expiration_frame =
+            self.sole_healing_benefactor_expiration_frame;
+        object.set_formation(
+            self.formation_id,
+            glam::Vec2::from_array(self.formation_offset),
+        );
+        let appearance = &mut object.display.appearance;
+        appearance.camo_friendly_opacity = self.stealth_opacity;
+        appearance.terrain_decal.decal_type = self.terrain_decal_type;
+        appearance.terrain_decal.size = self.terrain_decal_size;
+        if let Some(team) = self.original_team {
+            use crate::game_logic::buildings::{BuildingData, BuildingType};
+            let building = object
+                .work
+                .building_data
+                .get_or_insert_with(|| Box::new(BuildingData::new(BuildingType::Bunker)));
+            building.original_team = Some(team);
+            building.original_garrison_player_id = self.original_garrison_player_id;
+        }
+    }
+}
+
+impl ObjectDisguiseSnapshot {
+    fn capture(object: &Object) -> Option<Self> {
+        let identity = &object.sensors.disguise;
+        let transition = &object.status.disguise;
+        (object.status.disguised
+            || identity.shown_template.is_some()
+            || identity.pending_template.is_some()
+            || transition.frames != 0)
+            .then(|| Self {
+                disguise_as_template: identity.shown_template.clone().unwrap_or_default(),
+                disguise_as_team: disguise_team_to_u8(identity.shown_team),
+                disguise_as_player_id: identity.shown_player_id,
+                disguise_pending_template: identity.pending_template.clone().unwrap_or_default(),
+                disguise_pending_team: disguise_team_to_u8(identity.pending_team),
+                disguise_pending_player_id: identity.pending_player_id,
+                disguised: object.status.disguised,
+                disguise_transition_frames: transition.frames,
+                disguise_transitioning_to: transition.gaining,
+                disguise_halfpoint_reached: transition.halfpoint_reached,
+            })
+    }
+
+    /// StealthUpdate::loadPostProcess rebuilds the appearance without replaying halfpoint FX.
+    fn apply(&self, object: &mut Object, replacement_scale: Option<f32>) {
+        object.display.appearance.drawable_instance_scale =
+            replacement_scale.unwrap_or_else(|| {
+                crate::assets::mesh_asset_resolve::mesh_scale_from_template(object.get_template())
+            });
+        let template = |name: &str| (!name.is_empty()).then(|| name.to_owned());
+        let identity = &mut object.sensors.disguise;
+        identity.shown_template = template(&self.disguise_as_template);
+        identity.shown_team = disguise_team_from_u8(self.disguise_as_team);
+        identity.shown_player_id = self.disguise_as_player_id;
+        identity.pending_template = template(&self.disguise_pending_template);
+        identity.pending_team = disguise_team_from_u8(self.disguise_pending_team);
+        identity.pending_player_id = self.disguise_pending_player_id;
+        object.set_status_disguised(self.disguised);
+        object.status.disguise.frames = self.disguise_transition_frames;
+        object.set_status_disguise_transitioning_to(self.disguise_transitioning_to);
+        object.set_status_disguise_halfpoint_reached(self.disguise_halfpoint_reached);
+        if self.disguise_transition_frames == 0 {
+            object.status.disguise.opacity = 1.0;
+        }
     }
 }
 

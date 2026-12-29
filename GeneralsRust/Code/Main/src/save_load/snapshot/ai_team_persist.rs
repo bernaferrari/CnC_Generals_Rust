@@ -12,10 +12,11 @@
 
 use generals_sim::object::locomotor::FinalPosition;
 use crate::game_logic::pathfinding::PendingHostPath;
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::{GameLogic, Object, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct PendingPathPersist {
@@ -151,7 +152,13 @@ fn finite_opt_arr(value: Option<[f32; 3]>) -> bool {
 }
 
 pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadResult<()> {
-    let mut order_receivers = std::collections::HashMap::with_capacity(record.orders.len());
+    validated_orders(record).map(|_| ())
+}
+
+type Orders<'a> = HashMap<u32, &'a ObjectAiOrderPersist>;
+
+fn validated_orders(record: &AiTeamRecordSnapshot) -> SaveLoadResult<Orders<'_>> {
+    let mut orders = HashMap::with_capacity(record.orders.len());
     for order in &record.orders {
         let pending_valid = order.pending_path.as_ref().is_none_or(|pending| {
             finite_arr(pending.start)
@@ -159,7 +166,7 @@ pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadR
                 && pending.waypoints.iter().copied().all(finite_arr)
         });
         if order.object_id == 0
-            || order_receivers.insert(order.object_id, order).is_some()
+            || orders.insert(order.object_id, order).is_some()
             || order.path_cursor_ordinal as usize > order.path.len()
             || !order.path.iter().copied().all(finite_arr)
             || !finite_opt_arr(order.target_position)
@@ -178,7 +185,13 @@ pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadR
             ));
         }
     }
-    let mut seen = std::collections::HashSet::new();
+    validate_movement(record, &orders)?;
+    validate_goals(record, &orders)?;
+    Ok(orders)
+}
+
+fn validate_movement(record: &AiTeamRecordSnapshot, orders: &Orders<'_>) -> SaveLoadResult<()> {
+    let mut seen = HashSet::with_capacity(record.movement_runtime.len());
     for row in &record.movement_runtime {
         if row.receiver == 0
             || row.goal_object == Some(0)
@@ -191,29 +204,24 @@ pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadR
             ));
         }
     }
-    let mut seen = std::collections::HashSet::new();
+    seen.clear();
     for row in &record.waypoints {
-        let order = order_receivers.get(&row.receiver).copied();
-        if row.receiver == 0
-            || !seen.insert(row.receiver)
+        let invalid = || SaveLoadError::Corrupted("invalid TMAI waypoint identity/slots".into());
+        let order = orders.get(&row.receiver).ok_or_else(invalid)?;
+        if !seen.insert(row.receiver)
             || row.pending.is_none() && row.completed.is_none() && row.linked.is_none()
             || row.linked.is_some() && row.pending.is_some()
-            || order.is_none()
-            || row.pending.is_some()
-                && order.is_none_or(|order| order.pending_waypoint_labels.len() != 3)
-            || row.completed.is_some()
-                && order.is_none_or(|order| order.completed_waypoint_labels.len() != 3)
+            || row.pending.is_some() && order.pending_waypoint_labels.len() != 3
+            || row.completed.is_some() && order.completed_waypoint_labels.len() != 3
         {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI waypoint identity/slots".into(),
-            ));
+            return Err(invalid());
         }
     }
-    let mut seen_appends = std::collections::HashSet::new();
+    seen.clear();
     for row in &record.pending_appends {
-        let order = order_receivers.get(&row.receiver).copied();
+        let order = orders.get(&row.receiver).copied();
         if row.receiver == 0
-            || !seen_appends.insert(row.receiver)
+            || !seen.insert(row.receiver)
             || row.goals.is_empty()
             || row.goals.len() > 65536
             || !row.goals.iter().copied().all(finite_arr)
@@ -224,47 +232,46 @@ pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadR
             ));
         }
     }
-    let order = &record.pending_order;
-    let expected: std::collections::HashSet<_> = record
+    // Exactly one queue entry per saved request, in service order.
+    let mut pending: HashSet<_> = record
         .orders
         .iter()
         .filter(|row| row.pending_path.is_some())
         .map(|row| row.object_id)
         .collect();
-    let actual: std::collections::HashSet<_> = order.iter().copied().collect();
-    // The queue is bounded by the saved actors, one entry per pending route.
-    if actual.len() != order.len() || actual != expected {
+    if pending.len() != record.pending_order.len()
+        || !record.pending_order.iter().all(|id| pending.remove(id))
+    {
         return Err(SaveLoadError::Corrupted(
             "invalid pending path queue order".into(),
         ));
     }
-    let final_goals = &record.final_goals;
-    let actual: std::collections::HashSet<_> = final_goals.iter().copied().collect();
-    if actual.len() != final_goals.len() || actual.iter().any(|id| !order_receivers.contains_key(id)) {
+    Ok(())
+}
+
+fn validate_goals(record: &AiTeamRecordSnapshot, orders: &Orders<'_>) -> SaveLoadResult<()> {
+    let mut seen = HashSet::new();
+    if !record
+        .final_goals
+        .iter()
+        .all(|id| seen.insert(*id) && orders.contains_key(id))
+    {
         return Err(SaveLoadError::Corrupted(
             "invalid TMAI final-goal receivers".into(),
         ));
     }
-    let mut seen = std::collections::HashSet::new();
-    if record.goal_cells.iter().any(|row| {
-        row.receiver == 0 || !seen.insert(row.receiver) || row.cell == (-1, -1)
-    }) {
-        return Err(SaveLoadError::Corrupted(
-            "invalid TMAI path-goal receivers".into(),
-        ));
-    }
-    let ids = &record.pending_quick_goals;
-    let mut seen = std::collections::HashSet::new();
-    if ids.iter().any(|&id| {
-        id == 0
-            || !seen.insert(id)
-            || !order_receivers.contains_key(&id)
-    }) {
+    validate_cells(&record.goal_cells, "invalid TMAI path-goal receivers")?;
+    seen.clear();
+    if !record
+        .pending_quick_goals
+        .iter()
+        .all(|id| seen.insert(*id) && orders.contains_key(id))
+    {
         return Err(SaveLoadError::Corrupted(
             "invalid TMAI quick-path receivers".into(),
         ));
     }
-    let mut seen = std::collections::HashSet::new();
+    seen.clear();
     if record.goal_layers.iter().any(|row| {
         row.receiver == 0 || !seen.insert(row.receiver) || !(2..=15).contains(&row.layer)
     }) {
@@ -272,172 +279,264 @@ pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadR
             "invalid TMAI path-goal layers".into(),
         ));
     }
-    let mut seen = std::collections::HashSet::new();
-    if record.position_cells.iter().any(|row| {
-        row.receiver == 0 || !seen.insert(row.receiver) || row.cell == (-1, -1)
-    }) {
-        return Err(SaveLoadError::Corrupted(
-            "invalid TMAI path-position receivers".into(),
-        ));
+    validate_cells(
+        &record.position_cells,
+        "invalid TMAI path-position receivers",
+    )
+}
+
+fn validate_cells(rows: &[PathGoalCellPersist], message: &str) -> SaveLoadResult<()> {
+    let mut seen = HashSet::with_capacity(rows.len());
+    if rows
+        .iter()
+        .any(|row| row.receiver == 0 || !seen.insert(row.receiver) || row.cell == (-1, -1))
+    {
+        return Err(SaveLoadError::Corrupted(message.into()));
     }
     Ok(())
 }
+
 fn default_last_command_source() -> u32 {
     crate::game_logic::HUNT_CMD_FROM_AI
 }
 
-pub(super) fn capture_record(
-    game_logic: &GameLogic,
-) -> SaveLoadResult<Option<AiTeamRecordSnapshot>> {
-    let orders = capture_orders(game_logic);
-    let mut movement_runtime: Vec<_> = game_logic
-        .objects
-        .registered()
-        .map(|(id, object)| MovementRuntimePersist {
-            receiver: id.0,
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<Option<AiTeamRecordSnapshot>> {
+    let actors = world.objects.registered();
+    if actors.len() == 0 {
+        return Ok(None);
+    }
+    let mut record = AiTeamRecordSnapshot {
+        movement_runtime: Vec::with_capacity(actors.len()),
+        ..Default::default()
+    };
+    // Requests execute in queue order, independent of actor or archive order.
+    let mut pending = HashMap::with_capacity(world.pathfinding_system.pending_path_count());
+    for request in world.snapshot_pending_host_paths() {
+        let id = request.unit_id;
+        if world.host_object(id).is_none() {
+            continue;
+        }
+        record.pending_order.push(id.0);
+        if !request.follow_path_appends.is_empty() {
+            record.pending_appends.push(PendingFollowPathAppends {
+                receiver: id.0,
+                goals: request
+                    .follow_path_appends
+                    .iter()
+                    .map(Vec3::to_array)
+                    .collect(),
+            });
+        }
+        pending.insert(id, persist_pending_path(&request));
+    }
+    for (&id, actor) in actors {
+        record.capture_movement(id.0, actor);
+        if let Some(order) = capture_order(id, actor, pending.remove(&id)) {
+            record.orders.push(order);
+        }
+    }
+    // Waypoint identities keep registration order. All other per-actor
+    // sections were historically emitted in ascending receiver order.
+    record.orders.sort_unstable_by_key(|row| row.object_id);
+    record
+        .movement_runtime
+        .sort_unstable_by_key(|row| row.receiver);
+    record.final_goals.sort_unstable();
+    record.goal_cells.sort_unstable_by_key(|row| row.receiver);
+    record.pending_quick_goals.sort_unstable();
+    record.goal_layers.sort_unstable_by_key(|row| row.receiver);
+    record
+        .position_cells
+        .sort_unstable_by_key(|row| row.receiver);
+    record.cell_claims = super::cell_claims::CellClaims::capture(&world.pathfinding_system.grid);
+    record.parked_hulls = world.logistics.parked_hulls.clone();
+    validate_typed_payload(&record)?;
+    Ok(Some(record))
+}
+
+impl AiTeamRecordSnapshot {
+    fn capture_movement(&mut self, receiver: u32, object: &Object) {
+        let nav = &object.motion.navigation;
+        self.movement_runtime.push(MovementRuntimePersist {
+            receiver,
             goal_object: object.movement_goal_object().map(|goal| goal.0),
-            path_goal_position: object.motion.navigation.path_goal_position.as_ref().map(vec3_to_arr),
-            path_timestamp: object.motion.navigation.path_timestamp,
+            path_goal_position: nav.path_goal_position.as_ref().map(Vec3::to_array),
+            path_timestamp: nav.path_timestamp,
             wander_width_override: (object.unit_ai_runtime.panic().is_some()
                 || object.unit_ai_runtime.guard_phase().is_some())
             .then_some(object.motion.locomotor.wander_width_factor),
             settling: object.orders.idle_mood_reset_pending,
             random_first_look: object.orders.randomly_offset_mood_check,
-        })
-        .collect();
-    movement_runtime.sort_by_key(|row| row.receiver);
-    if movement_runtime.is_empty() {
-        return Ok(None);
+        });
+        let linked = object.unit_ai_runtime.linked_waypoint();
+        if nav.pending_waypoint_id.is_some()
+            || nav.completed_waypoint_id.is_some()
+            || linked.is_some()
+        {
+            self.waypoints.push(WaypointIdentityPersist {
+                receiver,
+                pending: nav.pending_waypoint_id,
+                completed: nav.completed_waypoint_id,
+                linked,
+            });
+        }
+        if nav.is_final_goal {
+            self.final_goals.push(receiver);
+        }
+        if nav.pending_quick_path_goal {
+            self.pending_quick_goals.push(receiver);
+        }
+        if nav.pathfind_goal_layer != 1 {
+            self.goal_layers.push(PathGoalLayerPersist {
+                receiver,
+                layer: nav.pathfind_goal_layer,
+                on_ground: nav.pathfind_goal_on_ground,
+            });
+        }
+        if nav.pathfind_goal_cell != (-1, -1) {
+            self.goal_cells.push(PathGoalCellPersist {
+                receiver,
+                cell: nav.pathfind_goal_cell,
+            });
+        }
+        if nav.pathfind_cur_cell != (-1, -1) {
+            self.position_cells.push(PathGoalCellPersist {
+                receiver,
+                cell: nav.pathfind_cur_cell,
+            });
+        }
     }
-    let waypoints = game_logic
-        .objects
-        .registered()
-        .filter_map(|(id, object)| {
-            let linked = object.unit_ai_runtime.linked_waypoint();
-            (object.motion.navigation.pending_waypoint_id.is_some() || object.motion.navigation.completed_waypoint_id.is_some() || linked.is_some())
-                .then_some(WaypointIdentityPersist {
-                    receiver: id.0,
-                    pending: object.motion.navigation.pending_waypoint_id,
-                    completed: object.motion.navigation.completed_waypoint_id,
-                    linked,
-                })
-        })
-        .collect();
-    let pending = game_logic.snapshot_pending_host_paths();
-    // The order payload contains only requests with a saved actor order. A
-    // stale ID for an already retired object cannot be reconstructed.
-    let admitted: std::collections::HashSet<_> = orders
-        .iter()
-        .filter(|order| order.pending_path.is_some())
-        .map(|order| order.object_id)
-        .collect();
-    let pending_order = pending
-        .iter()
-        .filter(|request| admitted.contains(&request.unit_id.0))
-        .map(|request| request.unit_id.0)
-        .collect();
-    let pending_appends = pending
-        .into_iter()
-        .filter(|request| admitted.contains(&request.unit_id.0))
-        .filter(|request| !request.follow_path_appends.is_empty())
-        .map(|request| PendingFollowPathAppends {
-            receiver: request.unit_id.0,
-            goals: request
-                .follow_path_appends
-                .iter()
-                .map(vec3_to_arr)
-                .collect(),
-        })
-        .collect();
-    let mut final_goals: Vec<u32> = game_logic
-        .host_objects()
-        .registered()
-        .filter_map(|(id, object)| object.motion.navigation.is_final_goal.then_some(id.0))
-        .collect();
-    final_goals.sort_unstable();
-    let mut goal_cells: Vec<_> = game_logic
-        .host_objects()
-        .registered()
-        .filter_map(|(id, object)| {
-            (object.motion.navigation.pathfind_goal_cell != (-1, -1)).then_some(PathGoalCellPersist {
-                receiver: id.0,
-                cell: object.motion.navigation.pathfind_goal_cell,
-            })
-        })
-        .collect();
-    goal_cells.sort_unstable_by_key(|row| row.receiver);
-    let mut pending_quick_goals: Vec<_> = game_logic
-        .host_objects()
-        .registered()
-        .filter_map(|(id, object)| object.motion.navigation.pending_quick_path_goal.then_some(id.0))
-        .collect();
-    pending_quick_goals.sort_unstable();
-    let mut goal_layers: Vec<_> = game_logic
-        .host_objects()
-        .registered()
-        .filter_map(|(id, object)| {
-            (object.motion.navigation.pathfind_goal_layer != 1).then_some(PathGoalLayerPersist {
-                receiver: id.0,
-                layer: object.motion.navigation.pathfind_goal_layer,
-                on_ground: object.motion.navigation.pathfind_goal_on_ground,
-            })
-        })
-        .collect();
-    goal_layers.sort_unstable_by_key(|row| row.receiver);
-    let mut position_cells: Vec<_> = game_logic
-        .host_objects()
-        .registered()
-        .filter_map(|(id, object)| {
-            (object.motion.navigation.pathfind_cur_cell != (-1, -1)).then_some(PathGoalCellPersist {
-                receiver: id.0,
-                cell: object.motion.navigation.pathfind_cur_cell,
-            })
-        })
-        .collect();
-    position_cells.sort_unstable_by_key(|row| row.receiver);
-    let record = AiTeamRecordSnapshot {
-        orders,
-        movement_runtime,
-        waypoints,
-        pending_appends,
-        pending_order,
-        final_goals,
-        goal_cells,
-        pending_quick_goals,
-        goal_layers,
-        position_cells,
-        cell_claims: super::cell_claims::CellClaims::capture(&game_logic.pathfinding_system.grid),
-        parked_hulls: game_logic.logistics.parked_hulls.clone(),
-    };
-    validate_typed_payload(&record)?;
-    Ok(Some(record))
 }
 
-/// Checked continuation with no actor or Terrain loan.
-pub(super) struct PreparedAiTeam(AiTeamRecordSnapshot);
+fn has_order(object: &Object) -> bool {
+    let nav = &object.motion.navigation;
+    let locomotor = &object.motion.locomotor;
+    let yielding = &object.motion.movement_yield;
+    nav.requested_destination.is_some()
+                || nav.requested_victim_id.is_some()
+                || nav.waiting_for_path
+                || nav.is_final_goal
+                || nav.is_exact_path
+                || nav.is_attack_path
+                || nav.is_approach_path
+                || nav.is_safe_path
+                || !nav.pending_waypoint_labels.is_empty()
+                || !nav.completed_waypoint_labels.is_empty()
+                || object.orders.ai_attitude != 0
+                || nav.final_position.is_pending()
+                || object.motion.blocking.ignored_obstacle_id.is_some()
+                || nav.path_extra_distance != 0.0
+                || nav.safe_path_repulsor2.is_some()
+                || yielding.move_away_from.is_some()
+                || yielding.move_away_from_2.is_some()
+                || yielding.move_away_frames > 0
+                || yielding.move_away_destination.is_some()
+                || locomotor.locomotor_goal_type != crate::game_logic::LocoGoalType::None
+                || locomotor.locomotor_goal_angle != 0.0
+                || object.orders.next_mood_check_time != 0
+                || object.orders.crate_created.is_some()
+                // AIUpdate.cpp:5013,5095 transfers speed and retry time even
+                // between routes, when there is no remaining path to save.
+                || locomotor.desired_speed != 999_999.0
+                || nav.queue_for_path_frame != 0
+                || locomotor.group_speed_factor != 1.0
+                || object.motion.collision.can_path_through_units
+                || object.orders.last_command_source != default_last_command_source()
+                || nav.pending_move.is_some()
+}
 
-pub(super) fn prepare(
-    record: Option<&AiTeamRecordSnapshot>,
-    receivers: &std::collections::HashSet<ObjectId>,
-    waypoints: &generals_sim::terrain::WaypointGraph<game_engine::common::ascii_string::AsciiString>,
-) -> SaveLoadResult<Option<PreparedAiTeam>> {
+fn capture_order(
+    id: ObjectId,
+    object: &Object,
+    pending_path: Option<PendingPathPersist>,
+) -> Option<ObjectAiOrderPersist> {
+    let mut remaining = object
+        .movement
+        .path
+        .iter_from_raw(object.movement.path_cursor.current())
+        .peekable();
+    if pending_path.is_none() && remaining.peek().is_none() && !has_order(object) {
+        return None;
+    }
+    let nav = &object.motion.navigation;
+    let locomotor = &object.motion.locomotor;
+    let yielding = &object.motion.movement_yield;
+    Some(ObjectAiOrderPersist {
+        object_id: id.0,
+        path: remaining
+            .map(|(_, node)| node.position.to_array())
+            .collect(),
+        path_cursor_ordinal: 0,
+        target_position: object.movement.target_position.as_ref().map(Vec3::to_array),
+        requested_destination: nav.requested_destination.as_ref().map(Vec3::to_array),
+        requested_victim_id: nav.requested_victim_id.map(|v| v.0).unwrap_or(0),
+        waiting_for_path: nav.waiting_for_path,
+        is_exact_path: nav.is_exact_path,
+        is_attack_path: nav.is_attack_path,
+        is_approach_path: nav.is_approach_path,
+        is_safe_path: nav.is_safe_path,
+        pending_waypoint_labels: nav.pending_waypoint_labels.clone(),
+        completed_waypoint_labels: nav.completed_waypoint_labels.clone(),
+        queue_for_path_frame: nav.queue_for_path_frame,
+        group_speed_factor: locomotor.group_speed_factor,
+        ai_attitude: object.orders.ai_attitude,
+        do_final_position: nav.final_position.is_pending(),
+        final_position: nav.final_position.target().to_array(),
+        ignored_obstacle_id: object
+            .motion
+            .blocking
+            .ignored_obstacle_id
+            .map(|v| v.0)
+            .unwrap_or(0),
+        path_extra_distance: nav.path_extra_distance,
+        can_path_through_units: object.motion.collision.can_path_through_units,
+        last_command_source: object.orders.last_command_source,
+        pending_move: nav.pending_move.as_ref().map(Vec3::to_array),
+        safe_path_repulsor2: nav.safe_path_repulsor2.map(|v| v.0).unwrap_or(0),
+        move_away_from: yielding.move_away_from.map(|v| v.0).unwrap_or(0),
+        move_away_from_2: yielding.move_away_from_2.map(|v| v.0).unwrap_or(0),
+        move_away_frames: yielding.move_away_frames,
+        move_away_destination: yielding.move_away_destination.as_ref().map(Vec3::to_array),
+        locomotor_goal_type: locomotor.locomotor_goal_type as u8,
+        locomotor_goal_angle: locomotor.locomotor_goal_angle,
+        next_mood_check_time: object.orders.next_mood_check_time,
+        crate_created: object.orders.crate_created.map(|v| v.0).unwrap_or(0),
+        desired_speed: locomotor.desired_speed,
+        pending_path,
+    })
+}
+
+/// Borrow the checked archive. Only queued requests need an owned runtime representation.
+pub(super) struct PreparedAiTeam<'a> {
+    record: &'a AiTeamRecordSnapshot,
+    pending: Vec<PendingHostPath>,
+}
+
+pub(super) fn prepare<'a>(
+    record: Option<&'a AiTeamRecordSnapshot>,
+    receiver_exists: impl Fn(ObjectId) -> bool,
+    waypoints: &generals_sim::terrain::WaypointGraph<
+        game_engine::common::ascii_string::AsciiString,
+    >,
+) -> SaveLoadResult<Option<PreparedAiTeam<'a>>> {
     let Some(record) = record else {
         return Ok(None);
     };
-    validate_typed_payload(record)?;
-    let required_receivers = record.orders.iter().map(|row| row.object_id)
+    let orders = validated_orders(record)?;
+    let required_receivers = record
+        .orders
+        .iter()
+        .map(|row| row.object_id)
         .chain(record.movement_runtime.iter().map(|row| row.receiver))
         .chain(record.goal_cells.iter().map(|row| row.receiver))
         .chain(record.goal_layers.iter().map(|row| row.receiver))
         .chain(record.position_cells.iter().map(|row| row.receiver));
     for receiver in required_receivers {
-        if !receivers.contains(&ObjectId(receiver)) {
+        if !receiver_exists(ObjectId(receiver)) {
             return Err(SaveLoadError::Corrupted("unknown TMAI receiver".into()));
         }
     }
 
-    let orders: std::collections::HashMap<_, _> =
-        record.orders.iter().map(|row| (row.object_id, row)).collect();
     for row in &record.waypoints {
         let order = orders[&row.receiver];
         for (id, labels) in [
@@ -461,46 +560,34 @@ pub(super) fn prepare(
             }
         }
     }
-    Ok(Some(PreparedAiTeam(record.clone())))
+    let appends: HashMap<_, _> = record
+        .pending_appends
+        .iter()
+        .map(|row| (row.receiver, &row.goals))
+        .collect();
+    let pending = record
+        .pending_order
+        .iter()
+        .map(|id| {
+            let path = orders[id]
+                .pending_path
+                .as_ref()
+                .expect("validated pending path");
+            let mut request = restore_pending_path(ObjectId(*id), path);
+            if let Some(goals) = appends.get(id) {
+                request.follow_path_appends = goals.iter().copied().map(Vec3::from_array).collect();
+            }
+            request
+        })
+        .collect();
+    Ok(Some(PreparedAiTeam { record, pending }))
 }
 
-fn clear_ai_order(object: &mut crate::game_logic::Object) {
-    object.motion.navigation.requested_destination = None;
-    object.motion.navigation.requested_victim_id = None;
-    object.motion.navigation.waiting_for_path = false;
-    object.motion.navigation.is_final_goal = false;
-    object.motion.navigation.is_exact_path = false;
-    object.motion.navigation.is_attack_path = false;
-    object.motion.navigation.is_approach_path = false;
-    object.motion.navigation.is_safe_path = false;
-    object.motion.navigation.pending_waypoint_labels.clear();
-    object.motion.navigation.completed_waypoint_labels.clear();
+fn clear_navigation_links(object: &mut Object) {
+    object.set_movement_goal_object(None);
     object.motion.navigation.pending_waypoint_id = None;
     object.motion.navigation.completed_waypoint_id = None;
     object.unit_ai_runtime.set_linked_waypoint(None);
-    object.motion.navigation.queue_for_path_frame = 0;
-    object.motion.locomotor.group_speed_factor = 1.0;
-    object.orders.ai_attitude = 0;
-    object.motion.navigation.final_position = Default::default();
-    object.motion.blocking.ignored_obstacle_id = None;
-    object.motion.navigation.path_extra_distance = 0.0;
-    object.motion.collision.can_path_through_units = false;
-    object.orders.last_command_source = default_last_command_source();
-    object.motion.navigation.pending_move = None;
-    object.motion.navigation.safe_path_repulsor2 = None;
-    object.motion.movement_yield.move_away_from = None;
-    object.motion.movement_yield.move_away_from_2 = None;
-    object.motion.movement_yield.move_away_frames = 0;
-    object.motion.movement_yield.move_away_destination = None;
-    object.motion.locomotor.locomotor_goal_type = crate::game_logic::LocoGoalType::None;
-    object.motion.locomotor.locomotor_goal_angle = 0.0;
-    object.orders.next_mood_check_time = 0;
-    object.orders.crate_created = None;
-    object.motion.locomotor.desired_speed = 999_999.0;
-    object.set_movement_goal_object(None);
-    object.motion.navigation.path_goal_position = None;
-    object.motion.navigation.path_timestamp = 0;
-    object.motion.locomotor.wander_width_factor = 0.0;
     object.motion.navigation.pathfind_goal_cell = (-1, -1);
     object.motion.navigation.pathfind_cur_cell = (-1, -1);
     object.motion.navigation.pathfind_goal_layer = 1;
@@ -508,116 +595,67 @@ fn clear_ai_order(object: &mut crate::game_logic::Object) {
     object.motion.navigation.pending_quick_path_goal = false;
 }
 
-pub(super) fn apply_prepared(
-    prepared: Option<PreparedAiTeam>,
-    game_logic: &mut GameLogic,
-    object_records: Option<&std::collections::HashSet<ObjectId>>,
-) {
-    let Some(PreparedAiTeam(AiTeamRecordSnapshot {
-        orders,
-        movement_runtime,
-        waypoints,
-        pending_appends,
-        pending_order,
-        final_goals,
-        goal_cells,
-        pending_quick_goals,
-        goal_layers,
-        position_cells,
-        // Applied once every unit and the map are in place.
-        cell_claims: _,
-        parked_hulls: _,
-    })) = prepared
-    else {
-        // Fail closed when the owner record is absent: reused receivers must not
-        // retain stale AI-order residuals or queued path requests. Canonical
-        // movement path/target state is left to the complete Object snapshot.
-        game_logic.restore_pending_host_paths(Vec::new());
-        for object in game_logic.objects.registered_values_mut() {
-            clear_ai_order(object);
+pub(super) fn apply_prepared(prepared: Option<PreparedAiTeam<'_>>, world: &mut GameLogic) {
+    let Some(PreparedAiTeam { record, pending }) = prepared else {
+        // The complete Object snapshot owns the canonical path, cursor and target.
+        let idle = ObjectAiOrderPersist {
+            group_speed_factor: 1.0,
+            desired_speed: 999_999.0,
+            last_command_source: default_last_command_source(),
+            ..Default::default()
+        };
+        for object in world.objects.registered_values_mut() {
+            apply_order(object, &idle);
+            clear_navigation_links(object);
+            object.motion.navigation.path_goal_position = None;
+            object.motion.navigation.path_timestamp = 0;
+            object.motion.locomotor.wander_width_factor = 0.0;
         }
         return;
     };
-    for object in game_logic.objects.registered_values_mut() {
-        object.motion.navigation.pathfind_cur_cell = (-1, -1);
+    for object in world.objects.registered_values_mut() {
+        clear_navigation_links(object);
     }
-    for row in position_cells {
-        game_logic
-            .objects
-            .get_mut(&ObjectId(row.receiver))
-            .expect("validated position receiver")
-            .motion.navigation.pathfind_cur_cell = row.cell;
+    for row in &record.position_cells {
+        receiver(world, row.receiver)
+            .motion
+            .navigation
+            .pathfind_cur_cell = row.cell;
     }
-    for object in game_logic.objects.registered_values_mut() {
-        object.motion.navigation.pending_waypoint_id = None;
-        object.motion.navigation.completed_waypoint_id = None;
-        object.unit_ai_runtime.set_linked_waypoint(None);
+    for row in &record.goal_cells {
+        receiver(world, row.receiver)
+            .motion
+            .navigation
+            .pathfind_goal_cell = row.cell;
     }
-    for object in game_logic.objects.registered_values_mut() {
-        object.motion.navigation.pathfind_goal_cell = (-1, -1);
+    for row in &record.goal_layers {
+        let nav = &mut receiver(world, row.receiver).motion.navigation;
+        nav.pathfind_goal_layer = row.layer;
+        nav.pathfind_goal_on_ground = row.on_ground;
     }
-    for row in goal_cells {
-        game_logic
-            .objects
-            .get_mut(&ObjectId(row.receiver))
-            .expect("validated goal receiver")
-            .motion.navigation.pathfind_goal_cell = row.cell;
+    for &id in &record.pending_quick_goals {
+        receiver(world, id)
+            .motion
+            .navigation
+            .pending_quick_path_goal = true;
     }
-    for object in game_logic.objects.registered_values_mut() {
-        object.motion.navigation.pathfind_goal_layer = 1;
-        object.motion.navigation.pathfind_goal_on_ground = true;
+    for order in &record.orders {
+        apply_order(receiver(world, order.object_id), order);
     }
-    for row in goal_layers {
-        let object = game_logic
-            .objects
-            .get_mut(&ObjectId(row.receiver))
-            .expect("validated goal-layer receiver");
-        object.motion.navigation.pathfind_goal_layer = row.layer;
-        object.motion.navigation.pathfind_goal_on_ground = row.on_ground;
+    for &id in &record.final_goals {
+        receiver(world, id).motion.navigation.is_final_goal = true;
     }
-    let ids = pending_quick_goals;
-    for object in game_logic.objects.registered_values_mut() {
-        object.motion.navigation.pending_quick_path_goal = false;
-    }
-    for id in ids {
-        game_logic
-            .objects
-            .get_mut(&ObjectId(id))
-            .expect("validated quick-path receiver")
-            .motion.navigation.pending_quick_path_goal = true;
-    }
-    let selected: std::collections::HashSet<_> = final_goals.iter().copied().collect();
-    for order in &orders {
-        if let Some(object) = game_logic.objects.get_mut(&ObjectId(order.object_id)) {
-            object.motion.navigation.is_final_goal = selected.contains(&order.object_id);
-        }
-    }
-    apply_payload(
-        game_logic,
-        orders,
-        pending_appends,
-        pending_order,
-        object_records,
-    );
-    for row in waypoints {
-        let object = game_logic
-            .objects
-            .get_mut(&ObjectId(row.receiver))
-            .expect("validated waypoint receiver");
+    world.restore_pending_host_paths(pending);
+    for row in &record.waypoints {
+        let object = receiver(world, row.receiver);
         object.motion.navigation.pending_waypoint_id = row.pending;
         object.motion.navigation.completed_waypoint_id = row.completed;
         object.unit_ai_runtime.set_linked_waypoint(row.linked);
     }
-    for object in game_logic.objects.registered_values_mut() {
-        object.set_movement_goal_object(None);
-    }
-    for row in movement_runtime {
-        let object = game_logic
-            .objects
-            .get_mut(&ObjectId(row.receiver))
-            .expect("validated receiver");
+    for row in &record.movement_runtime {
+        let object = receiver(world, row.receiver);
         object.set_movement_goal_object(row.goal_object.map(ObjectId));
-        object.motion.navigation.path_goal_position = row.path_goal_position.map(arr_to_vec3);
+        object.motion.navigation.path_goal_position = row.path_goal_position.map(Vec3::from_array);
         object.motion.navigation.path_timestamp = row.path_timestamp;
         object.orders.idle_mood_reset_pending = row.settling;
         object.orders.randomly_offset_mood_check = row.random_first_look;
@@ -627,205 +665,68 @@ pub(super) fn apply_prepared(
     }
 }
 
-fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
-    let pending: std::collections::HashMap<u32, PendingHostPath> = game_logic
-        .snapshot_pending_host_paths()
-        .into_iter()
-        .map(|req| (req.unit_id.0, req))
-        .collect();
-
-    let mut object_ids: Vec<ObjectId> = game_logic
-        .host_objects()
-        .registered_keys()
-        .copied()
-        .collect();
-    object_ids.sort();
-    let mut orders = Vec::new();
-    for id in object_ids {
-        let Some(object) = game_logic.host_object(id) else {
-            continue;
-        };
-        let pending_path = pending.get(&id.0).map(persist_pending_path);
-        let remaining = remaining_path(object);
-        let interesting = !remaining.is_empty()
-            || object.motion.navigation.requested_destination.is_some()
-            || object.motion.navigation.requested_victim_id.is_some()
-            || object.motion.navigation.waiting_for_path
-            || object.motion.navigation.is_final_goal
-            || object.motion.navigation.is_exact_path
-            || object.motion.navigation.is_attack_path
-            || object.motion.navigation.is_approach_path
-            || object.motion.navigation.is_safe_path
-            || !object.motion.navigation.pending_waypoint_labels.is_empty()
-            || !object.motion.navigation.completed_waypoint_labels.is_empty()
-            || pending_path.is_some()
-            || object.orders.ai_attitude != 0
-            || object.motion.navigation.final_position.is_pending()
-            || object.motion.blocking.ignored_obstacle_id.is_some()
-            || object.motion.navigation.path_extra_distance != 0.0
-            || object.motion.navigation.safe_path_repulsor2.is_some()
-            || object.motion.movement_yield.move_away_from.is_some()
-            || object.motion.movement_yield.move_away_from_2.is_some()
-            || object.motion.movement_yield.move_away_frames > 0
-            || object.motion.movement_yield.move_away_destination.is_some()
-            || object.motion.locomotor.locomotor_goal_type != crate::game_logic::LocoGoalType::None
-            || object.motion.locomotor.locomotor_goal_angle != 0.0
-            || object.orders.next_mood_check_time != 0
-            || object.orders.crate_created.is_some()
-            // AIUpdate.cpp:5013,5095 transfers speed and retry time even
-            // between routes, when there is no remaining path to save.
-            || object.motion.locomotor.desired_speed != 999_999.0
-            || object.motion.navigation.queue_for_path_frame != 0
-            || object.motion.locomotor.group_speed_factor != 1.0
-            || object.motion.collision.can_path_through_units
-            || object.orders.last_command_source != default_last_command_source()
-            || object.motion.navigation.pending_move.is_some();
-
-        if !interesting {
-            continue;
-        }
-        orders.push(ObjectAiOrderPersist {
-            object_id: id.0,
-            path: remaining.iter().map(vec3_to_arr).collect(),
-            path_cursor_ordinal: 0,
-            target_position: object.movement.target_position.as_ref().map(vec3_to_arr),
-            requested_destination: object.motion.navigation.requested_destination.as_ref().map(vec3_to_arr),
-            requested_victim_id: object.motion.navigation.requested_victim_id.map(|v| v.0).unwrap_or(0),
-            waiting_for_path: object.motion.navigation.waiting_for_path,
-            is_exact_path: object.motion.navigation.is_exact_path,
-            is_attack_path: object.motion.navigation.is_attack_path,
-            is_approach_path: object.motion.navigation.is_approach_path,
-            is_safe_path: object.motion.navigation.is_safe_path,
-            pending_waypoint_labels: object.motion.navigation.pending_waypoint_labels.clone(),
-            completed_waypoint_labels: object.motion.navigation.completed_waypoint_labels.clone(),
-            queue_for_path_frame: object.motion.navigation.queue_for_path_frame,
-            group_speed_factor: object.motion.locomotor.group_speed_factor,
-            ai_attitude: object.orders.ai_attitude,
-            do_final_position: object.motion.navigation.final_position.is_pending(),
-            final_position: vec3_to_arr(&object.motion.navigation.final_position.target()),
-            ignored_obstacle_id: object.motion.blocking.ignored_obstacle_id.map(|v| v.0).unwrap_or(0),
-            path_extra_distance: object.motion.navigation.path_extra_distance,
-            can_path_through_units: object.motion.collision.can_path_through_units,
-            last_command_source: object.orders.last_command_source,
-            pending_move: object.motion.navigation.pending_move.as_ref().map(vec3_to_arr),
-            safe_path_repulsor2: object.motion.navigation.safe_path_repulsor2.map(|v| v.0).unwrap_or(0),
-            move_away_from: object.motion.movement_yield.move_away_from.map(|v| v.0).unwrap_or(0),
-            move_away_from_2: object.motion.movement_yield.move_away_from_2.map(|v| v.0).unwrap_or(0),
-            move_away_frames: object.motion.movement_yield.move_away_frames,
-            move_away_destination: object.motion.movement_yield.move_away_destination.as_ref().map(vec3_to_arr),
-            locomotor_goal_type: object.motion.locomotor.locomotor_goal_type as u8,
-            locomotor_goal_angle: object.motion.locomotor.locomotor_goal_angle,
-            next_mood_check_time: object.orders.next_mood_check_time,
-            crate_created: object.orders.crate_created.map(|v| v.0).unwrap_or(0),
-            desired_speed: object.motion.locomotor.desired_speed,
-            pending_path,
-        });
-    }
-
-    orders
-}
-fn apply_payload(
-    game_logic: &mut GameLogic,
-    orders: Vec<ObjectAiOrderPersist>,
-    pending_appends: Vec<PendingFollowPathAppends>,
-    pending_order: Vec<u32>,
-    object_records: Option<&std::collections::HashSet<ObjectId>>,
-) {
-    let mut pending = Vec::new();
-    let mut appends: std::collections::HashMap<_, _> = pending_appends
-        .into_iter()
-        .map(|row| (row.receiver, row.goals))
-        .collect();
-    for order in orders {
-        let id = ObjectId(order.object_id);
-        if let Some(mut req) = order
-            .pending_path
-            .as_ref()
-            .map(|p| restore_pending_path(id, p))
-        {
-            if let Some(goals) = appends.remove(&id.0) {
-                req.follow_path_appends = goals.into_iter().map(arr_to_vec3).collect();
-            }
-            pending.push(req);
-        }
-        let Some(object) = game_logic.host_objects_mut().get_mut(&id) else {
-            continue;
-        };
-        let object_snapshot_owns_movement = object_records.is_some_and(|ids| ids.contains(&id));
-        if !object_snapshot_owns_movement {
-            let path: Vec<Vec3> = order.path.iter().copied().map(arr_to_vec3).collect();
-            if !path.is_empty() {
-                object.movement.path = crate::game_logic::pathfinding::PathRoute::from_coords(path);
-                object.movement.path_cursor = object.movement.path.cursor_at_ordinal(order.path_cursor_ordinal as usize);
-            }
-            if let Some(pos) = order.target_position {
-                object.movement.target_position = Some(arr_to_vec3(pos));
-            }
-        }
-        object.motion.navigation.requested_destination = order.requested_destination.map(arr_to_vec3);
-        object.motion.navigation.requested_victim_id =
-            (order.requested_victim_id != 0).then_some(ObjectId(order.requested_victim_id));
-        object.motion.navigation.waiting_for_path = order.waiting_for_path;
-        object.motion.navigation.is_exact_path = order.is_exact_path;
-        object.motion.navigation.is_attack_path = order.is_attack_path;
-        object.motion.navigation.is_approach_path = order.is_approach_path;
-        object.motion.navigation.is_safe_path = order.is_safe_path;
-        object.motion.navigation.pending_waypoint_labels = order.pending_waypoint_labels;
-        object.motion.navigation.completed_waypoint_labels = order.completed_waypoint_labels;
-        object.motion.navigation.queue_for_path_frame = order.queue_for_path_frame;
-        object.motion.locomotor.group_speed_factor = order.group_speed_factor;
-        object.orders.ai_attitude = order.ai_attitude;
-        object.motion.navigation.final_position = FinalPosition::new(
-            arr_to_vec3(order.final_position),
-            order.do_final_position,
-        );
-        object.motion.blocking.ignored_obstacle_id =
-            (order.ignored_obstacle_id != 0).then_some(ObjectId(order.ignored_obstacle_id));
-        object.motion.navigation.path_extra_distance = order.path_extra_distance;
-        object.motion.collision.can_path_through_units = order.can_path_through_units;
-        object.orders.last_command_source = order.last_command_source;
-        object.motion.navigation.pending_move = order.pending_move.map(arr_to_vec3);
-        object.motion.navigation.safe_path_repulsor2 =
-            (order.safe_path_repulsor2 != 0).then_some(ObjectId(order.safe_path_repulsor2));
-        object.motion.movement_yield.move_away_from =
-            (order.move_away_from != 0).then_some(ObjectId(order.move_away_from));
-        object.motion.movement_yield.move_away_from_2 =
-            (order.move_away_from_2 != 0).then_some(ObjectId(order.move_away_from_2));
-        object.motion.movement_yield.move_away_frames = order.move_away_frames;
-        object.motion.movement_yield.move_away_destination = order.move_away_destination.map(arr_to_vec3);
-        object.motion.locomotor.locomotor_goal_type = match order.locomotor_goal_type {
-            1 => crate::game_logic::LocoGoalType::PositionOnPath,
-            2 => crate::game_logic::LocoGoalType::PositionExplicit,
-            3 => crate::game_logic::LocoGoalType::Angle,
-            _ => crate::game_logic::LocoGoalType::None,
-        };
-        object.motion.locomotor.locomotor_goal_angle = order.locomotor_goal_angle;
-        object.orders.next_mood_check_time = order.next_mood_check_time;
-        object.orders.crate_created = (order.crate_created != 0).then_some(ObjectId(order.crate_created));
-        object.motion.locomotor.desired_speed = order.desired_speed;
-    }
-    let mut by_id: std::collections::HashMap<_, _> = pending
-        .into_iter()
-        .map(|request| (request.unit_id.0, request))
-        .collect();
-    pending = pending_order
-        .into_iter()
-        .map(|id| by_id.remove(&id).expect("validated pending path receiver"))
-        .collect();
-    game_logic.restore_pending_host_paths(pending);
+fn receiver(world: &mut GameLogic, id: u32) -> &mut Object {
+    world
+        .objects
+        .get_mut(&ObjectId(id))
+        .expect("validated AI receiver")
 }
 
-fn remaining_path(object: &crate::game_logic::Object) -> Vec<Vec3> {
-    object.movement.path.iter_from_raw(object.movement.path_cursor.current())
-        .map(|(_, node)| node.position)
-        .collect()
+fn apply_order(object: &mut Object, order: &ObjectAiOrderPersist) {
+    let nav = &mut object.motion.navigation;
+    let locomotor = &mut object.motion.locomotor;
+    let yielding = &mut object.motion.movement_yield;
+    nav.is_final_goal = false;
+    nav.requested_destination = order.requested_destination.map(Vec3::from_array);
+    nav.requested_victim_id =
+        (order.requested_victim_id != 0).then_some(ObjectId(order.requested_victim_id));
+    nav.waiting_for_path = order.waiting_for_path;
+    nav.is_exact_path = order.is_exact_path;
+    nav.is_attack_path = order.is_attack_path;
+    nav.is_approach_path = order.is_approach_path;
+    nav.is_safe_path = order.is_safe_path;
+    nav.pending_waypoint_labels
+        .clone_from(&order.pending_waypoint_labels);
+    nav.completed_waypoint_labels
+        .clone_from(&order.completed_waypoint_labels);
+    nav.queue_for_path_frame = order.queue_for_path_frame;
+    locomotor.group_speed_factor = order.group_speed_factor;
+    object.orders.ai_attitude = order.ai_attitude;
+    nav.final_position = FinalPosition::new(
+        Vec3::from_array(order.final_position),
+        order.do_final_position,
+    );
+    object.motion.blocking.ignored_obstacle_id =
+        (order.ignored_obstacle_id != 0).then_some(ObjectId(order.ignored_obstacle_id));
+    nav.path_extra_distance = order.path_extra_distance;
+    object.motion.collision.can_path_through_units = order.can_path_through_units;
+    object.orders.last_command_source = order.last_command_source;
+    nav.pending_move = order.pending_move.map(Vec3::from_array);
+    nav.safe_path_repulsor2 =
+        (order.safe_path_repulsor2 != 0).then_some(ObjectId(order.safe_path_repulsor2));
+    yielding.move_away_from = (order.move_away_from != 0).then_some(ObjectId(order.move_away_from));
+    yielding.move_away_from_2 =
+        (order.move_away_from_2 != 0).then_some(ObjectId(order.move_away_from_2));
+    yielding.move_away_frames = order.move_away_frames;
+    yielding.move_away_destination = order.move_away_destination.map(Vec3::from_array);
+    locomotor.locomotor_goal_type = match order.locomotor_goal_type {
+        1 => crate::game_logic::LocoGoalType::PositionOnPath,
+        2 => crate::game_logic::LocoGoalType::PositionExplicit,
+        3 => crate::game_logic::LocoGoalType::Angle,
+        _ => crate::game_logic::LocoGoalType::None,
+    };
+    locomotor.locomotor_goal_angle = order.locomotor_goal_angle;
+    object.orders.next_mood_check_time = order.next_mood_check_time;
+    object.orders.crate_created =
+        (order.crate_created != 0).then_some(ObjectId(order.crate_created));
+    locomotor.desired_speed = order.desired_speed;
 }
 
 fn persist_pending_path(req: &PendingHostPath) -> PendingPathPersist {
     PendingPathPersist {
-        start: vec3_to_arr(&req.start),
-        destination: vec3_to_arr(&req.destination),
-        waypoints: req.waypoints.iter().map(vec3_to_arr).collect(),
+        start: req.start.to_array(),
+        destination: req.destination.to_array(),
+        waypoints: req.waypoints.iter().map(Vec3::to_array).collect(),
         aircraft: req.aircraft,
         surfaces: req.surfaces,
         is_crusher: req.is_crusher,
@@ -836,9 +737,14 @@ fn persist_pending_path(req: &PendingHostPath) -> PendingPathPersist {
 fn restore_pending_path(unit_id: ObjectId, persist: &PendingPathPersist) -> PendingHostPath {
     PendingHostPath {
         unit_id,
-        start: arr_to_vec3(persist.start),
-        destination: arr_to_vec3(persist.destination),
-        waypoints: persist.waypoints.iter().copied().map(arr_to_vec3).collect(),
+        start: Vec3::from_array(persist.start),
+        destination: Vec3::from_array(persist.destination),
+        waypoints: persist
+            .waypoints
+            .iter()
+            .copied()
+            .map(Vec3::from_array)
+            .collect(),
         follow_path_appends: Vec::new(),
         aircraft: persist.aircraft,
         surfaces: persist.surfaces,
@@ -847,14 +753,6 @@ fn restore_pending_path(unit_id: ObjectId, persist: &PendingPathPersist) -> Pend
             .then_some(ObjectId(persist.ignore_obstacle)),
         adjust_destinations: true,
     }
-}
-
-fn vec3_to_arr(v: &Vec3) -> [f32; 3] {
-    [v.x, v.y, v.z]
-}
-
-fn arr_to_vec3(v: [f32; 3]) -> Vec3 {
-    Vec3::new(v[0], v[1], v[2])
 }
 
 #[cfg(test)]
@@ -867,15 +765,18 @@ fn restore_test_team_record(
     record: AiTeamRecordSnapshot,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let receivers = game_logic.objects.registered_keys().copied().collect();
     let terrain_owner = game_logic.services.world_services.terrain();
     let prepared = {
         let terrain = terrain_owner
             .read()
             .map_err(|_| SaveLoadError::Corrupted("TMAI receiving Terrain unavailable".into()))?;
-        prepare(Some(&record), &receivers, terrain.waypoints())?
+        prepare(
+            Some(&record),
+            |id| game_logic.host_object(id).is_some(),
+            terrain.waypoints(),
+        )?
     };
-    apply_prepared(prepared, game_logic, None);
+    apply_prepared(prepared, game_logic);
     Ok(())
 }
 
@@ -1242,7 +1143,13 @@ mod tests {
             );
             obj.set_status_moving(true);
         }
-        source.restore_pending_host_paths([PendingHostPath {
+        // Queue the newer actor first. Archive order is by ID, service order
+        // is FIFO, and a retired actor in between must not come back on load.
+        let first = source
+            .create_object("Ranger", Team::USA, Vec3::X * 18.0)
+            .unwrap();
+        let appended = Vec3::new(105.0, 0.0, 30.0);
+        let request = PendingHostPath {
             unit_id: id,
             start: Vec3::ZERO,
             destination: dest,
@@ -1253,7 +1160,19 @@ mod tests {
             ignore_obstacle: None,
             adjust_destinations: true,
             follow_path_appends: Vec::new(),
-        }]);
+        };
+        source.restore_pending_host_paths([
+            PendingHostPath {
+                unit_id: first,
+                follow_path_appends: vec![appended],
+                ..request.clone()
+            },
+            PendingHostPath {
+                unit_id: ObjectId(9000),
+                ..request.clone()
+            },
+            request,
+        ]);
 
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
@@ -1265,10 +1184,13 @@ mod tests {
         assert!(loaded.motion.navigation.waiting_for_path);
         assert_eq!(loaded.motion.navigation.requested_destination, Some(dest));
         let queued = restored.snapshot_pending_host_paths();
-        assert_eq!(queued.len(), 1);
-        assert_eq!(queued[0].unit_id, id);
-        assert_eq!(queued[0].destination, dest);
-        assert_eq!(queued[0].waypoints, via);
+        assert_eq!(queued.len(), 2);
+        assert_eq!(queued[0].unit_id, first);
+        assert_eq!(queued[0].follow_path_appends, [appended]);
+        assert!(queued[1].follow_path_appends.is_empty());
+        assert_eq!(queued[1].unit_id, id);
+        assert_eq!(queued[1].destination, dest);
+        assert_eq!(queued[1].waypoints, via);
     }
 
     #[test]

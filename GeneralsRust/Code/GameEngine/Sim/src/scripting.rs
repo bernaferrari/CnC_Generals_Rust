@@ -485,7 +485,7 @@ impl<A: TriggerArea> TriggerWorld<A> {
 }
 
 /// C++ `Object::xfer` (`Object.cpp:4218-4246`) per-area slot.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HostTriggerSlotPersist {
     pub trigger_id: i32,
     pub trigger_name: String,

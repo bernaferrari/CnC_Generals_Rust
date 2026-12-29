@@ -77,15 +77,7 @@ pub struct ObjectPersistTail {
     pub terrain_decal_size: f32,
 }
 
-/// C++ `Object::xfer` per-area trigger slot (`entered` / `exited` / `isInside`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct ObjectTriggerSlotSnapshot {
-    pub trigger_id: i32,
-    pub trigger_name: String,
-    pub is_inside: bool,
-    pub entered: bool,
-    pub exited: bool,
-}
+pub use generals_sim::scripting::HostTriggerSlotPersist as ObjectTriggerSlotSnapshot;
 
 /// C++ `Object::xfer` trigger housekeeping for one object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
