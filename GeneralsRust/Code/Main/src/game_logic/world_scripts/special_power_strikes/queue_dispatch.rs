@@ -2,6 +2,66 @@
 #![allow(unused_imports, non_snake_case)]
 use super::*;
 
+use crate::command_system::SpecialPowerType;
+use crate::game_logic::ScriptPresentationEffects;
+use crate::game_logic::special_power_strikes::{
+    A10StrikeScienceTier, ArtilleryBarrageScienceTier, CarpetBombFactionTier, HostStrikePhase,
+    HostSuperweaponKind, ScudStormAnthraxTier, SpectreGunshipScienceTier, StrikeDelivery,
+};
+
+/// Only the firing player's sciences can affect the selected delivery. Keep
+/// the other registry tiers at their defaults without copying the science set.
+#[derive(Default)]
+struct StrikeTiers {
+    artillery: ArtilleryBarrageScienceTier,
+    spectre: SpectreGunshipScienceTier,
+    scud: ScudStormAnthraxTier,
+    a10: A10StrikeScienceTier,
+    carpet: CarpetBombFactionTier,
+}
+
+impl StrikeTiers {
+    fn resolve<'a>(
+        kind: HostSuperweaponKind,
+        power: &SpecialPowerType,
+        team: Team,
+        sciences: impl Iterator<Item = &'a str>,
+    ) -> Self {
+        use HostSuperweaponKind::*;
+        let mut tiers = Self::default();
+        match kind {
+            ArtilleryBarrage => {
+                tiers.artillery = ArtilleryBarrageScienceTier::highest_from_sciences(sciences)
+            }
+            SpectreGunship => {
+                tiers.spectre = SpectreGunshipScienceTier::highest_from_sciences(sciences)
+            }
+            ScudStorm => tiers.scud = ScudStormAnthraxTier::highest_from_upgrades(sciences),
+            A10Strike => tiers.a10 = A10StrikeScienceTier::highest_from_sciences(sciences),
+            CarpetBomb => {
+                tiers.carpet = match power {
+                    SpecialPowerType::EarlyChinaCarpetBomb
+                    | SpecialPowerType::NukeChinaCarpetBomb => CarpetBombFactionTier::China,
+                    SpecialPowerType::AirForceCarpetBomb => CarpetBombFactionTier::AirForce,
+                    _ => CarpetBombFactionTier::highest_from_team_and_sciences(team, sciences),
+                };
+            }
+            _ => {}
+        }
+        tiers
+    }
+}
+
+/// Captured before any launch callbacks. The carrier and the delayed strike
+/// must agree even if the source is retired or changes owner during creation.
+struct StrikeLaunch {
+    source: ObjectId,
+    target: Vec3,
+    kind: HostSuperweaponKind,
+    authored: bool,
+    tiers: StrikeTiers,
+}
+
 impl GameLogic {
     #[cfg(test)]
     /// CarpetBomb faction tier stored on a queued/completed strike.
@@ -26,7 +86,7 @@ impl GameLogic {
 
     pub fn queue_special_power_strike(
         &mut self,
-        power: &crate::command_system::SpecialPowerType,
+        power: &SpecialPowerType,
         source_object: ObjectId,
         target_position: Vec3,
     ) -> Option<u32> {
@@ -40,370 +100,71 @@ impl GameLogic {
 
     pub(crate) fn queue_special_power_strike_with_effects(
         &mut self,
-        power: &crate::command_system::SpecialPowerType,
+        power: &SpecialPowerType,
         source_object: ObjectId,
         target_position: Vec3,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: &mut ScriptPresentationEffects<'_>,
     ) -> Option<u32> {
-        use crate::game_logic::special_power_strikes::{
-            A10StrikeScienceTier, ArtilleryBarrageScienceTier, HostStrikePhase,
-            HostSuperweaponKind, ScudStormAnthraxTier, SpectreGunshipScienceTier,
-        };
         let kind = HostSuperweaponKind::from_command_power(power)?;
-        // C++ ObjectCreationList.cpp:163-195 — an authored pad delivers the
-        // strike through its own receiving Attack nuggets.
-        let authored_scud = kind == HostSuperweaponKind::ScudStorm
-            && self
-                .objects
-                .get(&source_object)
-                .is_some_and(|object| {
-                    object.get_template().modules.receiving_object_definition.is_some()
-                });
-        let source_team = self
-            .objects
-            .get(&source_object)
-            .map(|o| o.team)
-            .unwrap_or(Team::Neutral);
-        // C++ ParticleUplinkCannonUpdate uses the firing object's module data.
-        // The queued strike and its beam retain those rules after source retirement.
-        let uplink_settings = if kind == HostSuperweaponKind::ParticleCannon {
-            self.objects
-                .get(&source_object)
-                .and_then(|object| object.get_template().particle_uplink_settings())
-                .unwrap_or_default()
-        } else {
-            Default::default()
-        };
         let frame = self.timing.frame;
-        // C++ OCLSpecialPower::findOCL: getObject()->getControllingPlayer()->hasScience.
-        // Never union same-faction allies or USA-vs-USA opponents.
-        let sciences: Vec<String> = self
-            .objects
-            .get(&source_object)
-            .and_then(|obj| self.player_owner_for_host_object(obj))
-            .and_then(|pid| self.get_player(pid))
-            .map(|p| p.unlocked_sciences.iter().cloned().collect())
-            .unwrap_or_default();
-        // ArtilleryBarrage FormationSize from unlocked SCIENCE_ArtilleryBarrage1/2/3.
-        let artillery_tier = if kind == HostSuperweaponKind::ArtilleryBarrage {
-            ArtilleryBarrageScienceTier::highest_from_sciences(sciences.iter().map(|s| s.as_str()))
+        let source = self.objects.get(&source_object);
+        let team = source.map_or(Team::Neutral, |obj| obj.team);
+        let authored = source.is_some_and(|obj| {
+            obj.get_template()
+                .modules
+                .receiving_object_definition
+                .is_some()
+        });
+        let sciences = source
+            .and_then(|obj| obj.owner_player_id)
+            .and_then(|owner| self.get_player(owner))
+            .into_iter()
+            .flat_map(|player| player.unlocked_sciences.iter().map(String::as_str));
+        let tiers = StrikeTiers::resolve(kind, power, team, sciences);
+
+        // An authored SCUD pad orders an attack now. The weapon owns all
+        // later effects, so the registry records a completed dispatch.
+        let phase = if authored && kind == HostSuperweaponKind::ScudStorm {
+            HostStrikePhase::Completed
         } else {
-            ArtilleryBarrageScienceTier::Level1
+            HostStrikePhase::Queued
         };
-        // SpectreGunship OrbitTime from unlocked SCIENCE_SpectreGunship1/2/3.
-        let spectre_tier = if kind == HostSuperweaponKind::SpectreGunship {
-            SpectreGunshipScienceTier::highest_from_sciences(sciences.iter().map(|s| s.as_str()))
-        } else {
-            SpectreGunshipScienceTier::Level2
-        };
-        // ScudStorm anthrax-upgrade from unlocked Anthrax Beta/Gamma.
-        let scud_anthrax_tier = if kind == HostSuperweaponKind::ScudStorm {
-            ScudStormAnthraxTier::highest_from_upgrades(sciences.iter().map(|s| s.as_str()))
-        } else {
-            ScudStormAnthraxTier::Base
-        };
-        // A10 FormationSize from unlocked SCIENCE_A10ThunderboltMissileStrike1/2/3.
-        let a10_tier = if kind == HostSuperweaponKind::A10Strike {
-            A10StrikeScienceTier::highest_from_sciences(sciences.iter().map(|s| s.as_str()))
-        } else {
-            A10StrikeScienceTier::Level1
-        };
-        // Authored SCUD dispatches an AI order now; its weapon owns all
-        // later effects. Completed = dispatch recorded, no registry impact.
-        let id = self.special_ops.special_power_strikes.queue_with_all_tiers_and_random(
+        let id = self
+            .special_ops
+            .special_power_strikes
+            .queue_with_all_tiers_and_random(
+                kind,
+                source_object,
+                team,
+                target_position,
+                frame,
+                tiers.artillery,
+                tiers.spectre,
+                tiers.scud,
+                tiers.a10,
+                phase,
+                kind == HostSuperweaponKind::ArtilleryBarrage,
+                &self.timing.logic_random,
+            );
+        let launch = StrikeLaunch {
             kind,
-            source_object,
-            source_team,
-            target_position,
-            frame,
-            artillery_tier,
-            spectre_tier,
-            scud_anthrax_tier,
-            a10_tier,
-            if authored_scud {
-                HostStrikePhase::Completed
-            } else {
-                HostStrikePhase::Queued
-            },
-            kind == HostSuperweaponKind::ArtilleryBarrage,
-            &self.timing.logic_random,
-        );
-        if kind == HostSuperweaponKind::ParticleCannon
+            source: source_object,
+            target: target_position,
+            authored,
+            tiers,
+        };
+        if let Some(delivery) = self.dispatch_strike(id, &launch, effects)
             && let Some(strike) = self.special_ops.special_power_strikes.get_mut(id)
         {
-            strike.uplink_settings = uplink_settings;
+            strike.delivery = delivery;
         }
-        // C++ ParticleUplinkCannonUpdate.cpp:260-268: !COMMAND_FIRED_BY_SCRIPT
-        // arms m_manualTargetMode so the live beam holds the click.
-        if kind == HostSuperweaponKind::ParticleCannon {
-            let fired_by_script = self
-                .special_ops.special_power_strikes
-                .take_script_fired_special_power(source_object);
-            let waypoint_id = self
-                .special_ops.special_power_strikes
-                .take_scripted_waypoint_special_power(source_object);
-            if let Some(wid) = waypoint_id {
-                let waypoint_override = {
-                    let owner = self.services.world_services.terrain();
-                    let terrain = read_or_recover(owner);
-                    crate::game_logic::special_power_strikes::particle_waypoint_initial_override(
-                        terrain.waypoints(),
-                        &self.timing.logic_random,
-                        wid,
-                    )
-                };
-                if let Some(strike) = self.special_ops.special_power_strikes.get_mut(id) {
-                    strike.steering.scripted_waypoint_mode = true;
-                    let (next_id, next_pos) = waypoint_override.unwrap_or((wid, target_position));
-                    strike.steering.next_dest_waypoint_id = next_id;
-                    strike.steering.waypoint_override = next_pos;
-                }
-            } else if !fired_by_script {
-                if let Some(strike) = self.special_ops.special_power_strikes.get_mut(id) {
-                    strike.steering.manual_beam_hold = true;
-                }
-            }
-        }
-        // C++ SpectreGunshipUpdate.cpp:532 PLAYER_HUMAN disables wide auto-acquire.
-        // Local player is human; unmapped owner fail-closed (no wide).
-        if kind == HostSuperweaponKind::SpectreGunship {
-            let controller_is_ai = self
-                .objects
-                .get(&source_object)
-                .and_then(|obj| self.player_owner_for_host_object(obj))
-                .map(|pid| !self.is_local_player(pid))
-                .unwrap_or(false);
-            if controller_is_ai {
-                self.special_ops.special_power_strikes
-                    .note_spectre_ai_controller(source_object);
-            }
-        }
-
-        // C++ OCL DeliveryDecal via RadiusDecalUpdate on SCUD Storm host.
-        if kind == HostSuperweaponKind::ScudStorm && !authored_scud {
-            let _ = self.create_delivery_radius_decal_with_effects(
-                source_object,
-                target_position,
-                0.0,
-                effects,
-            );
-        }
-        // C++ SpectreGunshipDeploymentUpdate::initiateIntent: the
-        // first passing deployment module spawns its GunshipTemplateName and
-        // OrbitTime (AirF_AmericaJetSpectreGunship1/2/3 per science tier;
-        // vanilla Solo 15000 ms).
-        if kind == HostSuperweaponKind::SpectreGunship {
-            let _ = self.initiate_spectre_gunship_deployment_with_tier_with_effects(
-                source_object,
-                target_position,
-                spectre_tier,
-                effects,
-            );
-        }
-        // C++ OCLSpecialPower::doSpecialPowerAtLocation → ObjectCreationList::create.
-        // Dedicated flight spawners already create the DeliverPayload transport
-        // (A10 / Daisy / MOAB / Anthrax). Calling execute_ocl here doubled the jets.
-        if !matches!(
-            kind,
-            HostSuperweaponKind::A10Strike
-                | HostSuperweaponKind::DaisyCutter
-                | HostSuperweaponKind::AnthraxBomb
-        ) {
-            if let Some(tmpl) =
-                crate::game_logic::host_ocl_special_power::special_power_template_for_host_kind(
-                    kind.label(),
-                )
-            {
-                let _ = self.execute_ocl_special_power_with_effects(
-                    tmpl,
-                    source_object,
-                    target_position,
-                    effects,
-                );
-            }
-        }
-        // C++ CarpetBomb DeliverPayload (B52/AirF/China + staggered drops).
-        let carpet_flight_tier = if kind == HostSuperweaponKind::CarpetBomb {
-            use crate::command_system::SpecialPowerType;
-            use crate::game_logic::special_power_strikes::CarpetBombFactionTier;
-            Some(
-                if matches!(
-                    *power,
-                    SpecialPowerType::EarlyChinaCarpetBomb | SpecialPowerType::NukeChinaCarpetBomb
-                ) {
-                    CarpetBombFactionTier::China
-                } else if matches!(*power, SpecialPowerType::AirForceCarpetBomb) {
-                    CarpetBombFactionTier::AirForce
-                } else {
-                    CarpetBombFactionTier::highest_from_team_and_sciences(
-                        source_team,
-                        sciences.iter().map(|s| s.as_str()),
-                    )
-                },
-            )
-        } else {
-            None
-        };
-        if let Some(tier) = carpet_flight_tier {
-            // C++ one CarpetBombWeapon per drop. Flight leftover owns the blast.
-            if self
-                .spawn_carpet_bomb_flight_with_effects(
-                    source_object,
-                    target_position,
-                    tier,
-                    effects,
-                )
-                .is_some()
-            {
-                if let Some(s) = self.special_ops.special_power_strikes.get_mut(id) {
-                    s.delivery = generals_sim::special_power_strikes::StrikeDelivery::Carpet;
-                }
-            }
-        }
-        // C++ DeliverPayload carriers own artillery release.
-        if kind == HostSuperweaponKind::ArtilleryBarrage {
-            let _ = self.spawn_artillery_barrage_flight_with_effects(
-                source_object,
-                target_position,
-                artillery_tier,
-                Some(id),
-                effects,
-            );
-        }
-        // C++ A10Thunderbolt DeliverPayload (jet + staggered missiles).
-        if kind == HostSuperweaponKind::A10Strike {
-            if self
-                .spawn_a10_strike_flight_for_strike_with_effects(
-                    source_object,
-                    target_position,
-                    a10_tier,
-                    id,
-                    effects,
-                )
-                .is_some()
-            {
-                if let Some(s) = self.special_ops.special_power_strikes.get_mut(id) {
-                    s.delivery = generals_sim::special_power_strikes::StrikeDelivery::A10;
-                }
-            }
-        }
-        // C++ DaisyCutter / MOAB DeliverPayload (B52 or JetB3 + bomb).
-        // C++ OCLSpecialPower::findOCL: first owned UpgradeOCL science wins.
-        // SCIENCE_MOAB (Upgrade_AmericaMOAB) → SUPERWEAPON_MOAB on the same
-        // SPECIAL_DAISY_CUTTER button. FuelAirBomb is that same template, not a
-        // separate MOAB command.
-        if kind == HostSuperweaponKind::DaisyCutter {
-            use crate::game_logic::host_daisy_cutter_flight::DaisyFlightPayloadTier;
-            let tmpl =
-                crate::game_logic::host_ocl_special_power::special_power_template_for_host_kind(
-                    kind.label(),
-                )
-                .unwrap_or("SuperweaponDaisyCutter");
-            let plan = self.plan_ocl_special_power(tmpl, source_object, target_position);
-            let tier = plan
-                .as_ref()
-                .map(|p| DaisyFlightPayloadTier::from_ocl_name(&p.ocl_name))
-                .unwrap_or(DaisyFlightPayloadTier::DaisyCutter);
-            let _ = self.spawn_daisy_cutter_flight_with_effects(
-                source_object,
-                target_position,
-                tier,
-                effects,
-            );
-        }
-        // C++ AnthraxBomb DeliverPayload (GLAJetCargoPlane + bomb).
-        // C++ one FireWeaponWhenDead — flight leftover owns the blast + toxin.
-        if kind == HostSuperweaponKind::AnthraxBomb {
-            // An authored (bound) source owns its OCL outcome even when the
-            // module resolves no flight — marking live also suppresses the
-            // invented click blast for that authored no-op.
-            let authored = self
-                .objects
-                .get(&source_object)
-                .is_some_and(|o| o.thing().template.modules.receiving_object_definition.is_some());
-            let launched = self
-                .spawn_anthrax_bomb_flight_with_effects(source_object, target_position, effects)
-                .is_some();
-            if (authored || launched)
-                && let Some(s) = self.special_ops.special_power_strikes.get_mut(id)
-            {
-                s.delivery = generals_sim::special_power_strikes::StrikeDelivery::Anthrax;
-            }
-        }
-        // C++ OCL FireWeaponNugget / AttackNugget (Neutron / Cruise / ScudStorm).
-        // Authored ScudStorm pads consume their own receiving Attack nuggets.
-        if authored_scud {
-            self.execute_receiving_scud_attack(source_object, target_position, effects);
-        } else if let Some(nugget) =
-            crate::game_logic::host_ocl_fire_weapon_attack::ocl_nugget_for_host_kind(kind.label())
-        {
-            use crate::game_logic::host_ocl_fire_weapon_attack::OclNuggetKind;
-            match nugget {
-                OclNuggetKind::FireWeapon(ocl) => {
-                    let primary = self
-                        .objects
-                        .get(&source_object)
-                        .map(|o| o.get_position())
-                        .unwrap_or(target_position);
-                    let spawned = self.execute_ocl_fire_weapon_with_effects(
-                        ocl,
-                        source_object,
-                        primary,
-                        target_position,
-                        effects,
-                    );
-                    // C++ one NeutronMissileSlowDeath on the flying missile.
-                    // Registry delayed blast is only a fallback when spawn fails.
-                    if kind == HostSuperweaponKind::NuclearMissile {
-                        if let Some(mid) = spawned {
-                            let live = self
-                                .objects
-                                .neutron_missile_flight(mid)
-                                .is_some_and(|d| !d.is_cruise);
-                            if live {
-                                if let Some(s) = self.special_ops.special_power_strikes.get_mut(id) {
-                                    s.delivery = generals_sim::special_power_strikes::StrikeDelivery::Neutron;
-                                }
-                            }
-                        }
-                    }
-                }
-                OclNuggetKind::Attack(ocl) => {
-                    // C++ AttackNugget::create — 9 flying missiles own the warhead.
-                    if self.execute_ocl_attack_with_effects(
-                        ocl,
-                        source_object,
-                        target_position,
-                        effects,
-                    ) && kind == HostSuperweaponKind::ScudStorm
-                    {
-                        if let Some(s) = self.special_ops.special_power_strikes.get_mut(id) {
-                            s.delivery = generals_sim::special_power_strikes::StrikeDelivery::Scud;
-                        }
-                    }
-                }
-            }
-        }
-        // CarpetBomb faction (America / AirForce / China payload matrix).
         if kind == HostSuperweaponKind::CarpetBomb {
-            use crate::command_system::SpecialPowerType;
-            use crate::game_logic::special_power_strikes::CarpetBombFactionTier;
-            let carpet = if matches!(
-                *power,
-                SpecialPowerType::EarlyChinaCarpetBomb | SpecialPowerType::NukeChinaCarpetBomb
-            ) {
-                CarpetBombFactionTier::China
-            } else if matches!(*power, SpecialPowerType::AirForceCarpetBomb) {
-                CarpetBombFactionTier::AirForce
-            } else {
-                CarpetBombFactionTier::highest_from_team_and_sciences(
-                    source_team,
-                    sciences.iter().map(|s| s.as_str()),
-                )
-            };
-            let _ =
-                self.special_ops.special_power_strikes
-                    .apply_carpet_tier(id, carpet, frame, target_position);
+            self.special_ops.special_power_strikes.apply_carpet_tier(
+                id,
+                launch.tiers.carpet,
+                frame,
+                target_position,
+            );
         }
 
         // C++ SpecialPowerModule.cpp:528-575 SuperweaponLaunched EVA: only
@@ -466,6 +227,158 @@ impl GameLogic {
         self.record_academy_special_power_used(source_object, power);
         self.drain_puc_loop_audio();
         Some(id)
+    }
+
+    /// Return a replacement impact owner only when dispatch transfers
+    /// responsibility. Registration already owns artillery and all fallbacks.
+    fn dispatch_strike(
+        &mut self,
+        id: u32,
+        launch: &StrikeLaunch,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> Option<StrikeDelivery> {
+        use crate::game_logic::host_daisy_cutter_flight::DaisyFlightPayloadTier;
+        use crate::game_logic::host_ocl_fire_weapon_attack::{
+            OclNuggetKind, ocl_nugget_for_host_kind,
+        };
+        use crate::game_logic::host_ocl_special_power::special_power_template_for_host_kind;
+        use HostSuperweaponKind::*;
+
+        let StrikeLaunch {
+            source,
+            target,
+            kind,
+            authored,
+            ref tiers,
+        } = *launch;
+        // Each power has exactly one launch path. Running the generic OCL
+        // alongside a dedicated DeliverPayload spawner would duplicate jets.
+        match kind {
+            ParticleCannon => self.configure_particle_launch(id, source, target),
+            SpectreGunship => {
+                // SpectreGunshipUpdate.cpp:532 disables wide acquisition for humans.
+                if self
+                    .objects
+                    .get(&source)
+                    .and_then(|obj| self.player_owner_for_host_object(obj))
+                    .is_some_and(|owner| !self.is_local_player(owner))
+                {
+                    self.special_ops
+                        .special_power_strikes
+                        .note_spectre_ai_controller(source);
+                }
+                let _ = self.initiate_spectre_gunship_deployment_with_tier_with_effects(
+                    source,
+                    target,
+                    tiers.spectre,
+                    effects,
+                );
+            }
+            CarpetBomb => {
+                self.spawn_carpet_bomb_flight_with_effects(source, target, tiers.carpet, effects)?;
+                return Some(StrikeDelivery::Carpet);
+            }
+            ArtilleryBarrage => {
+                let _ = self.spawn_artillery_barrage_flight_with_effects(
+                    source,
+                    target,
+                    tiers.artillery,
+                    Some(id),
+                    effects,
+                );
+            }
+            A10Strike => {
+                self.spawn_a10_strike_flight_for_strike_with_effects(
+                    source, target, tiers.a10, id, effects,
+                )?;
+                return Some(StrikeDelivery::A10);
+            }
+            DaisyCutter => {
+                // The same button selects MOAB through its first owned UpgradeOCL.
+                let template = special_power_template_for_host_kind(kind.label())
+                    .unwrap_or("SuperweaponDaisyCutter");
+                let tier = self
+                    .plan_ocl_special_power(template, source, target)
+                    .map(|plan| DaisyFlightPayloadTier::from_ocl_name(&plan.ocl_name))
+                    .unwrap_or(DaisyFlightPayloadTier::DaisyCutter);
+                let _ = self.spawn_daisy_cutter_flight_with_effects(source, target, tier, effects);
+            }
+            AnthraxBomb => {
+                let launched = self.spawn_anthrax_bomb_flight_with_effects(source, target, effects);
+                // An authored no-op must suppress the fallback blast too.
+                return (authored || launched.is_some()).then_some(StrikeDelivery::Anthrax);
+            }
+            ScudStorm if authored => self.execute_receiving_scud_attack(source, target, effects),
+            ScudStorm => {
+                self.create_delivery_radius_decal_with_effects(source, target, 0.0, effects);
+                let OclNuggetKind::Attack(ocl) = ocl_nugget_for_host_kind(kind.label())? else {
+                    return None;
+                };
+                return self
+                    .execute_ocl_attack_with_effects(ocl, source, target, effects)
+                    .then_some(StrikeDelivery::Scud);
+            }
+            NuclearMissile | CruiseMissile => {
+                let OclNuggetKind::FireWeapon(ocl) = ocl_nugget_for_host_kind(kind.label())? else {
+                    return None;
+                };
+                let primary = self
+                    .objects
+                    .get(&source)
+                    .map_or(target, |object| object.get_position());
+                let missile = self
+                    .execute_ocl_fire_weapon_with_effects(ocl, source, primary, target, effects)?;
+                // Only a live neutron missile takes over the delayed blast.
+                if kind == NuclearMissile
+                    && self
+                        .objects
+                        .neutron_missile_flight(missile)
+                        .is_some_and(|flight| !flight.is_cruise)
+                {
+                    return Some(StrikeDelivery::Neutron);
+                }
+            }
+            NapalmStrike => {
+                let template = special_power_template_for_host_kind(kind.label())?;
+                let _ =
+                    self.execute_ocl_special_power_with_effects(template, source, target, effects);
+            }
+        }
+        None
+    }
+
+    /// ParticleUplinkCannonUpdate.cpp:260-268. Scripted waypoints take
+    /// priority over the manual hold used for a player's click.
+    fn configure_particle_launch(&mut self, id: u32, source: ObjectId, target: Vec3) {
+        let registry = &mut self.special_ops.special_power_strikes;
+        let by_script = registry.take_script_fired_special_power(source);
+        let waypoint = registry.take_scripted_waypoint_special_power(source);
+        let Some(strike) = registry.get_mut(id) else {
+            return;
+        };
+        // Keep the firing object's settings even after it retires.
+        if let Some(settings) = self
+            .objects
+            .get(&source)
+            .and_then(|obj| obj.get_template().particle_uplink_settings())
+        {
+            strike.uplink_settings = settings;
+        }
+        if let Some(waypoint) = waypoint {
+            let terrain = read_or_recover(self.services.world_services.terrain());
+            let (next, position) =
+                crate::game_logic::special_power_strikes::particle_waypoint_initial_override(
+                    terrain.waypoints(),
+                    &self.timing.logic_random,
+                    waypoint,
+                )
+                .unwrap_or((waypoint, target));
+            strike.steering.scripted_waypoint_mode = true;
+            strike.steering.next_dest_waypoint_id = next;
+            strike.steering.waypoint_override = position;
+        } else if !by_script {
+            strike.steering.manual_beam_hold = true;
+        }
     }
 
     /// C++ AttackNugget::create (ObjectCreationList.cpp:163-195): temp-lock the
@@ -769,4 +682,53 @@ fn special_power_is_act_superpower(
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_logic::{KindOf, Player, ThingTemplate};
+
+    #[test]
+    fn carpet_flight_and_impact_pattern_use_the_same_controlling_player_science() {
+        let mut world = GameLogic::new();
+        let mut air_force = Player::new(1, Team::USA, "Air Force", true);
+        air_force
+            .unlocked_sciences
+            .insert("AirF_SUPERWEAPON_CarpetBomb".into());
+        world.add_player(air_force);
+        world.add_player(Player::new(2, Team::USA, "USA", false));
+        let mut base = ThingTemplate::new("TestCommandCenter");
+        base.add_kind_of(KindOf::Structure).set_health(5000.0);
+        world
+            .definitions
+            .templates
+            .insert("TestCommandCenter".into(), base);
+
+        for (owner, tier) in [
+            (1, CarpetBombFactionTier::AirForce),
+            (2, CarpetBombFactionTier::America),
+        ] {
+            let source = world
+                .create_object_for_player("TestCommandCenter", owner, Vec3::ZERO)
+                .unwrap();
+            let id = world
+                .queue_special_power_strike(
+                    &SpecialPowerType::CarpetBomb,
+                    source,
+                    Vec3::new(200.0, 0.0, 0.0),
+                )
+                .unwrap();
+            let strike = world.special_ops.special_power_strikes.get(id).unwrap();
+            assert_eq!(strike.carpet_tier, tier);
+            assert_eq!(strike.delivery, StrikeDelivery::Carpet);
+            assert_eq!(strike.targets.points.len(), tier.bomb_count() as usize);
+            let bombers = world.objects.registered().filter(|(_, object)| {
+                object.work.producer_id == Some(source)
+                    && object.identity.template_name == tier.transport()
+                    && object.owner_player_id == Some(owner)
+            });
+            assert_eq!(bombers.count(), 1);
+        }
+    }
 }
