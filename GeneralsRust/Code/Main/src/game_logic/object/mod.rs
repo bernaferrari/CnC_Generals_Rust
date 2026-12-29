@@ -68,7 +68,6 @@ pub(crate) mod turret_runtime_persist;
 pub(crate) mod alt_turret_persist;
 mod turret_spawn;
 use generals_sim::object::locomotor::FinalPosition;
-use turret_spawn::turret_spawn_for_thing_template;
 pub(crate) use turret_spawn::{
     TurretSpawnSpec, turret_deg_per_sec_to_rad_per_frame, turret_ms_to_frames,
     turret_spawn_for_receiving_definition,

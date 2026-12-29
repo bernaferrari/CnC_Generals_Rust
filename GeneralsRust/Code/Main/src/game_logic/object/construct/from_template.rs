@@ -188,8 +188,7 @@ impl Object {
         let vision_range = template.vision.sight_range.max(0.0);
         let shroud_clearing_range = template.resolved_shroud_clearing_range().max(0.0);
         let locomotor_set_names = template.locomotion.locomotor_set_names.clone();
-        let turret = turret_spawn_for_thing_template(&template);
-        let alt_turret = super::super::turret_spawn::turret_spawn_alt_for_thing_template(&template);
+        let turrets = crate::game_logic::object::entity::ActorTurrets::from_template(&template);
         let is_fs_fake = template.is_kind_of(crate::game_logic::KindOf::FSFake);
 
         let occlusion_delay_frames = template_occlusion_delay_frames(&template);
@@ -349,38 +348,7 @@ impl Object {
             ),
             rider_change: Default::default(),
             partition_namespace: Default::default(),
-            turrets: crate::game_logic::object::entity::ActorTurrets {
-                turret_ai: super::super::turret_ai_state::TurretAiState {
-                    turret_angle_deg: turret.angle_deg,
-                    turret_pitch_deg: turret.pitch_deg,
-                    turret_idle_scan_next_frame: 0,
-                    turret_idle_scanning: false,
-                    turret_idle_scan_desired_angle_deg: 0.0,
-                    turret_idle_scan_index: 0,
-                    turret_holding: false,
-                    turret_hold_until_frame: 0,
-                    turret_idle_recentering: false,
-                    turret_mood_target: false,
-                    turret_target_id: None,
-                    turret_force_attacking: false,
-                    turret_enabled: turret.enabled,
-                    turret_turn_rate_rad: turret.turn_rate_rad,
-                    turret_substate: TurretSubState::Idle,
-                    turret_rotating: false,
-                    turret_natural_angle_deg: turret.natural_angle_deg,
-                    turret_natural_pitch_deg: turret.natural_pitch_deg,
-                    turret_recenter_frames: turret.recenter_frames,
-                },
-                turret_runtime: super::super::turret_runtime::HostTurretExtra::from_spawn(&turret),
-                alt_turret_runtime: alt_turret
-                    .as_ref()
-                    .map(super::super::turret_runtime::HostTurretExtra::from_spawn)
-                    .map(Box::new),
-                alt_turret_ai: alt_turret
-                    .as_ref()
-                    .map(super::super::turret_ai_state::TurretAiState::from_spawn)
-                    .map(Box::new),
-            },
+            turrets,
         }
     }
 }

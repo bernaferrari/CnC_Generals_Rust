@@ -240,3 +240,28 @@ impl ActorArmament {
         }
     }
 }
+
+impl ActorTurrets {
+    pub(super) fn from_template(template: &ThingTemplate) -> Self {
+        use super::turret_ai_state::TurretAiState;
+        use super::turret_runtime::HostTurretExtra;
+        use super::turret_spawn::{
+            turret_spawn_alt_for_thing_template, turret_spawn_for_thing_template,
+        };
+
+        let primary = turret_spawn_for_thing_template(template);
+        let alternate = turret_spawn_alt_for_thing_template(template);
+        Self {
+            turret_ai: TurretAiState::from_spawn(&primary),
+            turret_runtime: HostTurretExtra::from_spawn(&primary),
+            alt_turret_runtime: alternate
+                .as_ref()
+                .map(HostTurretExtra::from_spawn)
+                .map(Box::new),
+            alt_turret_ai: alternate
+                .as_ref()
+                .map(TurretAiState::from_spawn)
+                .map(Box::new),
+        }
+    }
+}
