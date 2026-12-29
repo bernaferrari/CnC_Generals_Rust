@@ -1,4 +1,5 @@
 //! Weapons, upgrades and the consequences of damage.
+use super::barrels::WEAPON_BARREL_SLOT_COUNT;
 use super::*;
 
 /// One-time module effects, armor sets and upgrade modifiers.
@@ -97,8 +98,11 @@ pub struct WeaponControl {
     /// C++ Weapon::m_status (active slot).
     pub weapon_fire_status: WeaponFireStatus,
     /// Independent barrel cadence and scatter sequence for each WeaponSet slot.
-    #[serde(default)]
-    pub weapon_instances: [WeaponInstanceState; 3],
+    #[serde(default, deserialize_with = "Rare::deserialize_sparse")]
+    pub weapon_instances: Rare<[WeaponInstanceState; WEAPON_BARREL_SLOT_COUNT]>,
+    /// Replacing a slot invalidates pending shots even before its first cursor exists.
+    #[serde(skip)]
+    pub(super) weapon_revisions: [u64; WEAPON_BARREL_SLOT_COUNT],
     /// C++ Weapon PRE_ATTACK: target being wound up against.
     #[serde(default)]
     pub pre_attack_target: Option<ObjectId>,
@@ -156,7 +160,8 @@ impl Default for WeaponControl {
             weapon_lock_type: WeaponLockType::NotLocked,
             weapon_lock_slot: 0,
             weapon_fire_status: WeaponFireStatus::ReadyToFire,
-            weapon_instances: std::array::from_fn(|_| WeaponInstanceState::default()),
+            weapon_instances: Rare::default(),
+            weapon_revisions: [0; WEAPON_BARREL_SLOT_COUNT],
             pre_attack_target: None,
             pre_attack_ready_at: 0.0,
             consecutive_shot_target: None,

@@ -1431,16 +1431,17 @@ impl Object {
         rule: &generals_sim::weapon::WeaponDefinition,
         random: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> Option<glam::Vec2> {
-        self.armament
-            .firing
-            .weapon_instances
-            .get_mut(usize::from(slot))?
-            .take_scatter_offset(rule, |last| {
-                random.map_or_else(
-                    || game_engine::common::random_value::get_game_logic_random_value(0, last),
-                    |random| random.next_int(0, last),
-                ) as usize
-            })
+        if rule.scatter_targets.is_empty()
+            || usize::from(slot) >= super::barrels::WEAPON_BARREL_SLOT_COUNT
+        {
+            return None;
+        }
+        self.armament.firing.weapon_instances[usize::from(slot)].take_scatter_offset(rule, |last| {
+            random.map_or_else(
+                || game_engine::common::random_value::get_game_logic_random_value(0, last),
+                |random| random.next_int(0, last),
+            ) as usize
+        })
     }
 }
 

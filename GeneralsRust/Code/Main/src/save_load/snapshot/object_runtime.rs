@@ -405,9 +405,7 @@ impl ObjectRuntimeSnapshot {
                 which_exit_path: object.transit.passengers.exit_path_cursor.saved(),
                 cheer_timer: appearance.cheer_timer,
                 special_cheering: object_has_special_cheering(object),
-                weapon_scatter_targets: object
-                    .armament
-                    .firing
+                weapon_scatter_targets: firing
                     .weapon_instances
                     .each_ref()
                     .map(|state| state.scatter_targets().cloned()),
@@ -741,15 +739,7 @@ fn apply_clocks(
         generals_sim::containment_exit::ExitPathCursor::from_saved(entry.combat.which_exit_path);
     object.display.appearance.cheer_timer = entry.combat.cheer_timer;
     set_object_special_cheering(object, entry.combat.special_cheering);
-    for (state, targets) in object
-        .armament
-        .firing
-        .weapon_instances
-        .iter_mut()
-        .zip(&entry.combat.weapon_scatter_targets)
-    {
-        state.restore_scatter_targets(targets.clone());
-    }
+    object.restore_weapon_scatter_targets(&entry.combat.weapon_scatter_targets);
     object.armament.bonuses.horde = entry.combat.weapon_bonus_horde;
     object.armament.bonuses.enthusiastic = entry.combat.weapon_bonus_enthusiastic;
     object.armament.bonuses.subliminal = entry.combat.weapon_bonus_subliminal;

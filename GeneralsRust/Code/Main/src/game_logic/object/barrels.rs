@@ -12,6 +12,11 @@ pub use generals_sim::weapon::WeaponInstanceState;
 
 pub const WEAPON_BARREL_SLOT_COUNT: usize = 3;
 
+impl AbsentState for [WeaponInstanceState; WEAPON_BARREL_SLOT_COUNT] {
+    const ABSENT: &'static Self =
+        &[const { WeaponInstanceState::new(1, 1, None) }; WEAPON_BARREL_SLOT_COUNT];
+}
+
 impl Object {
     /// Return the exact authored Weapon.ini identity that backs one currently
     /// attached slot.  This intentionally does not use readiness's historical
@@ -88,12 +93,16 @@ impl Object {
 
     pub(in crate::game_logic) fn weapon_instance_revision(&self, slot: u8) -> Option<u64> {
         self.armament.slot(slot)?;
-        self.weapon_barrel_state_for_slot(slot).map(WeaponInstanceState::instance_revision)
+        self.armament
+            .firing
+            .weapon_revisions
+            .get(usize::from(slot))
+            .copied()
     }
 
     /// Snapshot the mutable cursor against the currently selected weapon.
     pub fn weapon_barrel_cursor_for_snapshot(&self, slot: u8) -> Option<(u8, u32)> {
-        let state = self.armament.firing.weapon_instances.get(usize::from(slot))?;
+        let state = self.weapon_barrel_state_for_slot(slot)?;
         Some(state.cursor_for_snapshot(
             self.weapon_barrel_source_name_for_slot(slot),
             self.shots_per_barrel_for_slot(slot),
@@ -111,6 +120,16 @@ impl Object {
         current_barrel: u8,
         shots_left_on_barrel: u32,
     ) -> bool {
+        // A pristine authored slot saves (0, 0) until its source is bound.
+        // A slot without an authored source instead saves the plain (0, 1).
+        if current_barrel == 0
+            && self.weapon_barrel_state_for_slot(slot) == Some(&WeaponInstanceState::default())
+            && (shots_left_on_barrel == 0
+                || shots_left_on_barrel == 1
+                    && self.weapon_barrel_source_name_for_slot(slot).is_none())
+        {
+            return true;
+        }
         let Some(state) = self.ensure_weapon_barrel_state_for_slot(slot) else {
             return false;
         };
@@ -118,12 +137,32 @@ impl Object {
         true
     }
 
+    /// Scatter sequences are restored after the saved WeaponSet and barrel
+    /// cursors. Bind a pristine slot now so first fire cannot discard its sequence.
+    pub(crate) fn restore_weapon_scatter_targets(
+        &mut self,
+        targets: &[Option<generals_sim::weapon::ScatterTargets>; WEAPON_BARREL_SLOT_COUNT],
+    ) {
+        for (slot, sequence) in targets.iter().enumerate() {
+            if let Some(sequence) = sequence {
+                if let Some(state) = self.ensure_weapon_barrel_state_for_slot(slot as u8) {
+                    state.restore_scatter_targets(Some(sequence.clone()));
+                }
+            } else if let Some(states) = self.armament.firing.weapon_instances.present_mut() {
+                states[slot].restore_scatter_targets(None);
+            }
+        }
+        self.armament.firing.weapon_instances.clear_if_default();
+    }
+
     /// Reset all slot cursors when a WeaponSet binding is replaced.  The
     /// caller first compares active source identities so ordinary flag writes
     /// that leave the set unchanged do not erase a live firing sequence.
     pub fn reset_weapon_barrel_states(&mut self) {
-        for state in &mut self.armament.firing.weapon_instances {
-            state.replace_weapon_instance();
+        let firing = &mut self.armament.firing;
+        firing.weapon_instances = Rare::default();
+        for revision in &mut firing.weapon_revisions {
+            *revision = revision.wrapping_add(1);
         }
     }
 
@@ -133,8 +172,15 @@ impl Object {
     /// upgrades have no such identity, so they must say that a new instance
     /// was installed instead of inheriting an old barrel cursor.
     pub fn reset_weapon_barrel_state_for_slot(&mut self, slot: u8) {
-        if let Some(state) = self.armament.firing.weapon_instances.get_mut(usize::from(slot)) {
-            state.replace_weapon_instance();
+        let index = usize::from(slot);
+        let firing = &mut self.armament.firing;
+        let Some(revision) = firing.weapon_revisions.get_mut(index) else {
+            return;
+        };
+        *revision = revision.wrapping_add(1);
+        if let Some(states) = firing.weapon_instances.present_mut() {
+            states[index] = WeaponInstanceState::default();
+            firing.weapon_instances.clear_if_default();
         }
     }
 

@@ -33,7 +33,24 @@ impl<T> Rare<T> {
     pub fn present_mut(&mut self) -> Option<&mut T> {
         self.0.as_deref_mut()
     }
+}
 
+impl<T: AbsentState + PartialEq> Rare<T> {
+    /// Read the ordinary wire value without allocating for the default.
+    pub(crate) fn deserialize_sparse<'de, D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        T: Deserialize<'de>,
+        D: Deserializer<'de>,
+    {
+        T::deserialize(deserializer).map(Self::from)
+    }
+
+    /// Release storage if clearing one member emptied the whole group.
+    pub(crate) fn clear_if_default(&mut self) {
+        if self.0.as_deref() == Some(T::ABSENT) {
+            self.0 = None;
+        }
+    }
 }
 
 impl<T: AbsentState> std::ops::Deref for Rare<T> {

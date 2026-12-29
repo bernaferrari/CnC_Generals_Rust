@@ -47,8 +47,6 @@ pub struct WeaponInstanceState {
     #[serde(skip)]
     pending_restored_cursor: Option<PendingRestoredWeaponBarrelCursor>,
     #[serde(skip)]
-    instance_revision: u64,
-    #[serde(skip)]
     scatter_targets: Option<ScatterTargets>,
 }
 
@@ -59,12 +57,16 @@ impl Default for WeaponInstanceState {
 }
 
 impl WeaponInstanceState {
-    pub fn new(
+    pub const fn new(
         shots_per_barrel: u32,
         barrel_count: u8,
         source_weapon_name: Option<String>,
     ) -> Self {
-        let shots_per_barrel = shots_per_barrel.max(1);
+        let shots_per_barrel = if shots_per_barrel == 0 {
+            1
+        } else {
+            shots_per_barrel
+        };
         Self {
             current_barrel: 0,
             shots_per_barrel,
@@ -72,7 +74,6 @@ impl WeaponInstanceState {
             shots_left_on_barrel: shots_per_barrel,
             source_weapon_name,
             pending_restored_cursor: None,
-            instance_revision: 0,
             scatter_targets: None,
         }
     }
@@ -133,29 +134,16 @@ impl WeaponInstanceState {
         self.normalize_cadence_only();
     }
 
-    /// Identifies this slot's concrete weapon across synchronous callbacks.
-    pub fn instance_revision(&self) -> u64 {
-        self.instance_revision
-    }
-
-    pub fn replace_weapon_instance(&mut self) {
-        let revision = self.instance_revision.wrapping_add(1);
-        *self = Self::default();
-        self.instance_revision = revision;
-    }
-
     /// Refresh barrel cadence. A different weapon starts with a fresh scatter table.
     pub fn bind_source(&mut self, source: Option<&str>, shots_per_barrel: u32) {
         let source_changed = self.source_weapon_name.as_deref() != source;
         if source_changed || source.is_some() && self.shots_per_barrel != shots_per_barrel {
-            let revision = self.instance_revision;
             let scatter_targets = if source_changed {
                 None
             } else {
                 self.scatter_targets.take()
             };
             *self = Self::new(shots_per_barrel, 1, source.map(str::to_owned));
-            self.instance_revision = revision;
             self.scatter_targets = scatter_targets;
         } else {
             self.normalize_cadence_only();

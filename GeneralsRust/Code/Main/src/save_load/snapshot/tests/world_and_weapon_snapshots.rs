@@ -1724,6 +1724,15 @@ End
     let restored = restored
         .host_object_mut(id)
         .expect("restored source weapon object");
+    assert!(
+        restored
+            .armament
+            .firing
+            .weapon_instances
+            .present_mut()
+            .is_none()
+    );
+    assert_eq!(restored.weapon_barrel_cursor_for_snapshot(0), Some((0, 0)));
     assert!(restored.armament.weapon.is_some(), "the authored slot must exist before accepting shots");
     assert!(
         restored.set_weapon_barrel_count_for_slot(0, 2),

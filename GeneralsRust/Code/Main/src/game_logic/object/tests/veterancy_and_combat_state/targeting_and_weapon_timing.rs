@@ -575,6 +575,92 @@ fn fire_at_scales_secondary_damage_with_damage_bonus() {
 }
 
 #[test]
+fn weapon_instances_stay_sparse_until_a_slot_needs_state() {
+    let is_sparse = |object: &mut Object| {
+        object
+            .armament
+            .firing
+            .weapon_instances
+            .present_mut()
+            .is_none()
+    };
+    let mut object = Object::new(ThingTemplate::new("Unarmed"), ObjectId(1), Team::USA);
+    assert_eq!(
+        std::mem::size_of_val(&object.armament.firing.weapon_instances),
+        std::mem::size_of::<usize>()
+    );
+    assert!(is_sparse(&mut object));
+    for slot in 0..3 {
+        assert_eq!(object.fired_barrel_for_slot(slot), None);
+        object.advance_weapon_barrel_after_shot(slot);
+        object.reset_weapon_barrel_state_for_slot(slot);
+        assert_eq!(object.weapon_barrel_cursor_for_snapshot(slot), Some((0, 1)));
+        assert!(object.restore_weapon_barrel_runtime_for_slot(slot, 0, 1));
+        assert!(object.restore_weapon_barrel_runtime_for_slot(slot, 0, 0));
+        assert!(is_sparse(&mut object));
+    }
+    assert!(!object.restore_weapon_barrel_runtime_for_slot(3, 0, 1));
+    object.restore_weapon_scatter_targets(&[None, None, None]);
+    assert!(is_sparse(&mut object));
+
+    assert!(object.replace_weapon_set_slot(0, Some(Weapon::default())));
+    let revision = object.weapon_instance_revision(0).unwrap();
+    assert!(object.replace_weapon_set_slot(0, Some(Weapon::default())));
+    assert_ne!(object.weapon_instance_revision(0), Some(revision));
+    assert!(is_sparse(&mut object));
+
+    object.advance_weapon_barrel_after_shot(0);
+    let mut peer = object.clone();
+    object.reset_weapon_barrel_state_for_slot(0);
+    assert!(is_sparse(&mut object));
+    assert_eq!(peer.weapon_barrel_cursor_for_snapshot(0), Some((1, 1)));
+    let revision = peer.weapon_instance_revision(0);
+    peer.reset_weapon_barrel_states();
+    assert_ne!(peer.weapon_instance_revision(0), revision);
+    assert!(is_sparse(&mut peer));
+}
+
+#[test]
+fn weapon_instances_preserve_exhausted_scatter_when_binding_a_pristine_slot() {
+    let mut object = Object::new(ThingTemplate::new("ScatterGun"), ObjectId(1), Team::USA);
+    crate::fixture_content::arm_with_slot_stats_and_fields(
+        &mut object,
+        [Some(Weapon::default()), None, None],
+        [&["ShotsPerBarrel = 3"], &[], &[]],
+    );
+    assert!(object.restore_weapon_barrel_runtime_for_slot(0, 0, 0));
+    object.restore_weapon_scatter_targets(&[Some(Default::default()), None, None]);
+    assert_eq!(object.fired_barrel_for_slot(0), Some(0));
+    assert_eq!(object.weapon_scatter_targets_remaining(0), Some(&[][..]));
+    assert_eq!(object.weapon_barrel_cursor_for_snapshot(0), Some((0, 3)));
+    object.restore_weapon_scatter_targets(&[None, None, None]);
+    assert_eq!(object.weapon_scatter_targets_remaining(0), None);
+    assert_eq!(object.weapon_barrel_cursor_for_snapshot(0), Some((0, 3)));
+}
+
+#[test]
+fn weapon_instances_reuse_the_plain_array_wire_format() {
+    let mut control = WeaponControl::default();
+    let mut saved = serde_json::to_value(&control).unwrap();
+    assert_eq!(
+        saved["weapon_instances"],
+        serde_json::to_value(<[WeaponInstanceState; 3]>::default()).unwrap()
+    );
+    assert!(saved.get("weapon_revisions").is_none());
+    let mut restored: WeaponControl = serde_json::from_value(saved.clone()).unwrap();
+    assert!(restored.weapon_instances.present_mut().is_none());
+    saved.as_object_mut().unwrap().remove("weapon_instances");
+    let mut legacy: WeaponControl = serde_json::from_value(saved).unwrap();
+    assert!(legacy.weapon_instances.present_mut().is_none());
+
+    control.weapon_instances[1] = WeaponInstanceState::new(2, 4, None);
+    control.weapon_instances[1].current_barrel = 3;
+    let restored: WeaponControl =
+        serde_json::from_value(serde_json::to_value(&control).unwrap()).unwrap();
+    assert_eq!(restored.weapon_instances, control.weapon_instances);
+}
+
+#[test]
 fn barrel_advances_after_shots_per_barrel() {
     let vt = ThingTemplate::new("QuadCannon");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
