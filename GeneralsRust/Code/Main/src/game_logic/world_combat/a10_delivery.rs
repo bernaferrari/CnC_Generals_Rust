@@ -26,10 +26,23 @@ impl GameLogic {
             .map(|(id, object)| (*id, object.display.visual_draw_identity_token.clone()))
             .collect();
         for (id, identity) in flights {
+            // Another flight's callbacks may already have retired this actor.
+            let Some(object) = self.objects.get(&id).filter(|o| {
+                o.is_alive()
+                    && std::sync::Arc::ptr_eq(&o.display.visual_draw_identity_token, &identity)
+            }) else {
+                continue;
+            };
             let delivery = self
-                .special_ops.deliveries.a10_strike
+                .special_ops
+                .deliveries
+                .a10_strike
                 .delivery_for_transport(id)
-                .expect("admitted A10 transport has a receiving delivery");
+                .ok_or_else(|| {
+                    generals_sim::GameLogicError::Configuration(format!(
+                        "Unbound A10 transport {id:?}"
+                    ))
+                })?;
             // A historical ID is not permission to run another actor's lifetime.
             if !self
                 .special_ops.deliveries.a10_strike
@@ -39,13 +52,6 @@ impl GameLogic {
             }
             let same_actor = |object: &crate::game_logic::Object| {
                 std::sync::Arc::ptr_eq(&object.display.visual_draw_identity_token, &identity)
-            };
-            let Some(object) = self
-                .objects
-                .get(&id)
-                .filter(|o| same_actor(o) && o.is_alive())
-            else {
-                continue;
             };
             let Some(data) = &object.aircraft.flights.a10_strike_transport else { continue };
             if data.delay_until.is_some_and(|deadline| {
@@ -279,12 +285,29 @@ impl GameLogic {
             let same_actor = |object: &crate::game_logic::Object| {
                 std::sync::Arc::ptr_eq(&object.display.visual_draw_identity_token, &identity)
             };
+            // Validate the lifetime before steering can mutate a replacement.
+            if !self.objects.get(&id).is_some_and(|object| {
+                same_actor(object) && object.effects.payload.a10_strike_missile && object.is_alive()
+            }) {
+                continue;
+            }
             let delivery = self
-                .special_ops.deliveries.a10_strike
+                .special_ops
+                .deliveries
+                .a10_strike
                 .delivery_for_missile(id)
-                .expect("admitted A10 missile has a receiving delivery");
-            let aim = self.special_ops.deliveries.a10_strike.delivery_strike_id(delivery)
-                .and_then(|strike| self.special_ops.special_power_strikes.get(strike)).map(|strike| strike.target_position);
+                .ok_or_else(|| {
+                    generals_sim::GameLogicError::Configuration(format!(
+                        "Unbound A10 missile {id:?}"
+                    ))
+                })?;
+            let aim = self
+                .special_ops
+                .deliveries
+                .a10_strike
+                .delivery_strike_id(delivery)
+                .and_then(|strike| self.special_ops.special_power_strikes.get(strike))
+                .map(|strike| strike.target_position);
             if let Some(aim) = aim.filter(|_| self.rules.motion_rules.enhanced()) {
                 self.steer_strike_missile(id, aim, presentation_effects);
             }
@@ -397,4 +420,33 @@ impl GameLogic {
             }
         }
     }
+}
+
+#[test]
+fn unbound_a10_missile_reports_configuration_error_before_steering() -> Result<(), &'static str> {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+
+    let mut world = GameLogic::new();
+    let name = "UnboundA10Missile";
+    let mut missile = ThingTemplate::new(name);
+    missile.add_kind_of(KindOf::Projectile).set_health(40.0);
+    world.definitions.templates.insert(name.into(), missile);
+    let id = world
+        .create_object(name, Team::USA, Vec3::new(10.0, 20.0, 80.0))
+        .ok_or("missile creation failed")?;
+    let object = world.host_object_mut(id).ok_or("missing missile")?;
+    object.effects.payload.a10_strike_missile = true;
+    let position = object.get_position();
+    assert!(matches!(
+        world.update_a10_strike_flights(),
+        Err(generals_sim::GameLogicError::Configuration(message)) if message.contains("Unbound A10 missile")
+    ));
+    assert_eq!(
+        world
+            .host_object(id)
+            .ok_or("missile retired")?
+            .get_position(),
+        position
+    );
+    Ok(())
 }

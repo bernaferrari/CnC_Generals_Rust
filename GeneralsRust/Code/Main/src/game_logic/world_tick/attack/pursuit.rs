@@ -191,16 +191,7 @@ impl GameLogic {
             return false;
         }
         let target = victim.get_position();
-        let check = pursuit_path_check(
-            unit.motion.blocking.is_blocked_and_stuck,
-            unit.motion.navigation.waiting_for_path,
-            unit.movement.path.is_empty(),
-            frame,
-            unit.approach_timestamp(),
-            unit.get_position(),
-            unit.prev_victim_pos(),
-            target,
-        );
+        let check = pursuit_path_check(unit, frame, target);
         match check {
             PursuitPathCheck::Exit => return false,
             PursuitPathCheck::Wait => return true,

@@ -129,10 +129,10 @@ impl GameLogic {
                             Self::execute_body_state_fx_with_view(
                                 object,
                                 effect,
-                                source,
-                                secondary.as_ref(),
-                                player,
-                                shroud,
+                                crate::game_logic::object::BodyFxOrigin {
+                                    source,
+                                    secondary: secondary.as_ref(),
+                                },
                                 &mut self.weapons.combat_particles,
                                 frame,
                                 &self.rules.combat_rules.damage_fx_definitions,
@@ -147,34 +147,21 @@ impl GameLogic {
 
         #[cfg(not(feature = "game_client"))]
         {
-            let mut body_particles =
+            let mut body_fx =
                 crate::game_logic::body_particle_runtime::HeadlessBodyParticleUpdate {
-                    particles: &mut self.combat_particles,
-                    random: &mut self.session_view.client_random,
+                    particles: &mut self.weapons.combat_particles,
+                    random: &mut self.view.session_view.client_random,
                     player,
-                    services: &self.world_services,
+                    services: &self.services.world_services,
                     frame,
                     source: bone_source,
                     pristine_bones: effects.pristine_bones,
-                };
-            let audio = &mut self.queued_audio_events;
-            let random = &self.logic_random;
+                }.into_receiver(
+                    &mut self.queued_audio_events,
+                    &self.timing.logic_random,
+                    &self.rules.combat_rules.damage_fx_definitions,
+                );
             let object = self.objects.get_mut(&id)?;
-            let mut body_fx = |object: &mut crate::game_logic::Object,
-                               effect: crate::game_logic::object::BodyStateFx,
-                               source: Option<
-                &crate::game_logic::host_transition_damage_fx::HostDamageFxVictim,
-            >| {
-                Self::execute_body_state_fx_without_view_with_particles(
-                    object,
-                    effect,
-                    source,
-                    audio,
-                    random,
-                    &self.damage_fx_definitions,
-                    &mut body_particles,
-                )
-            };
             Some(operation(object, &mut body_fx))
         }
     }

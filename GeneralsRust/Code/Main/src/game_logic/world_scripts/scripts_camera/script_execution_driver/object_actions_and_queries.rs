@@ -235,7 +235,10 @@ impl HostScriptExecutionDriver<'_> {
         calling: Option<u32>,
         condition: Option<u32>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
-        let force_normal = self.choose_victim_uses_normal();
+        let force_normal = match self.choose_victim_uses_normal() {
+            Ok(value) => value,
+            Err(error) => return Some(Err(error)),
+        };
         Some(self.world.apply_owned_named_attack_team(
             unit,
             team,
@@ -466,20 +469,18 @@ impl HostScriptExecutionDriver<'_> {
         }
         let len = templates.len();
         let mut cache = self.world.definitions.template_cache.template_alias_names_cache.borrow_mut();
-        let aliases = match cache.as_ref() {
-            Some((cached_len, set)) if *cached_len == len => set,
-            _ => {
-                let mut set = std::collections::HashSet::new();
-                for (key, template) in templates {
-                    if key != &template.name {
-                        set.insert(template.name.clone());
-                    }
-                }
-                *cache = Some((len, set));
-                &cache.as_ref().expect("just inserted").1
-            }
-        };
-        ScriptOwnerQuery::Present(!aliases.is_empty() && aliases.contains(name))
+        if let Some((cached_len, aliases)) = cache.as_ref()
+            && *cached_len == len
+        {
+            return ScriptOwnerQuery::Present(aliases.contains(name));
+        }
+        let aliases = templates.iter()
+            .filter(|(key, template)| *key != &template.name)
+            .map(|(_, template)| template.name.clone())
+            .collect::<std::collections::HashSet<_>>();
+        let found = aliases.contains(name);
+        *cache = Some((len, aliases));
+        ScriptOwnerQuery::Present(found)
     }
 
     pub(super) fn drive_priority_templates_with_kind(

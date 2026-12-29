@@ -96,9 +96,7 @@ impl Object {
                 player_effects: &mut |_| {},
                 body_fx: &mut Object::standalone_body_fx,
             },
-            frame,
-            &mut Default::default(),
-            None,
+            BodyOperation::standalone(frame, &mut Default::default()),
         );
         application.finish_standalone(self, context.source(), &false)
     }
@@ -132,36 +130,19 @@ impl Object {
         frame: u32,
         health_events: &mut HostHealthEvents,
     ) -> bool {
-        self.take_damage_from_typed_death_fx(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            None,
-            frame,
+        self.take_detached_hit(
+            BodyHit::new(damage, source, damage_type, death_type, None, frame),
             health_events,
         )
     }
 
-    /// Typed death with C++ `DamageInfo.m_damageFXOverride`.
-    /// PoisonedBehavior DoT retakes UNRESISTABLE but plays DAMAGE_POISON FX.
-    pub fn take_damage_from_typed_death_fx(
+    pub(in crate::game_logic) fn take_detached_hit(
         &mut self,
-        damage: f32,
-        source: Option<ObjectId>,
-        damage_type: DamageType,
-        death_type: HostDeathType,
-        fx_override: Option<DamageType>,
-        frame: u32,
+        hit: BodyHit,
         health_events: &mut HostHealthEvents,
     ) -> bool {
         let context = DamageHitContext::default();
-        let application = self.begin_detached_hit(
-            BodyHit::new(damage, source, damage_type, death_type, fx_override, frame),
-            &context,
-            health_events,
-            None,
-        );
+        let application = self.begin_detached_hit(hit, &context, health_events, None);
         application.finish_standalone(self, context.source(), &false)
     }
 
@@ -237,20 +218,20 @@ impl Object {
         context: &DamageHitContext,
         health_events: &mut HostHealthEvents,
         ownership_events: Option<&mut crate::game_logic::host_owner_log::OwnershipEvents>,
-        player_effects: impl FnMut(BodyPlayerEffect),
+        mut player_effects: impl FnMut(BodyPlayerEffect),
         body_fx: &mut BodyStateFxReceiver<'_>,
     ) -> DamageApplication {
         self.dispatch_body_hit(
             hit,
             context,
-            health_events,
             ownership_events,
-            player_effects,
-            body_fx,
-            0,
-            &mut Default::default(),
+            BodyFeedback {
+                health_events,
+                player_effects: &mut player_effects,
+                body_fx,
+            },
+            BodyOperation::standalone(0, &mut Default::default()),
             false,
-            None,
         )
     }
 }

@@ -162,10 +162,7 @@ impl GameLogic {
                 return Ok(false);
             };
             rider.set_status_parachuting(true);
-            let para = crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
-                "PARACHUTING",
-            )
-            .expect("source PARACHUTING bit");
+            let para = crate::game_logic::host_enum_table_residual::parachuting_model_bit();
             rider.model_condition_bits &= !(1u128 << para);
             rider.model_condition_bits |=
                 1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_FREEFALL;
@@ -317,23 +314,14 @@ impl GameLogic {
         if !original(self) {
             return Ok(false);
         }
-        self.update_parachute_attachment_offsets(chute_id, attachment_rider);
-        let chute = self
-            .objects
-            .get(&chute_id)
-            .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?;
-        let mut position = chute.get_position()
-            + chute
-                .aircraft.flights.parachute_attachments
-                .as_ref()
-                .ok_or_else(|| {
-                    generals_sim::GameLogicError::Configuration(
-                        "ParachuteContain source attachment state unavailable".into(),
-                    )
-                })?
-                .rider_attach_offset;
-        if !self.set_owned_object_position_with_effects(rider_id, position, self.timing.frame, effects)
-            || !original(self)
+        let (mut position, _) =
+            self.update_parachute_attachment_offsets(chute_id, attachment_rider)?;
+        if !self.set_owned_object_position_with_effects(
+            rider_id,
+            position,
+            self.timing.frame,
+            effects,
+        ) || !original(self)
         {
             return Ok(false);
         }
@@ -398,12 +386,23 @@ impl GameLogic {
         &mut self,
         chute_id: ObjectId,
         rider_id: Option<ObjectId>,
-    ) {
-        let chute = self.objects.get(&chute_id).expect("receiving parachute");
+    ) -> generals_sim::GameLogicResult<(glam::Vec3, glam::Vec3)> {
+        let missing_cache = || {
+            generals_sim::GameLogicError::Configuration(
+                "ParachuteContain source attachment state unavailable".into(),
+            )
+        };
+        let chute = self
+            .objects
+            .get(&chute_id)
+            .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?;
         let cache = chute
-            .aircraft.flights.parachute_attachments
+            .aircraft
+            .flights
+            .parachute_attachments
             .as_ref()
-            .expect("source attachment state");
+            .ok_or_else(missing_cache)?;
+        let position = chute.get_position();
         let transform = chute.get_transform_matrix();
         let sway = transform.transform_vector3(cache.para_sway_bone);
         let attach = transform.transform_vector3(cache.para_attach_bone);
@@ -414,19 +413,18 @@ impl GameLogic {
                     .transform_vector3(cache.rider_attach_bone);
             (offset, sway - offset)
         });
-        let Some(cache) = self
+        let cache = self
             .objects
             .get_mut(&chute_id)
             .and_then(|object| object.aircraft.flights.parachute_attachments.as_mut())
-        else {
-            return;
-        };
+            .ok_or_else(missing_cache)?;
         cache.para_sway_offset = sway;
         cache.para_attach_offset = attach;
         if let Some((attach, sway)) = rider_offsets {
             cache.rider_attach_offset = attach;
             cache.rider_sway_offset = sway;
         }
+        Ok((position + cache.rider_attach_offset, sway))
     }
 
     fn ensure_parachute_attachment_bones(

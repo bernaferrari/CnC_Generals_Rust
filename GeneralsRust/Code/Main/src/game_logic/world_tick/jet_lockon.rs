@@ -179,7 +179,9 @@ impl GameLogic {
                             &source,
                             self.definitions.object_content.receiving_module_content
                                 .as_mut()
-                                .expect("validated receiving definitions")
+                                .ok_or_else(|| {
+                                    Configuration("native lock-on requires receiving module content".into())
+                                })?
                                 .module_factory_mut(),
                         )
                         .map_err(Configuration)?;
@@ -298,7 +300,9 @@ impl GameLogic {
                     }
                     continue;
                 };
-                let object = self.objects.get(&id).expect("saved cursor roster");
+                let Some(object) = self.objects.get(&id) else {
+                    continue;
+                };
                 if object.aircraft.jet_ai.lockon_runtime.is_some() {
                     return Err(Configuration(
                         "saved cursor already has a live runtime owner".into(),

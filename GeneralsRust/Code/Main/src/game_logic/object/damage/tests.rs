@@ -921,13 +921,15 @@ fn poison_dot_unresistable_does_not_reinfect() {
         .as_ref()
         .unwrap()
         .poison_damage_amount;
-    unit.take_damage_from_typed_death_fx(
-        8.0,
-        None,
-        DamageType::Unresistable,
-        crate::game_logic::host_usa_pilot::HostDeathType::Poisoned,
-        Some(DamageType::Toxin),
-        0,
+    unit.take_detached_hit(
+        super::BodyHit::new(
+            8.0,
+            None,
+            DamageType::Unresistable,
+            crate::game_logic::host_usa_pilot::HostDeathType::Poisoned,
+            Some(DamageType::Toxin),
+            0,
+        ),
         &mut health_events,
     );
     let p = unit.condition.damage.poisoned_behavior.as_ref().unwrap();

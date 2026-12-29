@@ -375,10 +375,7 @@ impl GameLogic {
         &mut self,
         parent_id: ObjectId,
         spawn_template: &str,
-        position: Vec3,
-        orientation: f32,
         slot: Option<u8>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         if !self.ensure_spawn_behavior_unit_template(spawn_template) {
@@ -395,15 +392,14 @@ impl GameLogic {
             )
         };
         let epoch = self.view.visual_world_epoch;
-        let creation = self.create_object_for_owner_or_team_with_birth_and_purpose_checked(
+        let spawn = FactorySpawn::new(
             spawn_template,
             team,
             owner,
-            position,
+            Vec3::ZERO,
             FactoryCreationPurpose::SpawnBehavior,
-            interpreter,
-            ui,
         );
+        let creation = self.spawn_for_owner_or_faction(spawn, None, ui);
         let (spawned_id, child_birth) = match creation {
             Ok(Some(child)) => child,
             Ok(None) => return Ok(None),
@@ -423,11 +419,7 @@ impl GameLogic {
         }
         // SpawnBehavior notifies the player before assigning the producer,
         // enslaving the child, admitting its roster entry, or exiting it.
-        self.notify_script_object_count_changed(
-            interpreter
-                .map(crate::game_logic::ScriptExecution::interpreter)
-                .or_else(|| ui.script_interpreter()),
-        )?;
+        self.notify_script_object_count_changed(ui.script_interpreter())?;
         if self
             .host_object(spawned_id)
             .is_some_and(|object| object.is_kind_of(KindOf::Structure))
@@ -456,7 +448,7 @@ impl GameLogic {
         }
         if let Some((spawned, partition)) = self.host_object_and_partition_mut(spawned_id) {
             spawned.work.producer_id = Some(parent_id);
-            spawned.set_orientation_with_partition_owner(orientation, partition);
+            spawned.set_orientation_with_partition_owner(0.0, partition);
         }
         if self
             .host_object(spawned_id)

@@ -1,5 +1,6 @@
 //! Original base-building effects run with the canonical AI roster installed.
 use super::*;
+use crate::game_logic::game_logic::world_objects::BuildSite;
 #[cfg(test)]
 use generals_sim::dozer::DozerTask;
 
@@ -28,11 +29,9 @@ impl ScaffoldAttempt {
             return Ok(None);
         };
         let Some(structure) = world.create_dozer_scaffold_with_effects(
-            &self.template_name,
+            BuildSite::new(&self.template_name, self.position, self.angle),
             self.player,
             self.dozer,
-            self.position,
-            self.angle,
             self.cost,
             ui,
         )?

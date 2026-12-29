@@ -276,8 +276,9 @@ impl GameLogic {
         metadata: &crate::game_logic::HackerDisableBuildingMetadata,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let duration_frames =
-            ((metadata.effect_duration_ms as u64 * 30 + 999) / 1_000).min(u32::MAX as u64) as u32;
+        let duration_frames = (metadata.effect_duration_ms as u64 * 30)
+            .div_ceil(1_000)
+            .min(u32::MAX as u64) as u32;
         let until = self.timing.frame.saturating_add(duration_frames);
         if !self.apply_owned_hacked_disabled(target_id, until) {
             self.begin_hacker_disable_building_packing_with_effects(

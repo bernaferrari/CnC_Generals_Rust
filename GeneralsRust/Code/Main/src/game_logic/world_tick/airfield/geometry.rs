@@ -80,39 +80,6 @@ impl GameLogic {
             || Self::template_is_produced_at_helipad(&object.thing().template)
     }
 
-    /// C++ ParkingPlaceBehavior::buildInfo allocates stalls in row-major order.
-    fn airfield_space_row_col(
-        index: usize,
-        metadata: &crate::game_logic::ParkingPlaceMetadata,
-    ) -> Option<(usize, usize)> {
-        let cols = usize::try_from(metadata.num_cols).ok().filter(|&c| c > 0)?;
-        Some((index / cols, index % cols))
-    }
-
-    fn fallback_airfield_bone_pose(
-        origin: glam::Vec3,
-        forward: glam::Vec3,
-        right: glam::Vec3,
-        col: usize,
-        row: usize,
-        num_cols: usize,
-        num_rows: usize,
-        deck: f32,
-        along: f32,
-        across_scale: f32,
-    ) -> (glam::Vec3, f32) {
-        use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_RUNWAY_PREP_SPACING;
-        let col_center = col as f32 - (num_cols.saturating_sub(1) as f32 * 0.5);
-        let row_center = row as f32 - (num_rows.saturating_sub(1) as f32 * 0.5);
-        let pos = origin
-            + right * (col_center * PARKING_PLACE_RUNWAY_PREP_SPACING)
-            + forward * (along + row_center * PARKING_PLACE_RUNWAY_PREP_SPACING * across_scale);
-        (
-            glam::Vec3::new(pos.x, origin.y + deck, pos.z),
-            forward.x.p_atan2(forward.z),
-        )
-    }
-
     /// C++ `calcPPInfo` from stall/runway bones + `wasInLine` start override.
     pub(super) fn calc_airfield_pp_info(
         &self,
@@ -129,9 +96,10 @@ impl GameLogic {
         let index = spaces
             .iter()
             .position(|space| space.object_id == Some(jet_id))?;
-        let (row, col) = Self::airfield_space_row_col(index, metadata)?;
         let num_cols = usize::try_from(metadata.num_cols).ok().filter(|&c| c > 0)?;
         let num_rows = usize::try_from(metadata.num_rows).ok().filter(|&r| r > 0)?;
+        // ParkingPlaceBehavior::buildInfo allocates stalls in row-major order.
+        let (row, col) = (index / num_cols, index % num_cols);
         let ((hangar, hangar_orient), (parking, parking_orient), prep, runway_start, runway_end) =
             if let Some(assets) = assets {
                 let fallback = (airfield.get_position(), airfield.get_orientation());
@@ -167,55 +135,20 @@ impl GameLogic {
                     forward = forward.normalize();
                 }
                 let right = glam::Vec3::new(forward.z, 0.0, -forward.x);
-                let deck = metadata.landing_deck_height_offset;
-                let (hangar, hangar_orient) = Self::fallback_airfield_bone_pose(
-                    origin,
-                    forward,
-                    right,
-                    col,
-                    row,
-                    num_cols,
-                    num_rows,
-                    deck,
-                    -PARKING_PLACE_RUNWAY_PREP_SPACING,
-                    0.25,
-                );
-                let (parking, parking_orient) = Self::fallback_airfield_bone_pose(
-                    origin, forward, right, col, row, num_cols, num_rows, deck, 0.0, 0.25,
-                );
-                let (prep, _) = Self::fallback_airfield_bone_pose(
-                    origin,
-                    forward,
-                    right,
-                    col,
-                    row,
-                    num_cols,
-                    num_rows,
-                    deck,
-                    PARKING_PLACE_RUNWAY_PREP_SPACING * 0.5,
-                    0.0,
-                );
-                let (runway_start, _) = Self::fallback_airfield_bone_pose(
-                    origin, forward, right, col, 0, num_cols, 1, deck, 0.0, 0.0,
-                );
-                let (runway_end, _) = Self::fallback_airfield_bone_pose(
-                    origin,
-                    forward,
-                    right,
-                    col,
-                    0,
-                    num_cols,
-                    1,
-                    deck,
-                    PARKING_PLACE_RUNWAY_PREP_SPACING * 2.0,
-                    0.0,
-                );
+                let spacing = PARKING_PLACE_RUNWAY_PREP_SPACING;
+                let heading = forward.x.p_atan2(forward.z);
+                let col_center = col as f32 - (num_cols - 1) as f32 * 0.5;
+                let row_center = row as f32 - (num_rows - 1) as f32 * 0.5;
+                let column = origin + right * (col_center * spacing);
+                let deck_y = origin.y + metadata.landing_deck_height_offset;
+                let at = |along: f32| (column + forward * along).with_y(deck_y);
+                let stall = row_center * spacing * 0.25;
                 (
-                    (hangar, hangar_orient),
-                    (parking, parking_orient),
-                    prep,
-                    runway_start,
-                    runway_end,
+                    (at(-spacing + stall), heading),
+                    (at(stall), heading),
+                    at(spacing * 0.5),
+                    at(0.0),
+                    at(spacing * 2.0),
                 )
             };
         let park_in_hangars = metadata.park_in_hangars;

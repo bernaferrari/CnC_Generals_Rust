@@ -255,9 +255,7 @@ impl GameLogic {
         // ActionManager.cpp:1652-1672 SPECIAL_CASH_HACK is object-only:
         // STRUCTURE + ENEMIES + CAPTURABLE + CASH_GENERATOR, not REBUILD_HOLE,
         // not UNDER_CONSTRUCTION / SOLD.
-        let Some(victim_id) = victim_id else {
-            return None;
-        };
+        let victim_id = victim_id?;
         let caster_team = caster_id
             .and_then(|id| self.objects.get(&id).map(|o| o.team))
             .or_else(|| {

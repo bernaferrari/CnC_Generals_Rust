@@ -205,12 +205,7 @@ impl HostScriptExecutionDriver<'_> {
     }
 
     pub(super) fn drive_player_discovered_by(&self, owner: u32, viewer: u32) -> ScriptOwnerQuery<bool> {
-        let shroud = self
-            .world
-            .services.world_services
-            .shroud()
-            .lock()
-            .expect("owned player discovery visibility");
+        let shroud = crate::lock_or_recover(self.world.services.world_services.shroud());
         let found = self
             .world
             .host_objects()
@@ -758,9 +753,7 @@ impl HostScriptExecutionDriver<'_> {
                 return ScriptOwnerQuery::Missing;
             };
 
-            team.read()
-                .expect("owned sequential team controller")
-                .get_controlling_player_id()
+            crate::read_or_recover(&team).get_controlling_player_id()
         } else {
             None
         };

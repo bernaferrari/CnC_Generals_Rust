@@ -41,6 +41,7 @@ fn every_offline_script_condition_can_evaluate_with_missing_subjects() {
                     .evaluate_call_conditions(&mut script, None, Some("NamedOwner"), frame, program)
                     .unwrap_or_else(|error| panic!("{mode:?} {kind:?}: {error}"));
             }
-        });
+            Ok(())
+        }).unwrap();
     }
 }

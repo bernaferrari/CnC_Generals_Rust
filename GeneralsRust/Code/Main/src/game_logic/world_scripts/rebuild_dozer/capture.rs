@@ -30,40 +30,21 @@ impl GameLogic {
         vehicle_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let (inf_team, inf_owner_player_id, inf_level, is_pilot) =
-            match self.objects.get(&infantry_id) {
-                Some(inf) => (
-                    inf.team,
-                    inf.owner_player_id,
-                    inf.veterancy.experience.level,
-                    inf.is_alive()
-                        && inf
-                            .thing()
-                            .template
-                            .destruction.veterancy_crate_collide
-                            .as_ref()
-                            .is_some_and(|metadata| metadata.supports_pilot_recrew()),
-                ),
-                None => return Ok(false),
-            };
-        if is_pilot && self.can_execute_pilot_recrew(infantry_id, vehicle_id) {
-            let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
-            self.with_object_recrew_inputs(
-                vehicle_id,
-                |vehicle, ownership, audio, feedback, partition, locomotors| {
-                    vehicle.apply_pilot_recrew_with_veterancy_rules(
-                        inf_team,
-                        inf_owner_player_id,
-                        inf_level,
-                        ownership,
-                        audio,
-                        feedback,
-                        partition,
-                        &health_bonus,
-                        locomotors,
-                    )
-                },
-            );
+        let Some(infantry) = self.objects.get(&infantry_id) else {
+            return Ok(false);
+        };
+        if infantry.is_alive()
+            && infantry
+                .thing()
+                .template
+                .destruction
+                .veterancy_crate_collide
+                .as_ref()
+                .is_some_and(|metadata| metadata.supports_pilot_recrew())
+            && self.can_execute_pilot_recrew(infantry_id, vehicle_id)
+        {
+            let crew = crate::game_logic::object::PilotCrew::from(infantry);
+            self.recrew_vehicle(vehicle_id, crew);
             self.admit_host_radar_disabled_edges(vehicle_id);
             let _ = self.transfer_script_object_name(infantry_id, vehicle_id);
             self.destroy_object_with_effects(infantry_id, effects)?;
@@ -201,13 +182,8 @@ impl GameLogic {
             .on_tunnel_destroyed(old_key, tunnel_id, &remaining_old);
         if outcome.cave_in {
             for uid in outcome.cave_in_units {
+                self.release_enclosed_object(uid);
                 if let Some(unit) = self.objects.get_mut(&uid) {
-                    let containment_actor_id = unit.id;
-                    self.release_enclosed_object(containment_actor_id);
-                    let unit = self
-                        .objects
-                        .get_mut(&containment_actor_id)
-                        .expect("containment operation preserves this birth");
                     unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                         &mut self.queued_audio_events,
                     ));
@@ -224,38 +200,7 @@ impl GameLogic {
                 #[cfg(test)] { self.observations.construction.capture_tunnel_last_ejects = self.observations.construction.capture_tunnel_last_ejects.saturating_add(1); }
             }
         } else if let Some(valid) = outcome.remapped_to {
-            let remapped: Vec<ObjectId> = self.economy.infrastructure.tunnel_network
-                .contained_ids_for_player(old_key)
-                .iter()
-                .copied()
-                .filter(|&uid| {
-                    self.objects
-                        .get(&uid)
-                        .is_some_and(|u| u.transit.contained_by == Some(tunnel_id))
-                })
-                .collect();
-            for uid in remapped {
-                if let Some(unit) = self.objects.get_mut(&uid) {
-                    let containment_actor_id = unit.id;
-                    Self::set_owned_containment_in_parts(
-                        &mut self.objects,
-                        &mut self.partition_manager,
-                        &mut self.roster.ai_groups,
-                        &mut self.pathfinding_system,
-                        containment_actor_id,
-                        Some(valid),
-                        true,
-                    );
-                    let unit = self
-                        .objects
-                        .get_mut(&containment_actor_id)
-                        .expect("containment operation preserves this birth");
-                }
-                self.admit_object_drawable_deselection(uid);
-                // C++ Object::onContainedBy restamps m_containedByFrame.
-                self.economy.infrastructure.tunnel_network
-                    .stamp_contained_by_frame(uid, self.timing.frame);
-            }
+            self.remap_tunnel_passengers(old_key, tunnel_id, valid, true);
         }
 
         self.economy.infrastructure.tunnel_network.on_tunnel_created(new_key, tunnel_id);

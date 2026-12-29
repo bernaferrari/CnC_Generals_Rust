@@ -6,6 +6,23 @@
 use super::*;
 use crate::assets::BehaviorModuleDefinition;
 
+/// Preserve declaration order for interfaces that select the first provider.
+pub(super) fn behaviors<'a>(
+    definition: &'a ObjectDefinition,
+    class: &'a str,
+) -> impl Iterator<Item = &'a BehaviorModuleDefinition> {
+    definition
+        .behavior_modules
+        .iter()
+        .filter(move |module| module.class_name.eq_ignore_ascii_case(class))
+}
+
+/// A single-provider interface is unavailable if its declaration is ambiguous.
+pub(super) fn exactly_one<T>(mut matches: impl Iterator<Item = T>) -> Option<T> {
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
 /// Strip an inline `;` comment and trim surrounding ASCII/Unicode whitespace.
 pub(super) fn strip_comment(value: &str) -> &str {
     value.split(';').next().unwrap_or_default().trim()

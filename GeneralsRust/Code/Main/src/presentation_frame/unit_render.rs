@@ -937,16 +937,7 @@ impl PresentationFrame {
             ro.status_tint = owner.sample(
                 ro.id.0,
                 self.frame.0,
-                crate::game_logic::drawable_disabled_dark_tint(
-                    ro.disables.emp,
-                    ro.disables.hacked,
-                    ro.disables.paralyzed,
-                    ro.disables.underpowered,
-                    ro.disables.freefall,
-                    ro.disables.subdued,
-                    ro.disables.default,
-                    ro.disables.script_underpowered,
-                ),
+                ro.disables.dark_tint(),
                 ro.damage.gaining_subdual,
                 ro.weapon.bonuses.frenzy,
                 matches!(ro.commands.object_type, PresentationObjectType::Infantry),
@@ -996,3 +987,50 @@ mod tests;
 
 #[cfg(test)]
 mod drawable_instance_order_tests;
+
+impl RenderDisables {
+    /// C++ Object::setDisabledUntil excludes held, script-disabled and unmanned.
+    fn dark_tint(&self) -> bool {
+        self.emp
+            || self.hacked
+            || self.paralyzed
+            || self.underpowered
+            || self.freefall
+            || self.subdued
+            || self.default
+            || self.script_underpowered
+    }
+}
+
+#[test]
+fn disabled_tint_respects_the_visual_exceptions() {
+    let exempt = RenderDisables {
+        emp: false,
+        hacked: false,
+        paralyzed: false,
+        underpowered: false,
+        freefall: false,
+        subdued: false,
+        default: false,
+        script_underpowered: false,
+        disabled: true,
+        held: true,
+        unmanned: true,
+        script_disabled: true,
+    };
+    assert!(!exempt.dark_tint());
+    for enable in [
+        |d: &mut RenderDisables| d.emp = true,
+        |d: &mut RenderDisables| d.hacked = true,
+        |d: &mut RenderDisables| d.paralyzed = true,
+        |d: &mut RenderDisables| d.underpowered = true,
+        |d: &mut RenderDisables| d.freefall = true,
+        |d: &mut RenderDisables| d.subdued = true,
+        |d: &mut RenderDisables| d.default = true,
+        |d: &mut RenderDisables| d.script_underpowered = true,
+    ] {
+        let mut disabled = exempt.clone();
+        enable(&mut disabled);
+        assert!(disabled.dark_tint());
+    }
+}

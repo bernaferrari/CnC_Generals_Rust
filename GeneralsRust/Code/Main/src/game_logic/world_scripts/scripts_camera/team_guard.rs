@@ -16,19 +16,24 @@ impl GameLogic {
         };
         // The original uses findPlayerWithNameKey rather than player aliases.
         let Some(player_id) = self
-            .roster.players
+            .roster
+            .players
             .values()
             .find(|player| player.script_identity() == Some(player_name))
             .map(|player| player.id)
         else {
             return Ok(());
         };
-        let Some((team_id, _)) =
-            self.resolve_owned_script_team(team_name, calling_team, condition_team)?
+        let Some(team_id) =
+            self.read_owned_script_team(team_name, calling_team, condition_team, |team| {
+                team.get_id()
+            })?
         else {
             return Ok(());
         };
-        let player = self.roster.players.get_mut(&player_id).expect("resolved player");
+        let Some(player) = self.roster.players.get_mut(&player_id) else {
+            return Ok(());
+        };
         match action {
             Action::Set { relationship, .. } => {
                 player.set_team_relationship_override(team_id, relationship);
@@ -72,69 +77,77 @@ impl GameLogic {
         calling_team: Option<u32>,
         condition_team: Option<u32>,
     ) -> generals_sim::GameLogicResult<Option<(u32, Vec<u32>)>> {
+        self.read_owned_script_team(raw_team, calling_team, condition_team, |team| {
+            (team.get_id(), team.get_members().to_vec())
+        })
+    }
+
+    /// Copy only what the query needs before dropping the Team guards. The
+    /// projection cannot lend out the team or run any world callbacks.
+    pub(super) fn read_owned_script_team<T>(
+        &self,
+        raw_team: &str,
+        calling_team: Option<u32>,
+        condition_team: Option<u32>,
+        project: impl FnOnce(&gamelogic::team::Team) -> T,
+    ) -> generals_sim::GameLogicResult<Option<T>> {
         if let Some(error) = self.team_creation_error() {
             return Err(error);
         }
         // ScriptEngine.cpp resolves this special name only in Challenge mode.
         // The local player's default Team belongs to the receiving session.
-        if raw_team == generals_sim::scripting::program::TEAM_THE_PLAYER && self.is_challenge_session() {
+        if raw_team == generals_sim::scripting::program::TEAM_THE_PLAYER
+            && self.is_challenge_session()
+        {
             return match self.local_player_id() {
-                Some(player) => self.resolve_owned_player_default_team(player),
+                Some(player) => self.read_player_default_team(player, project),
                 None => Ok(None),
             };
         }
         self.team_factory
             .with_read_without_flushing(|factory| {
-                let contextual = if raw_team == generals_sim::scripting::program::THIS_TEAM {
-                    calling_team.or(condition_team)
-                } else {
-                    let mut selected = None;
-                    for id in [calling_team, condition_team].into_iter().flatten() {
-                        let Some(team) = factory.instances().find_by_id(id) else {
-                            continue;
-                        };
-                        let team = team.read().map_err(|error| {
-                            generals_sim::GameLogicError::Threading(error.to_string())
-                        })?;
-                        if team.get_name().as_str() == raw_team {
-                            selected = Some(id);
-                            break;
-                        }
+                use generals_sim::GameLogicError;
+                let checked = |team: &gamelogic::team::Team| {
+                    if let Some(reason) = team.creation_failure() {
+                        return Err(GameLogicError::TeamCreationFailed(reason.into()));
                     }
-                    selected
+                    Ok(Some(project(team)))
                 };
-                let team = if let Some(id) = contextual {
-                    factory.instances().find_by_id(id)
-                } else if raw_team == generals_sim::scripting::program::THIS_TEAM {
-                    None
+                // THIS_TEAM has one authoritative ID. An explicit name can
+                // instead match either context before falling back to a prototype.
+                let this_team = raw_team == generals_sim::scripting::program::THIS_TEAM;
+                let contexts = if this_team {
+                    [calling_team.or(condition_team), None]
                 } else {
-                    let Some(prototype) = factory.find_team_prototype(raw_team) else {
-                        return Ok(None);
-                    };
-                    let Some(team) = factory.instances().first_for_prototype(raw_team)
-                    else {
-                        return Ok(None);
-                    };
-                    if prototype.is_singleton()
-                        && !team
-                            .read()
-                            .map_err(|error| {
-                                generals_sim::GameLogicError::Threading(error.to_string())
-                            })?
-                            .is_active()
-                    {
-                        return Ok(None);
-                    }
-                    Some(team)
+                    [calling_team, condition_team]
                 };
-                let Some(team) = team else { return Ok(None) };
+                for id in contexts.into_iter().flatten() {
+                    let Some(team) = factory.instances().find_by_id(id) else {
+                        continue;
+                    };
+                    let team = team
+                        .read()
+                        .map_err(|error| GameLogicError::Threading(error.to_string()))?;
+                    if this_team || team.get_name().as_str() == raw_team {
+                        return checked(&team);
+                    }
+                }
+                if this_team {
+                    return Ok(None);
+                }
+                let Some(prototype) = factory.find_team_prototype(raw_team) else {
+                    return Ok(None);
+                };
+                let Some(team) = factory.instances().first_for_prototype(raw_team) else {
+                    return Ok(None);
+                };
                 let team = team
                     .read()
-                    .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
-                if let Some(reason) = team.creation_failure() {
-                    return Err(generals_sim::GameLogicError::TeamCreationFailed(reason.into()));
+                    .map_err(|error| GameLogicError::Threading(error.to_string()))?;
+                if prototype.is_singleton() && !team.is_active() {
+                    return Ok(None);
                 }
-                Ok(Some((team.get_id(), team.get_members().to_vec())))
+                checked(&team)
             })
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?
     }
@@ -174,16 +187,20 @@ impl GameLogic {
             | Action::RemovePlayer { source, .. }
             | Action::RemoveAll { source } => source,
         };
-        let Some((source_id, _)) =
-            self.resolve_owned_script_team(source, calling_team, condition_team)?
+        let Some(source_id) =
+            self.read_owned_script_team(source, calling_team, condition_team, |team| {
+                team.get_id()
+            })?
         else {
             return Ok(());
         };
 
         let target_team = match action {
             Action::SetTeam { target, .. } | Action::RemoveTeam { target, .. } => {
-                let Some((id, _)) =
-                    self.resolve_owned_script_team(target, calling_team, condition_team)?
+                let Some(id) =
+                    self.read_owned_script_team(target, calling_team, condition_team, |team| {
+                        team.get_id()
+                    })?
                 else {
                     return Ok(());
                 };
@@ -196,7 +213,8 @@ impl GameLogic {
                 // C++ here uses PlayerList::findPlayerWithNameKey directly,
                 // not ScriptEngine's local-player token resolution.
                 let Some(player) = self
-                    .roster.players
+                    .roster
+                    .players
                     .values()
                     .find(|player| player.script_identity() == Some(target))
                 else {

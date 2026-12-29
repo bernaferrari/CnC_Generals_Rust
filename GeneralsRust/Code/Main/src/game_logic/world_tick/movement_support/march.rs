@@ -439,9 +439,11 @@ impl GameLogic {
         .surface_at(obj.get_position(), obj.motion.surface.ground_height);
         if !self.move_owned_thrust_with_effects(
             id,
-            target_pos,
-            on_path_dist,
-            speed,
+            crate::game_logic::object::ThrustGoal {
+                position: target_pos,
+                path_distance: on_path_dist,
+                speed,
+            },
             pose_frame,
             was_braking,
             surface_y,

@@ -445,18 +445,11 @@ impl super::GameLogic {
 }
 
 impl super::GameLogic {
-    pub(crate) fn with_object_recrew_inputs<R>(
+    pub(in crate::game_logic) fn recrew_vehicle(
         &mut self,
         id: super::ObjectId,
-        action: impl FnOnce(
-            &mut Object,
-            &mut super::host_owner_log::OwnershipEvents,
-            &mut ObjectAudio<'_>,
-            &mut VeterancyFeedback<'_>,
-            &mut super::partition_manager::PartitionManager,
-            Option<&LocomotorStore>,
-        ) -> R,
-    ) -> Option<R> {
+        pilot: super::object::PilotCrew,
+    ) -> bool {
         let local = self.local_player_id();
         let draw_icon_ui = self.get_draw_icon_ui();
         let mut feedback = VeterancyFeedback::new(
@@ -468,13 +461,19 @@ impl super::GameLogic {
             &mut self.view.session_view.client_random,
         );
         let mut audio = ObjectAudio::queue(&mut self.queued_audio_events);
-        Some(action(
-            self.objects.get_mut(&id)?,
+        let Some(vehicle) = self.objects.get_mut(&id) else {
+            return false;
+        };
+        vehicle.recrew_vehicle(
+            pilot,
             &mut self.events.ownership_events,
             &mut audio,
             &mut feedback,
-            &mut self.partition_manager,
-            self.rules.combat_rules.locomotor_definitions.receiving(),
-        ))
+            Some(super::object::CrewWorld {
+                partition: &mut self.partition_manager,
+                health_bonus: &self.rules.combat_rules.veterancy_health_bonus,
+                locomotors: self.rules.combat_rules.locomotor_definitions.receiving(),
+            }),
+        )
     }
 }

@@ -204,7 +204,8 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
                 runtime.advance_sequences(4, program)
                     .unwrap();
                 assert!(engine.get_flag("TargetContinued").unwrap().value);
-            });
+                Ok(())
+            }).unwrap();
         })
         .unwrap();
     assert_eq!(
@@ -403,4 +404,45 @@ fn authored_team_priorities_survive_sync_and_save_without_rewriting_siblings() {
         peer.attack_priority_info_for(fresh).unwrap().get_name(),
         SET
     );
+}
+
+#[test]
+fn failed_team_queries_are_unavailable_and_the_peer_still_resolves_its_team() {
+    use generals_sim::scripting::{driver::ScriptExecutionDriver, world::ScriptOwnerQuery};
+    let (mut owner, [id, _], _, _) = fixture();
+    let (mut peer, [peer_id, _], _, _) = fixture();
+    assert_eq!(id, peer_id);
+    {
+        let factory = owner.team_factory.lock().unwrap();
+        let team = factory.instances().find_by_id(id).unwrap();
+        let mut team = team.write().unwrap();
+        team.begin_creation_actions();
+        team.finish_creation_actions(Err("failed test team".into()));
+    }
+    let driver = HostScriptExecutionDriver::new(&mut owner);
+    assert!(matches!(
+        driver.team_state(THIS_TEAM, Some(id), None),
+        ScriptOwnerQuery::Unavailable
+    ));
+    assert!(matches!(
+        driver.script_team_id(THIS_TEAM, Some(id), None),
+        Err(generals_sim::GameLogicError::TeamCreationFailed(_))
+    ));
+    let peer = HostScriptExecutionDriver::new(&mut peer);
+    assert!(matches!(
+        peer.team_state(THIS_TEAM, Some(id), None),
+        ScriptOwnerQuery::Present(_)
+    ));
+    assert!(matches!(
+        peer.team_state(THIS_TEAM, None, None),
+        ScriptOwnerQuery::Missing
+    ));
+}
+
+#[test]
+fn script_walk_without_an_interpreter_fails_before_the_callback() {
+    let mut world = GameLogic::new();
+    let mut driver = HostScriptExecutionDriver::new(&mut world);
+    let result = driver.with_script_program(|_, _, _| Ok(()));
+    assert!(matches!(result, Err(generals_sim::GameLogicError::Configuration(_))));
 }

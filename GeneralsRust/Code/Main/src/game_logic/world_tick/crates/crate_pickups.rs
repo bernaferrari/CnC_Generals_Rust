@@ -101,22 +101,21 @@ impl GameLogic {
         if unit_type.is_empty() {
             return None;
         }
-        let template_exists = if self.definitions.object_content.receiving_module_content.is_some() {
-            self.ensure_host_spawn_template(unit_type)
-        } else if self.definitions.templates.contains_key(unit_type)
+        let known = self
+            .definitions
+            .object_content
+            .receiving_module_content
+            .is_some()
+            || self.definitions.templates.contains_key(unit_type)
             || self
-                .definitions.templates
+                .definitions
+                .templates
                 .keys()
                 .any(|name| name.eq_ignore_ascii_case(unit_type))
-        {
-            self.ensure_host_spawn_template(unit_type)
-        } else if let Some(assets) = self.application_assets() {
-            Self::build_template_from_asset_definition_with_assets(&assets, unit_type).is_some()
-                && self.ensure_host_spawn_template(unit_type)
-        } else {
-            false
-        };
-        if !template_exists {
+            || self.application_assets().is_some_and(|assets| {
+                Self::build_template_from_asset_definition_with_assets(&assets, unit_type).is_some()
+            });
+        if !known || !self.ensure_host_spawn_template(unit_type) {
             return None;
         }
         if count == 0 {

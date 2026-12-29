@@ -14,6 +14,13 @@ pub(in crate::game_logic) struct ZBehaviorStep {
     pub position: Option<glam::Vec3>,
 }
 
+/// Destination and travel requirements, in host distance and seconds.
+pub(in crate::game_logic) struct ThrustGoal {
+    pub position: glam::Vec3,
+    pub path_distance: f32,
+    pub speed: f32,
+}
+
 /// Source locals preserved across the synchronous orientation callback.
 /// Velocity and mass deliberately are not captured: C++ rereads both afterward.
 pub(in crate::game_logic) struct ThrustStep {

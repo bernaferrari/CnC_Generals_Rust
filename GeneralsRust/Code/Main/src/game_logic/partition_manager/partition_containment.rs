@@ -19,11 +19,11 @@ struct ContainmentWorld<'a> {
 }
 
 impl GameLogic {
-    fn with_containment(
+    fn with_containment<R>(
         &mut self,
         _effects: Option<&mut ScriptPresentationEffects<'_>>,
-        apply: impl FnOnce(ContainmentWorld<'_>),
-    ) {
+        apply: impl FnOnce(ContainmentWorld<'_>) -> R,
+    ) -> R {
         #[cfg(feature = "game_client")]
         let mut effects = _effects;
         apply(ContainmentWorld {
@@ -47,7 +47,7 @@ impl GameLogic {
                     );
                 }
             },
-        });
+        })
     }
 
     /// Keep membership separate from onContainedBy/onRemovedFrom so
@@ -72,8 +72,66 @@ impl GameLogic {
         self.with_containment(None, |mut world| world.change_one(id, false));
     }
 
-    pub(in crate::game_logic) fn release_enclosed_object(&mut self, id: ObjectId) {
-        self.with_containment(None, |mut world| world.set_container(id, None, true));
+    /// A previous callback may already have removed the passenger. Missing
+    /// ids must not cause partition or AI group changes.
+    pub(in crate::game_logic) fn release_enclosed_object(&mut self, id: ObjectId) -> bool {
+        self.with_containment(None, |mut world| world.set_container(id, None, true))
+    }
+
+    pub(in crate::game_logic) fn release_passenger_to_idle(
+        &mut self,
+        id: ObjectId,
+    ) -> Option<&mut Object> {
+        self.release_enclosed_object(id);
+        let passenger = self.objects.get_mut(&id)?;
+        passenger.set_ai_state(
+            crate::game_logic::AIState::Idle,
+            self.timing.frame,
+            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+        );
+        Some(passenger)
+    }
+
+    pub(in crate::game_logic) fn enclose_passenger(
+        &mut self,
+        id: ObjectId,
+        container: ObjectId,
+    ) -> bool {
+        self.with_containment(None, |mut world| {
+            world.set_container(id, Some(container), true)
+        })
+    }
+
+    /// Both ownership transfer and destruction redirect the riders of the
+    /// lost entrance. Only capture invalidates the local selection.
+    pub(in crate::game_logic) fn remap_tunnel_passengers(
+        &mut self,
+        player: u32,
+        old: ObjectId,
+        new: ObjectId,
+        captured: bool,
+    ) {
+        for rider in self
+            .economy
+            .infrastructure
+            .tunnel_network
+            .contained_for_player(player)
+        {
+            if self
+                .objects
+                .get(&rider)
+                .is_some_and(|o| o.transit.contained_by == Some(old))
+            {
+                self.enclose_passenger(rider, new);
+                if captured {
+                    self.admit_object_drawable_deselection(rider);
+                }
+                self.economy
+                    .infrastructure
+                    .tunnel_network
+                    .stamp_contained_by_frame(rider, self.timing.frame);
+            }
+        }
     }
 
     pub(in crate::game_logic) fn set_owned_containment_with_track_effects(
@@ -110,8 +168,15 @@ impl GameLogic {
 }
 
 impl ContainmentWorld<'_> {
-    fn set_container(&mut self, id: ObjectId, container: Option<ObjectId>, enclosing: bool) {
-        let actor = &self.objects[&id];
+    fn set_container(
+        &mut self,
+        id: ObjectId,
+        container: Option<ObjectId>,
+        enclosing: bool,
+    ) -> bool {
+        let Some(actor) = self.objects.get(&id) else {
+            return false;
+        };
         actor.require_partition_owner(Some(self.partition));
         let previous = actor.transit.contained_by;
         // OpenContain::addToContain ignores an already-contained rider.
@@ -129,6 +194,7 @@ impl ContainmentWorld<'_> {
             enclosing,
             self.partition,
         );
+        true
     }
 
     /// Children follow the actual list order. Re-read each pair of installed

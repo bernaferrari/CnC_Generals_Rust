@@ -56,9 +56,7 @@ impl Object {
         {
             return None;
         }
-        let Some(player_id) = self.owner_player_id else {
-            return None;
-        };
+        let player_id = self.owner_player_id?;
         let stamp = crate::game_logic::partition_manager::HostPartitionAffectStamp {
             x: self.get_position().x,
             z: self.get_position().z,

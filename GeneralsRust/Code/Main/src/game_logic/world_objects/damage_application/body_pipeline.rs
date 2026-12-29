@@ -219,7 +219,7 @@ impl GameLogic {
         let victim = self
             .objects
             .get(&victim_id)
-            .expect("Body phase preserves receiving victim");
+            .ok_or(generals_sim::GameLogicError::InvalidObject(victim_id.0))?;
         let after_hp = victim.active_body_ledger.health.current;
         let change = BodyChange {
             id: victim_id,
@@ -378,8 +378,7 @@ impl GameLogic {
                 victim_id,
                 context.topple_interpreter(),
                 effects,
-            )
-            .expect("damage kill XP callback must complete");
+            )?;
         }
         // A promotion callback can replace the victim under the same ID.
         if !self.victim_matches_identity(victim_id, &change.identity) {

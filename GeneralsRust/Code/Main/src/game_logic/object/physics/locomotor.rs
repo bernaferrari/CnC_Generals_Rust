@@ -52,7 +52,12 @@ impl Object {
             braking: self.braking_rate(),
         };
         let top = self.movement.max_speed;
-        if !rules.enhanced() || self.motion.locomotor.ultra_accurate || self.transit.contained_by.is_some() || !(top > 0.) {
+        if !rules.enhanced()
+            || self.motion.locomotor.ultra_accurate
+            || self.transit.contained_by.is_some()
+            || top.is_nan()
+            || top <= 0.
+        {
             return authored;
         }
         let size = (self.geometry_info().major_radius / 14.).clamp(0.7, 1.5);
@@ -487,10 +492,11 @@ impl Object {
                 if let Some(m) = self.motion.locomotor.maintain_pos {
                     let spd = self.motion.locomotor.min_speed;
                     self.move_towards_thrust_with_status_and_effects(
-                        m,
-                        0.0,
-                        spd,
-                        dt,
+                        ThrustGoal {
+                            position: m,
+                            path_distance: 0.0,
+                            speed: spd,
+                        },
                         frame,
                         self.motion.locomotor.is_braking,
                         surface_y,
@@ -820,14 +826,15 @@ impl Object {
         goal: glam::Vec3,
         on_path_dist: f32,
         desired_speed: f32,
-        dt: f32,
+        _dt: f32,
         frame: u32,
     ) {
         self.move_towards_thrust_with_status_and_effects(
-            goal,
-            on_path_dist,
-            desired_speed,
-            dt,
+            ThrustGoal {
+                position: goal,
+                path_distance: on_path_dist,
+                speed: desired_speed,
+            },
             frame,
             self.motion.locomotor.is_braking,
             self.motion.surface.ground_height,
@@ -836,25 +843,14 @@ impl Object {
     }
     pub(crate) fn move_towards_thrust_with_status_and_effects(
         &mut self,
-        goal: glam::Vec3,
-        on_path_dist: f32,
-        desired_speed: f32,
-        _dt: f32,
+        target: ThrustGoal,
         frame: u32,
         braking_status: bool,
         surface_y: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let step = self.prepare_thrust_step(
-            goal,
-            on_path_dist,
-            desired_speed,
-            frame,
-            braking_status,
-            surface_y,
-            None,
-            effects,
-        );
+        let step =
+            self.prepare_thrust_step(target, frame, braking_status, surface_y, None, effects);
         if let Some(reaction) = step.reaction {
             assert!(
                 !reaction.has_tree_fx(),
@@ -866,15 +862,18 @@ impl Object {
     }
     pub(in crate::game_logic) fn prepare_thrust_step(
         &mut self,
-        goal: glam::Vec3,
-        on_path_dist: f32,
-        desired_speed: f32,
+        target: ThrustGoal,
         frame: u32,
         braking_status: bool,
         surface_y: f32,
         trigger_position: Option<(i32, i32)>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> ThrustStep {
+        let ThrustGoal {
+            position: goal,
+            path_distance: on_path_dist,
+            speed: desired_speed,
+        } = target;
         let mut reaction = None;
         // Main admits movement rates in seconds; source locomotor/Physics
         // arithmetic operates in 30Hz frames. Common MinSpeed is already raw
@@ -1415,9 +1414,11 @@ fn hover_forward_and_thrust_brake_for_either_authored_sign() {
 
         body.set_physical_velocity(start);
         let step = body.prepare_thrust_step(
-            glam::Vec3::X * 200.,
-            200.,
-            60.,
+            ThrustGoal {
+                position: glam::Vec3::X * 200.,
+                path_distance: 200.,
+                speed: 60.,
+            },
             3,
             false,
             0.,

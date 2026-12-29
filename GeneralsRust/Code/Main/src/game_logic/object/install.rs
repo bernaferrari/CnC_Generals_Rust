@@ -82,6 +82,28 @@ impl TimedDisable {
     }
 }
 
+pub(in crate::game_logic) struct PilotCrew {
+    pub team: Team,
+    pub owner: Option<u32>,
+    pub level: crate::game_logic::VeterancyLevel,
+}
+
+impl From<&Object> for PilotCrew {
+    fn from(pilot: &Object) -> Self {
+        Self {
+            team: pilot.team,
+            owner: pilot.owner_player_id,
+            level: pilot.veterancy.experience.level,
+        }
+    }
+}
+
+pub(in crate::game_logic) struct CrewWorld<'a> {
+    pub partition: &'a mut crate::game_logic::partition_manager::PartitionManager,
+    pub health_bonus: &'a [f32; game_engine::common::global_data::LEVEL_COUNT],
+    pub locomotors: Option<&'a game_engine::common::ini::ini_locomotor::LocomotorStore>,
+}
+
 impl Object {
     pub(crate) fn is_power_style_disabled(&self) -> bool {
         self.status.disabled.power_interrupted()
@@ -415,85 +437,57 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
         feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
     ) -> bool {
-        self.apply_pilot_recrew_with_partition_context(
-            pilot_team,
-            pilot_owner_player_id,
-            pilot_level,
+        self.recrew_vehicle(
+            PilotCrew {
+                team: pilot_team,
+                owner: pilot_owner_player_id,
+                level: pilot_level,
+            },
             ownership_events,
             audio,
             feedback,
             None,
-            None,
-            None,
         )
     }
-    pub(crate) fn apply_pilot_recrew_with_veterancy_rules(
+
+    pub(in crate::game_logic) fn recrew_vehicle(
         &mut self,
-        pilot_team: Team,
-        pilot_owner_player_id: Option<u32>,
-        pilot_level: crate::game_logic::VeterancyLevel,
+        pilot: PilotCrew,
         ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
         feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
-        partition: &mut crate::game_logic::partition_manager::PartitionManager,
-        health_bonus: &[f32; game_engine::common::global_data::LEVEL_COUNT],
-        locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
+        world: Option<CrewWorld<'_>>,
     ) -> bool {
-        self.apply_pilot_recrew_with_partition_context(
-            pilot_team,
-            pilot_owner_player_id,
-            pilot_level,
-            ownership_events,
-            audio,
-            feedback,
-            Some(partition),
-            Some(health_bonus),
-            locomotors,
-        )
-    }
-    fn apply_pilot_recrew_with_partition_context(
-        &mut self,
-        pilot_team: Team,
-        pilot_owner_player_id: Option<u32>,
-        pilot_level: crate::game_logic::VeterancyLevel,
-        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
-        mut partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
-        health_bonus: Option<&[f32; game_engine::common::global_data::LEVEL_COUNT]>,
-        locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
-    ) -> bool {
+        let (partition, health_bonus, locomotors) = match world {
+            Some(world) => (
+                Some(world.partition),
+                Some(world.health_bonus),
+                world.locomotors,
+            ),
+            None => (None, None, None),
+        };
         self.require_partition_owner(partition.as_deref());
         use crate::game_logic::host_usa_pilot::{merged_recrew_veterancy, veterancy_rank};
 
         if !self.status.disabled.unmanned {
             return false;
         }
-        self.set_status_disabled_unmanned(false);
+        self.clear_driver_disables();
         self.status.crew.team = None;
         self.status.crew.player_id = None;
-        self.set_status_disabled_hacked(false);
-        self.status.disabled.until.hacked = 0;
-        self.set_status_disabled_emp(false);
-        self.status.disabled.until.emp = 0;
         self.set_status_disabled_paralyzed(false);
         self.status.disabled.until.paralyzed = 0;
-        self.status.attacking = false;
-        self.set_status_moving(false);
-        self.stop_moving(audio);
-        self.targeting.target = None;
-        self.targeting.target_location = None;
-        self.set_status_force_attack(false);
+        self.clear_driver_orders(audio);
         self.set_team_and_owner_with_partition_context(
-            pilot_team,
-            pilot_owner_player_id,
+            pilot.team,
+            pilot.owner,
             ownership_events,
             partition,
         );
         self.set_private_captured(true);
 
         let previous = self.veterancy.experience.level;
-        let merged = merged_recrew_veterancy(previous, pilot_level);
+        let merged = merged_recrew_veterancy(previous, pilot.level);
         let transferred = veterancy_rank(merged) > veterancy_rank(previous);
         if transferred {
             if let Some(health_bonus) = health_bonus {
@@ -916,8 +910,10 @@ impl Object {
         until_frame: u32,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> bool {
-        let (active, deadline) = effect.state_mut(&mut self.status);
-        let deadline = deadline.expect("the standalone timed setter needs a stored deadline");
+        let (active, Some(deadline)) = effect.state_mut(&mut self.status) else {
+            // Unmanned has no deadline and is cleared only by a new crew.
+            return false;
+        };
         if *deadline == until_frame {
             return false;
         }
@@ -983,14 +979,6 @@ impl Object {
 
     pub(crate) fn underpowered_disable_deadline(&self) -> u32 {
         TimedDisable::Underpowered.state(&self.status).1
-    }
-
-    pub(crate) fn held_disable_deadline(&self) -> u32 {
-        TimedDisable::Held.state(&self.status).1
-    }
-
-    pub(crate) fn script_disable_deadline(&self, flag: ScriptDisable) -> u32 {
-        flag.effect().state(&self.status).1
     }
 
     /// Object::setDisabledUntil updates the mask and module pause count

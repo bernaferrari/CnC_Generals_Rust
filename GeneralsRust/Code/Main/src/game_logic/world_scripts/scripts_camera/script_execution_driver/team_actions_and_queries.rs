@@ -63,7 +63,10 @@ impl HostScriptExecutionDriver<'_> {
         calling: Option<u32>,
         condition: Option<u32>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
-        let force_normal = self.choose_victim_uses_normal();
+        let force_normal = match self.choose_victim_uses_normal() {
+            Ok(value) => value,
+            Err(error) => return Some(Err(error)),
+        };
         Some(self.world.apply_owned_team_attack_team(
             source,
             target,
@@ -217,22 +220,6 @@ impl HostScriptExecutionDriver<'_> {
         ))
     }
 
-    pub(super) fn drive_skirmish_approach_path(
-        &mut self,
-        team: &str,
-        path: &str,
-        as_team: bool,
-        follow: bool,
-        current_player: Option<&str>,
-        calling: Option<u32>,
-        condition: Option<u32>,
-    ) -> Option<generals_sim::GameLogicResult<()>> {
-        let player = current_player.and_then(|name| self.world.authored_script_player_id(name));
-        Some(self.world.apply_owned_skirmish_approach_path(
-            team, path, as_team, follow, player, calling, condition,
-        ))
-    }
-
     pub(super) fn drive_team_waypoint_complete(
         &self,
         team: &str,
@@ -240,24 +227,28 @@ impl HostScriptExecutionDriver<'_> {
         calling: Option<u32>,
         condition: Option<u32>,
     ) -> ScriptOwnerQuery<bool> {
-        let Some((_, members)) = self
-            .world
-            .resolve_owned_script_team(team, calling, condition)
-            .expect("owned completed waypoint team")
-        else {
-            return ScriptOwnerQuery::Missing;
-        };
-        ScriptOwnerQuery::Present(
-            members
-                .into_iter()
-                .filter_map(|id| self.world.host_object(ObjectId(id)))
-                .any(|object| {
-                    object.has_ai_update_interface()
-                        && object
-                            .motion.navigation.completed_waypoint_labels
-                            .iter()
-                            .any(|label| label == path)
+        Self::evaluate_team_query(
+            team,
+            self.world
+                .read_owned_script_team(team, calling, condition, |team| {
+                    team.get_members().to_vec()
                 }),
+            |members| {
+                ScriptOwnerQuery::Present(
+                    members
+                        .into_iter()
+                        .filter_map(|id| self.world.host_object(ObjectId(id)))
+                        .any(|object| {
+                            object.has_ai_update_interface()
+                                && object
+                                    .motion
+                                    .navigation
+                                    .completed_waypoint_labels
+                                    .iter()
+                                    .any(|label| label == path)
+                        }),
+                )
+            },
         )
     }
 
@@ -324,25 +315,13 @@ impl HostScriptExecutionDriver<'_> {
         calling: Option<u32>,
         contextual: Option<u32>,
     ) -> generals_sim::GameLogicResult<ScriptOwnerQuery<ScriptConditionTeam>> {
-        let Some((id, members)) = self.world.resolve_owned_script_team(name, calling, contextual)?
-        else {
-            return Ok(ScriptOwnerQuery::Missing);
-        };
-        self.world
-            .team_factory
-            .with_read_without_flushing(|factory| {
-                let Some(team) = factory.instances().find_by_id(id) else {
-                    return Ok(ScriptOwnerQuery::Missing);
-                };
-                let team = team.read().map_err(|error| {
-                    generals_sim::GameLogicError::Threading(error.to_string())
-                })?;
-                Ok(ScriptOwnerQuery::Present(ScriptConditionTeam {
-                    controller: team.get_controlling_player_id(),
-                    members,
-                }))
-            })
-            .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?
+        let team = self
+            .world
+            .read_owned_script_team(name, calling, contextual, |team| ScriptConditionTeam {
+                controller: team.get_controlling_player_id(),
+                members: team.get_members().to_vec(),
+            })?;
+        Ok(team.map_or(ScriptOwnerQuery::Missing, ScriptOwnerQuery::Present))
     }
 
     pub(super) fn drive_script_team_id(
@@ -351,10 +330,8 @@ impl HostScriptExecutionDriver<'_> {
         calling: Option<u32>,
         context: Option<u32>,
     ) -> generals_sim::GameLogicResult<ScriptOwnerQuery<u32>> {
-        Ok(match self.world.resolve_owned_script_team(name, calling, context)? {
-            Some((id, _)) => ScriptOwnerQuery::Present(id),
-            None => ScriptOwnerQuery::Missing,
-        })
+        let id = self.world.read_owned_script_team(name, calling, context, |team| team.get_id())?;
+        Ok(id.map_or(ScriptOwnerQuery::Missing, ScriptOwnerQuery::Present))
     }
 
     pub(super) fn drive_team_instances(&self, name: &str) -> ScriptOwnerQuery<Vec<u32>> {
@@ -386,17 +363,17 @@ impl HostScriptExecutionDriver<'_> {
         calling: Option<u32>,
         condition: Option<u32>,
     ) -> ScriptOwnerQuery<String> {
-        let Some((id, _)) = self
-            .world
-            .resolve_owned_script_team(name, calling, condition)
-            .expect("owned team state selection")
-        else {
-            return ScriptOwnerQuery::Missing;
-        };
-        let Some(team) = self.owned_team(id) else {
-            return ScriptOwnerQuery::Missing;
-        };
-        ScriptOwnerQuery::Present(read_or_recover(&team).get_state().to_string())
+        Self::evaluate_team_query(
+            name,
+            self.world
+                .read_owned_script_team(name, calling, condition, |team| team.get_id()),
+            |id| {
+                let Some(team) = self.owned_team(id) else {
+                    return ScriptOwnerQuery::Missing;
+                };
+                ScriptOwnerQuery::Present(read_or_recover(&team).get_state().to_string())
+            },
+        )
     }
 
     pub(super) fn drive_set_team_state(
@@ -407,9 +384,9 @@ impl HostScriptExecutionDriver<'_> {
         condition: Option<u32>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
         Some((|| {
-            let Some((id, _)) = self
+            let Some(id) = self
                 .world
-                .resolve_owned_script_team(name, calling, condition)?
+                .read_owned_script_team(name, calling, condition, |team| team.get_id())?
             else {
                 return Ok(());
             };
@@ -460,21 +437,23 @@ impl HostScriptExecutionDriver<'_> {
         condition: Option<u32>,
         all: bool,
     ) -> ScriptOwnerQuery<bool> {
-        let Some((_, members)) = self
-            .world
-            .resolve_owned_script_team(name, calling, condition)
-            .expect("owned team containment selection")
-        else {
-            return ScriptOwnerQuery::Missing;
-        };
-        ScriptOwnerQuery::Present(generals_sim::scripting::world::script_team_is_contained(
-            members.into_iter().map(|id| {
-                self.world
-                    .host_object(ObjectId(id))
-                    .map(|object| object.transit.contained_by.is_some())
-            }),
-            all,
-        ))
+        Self::evaluate_team_query(
+            name,
+            self.world
+                .read_owned_script_team(name, calling, condition, |team| {
+                    team.get_members().to_vec()
+                }),
+            |members| {
+                ScriptOwnerQuery::Present(generals_sim::scripting::world::script_team_is_contained(
+                    members.into_iter().map(|id| {
+                        self.world
+                            .host_object(ObjectId(id))
+                            .map(|object| object.transit.contained_by.is_some())
+                    }),
+                    all,
+                ))
+            },
+        )
     }
 
     pub(super) fn drive_team_presence(
@@ -483,29 +462,31 @@ impl HostScriptExecutionDriver<'_> {
         calling: Option<u32>,
         condition: Option<u32>,
     ) -> ScriptOwnerQuery<ScriptTeamPresence> {
-        let Some((id, members)) = self
-            .world
-            .resolve_owned_script_team(name, calling, condition)
-            .expect("owned team presence selection")
-        else {
-            return ScriptOwnerQuery::Missing;
-        };
-        let Some(team) = self.owned_team(id) else {
-            return ScriptOwnerQuery::Missing;
-        };
-        let created = read_or_recover(&team).is_created();
-        let has_objects = members.into_iter().any(|id| {
-            self.world.host_object(ObjectId(id)).is_some_and(|object| {
-                !Self::status(object).effectively_dead
-                    && !object.is_kind_of(KindOf::Projectile)
-                    && !object.is_kind_of(KindOf::Inert)
-                    && !object.is_kind_of(KindOf::Mine)
-            })
-        });
-        ScriptOwnerQuery::Present(ScriptTeamPresence {
-            created,
-            has_objects,
-        })
+        Self::evaluate_team_query(
+            name,
+            self.world
+                .read_owned_script_team(name, calling, condition, |team| {
+                    (team.get_id(), team.get_members().to_vec())
+                }),
+            |(id, members)| {
+                let Some(team) = self.owned_team(id) else {
+                    return ScriptOwnerQuery::Missing;
+                };
+                let created = read_or_recover(&team).is_created();
+                let has_objects = members.into_iter().any(|id| {
+                    self.world.host_object(ObjectId(id)).is_some_and(|object| {
+                        !Self::status(object).effectively_dead
+                            && !object.is_kind_of(KindOf::Projectile)
+                            && !object.is_kind_of(KindOf::Inert)
+                            && !object.is_kind_of(KindOf::Mine)
+                    })
+                });
+                ScriptOwnerQuery::Present(ScriptTeamPresence {
+                    created,
+                    has_objects,
+                })
+            },
+        )
     }
 
     pub(super) fn drive_team_has_units(
@@ -519,39 +500,35 @@ impl HostScriptExecutionDriver<'_> {
                 self.owned_team(id)
                     .is_some_and(|team| read_or_recover(&team).get_name().as_str() == name)
             });
-        let ids = if contextual {
-            match self
-                .world
-                .resolve_owned_script_team(name, calling, condition)
-                .expect("owned unit team selection")
-            {
-                Some((id, _)) => vec![id],
-                None => return ScriptOwnerQuery::Missing,
-            }
-        } else {
-            match self.team_instances(name) {
-                ScriptOwnerQuery::Present(ids) => ids,
-                ScriptOwnerQuery::Missing => return ScriptOwnerQuery::Missing,
-                ScriptOwnerQuery::Unavailable => unreachable!("Main owns its team factory"),
-            }
-        };
-        for id in ids {
+        let has_units = |id| {
             let Some(team) = self.owned_team(id) else {
-                continue;
+                return false;
             };
-            let members = read_or_recover(&team).get_members().to_vec();
-            if members.into_iter().any(|id| {
+            read_or_recover(&team).get_members().iter().any(|&id| {
                 self.world.host_object(ObjectId(id)).is_some_and(|object| {
                     !Self::status(object).effectively_dead
                         && !object.is_kind_of(KindOf::Structure)
                         && !object.is_kind_of(KindOf::Projectile)
                         && !object.is_kind_of(KindOf::Mine)
                 })
-            }) {
-                return ScriptOwnerQuery::Present(true);
+            })
+        };
+        if contextual {
+            Self::evaluate_team_query(
+                name,
+                self.world
+                    .read_owned_script_team(name, calling, condition, |team| team.get_id()),
+                |id| ScriptOwnerQuery::Present(has_units(id)),
+            )
+        } else {
+            match self.team_instances(name) {
+                ScriptOwnerQuery::Present(ids) => {
+                    ScriptOwnerQuery::Present(ids.into_iter().any(has_units))
+                }
+                ScriptOwnerQuery::Missing => ScriptOwnerQuery::Missing,
+                ScriptOwnerQuery::Unavailable => ScriptOwnerQuery::Unavailable,
             }
         }
-        ScriptOwnerQuery::Present(false)
     }
 
     pub(super) fn drive_team_status(&self, id: u32) -> ScriptOwnerQuery<ScriptTeamStatus> {

@@ -2,7 +2,7 @@
 //! leftover SpecialAbilityUpdate trigger sound, and capture metadata.
 
 use super::parsing::{
-    has_kind_token, parse_bool, parse_optional_attr, parse_percent_to_real,
+    behaviors, exactly_one, has_kind_token, parse_bool, parse_optional_attr, parse_percent_to_real,
     parse_strict_nonnegative_real, parse_strict_u32, parse_strict_usize, parse_stripped_bool,
     parse_stripped_nonnegative_real, parse_stripped_unsigned_prefix, strip_comment,
     trimmed_nonempty,
@@ -206,124 +206,92 @@ pub(super) fn apply_authored_hacker_disable_building_metadata(
 
     const DEFAULT_ABILITY_RANGE: f32 = 10_000_000.0;
 
-    template.powers.hacker_disable_building = None;
-    with_power_store(receiving, |power_store| {
-        let abilities: Vec<_> = definition
-            .behavior_modules
-            .iter()
-            .filter_map(|module| {
-                module
-                    .class_name
-                    .eq_ignore_ascii_case("SpecialAbility")
-                    .then_some(module)
-                    .and_then(|module| {
-                        let raw = module.attribute("SpecialPowerTemplate")?.trim();
-                        let power = power_store.find_template(raw)?;
-                        (power.power_type == SpecialPowerType::HackerDisableBuilding
-                            && matches!(
-                                special_power_type_from_template_name(&power.name),
-                                Some(HostSpecialPowerType::HackerDisableBuilding)
-                                    | Some(HostSpecialPowerType::MicrowaveDisableBuilding)
-                            ))
-                        .then_some((module, power))
-                    })
-            })
-            .collect();
-        let [(ability, power)] = abilities.as_slice() else {
-            return;
-        };
+    template.powers.hacker_disable_building = with_power_store(receiving, |power_store| {
+        let (ability, power) = exactly_one(behaviors(definition, "SpecialAbility").filter_map(
+            |module| {
+                let name = module.attribute("SpecialPowerTemplate")?.trim();
+                let power = power_store.find_template(name)?;
+                (power.power_type == SpecialPowerType::HackerDisableBuilding
+                    && matches!(
+                        special_power_type_from_template_name(&power.name),
+                        Some(HostSpecialPowerType::HackerDisableBuilding)
+                            | Some(HostSpecialPowerType::MicrowaveDisableBuilding)
+                    ))
+                .then_some((module, power))
+            },
+        ))?;
 
-        // The update must name this exact SpecialPowerTemplate, not merely a
-        // second template sharing the HDB enum.
-        let updates: Vec<_> = definition
-            .behavior_modules
-            .iter()
-            .filter(|module| {
-                module
-                    .class_name
-                    .eq_ignore_ascii_case("SpecialAbilityUpdate")
-            })
-            .filter(|module| {
+        // A second power with the same HDB enum is not this template.
+        let update = exactly_one(
+            behaviors(definition, "SpecialAbilityUpdate").filter(|module| {
                 module
                     .attribute("SpecialPowerTemplate")
                     .and_then(|raw| power_store.find_template(raw.trim()))
                     .is_some_and(|candidate| candidate.id == power.id)
-            })
-            .collect();
-        let [update] = updates.as_slice() else {
-            return;
-        };
-
-        let Some(required_science) = resolve_required_science(power.required_science, receiving)
-        else {
-            return;
-        };
-
-        let parse = || -> Option<HackerDisableBuildingMetadata> {
-            let dur =
-                |key: &str| parse_optional_attr(update, key, parse_stripped_unsigned_prefix, 0);
-            Some(HackerDisableBuildingMetadata {
-                special_power_template: power.name.clone(),
-                update_module_starts_attack: parse_optional_attr(
-                    ability,
-                    "UpdateModuleStartsAttack",
-                    parse_stripped_bool,
-                    false,
-                )?,
-                starts_paused: parse_optional_attr(
-                    ability,
-                    "StartsPaused",
-                    parse_stripped_bool,
-                    false,
-                )?,
-                scripted_special_power_only: parse_optional_attr(
-                    ability,
-                    "ScriptedSpecialPowerOnly",
-                    parse_stripped_bool,
-                    false,
-                )?,
-                reload_time_frames: power.reload_time,
-                required_science,
-                shared_n_sync: power.shared_n_sync,
-                start_ability_range: parse_optional_attr(
-                    update,
-                    "StartAbilityRange",
-                    parse_stripped_nonnegative_real,
-                    DEFAULT_ABILITY_RANGE,
-                )?,
-                ability_abort_range: parse_optional_attr(
-                    update,
-                    "AbilityAbortRange",
-                    parse_stripped_nonnegative_real,
-                    DEFAULT_ABILITY_RANGE,
-                )?,
-                // `SpecialAbilityUpdateModuleData` defaults this to Yes.
-                approach_requires_los: parse_optional_attr(
-                    update,
-                    "ApproachRequiresLOS",
-                    parse_stripped_bool,
-                    true,
-                )?,
-                unpack_time_ms: dur("UnpackTime")?,
-                preparation_time_ms: dur("PreparationTime")?,
-                persistent_prep_time_ms: dur("PersistentPrepTime")?,
-                effect_duration_ms: dur("EffectDuration")?,
-                pack_time_ms: dur("PackTime")?,
-                pack_unpack_variation_factor: parse_optional_attr(
-                    update,
-                    "PackUnpackVariationFactor",
-                    parse_stripped_nonnegative_real,
-                    0.0,
-                )?,
-                persistence_requires_recharge: parse_optional_attr(
-                    update,
-                    "PersistenceRequiresRecharge",
-                    parse_stripped_bool,
-                    false,
-                )?,
-            })
-        };
-        template.powers.hacker_disable_building = parse();
+            }),
+        )?;
+        let required_science = resolve_required_science(power.required_science, receiving)?;
+        let dur = |key: &str| parse_optional_attr(update, key, parse_stripped_unsigned_prefix, 0);
+        Some(HackerDisableBuildingMetadata {
+            special_power_template: power.name.clone(),
+            update_module_starts_attack: parse_optional_attr(
+                ability,
+                "UpdateModuleStartsAttack",
+                parse_stripped_bool,
+                false,
+            )?,
+            starts_paused: parse_optional_attr(
+                ability,
+                "StartsPaused",
+                parse_stripped_bool,
+                false,
+            )?,
+            scripted_special_power_only: parse_optional_attr(
+                ability,
+                "ScriptedSpecialPowerOnly",
+                parse_stripped_bool,
+                false,
+            )?,
+            reload_time_frames: power.reload_time,
+            required_science,
+            shared_n_sync: power.shared_n_sync,
+            start_ability_range: parse_optional_attr(
+                update,
+                "StartAbilityRange",
+                parse_stripped_nonnegative_real,
+                DEFAULT_ABILITY_RANGE,
+            )?,
+            ability_abort_range: parse_optional_attr(
+                update,
+                "AbilityAbortRange",
+                parse_stripped_nonnegative_real,
+                DEFAULT_ABILITY_RANGE,
+            )?,
+            // `SpecialAbilityUpdateModuleData` defaults this to Yes.
+            approach_requires_los: parse_optional_attr(
+                update,
+                "ApproachRequiresLOS",
+                parse_stripped_bool,
+                true,
+            )?,
+            unpack_time_ms: dur("UnpackTime")?,
+            preparation_time_ms: dur("PreparationTime")?,
+            persistent_prep_time_ms: dur("PersistentPrepTime")?,
+            effect_duration_ms: dur("EffectDuration")?,
+            pack_time_ms: dur("PackTime")?,
+            pack_unpack_variation_factor: parse_optional_attr(
+                update,
+                "PackUnpackVariationFactor",
+                parse_stripped_nonnegative_real,
+                0.0,
+            )?,
+            persistence_requires_recharge: parse_optional_attr(
+                update,
+                "PersistenceRequiresRecharge",
+                parse_stripped_bool,
+                false,
+            )?,
+        })
     });
 }
 

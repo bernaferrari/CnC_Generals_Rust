@@ -10,6 +10,15 @@ use crate::game_logic::host_battlemaster::{
     horde_bounding_sphere_radius, horde_take_wake,
 };
 
+/// Snapshot the wake decision once, then commit it in registration order.
+struct HordeWake {
+    awake: bool,
+    scan_due: bool,
+    initialized: bool,
+    last: u32,
+    next: u32,
+}
+
 struct HordeMember {
     id: ObjectId,
     team: Team,
@@ -17,11 +26,10 @@ struct HordeMember {
     template_name: String,
     kind_of: u128,
     off_map: bool,
-    is_infantry: bool,
     rules: HordeUpdateRules,
     scan: HordeScanUnit,
     true_horde_member: bool,
-    scan_due: bool,
+    wake: HordeWake,
 }
 
 // Make a single snapshot of the positions. A bin spans the largest
@@ -118,7 +126,7 @@ impl GameLogic {
                 // Pure read-only evaluation of the same wake inputs the update
                 // loop mutates below; a member's fields only change when that
                 // member itself is processed, so this precomputation is exact.
-                let (_, scan_due, ..) = horde_take_wake(
+                let (awake, scan_due, initialized, last, next) = horde_take_wake(
                     object.armament.bonuses.horde_wake_initialized,
                     object.is_kind_of(KindOf::Infantry),
                     wake_frame,
@@ -135,10 +143,16 @@ impl GameLogic {
                     template_name: object.identity.template_name.clone(),
                     kind_of: object.kind_of_cpp_mask(),
                     off_map: object.status.off_map,
-                    is_infantry: object.is_kind_of(KindOf::Infantry),
                     rules,
-                    true_horde_member: object.armament.bonuses.horde_true_member && object.armament.bonuses.horde,
-                    scan_due,
+                    true_horde_member: object.armament.bonuses.horde_true_member
+                        && object.armament.bonuses.horde,
+                    wake: HordeWake {
+                        awake,
+                        scan_due,
+                        initialized,
+                        last,
+                        next,
+                    },
                     scan: HordeScanUnit {
                         x: position.x,
                         // distCalcProc_BoundaryAndBoundary_3D compares geometry
@@ -162,43 +176,35 @@ impl GameLogic {
 
         // Keep original update order for true vs honorary membership.
         // Sleeping hordes never allocate a grid.
-        let grid = members.iter().any(|m| m.scan_due).then(|| HordeGrid::build(&members));
+        let grid = members
+            .iter()
+            .any(|m| m.wake.scan_due)
+            .then(|| HordeGrid::build(&members));
         let mut true_states: Vec<bool> = members.iter().map(|m| m.true_horde_member).collect();
 
         let draw_icon = self.get_draw_icon_ui();
         let frame = self.timing.frame;
         for (member_index, member) in members.iter().enumerate() {
-            let membership = grid.as_ref().filter(|_| member.scan_due)
+            let membership = grid
+                .as_ref()
+                .filter(|_| member.wake.scan_due)
                 .map(|grid| self.horde_scan(&members, grid, &true_states, member_index));
             let morale = self.owner_morale_upgrades(member.owner);
-            let (_awake, due, was, now, true_member) = {
-                let Some(object) = self.objects.get_mut(&member.id) else {
-                    continue;
-                };
-                let (awake, due, initialized, last, next) = horde_take_wake(
-                    object.armament.bonuses.horde_wake_initialized,
-                    member.is_infantry,
-                    frame,
-                    object.armament.bonuses.last_horde_refresh_frame,
-                    object.armament.bonuses.horde_next_wake_frame,
-                    member.rules.update_rate_frames,
-                );
-                object.armament.bonuses.horde_wake_initialized = initialized;
-                object.armament.bonuses.last_horde_refresh_frame = last;
-                object.armament.bonuses.horde_next_wake_frame = next;
-                if !awake {
-                    continue;
-                }
-                let was = object.armament.bonuses.horde;
-                let mut now = was;
-                let mut true_member = object.armament.bonuses.horde_true_member;
-                if due {
-                    (now, true_member) = membership.expect("wake and scan share the same frame");
-                    object.armament.bonuses.horde_true_member = true_member;
-                }
-                (awake, due, was, now, true_member)
+            let Some(object) = self.objects.get_mut(&member.id) else {
+                continue;
             };
-            if due {
+            let bonuses = &mut object.armament.bonuses;
+            bonuses.horde_wake_initialized = member.wake.initialized;
+            bonuses.last_horde_refresh_frame = member.wake.last;
+            bonuses.horde_next_wake_frame = member.wake.next;
+            if !member.wake.awake {
+                continue;
+            }
+            let was = bonuses.horde;
+            let mut now = was;
+            if let Some((in_horde, true_member)) = membership {
+                now = in_horde;
+                bonuses.horde_true_member = true_member;
                 true_states[member_index] = now && true_member;
                 // The C++ morale evaluation changes each condition separately.
                 // Release the object borrow between changes so each callback sees

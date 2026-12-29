@@ -38,14 +38,11 @@ fn ordinary_scaffold_factory_observes_cpp_birth_before_payment_and_placement() {
     let position = Vec3::new(45.0, 0.0, 70.0);
     let mut witnessed = false;
     let id = logic
-        .create_scaffold_with_factory_observer(
-            "OwnedScaffold",
+        .create_scaffold(
+            BuildSite::new("OwnedScaffold", position, 0.7),
             Team::USA,
             Some(0),
-            position,
-            0.7,
-            Some(constructor),
-            Some(cost),
+            Construction::Dozer { constructor, cost },
             |world, id| {
                 witnessed = true;
                 let object = world.host_object(id).unwrap();
@@ -65,6 +62,7 @@ fn ordinary_scaffold_factory_observes_cpp_birth_before_payment_and_placement() {
                 assert_eq!(world.observations.construction.supply_create_warehouse_registers, 1);
                 assert_eq!(world.get_player(0).unwrap().effective_supplies(), 1000);
             },
+            &mut Default::default(),
         )
         .unwrap().expect("ObjectId");
     assert!(witnessed);

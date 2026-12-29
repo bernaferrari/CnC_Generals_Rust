@@ -85,10 +85,7 @@ impl GameLogic {
                             Self::execute_body_state_fx_with_view(
                                 object,
                                 effect,
-                                source,
-                                secondary,
-                                callback_player,
-                                self.services.world_services.shroud(),
+                                crate::game_logic::object::BodyFxOrigin { source, secondary },
                                 &mut self.weapons.combat_particles,
                                 frame,
                                 &self.rules.combat_rules.damage_fx_definitions,
@@ -103,32 +100,26 @@ impl GameLogic {
         {
             let body_particle_source = callback_player
                 .and_then(|player| self.current_native_slave_source(victim_id, player).ok());
-            let mut body_particles = headless_body_particle_update(
+            let mut body_fx = headless_body_particle_update(
                 body_particle_source,
                 effects.pristine_bones,
-                &mut self.combat_particles,
-                &mut self.session_view.client_random,
+                &mut self.weapons.combat_particles,
+                &mut self.view.session_view.client_random,
                 callback_player,
-                &self.world_services,
+                &self.services.world_services,
                 frame,
+            ).into_receiver(
+                &mut self.queued_audio_events,
+                &self.timing.logic_random,
+                &self.rules.combat_rules.damage_fx_definitions,
             );
-            let players = &mut self.players;
+            let players = &mut self.roster.players;
             if let Some(victim) = self.objects.get_mut(&victim_id) {
                 victim.finish_kill_pilot_after_transition(
                     &continuation,
-                    &mut self.health_events,
+                    &mut self.feedback.health_events,
                     |effect| Self::apply_body_player_effect(players, frame, source_players, effect),
-                    &mut |object, effect, source| {
-                        Self::execute_body_state_fx_without_view_with_particles(
-                            object,
-                            effect,
-                            source,
-                            &mut self.queued_audio_events,
-                            &self.logic_random,
-                            &self.damage_fx_definitions,
-                            &mut body_particles,
-                        )
-                    },
+                    &mut body_fx,
                 );
             }
         }

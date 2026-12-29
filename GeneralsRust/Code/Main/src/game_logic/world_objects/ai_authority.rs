@@ -769,9 +769,7 @@ impl GameLogic {
         const CLOSE_ENOUGH: f32 = 8.0 * 10.0;
         const SLEEP_FRAMES: u32 = 90;
 
-        let Some(obj) = self.objects.get(&object_id) else {
-            return None;
-        };
+        let obj = self.objects.get(&object_id)?;
         let sleep_until = obj.motion.navigation.attack_move_sleep_until;
         let walker = self.rules.motion_rules.enhanced() && obj.is_kind_of(KindOf::Infantry);
         // An approach path may still name the last victim. Resume the
@@ -835,9 +833,7 @@ impl GameLogic {
         if moving {
             return None;
         }
-        let Some(goal) = path_goal else {
-            return None;
-        };
+        let goal = path_goal?;
         let dx = pos.x - goal.x;
         let dz = pos.z - goal.z;
         let dist_sqr = dx * dx + dz * dz;

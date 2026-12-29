@@ -734,14 +734,11 @@ impl Object {
     /// C++ landing peel that still runs when HELD skips Euler.
     pub fn default_locomotor_surfaces_for_template(template: &ThingTemplate) -> u32 {
         if template.is_kind_of(KindOf::Aircraft) {
-            LOCO_SURFACE_AIR | LOCO_SURFACE_GROUND
-        } else if template.name.to_ascii_lowercase().contains("hover")
-            || template.name.to_ascii_lowercase().contains("amphib")
-            || template.name.to_ascii_lowercase().contains("ship")
-        {
+            return LOCO_SURFACE_AIR | LOCO_SURFACE_GROUND;
+        }
+        let name = template.name.to_ascii_lowercase();
+        if name.contains("hover") || name.contains("amphib") || name.contains("ship") {
             LOCO_SURFACE_GROUND | LOCO_SURFACE_WATER
-        } else if template.is_kind_of(KindOf::Structure) {
-            LOCO_SURFACE_GROUND
         } else {
             LOCO_SURFACE_GROUND
         }

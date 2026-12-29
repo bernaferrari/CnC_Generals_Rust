@@ -28,9 +28,10 @@ fn dead_marching_infantry_flung_moves_horizontally_and_never_jumps_30x() {
         .step_motion_contact_with_effects(
             crate::game_logic::object::MotionContact::Start(0.0),
             false,
-            next_frame,
-            None,
-            None,
+            crate::game_logic::object::ContactFrame {
+                frame: next_frame,
+                ..Default::default()
+            },
             &mut Default::default(),
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );

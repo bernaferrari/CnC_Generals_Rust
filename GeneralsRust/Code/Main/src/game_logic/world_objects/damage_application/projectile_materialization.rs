@@ -208,16 +208,21 @@ impl GameLogic {
     fn bind_receiving_projectile_actor(
         &mut self,
         id: ObjectId,
+        birth: (u64, u64),
         shooter_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        let actor = self
-            .objects
-            .get_mut(&id)
-            .expect("receiving projectile birth");
+    ) -> bool {
+        if !self.spawn_identity_matches(id, birth.0, birth.1) {
+            return false;
+        }
+        let Some(actor) = self.objects.get_mut(&id) else {
+            return false;
+        };
         actor.work.producer_id = Some(shooter_id);
         self.apply_battle_plan_bonuses_for_object(id);
         self.bind_weapon_projectile_completion(shooter_id, id, effects);
+        // Completion can run callbacks. Never publish a launch pose to a reused ID.
+        self.spawn_identity_matches(id, birth.0, birth.1)
     }
 
     /// DeliverPayloadAIUpdate dispatches an existing payload template with a
@@ -378,12 +383,9 @@ impl GameLogic {
                     source.and_then(|context| context.projectile_team_id),
                     effects,
                 )?;
-                if self.spawn_identity_matches(id, birth.0, birth.1) {
-                    self.bind_receiving_projectile_actor(id, shooter_id, effects);
-                    let actor = self
-                        .objects
-                        .get_mut(&id)
-                        .expect("receiving projectile birth");
+                if self.bind_receiving_projectile_actor(id, birth, shooter_id, effects)
+                    && let Some(actor) = self.objects.get_mut(&id)
+                {
                     actor.set_position_with_partition_owner(
                         at,
                         self.timing.frame,
@@ -396,21 +398,13 @@ impl GameLogic {
             None => None,
         };
         if let Some((id, birth)) = birth {
-            let valid = self.spawn_identity_matches(id, birth.0, birth.1);
-            if valid {
-                // Weapon.cpp:1080-1081 — producer binds at fire time, before
-                // the launch pose and flight callbacks.
-                self.bind_receiving_projectile_actor(id, shooter_id, effects);
-            }
+            let valid = self.bind_receiving_projectile_actor(id, birth, shooter_id, effects);
             if !missile
                 && valid
                 && let Some(projectile) = self.weapons.combat_system.projectile_mut(id)
+                && let Some(actor) = self.objects.get_mut(&id)
             {
                 projectile.projectile_actor_birth = Some(birth);
-                let actor = self
-                    .objects
-                    .get_mut(&id)
-                    .expect("receiving projectile birth");
                 actor.set_experience_sink(Some(shooter_id));
                 if let Some(pose) = transform {
                     actor.set_transform_matrix_with_partition_owner(

@@ -550,30 +550,9 @@ impl GameLogic {
             self.complete_pilot_promotion(object_id, container_id, effects)?;
             return Ok(true);
         }
-        let (pilot_team, pilot_owner_player_id, pilot_level) = (
-            pilot.team,
-            pilot.owner_player_id,
-            pilot.veterancy.experience.level,
-        );
-        let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
-        let transferred = self
-            .with_object_recrew_inputs(
-                container_id,
-                |vehicle, ownership, audio, feedback, partition, locomotors| {
-                    vehicle.apply_pilot_recrew_with_veterancy_rules(
-                        pilot_team,
-                        pilot_owner_player_id,
-                        pilot_level,
-                        ownership,
-                        audio,
-                        feedback,
-                        partition,
-                        &health_bonus,
-                        locomotors,
-                    )
-                },
-            )
-            .unwrap_or(false);
+        let crew = crate::game_logic::object::PilotCrew::from(pilot);
+        let pilot_team = crew.team;
+        let transferred = self.recrew_vehicle(container_id, crew);
         self.special_ops
             .unit_abilities
             .usa_pilot

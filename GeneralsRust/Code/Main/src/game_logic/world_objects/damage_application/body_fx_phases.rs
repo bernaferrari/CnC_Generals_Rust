@@ -35,7 +35,7 @@ impl GameLogic {
                 )
             };
             let fx_operation_environment = self.observe_object_fx_environment_for(victim_id);
-            Some(Self::with_object_fx_services(
+            Self::with_object_fx_services(
                 &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 begin_player,
@@ -46,125 +46,127 @@ impl GameLogic {
                 &self.pathfinding_system.grid,
                 &self.timing.logic_random,
                 |view| {
-                    let victim = self
-                        .objects
-                        .get_mut(&victim_id)
-                        .expect("validated receiving victim");
+                    let victim = self.objects.get_mut(&victim_id)?;
                     let players = &mut self.roster.players;
-                    victim.dispatch_body_hit(
+                    Some(victim.dispatch_body_hit(
                         hit,
                         context,
-                        &mut self.feedback.health_events,
                         Some(&mut self.events.ownership_events),
-                        |effect| {
-                            Self::apply_body_player_effect(players, frame, source_players, effect)
-                        },
-                        &mut |object, effect, source| {
-                            if let crate::game_logic::object::BodyStateFx::NativeVisualState(
-                                state,
-                            ) = &effect
-                            {
-                                if let Some(native_view) = view.effects.view.as_mut() {
-                                    let mut change = crate::game_logic::NativeBodyVisualChange {
-                                        audio_policy: view.audio.policy().clone(),
-                                        identity: native_body.0.clone(),
-                                        state: generals_sim::object::BodyDamageType::Pristine,
-                                        loading_map: native_body.1,
-                                        time_of_day: native_body.2,
-                                        locality: native_body.3,
-                                    };
-                                    let audio = view
-                                        .effects
-                                        .audio
-                                        .as_mut()
-                                        .and_then(|audio| audio.native_ambient());
-                                    change.deliver(*state, &mut **native_view, audio);
+                        crate::game_logic::object::BodyFeedback {
+                            health_events: &mut self.feedback.health_events,
+                            player_effects: &mut |effect| {
+                                Self::apply_body_player_effect(players, frame, source_players, effect)
+                            },
+                            body_fx: &mut |object, effect, source| {
+                                if let crate::game_logic::object::BodyStateFx::NativeVisualState(
+                                    state,
+                                ) = &effect
+                                {
+                                    if let Some(native_view) = view.effects.view.as_mut() {
+                                        let mut change = crate::game_logic::NativeBodyVisualChange {
+                                            audio_policy: view.audio.policy().clone(),
+                                            identity: native_body.0.clone(),
+                                            state: generals_sim::object::BodyDamageType::Pristine,
+                                            loading_map: native_body.1,
+                                            time_of_day: native_body.2,
+                                            locality: native_body.3,
+                                        };
+                                        let audio = view
+                                            .effects
+                                            .audio
+                                            .as_mut()
+                                            .and_then(|audio| audio.native_ambient());
+                                        change.deliver(*state, &mut **native_view, audio);
+                                    }
+                                    // ActiveBody::evaluateVisualCondition updates its
+                                    // native drawable first, then synchronously replaces
+                                    // body auto-particles before entering later callbacks.
+                                    view.update_body_auto_particles(
+                                        &mut self.weapons.combat_particles,
+                                        object,
+                                        *state,
+                                        frame,
+                                    );
+                                    return;
                                 }
-                                // ActiveBody::evaluateVisualCondition updates its
-                                // native drawable first, then synchronously replaces
-                                // body auto-particles before entering later callbacks.
-                                view.update_body_auto_particles(
-                                    &mut self.weapons.combat_particles,
-                                    object,
-                                    *state,
-                                    frame,
+                                let (source, secondary) = resolve_armor_or_body_fx_secondary(
+                                    &effect,
+                                    object.condition.damage.last_damage_source,
+                                    source,
+                                    begin_armor_source,
+                                    begin_secondaries,
                                 );
-                                return;
-                            }
-                            let (source, secondary) = resolve_armor_or_body_fx_secondary(
-                                &effect,
-                                object.condition.damage.last_damage_source,
-                                source,
-                                begin_armor_source,
-                                begin_secondaries,
-                            );
-                            Self::execute_body_state_fx_with_view(
-                                object,
-                                effect,
-                                source,
-                                secondary,
-                                begin_player,
-                                self.services.world_services.shroud(),
-                                &mut self.weapons.combat_particles,
-                                frame,
-                                &self.rules.combat_rules.damage_fx_definitions,
-                                view,
-                            );
+                                Self::execute_body_state_fx_with_view(
+                                    object,
+                                    effect,
+                                    crate::game_logic::object::BodyFxOrigin { source, secondary },
+                                    &mut self.weapons.combat_particles,
+                                    frame,
+                                    &self.rules.combat_rules.damage_fx_definitions,
+                                    view,
+                                );
+                            },
                         },
-                        self.timing.frame,
-                        &mut crate::game_logic::ScriptPresentationEffects::default()
-                            .reborrow_for_world(
-                                &mut self.partition_manager,
-                                &self.host_trigger_world,
-                                &self.team_factory,
-                            ),
+                        crate::game_logic::object::BodyOperation {
+                            frame: self.timing.frame,
+                            effects: &mut crate::game_logic::ScriptPresentationEffects::default()
+                                .reborrow_for_world(
+                                    &mut self.partition_manager,
+                                    &self.host_trigger_world,
+                                    &self.team_factory,
+                                ),
+                            random: Some(&self.timing.logic_random),
+                        },
                         true,
-                        Some(&self.timing.logic_random),
-                    )
+                    ))
                 },
-            ))
+            )
         }
         #[cfg(not(feature = "game_client"))]
         {
             let body_particle_source = callback_player
                 .and_then(|player| self.current_native_slave_source(victim_id, player).ok());
-            let mut body_particles = headless_body_particle_update(
+            let mut body_fx = headless_body_particle_update(
                 body_particle_source,
                 effects.pristine_bones,
-                &mut self.combat_particles,
-                &mut self.session_view.client_random,
+                &mut self.weapons.combat_particles,
+                &mut self.view.session_view.client_random,
                 callback_player,
-                &self.world_services,
-                self.frame,
+                &self.services.world_services,
+                self.timing.frame,
+            )
+            .into_receiver(
+                &mut self.queued_audio_events,
+                &self.timing.logic_random,
+                &self.rules.combat_rules.damage_fx_definitions,
             );
-            let players = &mut self.players;
+            let players = &mut self.roster.players;
             let victim = self.objects.get_mut(&victim_id)?;
-            Some(victim.dispatch_body_hit(
-                hit,
-                context,
-                &mut self.health_events,
-                Some(&mut self.ownership_events),
-                |effect| Self::apply_body_player_effect(players, frame, source_players, effect),
-                &mut |object, effect, source| {
-                    Self::execute_body_state_fx_without_view_with_particles(
-                        object,
-                        effect,
-                        source,
-                        &mut self.queued_audio_events,
-                        &self.logic_random,
-                        &self.damage_fx_definitions,
-                        &mut body_particles,
-                    )
-                },
-                self.frame,
-                &mut crate::game_logic::ScriptPresentationEffects::default().reborrow_for_world(
-                    &mut self.partition_manager,
-                    &self.host_trigger_world,
-                    &self.team_factory,
+            Some(
+                victim.dispatch_body_hit(
+                    hit,
+                    context,
+                    Some(&mut self.events.ownership_events),
+                    crate::game_logic::object::BodyFeedback {
+                        health_events: &mut self.feedback.health_events,
+                        player_effects: &mut |effect| {
+                            Self::apply_body_player_effect(players, frame, source_players, effect)
+                        },
+                        body_fx: &mut body_fx,
+                    },
+                    crate::game_logic::object::BodyOperation {
+                        frame: self.timing.frame,
+                        effects: &mut crate::game_logic::ScriptPresentationEffects::default()
+                            .reborrow_for_world(
+                                &mut self.partition_manager,
+                                &self.host_trigger_world,
+                                &self.team_factory,
+                            ),
+                        random: Some(&self.timing.logic_random),
+                    },
+                    true,
                 ),
-                true,
-                Some(&self.logic_random),
-            ))
+            )
         }
     }
 
@@ -204,10 +206,10 @@ impl GameLogic {
                                     Self::execute_body_state_fx_with_view(
                                         object,
                                         effect,
-                                        source,
-                                        callback_secondary.as_ref(),
-                                        callback_player,
-                                        self.services.world_services.shroud(),
+                                        crate::game_logic::object::BodyFxOrigin {
+                                            source,
+                                            secondary: callback_secondary.as_ref(),
+                                        },
                                         &mut self.weapons.combat_particles,
                                         self.timing.frame,
                                         &self.rules.combat_rules.damage_fx_definitions,
@@ -253,10 +255,10 @@ impl GameLogic {
                                     Self::execute_body_state_fx_with_view(
                                         object,
                                         effect,
-                                        source,
-                                        callback_secondary.as_ref(),
-                                        callback_player,
-                                        self.services.world_services.shroud(),
+                                        crate::game_logic::object::BodyFxOrigin {
+                                            source,
+                                            secondary: callback_secondary.as_ref(),
+                                        },
                                         &mut self.weapons.combat_particles,
                                         self.timing.frame,
                                         &self.rules.combat_rules.damage_fx_definitions,
@@ -276,31 +278,26 @@ impl GameLogic {
             {
                 let body_particle_source = body_particle_player
                     .and_then(|player| self.current_native_slave_source(victim_id, player).ok());
-                let mut body_particles = headless_body_particle_update(
+                let mut body_fx = headless_body_particle_update(
                     body_particle_source,
                     effects.pristine_bones,
-                    &mut self.combat_particles,
-                    &mut self.session_view.client_random,
+                    &mut self.weapons.combat_particles,
+                    &mut self.view.session_view.client_random,
                     body_particle_player,
-                    &self.world_services,
-                    self.frame,
+                    &self.services.world_services,
+                    self.timing.frame,
+                )
+                .into_receiver(
+                    &mut self.queued_audio_events,
+                    &self.timing.logic_random,
+                    &self.rules.combat_rules.damage_fx_definitions,
                 );
                 if let Some(victim) = self.objects.get_mut(&victim_id) {
                     transition_yield = application.complete_body_state_callbacks_yield_transition(
                         victim,
                         callback_source,
-                        &self.logic_random,
-                        &mut |object, effect, source| {
-                            Self::execute_body_state_fx_without_view_with_particles(
-                                object,
-                                effect,
-                                source,
-                                &mut self.queued_audio_events,
-                                &self.logic_random,
-                                &self.damage_fx_definitions,
-                                &mut body_particles,
-                            )
-                        },
+                        &self.timing.logic_random,
+                        &mut body_fx,
                     );
                 }
             }
@@ -311,7 +308,7 @@ impl GameLogic {
                     victim_identity,
                     event,
                     callback_source,
-                    self.frame,
+                    self.timing.frame,
                     body_particle_player,
                     effects,
                 )?;
@@ -321,31 +318,26 @@ impl GameLogic {
                 let body_particle_player = self.local_player_id();
                 let body_particle_source = body_particle_player
                     .and_then(|player| self.current_native_slave_source(victim_id, player).ok());
-                let mut body_particles = headless_body_particle_update(
+                let mut body_fx = headless_body_particle_update(
                     body_particle_source,
                     effects.pristine_bones,
-                    &mut self.combat_particles,
-                    &mut self.session_view.client_random,
+                    &mut self.weapons.combat_particles,
+                    &mut self.view.session_view.client_random,
                     body_particle_player,
-                    &self.world_services,
-                    self.frame,
+                    &self.services.world_services,
+                    self.timing.frame,
+                )
+                .into_receiver(
+                    &mut self.queued_audio_events,
+                    &self.timing.logic_random,
+                    &self.rules.combat_rules.damage_fx_definitions,
                 );
                 if let Some(victim) = self.objects.get_mut(&victim_id) {
                     application.finish_body_state_callbacks_after_transition(
                         victim,
                         callback_source,
-                        &self.logic_random,
-                        &mut |object, effect, source| {
-                            Self::execute_body_state_fx_without_view_with_particles(
-                                object,
-                                effect,
-                                source,
-                                &mut self.queued_audio_events,
-                                &self.logic_random,
-                                &self.damage_fx_definitions,
-                                &mut body_particles,
-                            )
-                        },
+                        &self.timing.logic_random,
+                        &mut body_fx,
                     );
                 }
             }
@@ -396,10 +388,10 @@ impl GameLogic {
                             Self::execute_body_state_fx_with_view(
                                 object,
                                 effect,
-                                source,
-                                armor_secondary.as_ref(),
-                                armor_player,
-                                self.services.world_services.shroud(),
+                                crate::game_logic::object::BodyFxOrigin {
+                                    source,
+                                    secondary: armor_secondary.as_ref(),
+                                },
                                 &mut self.weapons.combat_particles,
                                 self.timing.frame,
                                 &self.rules.combat_rules.damage_fx_definitions,
@@ -415,34 +407,25 @@ impl GameLogic {
             let body_particle_player = self.local_player_id();
             let body_particle_source = body_particle_player
                 .and_then(|player| self.current_native_slave_source(victim_id, player).ok());
-            let mut body_particles = headless_body_particle_update(
+            let mut body_fx = headless_body_particle_update(
                 body_particle_source,
                 effects.pristine_bones,
-                &mut self.combat_particles,
-                &mut self.session_view.client_random,
+                &mut self.weapons.combat_particles,
+                &mut self.view.session_view.client_random,
                 body_particle_player,
-                &self.world_services,
-                self.frame,
+                &self.services.world_services,
+                self.timing.frame,
+            )
+            .into_receiver(
+                &mut self.queued_audio_events,
+                &self.timing.logic_random,
+                &self.rules.combat_rules.damage_fx_definitions,
             );
             let victim = self
                 .objects
                 .get_mut(&victim_id)
                 .expect("damage victim remains installed until destroy-list cleanup");
-            application.dispatch_damage_fx_with_body_fx(
-                victim,
-                source,
-                &mut |object, effect, source| {
-                    Self::execute_body_state_fx_without_view_with_particles(
-                        object,
-                        effect,
-                        source,
-                        &mut self.queued_audio_events,
-                        &self.logic_random,
-                        &self.damage_fx_definitions,
-                        &mut body_particles,
-                    )
-                },
-            )
+            application.dispatch_damage_fx_with_body_fx(victim, source, &mut body_fx)
         };
         self.admit_object_drawable_deselection(victim_id);
         self.admit_host_radar_disabled_edges(victim_id);
@@ -474,7 +457,7 @@ impl GameLogic {
                         .objects
                         .get_mut(&victim_id)
                         .expect("post-FX victim remains installed until destroy-list cleanup");
-                    after_fx.finish_with_body_fx_and_partition(
+                    after_fx.finish_operation(
                         victim,
                         source,
                         enable_repulsors,
@@ -482,19 +465,24 @@ impl GameLogic {
                             Self::execute_body_state_fx_with_view(
                                 object,
                                 effect,
-                                source,
-                                finish_secondary.as_ref(),
-                                finish_player,
-                                self.services.world_services.shroud(),
+                                crate::game_logic::object::BodyFxOrigin {
+                                    source,
+                                    secondary: finish_secondary.as_ref(),
+                                },
                                 &mut self.weapons.combat_particles,
                                 self.timing.frame,
                                 &self.rules.combat_rules.damage_fx_definitions,
                                 view,
                             )
                         },
-                        self.timing.frame,
-                        &mut self.partition_manager,
-                        Some(&self.timing.logic_random),
+                        crate::game_logic::object::BodyOperation {
+                            frame: self.timing.frame,
+                            effects: &mut crate::game_logic::ScriptPresentationEffects {
+                                partition: Some(&mut self.partition_manager),
+                                ..Default::default()
+                            },
+                            random: Some(&self.timing.logic_random),
+                        },
                     )
                 },
             )
@@ -504,37 +492,37 @@ impl GameLogic {
             let body_particle_player = self.local_player_id();
             let body_particle_source = body_particle_player
                 .and_then(|player| self.current_native_slave_source(victim_id, player).ok());
-            let mut body_particles = headless_body_particle_update(
+            let mut body_fx = headless_body_particle_update(
                 body_particle_source,
                 effects.pristine_bones,
-                &mut self.combat_particles,
-                &mut self.session_view.client_random,
+                &mut self.weapons.combat_particles,
+                &mut self.view.session_view.client_random,
                 body_particle_player,
-                &self.world_services,
-                self.frame,
+                &self.services.world_services,
+                self.timing.frame,
+            )
+            .into_receiver(
+                &mut self.queued_audio_events,
+                &self.timing.logic_random,
+                &self.rules.combat_rules.damage_fx_definitions,
             );
             let victim = self
                 .objects
                 .get_mut(&victim_id)
                 .expect("post-FX victim remains installed until destroy-list cleanup");
-            after_fx.finish_with_body_fx_and_partition(
+            after_fx.finish_operation(
                 victim,
                 source,
                 enable_repulsors,
-                &mut |object, effect, source| {
-                    Self::execute_body_state_fx_without_view_with_particles(
-                        object,
-                        effect,
-                        source,
-                        &mut self.queued_audio_events,
-                        &self.logic_random,
-                        &self.damage_fx_definitions,
-                        &mut body_particles,
-                    )
+                &mut body_fx,
+                crate::game_logic::object::BodyOperation {
+                    frame: self.timing.frame,
+                    effects: &mut crate::game_logic::ScriptPresentationEffects {
+                        partition: Some(&mut self.partition_manager),
+                        ..Default::default()
+                    },
+                    random: Some(&self.timing.logic_random),
                 },
-                self.frame,
-                &mut self.partition_manager,
-                Some(&self.logic_random),
             )
         };
         self.admit_object_drawable_deselection(victim_id);

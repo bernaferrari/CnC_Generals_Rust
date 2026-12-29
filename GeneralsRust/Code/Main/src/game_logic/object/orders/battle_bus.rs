@@ -128,7 +128,9 @@ impl Object {
     ) -> (bool, bool) {
         let result = self.advance_battle_bus_landing(current_frame, passenger_count);
         if result.0 {
-            let fx = crate::game_logic::host_battle_bus::battle_bus_hit_ground_fx_name(&self.template_name);
+            let fx = crate::game_logic::host_battle_bus::battle_bus_hit_ground_fx_name(
+                &self.identity.template_name,
+            );
             dispatch(&fx, self, true);
             self.complete_battle_bus_landing(current_frame, audio);
         }

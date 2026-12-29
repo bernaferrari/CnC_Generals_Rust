@@ -47,7 +47,8 @@ fn every_action_uses_the_receiving_dispatcher_with_missing_subjects() {
                 if let Err(error) = dispatch_action(runtime, &action, frame, program) {
                     rejected.push((kind, error.to_string()));
                 }
-            });
+                Ok(())
+            }).unwrap();
         }
         assert!(
             rejected.is_empty(),

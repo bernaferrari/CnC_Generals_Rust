@@ -20,7 +20,7 @@ impl GameLogic {
         template: &ThingTemplate,
         template_name: &str,
         owner_player_id: Option<u32>,
-        initial_team: Option<(&str, u32, bool)>,
+        initial_team: Option<SpawnTeam<'_>>,
     ) -> generals_sim::GameLogicResult<()> {
         if Self::authored_spawn_behavior_template(template).is_some()
             && let Some(reason) = Self::unsupported_spawn_exit(template)
@@ -51,7 +51,10 @@ impl GameLogic {
                 "Object '{template_name}' structure topple: {error}"
             )));
         }
-        if let Some((name, identity, _)) = initial_team {
+        if let Some(SpawnTeam {
+            name, id: identity, ..
+        }) = initial_team
+        {
             self.with_exact_team_entry(
                 identity,
                 "constructor exact Team identity is missing",
@@ -74,12 +77,16 @@ impl GameLogic {
     pub(super) fn build_initial_host_object(
         &mut self,
         mut template: ThingTemplate,
-        template_name: &str,
-        team: Team,
-        owner_player_id: Option<u32>,
-        creation_purpose: FactoryCreationPurpose,
-        initial_team: Option<(&str, u32, bool)>,
+        spawn: FactorySpawn<'_>,
     ) -> generals_sim::GameLogicResult<(Object, PreparedFactoryActor)> {
+        let FactorySpawn {
+            template_name,
+            team,
+            owner_player_id,
+            creation_purpose,
+            initial_team,
+            ..
+        } = spawn;
         // C++ Object::setTeam (Object.cpp806-814): semantic creation still
         // succeeds for a dead/observer controller, but its ACTUAL actor joins
         // the receiving neutral default Team. Snapshot field restoration does
@@ -92,11 +99,11 @@ impl GameLogic {
             Some(neutral) => (
                 neutral.team,
                 Some(neutral.owner),
-                Some((
-                    neutral.name.as_str(),
-                    neutral.identity,
-                    initial_team.is_none_or(|(_, _, activate)| activate),
-                )),
+                Some(SpawnTeam {
+                    name: &neutral.name,
+                    id: neutral.identity,
+                    activate: initial_team.is_none_or(|team| team.activate),
+                }),
             ),
             None => (team, owner_player_id, initial_team),
         };
@@ -196,7 +203,12 @@ impl GameLogic {
             self.rules.combat_rules.physics_definitions.base.gravity,
         );
         object.owner_player_id = owner_player_id;
-        if let Some((team_name, team_id, _)) = initial_team {
+        if let Some(SpawnTeam {
+            name: team_name,
+            id: team_id,
+            ..
+        }) = initial_team
+        {
             object.identity.team_instance_name = team_name.to_owned();
             object.identity.team_instance_id = Some(team_id);
         }
@@ -285,7 +297,7 @@ impl GameLogic {
             id,
             team,
             owner_player_id,
-            activate_team: initial_team.is_none_or(|(_, _, activate)| activate),
+            activate_team: initial_team.is_none_or(|team| team.activate),
             is_structure,
             counts_as_unit,
             starts_under_construction,

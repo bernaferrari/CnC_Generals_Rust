@@ -36,7 +36,6 @@ impl GameLogic {
         id: ObjectId,
         bonus: generals_sim::battle_plan::BattlePlanBonuses,
     ) -> bool {
-        use crate::game_logic::host_strategy_center::HostBattlePlan;
 
         let Some(object) = self.objects.get(&id) else {
             return false;
@@ -60,19 +59,19 @@ impl GameLogic {
         }
 
         if !is_projectile {
+            let Some(object) = self.objects.get_mut(&id) else {
+                return false;
+            };
             if bonus.armor_scalar != 1.0 {
-                let object = self.objects.get_mut(&id).expect("validated object");
                 object.armament.upgrades.body_damage_scalar *= bonus.armor_scalar;
             }
             if bonus.sight_range_scalar != 1.0 {
-                let object = self.objects.get_mut(&id).expect("validated object");
                 object.sensors.vision.vision_range *= bonus.sight_range_scalar;
                 let shroud = object.sensors.vision.shroud_clearing_range * bonus.sight_range_scalar;
                 object.set_shroud_clearing_range_with_partition_owner(
                     shroud,
                     &mut self.partition_manager,
                 );
-                let object = self.objects.get_mut(&id).expect("validated object");
                 object.armament.upgrades.battle_plan_sight_scalar_applied *= bonus.sight_range_scalar;
                 if (object.armament.upgrades.battle_plan_sight_scalar_applied - 1.0).abs() < 0.0001 {
                     object.armament.upgrades.battle_plan_sight_scalar_applied = 1.0;
@@ -82,33 +81,25 @@ impl GameLogic {
 
         // Player.cpp changes BOMBARDMENT, HOLDTHELINE, SEARCHANDDESTROY in
         // that order; each changed bit restarts busy weapons before the next bit.
-        for condition in [
-            HostBattlePlan::Bombardment,
-            HostBattlePlan::HoldTheLine,
-            HostBattlePlan::SearchAndDestroy,
+        use crate::game_logic::host_strategy_center::HostBattlePlan;
+        for (condition, enabled) in [
+            (HostBattlePlan::Bombardment, bonus.bombardment > 0),
+            (HostBattlePlan::HoldTheLine, bonus.hold_the_line > 0),
+            (
+                HostBattlePlan::SearchAndDestroy,
+                bonus.search_and_destroy > 0,
+            ),
         ] {
-            let enabled = match condition {
-                HostBattlePlan::Bombardment => bonus.bombardment > 0,
-                HostBattlePlan::HoldTheLine => bonus.hold_the_line > 0,
-                HostBattlePlan::SearchAndDestroy => bonus.search_and_destroy > 0,
+            let Some(object) = self.objects.get_mut(&id) else {
+                return false;
             };
-            let changed = {
-                let object = self.objects.get_mut(&id).expect("validated object");
-                let flag = match condition {
-                    HostBattlePlan::Bombardment => &mut object.armament.bonuses.battle_plan_bombardment,
-                    HostBattlePlan::HoldTheLine => &mut object.armament.bonuses.battle_plan_hold_the_line,
-                    HostBattlePlan::SearchAndDestroy => {
-                        &mut object.armament.bonuses.battle_plan_search_and_destroy
-                    }
-                };
-                if *flag == enabled {
-                    false
-                } else {
-                    *flag = enabled;
-                    true
-                }
+            let bonuses = &mut object.armament.bonuses;
+            let flag = match condition {
+                HostBattlePlan::Bombardment => &mut bonuses.battle_plan_bombardment,
+                HostBattlePlan::HoldTheLine => &mut bonuses.battle_plan_hold_the_line,
+                HostBattlePlan::SearchAndDestroy => &mut bonuses.battle_plan_search_and_destroy,
             };
-            if changed {
+            if std::mem::replace(flag, enabled) != enabled {
                 self.notify_owned_weapon_bonus_change(id);
             }
         }

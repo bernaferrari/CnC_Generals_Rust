@@ -369,5 +369,5 @@ fn fire_at_scatter_vs_infantry_only_when_flagged() {
     let vs_veh = host_effective_scatter_radius("AmericaTankCrusaderGun", false);
     assert!(vs_inf >= 10.0 - 1e-3, "vs infantry {vs_inf}");
     assert!(vs_veh < 1e-3, "vs vehicle base {vs_veh}");
-    // fire_at_ex is the KindOf-aware entry; fire_at defaults infantry=false (base only).
+    // World shots supply the target kind. Standalone fire_at uses base scatter.
 }

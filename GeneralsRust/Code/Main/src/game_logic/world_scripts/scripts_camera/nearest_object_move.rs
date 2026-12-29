@@ -92,11 +92,7 @@ impl GameLogic {
         object_types: &[String],
         trigger_name: &str,
     ) -> Option<ObjectId> {
-        let terrain = self
-            .services.world_services
-            .terrain()
-            .read()
-            .expect("owned nearest-object terrain");
+        let terrain = crate::read_or_recover(self.services.world_services.terrain());
         let trigger = terrain.get_trigger_area_by_name(trigger_name)?;
         let names = if self.definitions.templates.contains_key(object_type) {
             vec![object_type.to_owned()]

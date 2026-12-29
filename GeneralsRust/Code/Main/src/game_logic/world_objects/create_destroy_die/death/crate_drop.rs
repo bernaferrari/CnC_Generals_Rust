@@ -100,22 +100,17 @@ impl GameLogic {
 
             // CreateCrateDie.cpp:208–225. Constructor draws (e.g. the stock
             // SalvageCrate's DeletionUpdate) precede the orientation draw.
-            let mut birth = None;
-            let Some(id) = self.create_object_with_initial_team_and_ui_birth_checked(
+            let spawn = FactorySpawn::new(
                 &crate_name,
                 Team::Neutral,
                 neutral_owner,
                 Vec3::ZERO,
                 FactoryCreationPurpose::AtCreation,
-                None,
-                interpreter,
-                effects,
-                Some(&mut birth),
-            )?
+            );
+            let Some((id, (generation, epoch))) = self
+                .spawn_with_birth(spawn, interpreter, effects)
+                .map_err(|failure| failure.error)?
             else {
-                continue;
-            };
-            let Some((_, (generation, epoch))) = birth else {
                 continue;
             };
             self.set_owned_object_position_with_effects(id, position, self.timing.frame, effects);

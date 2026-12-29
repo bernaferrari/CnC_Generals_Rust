@@ -258,23 +258,18 @@ impl GameLogic {
         let max_hp = rider.active_body_ledger.health.maximum.max(rider.active_body_ledger.max_health);
         let dmg = free_fall_damage_amount(max_hp);
 
-        let destroyed = if let Some(r) = self.objects.get_mut(&rider_id) {
-            let containment_actor_id = r.id;
-            self.release_enclosed_object(containment_actor_id);
-            let r = self
-                .objects
-                .get_mut(&containment_actor_id)
-                .expect("containment operation preserves this birth");
-            r.set_ai_state(
-                AIState::Idle,
+        let destroyed = if self.release_passenger_to_idle(rider_id).is_some() {
+            if !self.set_owned_object_position_with_effects(
+                rider_id,
+                eject_pos,
                 self.timing.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
-            let _ = r;
-            if !self.set_owned_object_position_with_effects(containment_actor_id, eject_pos, self.timing.frame, presentation_effects) {
+                presentation_effects,
+            ) {
                 return Ok(false);
             }
-            let Some(r) = self.objects.get_mut(&containment_actor_id) else { return Ok(false) };
+            let Some(r) = self.objects.get_mut(&rider_id) else {
+                return Ok(false);
+            };
             // C++ ParachuteContain::onDie: chute gone, rider setAllowToFall + setIsInFreeFall.
             r.set_status_parachute_open(false);
             r.set_status_parachuting(false);

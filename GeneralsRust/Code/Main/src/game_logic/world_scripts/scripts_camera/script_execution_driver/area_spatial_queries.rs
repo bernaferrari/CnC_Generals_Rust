@@ -12,37 +12,42 @@ impl HostScriptExecutionDriver<'_> {
         condition: Option<u32>,
         which_to_consider: u32,
     ) -> ScriptOwnerQuery<generals_sim::scripting::world::ScriptTeamAreaMembership> {
-        let team = self
-            .world
-            .resolve_owned_script_team(team, calling, condition)
-            .expect("owned team area query");
-        let Some(area_name) = self.world.qualified_script_area(area, current_player) else {
-            return ScriptOwnerQuery::Missing;
-        };
-        let Some((_, members)) = team else {
-            return ScriptOwnerQuery::Missing;
-        };
-        let trigger_world = lock_or_recover(&self.world.host_trigger_world);
-        let Some(trigger) = trigger_world.trigger_area_by_canonical_name(&area_name) else {
-            return ScriptOwnerQuery::Missing;
-        };
+        let members = self.world.read_owned_script_team(
+            team,
+            calling,
+            condition,
+            |team| team.get_members().to_vec(),
+        );
+        Self::evaluate_team_query(team, members, |members| {
+            let Some(name) = self.world.qualified_script_area(area, current_player) else {
+                return ScriptOwnerQuery::Missing;
+            };
+            self.with_team_trigger(&name, |trigger, frame, host| {
+                evaluate_team_area_membership(&members, which_to_consider, trigger, frame, host)
+            })
+        })
+    }
 
-        let current_frame = self.world.timing.frame;
+    /// Drop Team and TeamFactory guards before reading tracked trigger slots.
+    /// Membership and edge conditions use the same receiving frame and map.
+    pub(super) fn with_team_trigger<T>(
+        &self,
+        area_name: &str,
+        evaluate: impl FnOnce(
+            &game_engine::polygon_trigger::PolygonTrigger,
+            u32,
+            &mut OwnedTeamAreaHost<'_>,
+        ) -> T,
+    ) -> ScriptOwnerQuery<T> {
+        let trigger_world = lock_or_recover(&self.world.host_trigger_world);
+        let Some(trigger) = trigger_world.trigger_area_by_canonical_name(area_name) else {
+            return ScriptOwnerQuery::Missing;
+        };
         let mut host = OwnedTeamAreaHost {
             world: self.world,
             trigger_world: &trigger_world,
         };
-        // C++ Object::isInside reads the tracked slot. The receiving host
-        // trigger owner is projected at the early script boundary, with
-        // movement updates retaining the same slot/frame semantics; the sim
-        // owns the member filter and aggregation order.
-        ScriptOwnerQuery::Present(evaluate_team_area_membership(
-            &members,
-            which_to_consider,
-            &trigger,
-            current_frame,
-            &mut host,
-        ))
+        ScriptOwnerQuery::Present(evaluate(&trigger, self.world.timing.frame, &mut host))
     }
 
     pub(super) fn drive_player_outside_area_preflight(
@@ -452,57 +457,6 @@ impl HostScriptExecutionDriver<'_> {
             dx * dx + dz * dz < radius_sq
         });
         ScriptOwnerQuery::Present(found)
-    }
-
-    pub(super) fn drive_team_area_transition(
-        &mut self,
-        transition: generals_sim::scripting::world::ScriptTeamAreaTransition,
-        team: &str,
-        area: &str,
-        current_player: Option<&str>,
-        calling: Option<u32>,
-        condition: Option<u32>,
-        surfaces_allowed: u32,
-    ) -> ScriptOwnerQuery<bool> {
-        let Some((team_id, members)) = self
-            .world
-            .resolve_owned_script_team(team, calling, condition)
-            .expect("owned team trigger transition query")
-        else {
-            return ScriptOwnerQuery::Missing;
-        };
-        let Some(area_name) = self.world.qualified_script_area(area, current_player) else {
-            return ScriptOwnerQuery::Missing;
-        };
-        let Some(team_entered_or_exited) = self.world.team_factory.team_entered_or_exited(team_id)
-        else {
-            return ScriptOwnerQuery::Missing;
-        };
-        // Drop the receiving Team read guard before querying trigger slots;
-        // no TeamFactory or Team lock is nested beneath the trigger owner.
-        let now = self.world.timing.frame;
-        // C++ Team::m_enteredOrExited gates the query and is cleared by the
-        // existing update_team_states hook after the sides finish.
-        if !team_entered_or_exited {
-            return ScriptOwnerQuery::Present(false);
-        }
-        let trigger_world = lock_or_recover(&self.world.host_trigger_world);
-        let Some(trigger) = trigger_world.trigger_area_by_canonical_name(&area_name) else {
-            return ScriptOwnerQuery::Missing;
-        };
-        let mut host = OwnedTeamAreaHost {
-            world: self.world,
-            trigger_world: &trigger_world,
-        };
-        ScriptOwnerQuery::Present(evaluate_team_area_transition(
-            transition,
-            team_entered_or_exited,
-            &members,
-            surfaces_allowed,
-            &trigger,
-            now,
-            &mut host,
-        ))
     }
 
     pub(super) fn drive_bridge_damage_states_changed(&self) -> Option<bool> {

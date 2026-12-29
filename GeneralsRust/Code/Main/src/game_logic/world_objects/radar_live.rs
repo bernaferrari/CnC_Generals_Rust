@@ -514,25 +514,39 @@ impl GameLogic {
             .water_definitions
             .transparency()
             .radar_water_color;
-        self.view.radar_map
-            .admit_effective_definitions(water_color, self.definitions.map_definitions.terrain_road_definitions.effective());
-        if store_radar_map_extent(&mut self.view.radar_map, min, max).is_none() {
-            return false;
-        }
-        self.paint_new_host_radar();
-        true
+        self.view.radar_map.admit_effective_definitions(
+            water_color,
+            self.definitions
+                .map_definitions
+                .terrain_road_definitions
+                .effective(),
+        );
+        self.paint_host_radar_extent(min, max)
     }
 
-    fn paint_new_host_radar(&mut self) {
+    fn ensure_host_radar_extent(&mut self) -> bool {
+        !self.view.radar.has_map_extent()
+            && self
+                .paint_host_radar_extent(self.battle.bounds.world_min, self.battle.bounds.world_max)
+    }
+
+    fn paint_host_radar_extent(&mut self, min: Vec3, max: Vec3) -> bool {
+        let Some((lo, hi)) = store_radar_map_extent(&mut self.view.radar_map, min, max) else {
+            return false;
+        };
         self.host_radar_rescan_terrain();
-        let (lo, hi) = self.view.radar_map.map_extent().expect("admitted radar extent");
         let heights = self.view.radar_map.sample_grid(
             lo,
             (hi.x - lo.x) / RADAR_CELL_WIDTH as f32,
             (hi.y - lo.y) / RADAR_CELL_HEIGHT as f32,
         );
-        self.view.radar.set_water_radar_color(self.view.radar_map.water_color);
-        self.view.radar.new_map_owned_with_paint(lo, hi, &heights, Some(&self.view.radar_map));
+        self.view
+            .radar
+            .set_water_radar_color(self.view.radar_map.water_color);
+        self.view
+            .radar
+            .new_map_owned_with_paint(lo, hi, &heights, Some(&self.view.radar_map));
+        true
     }
 
     /// Sample leftover TerrainLogic + live height into the 128x128 radar cache.
@@ -632,11 +646,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         self.admit_host_radar_provider_with_effects(id, effects);
-        if !self.view.radar.has_map_extent()
-            && store_radar_map_extent(&mut self.view.radar_map, self.battle.bounds.world_min, self.battle.bounds.world_max).is_some()
-        {
-            self.paint_new_host_radar();
-        }
+        self.ensure_host_radar_extent();
         let Some(obj) = self.objects.get(&id) else {
             return;
         };
@@ -703,10 +713,7 @@ impl GameLogic {
                 self.work.frame_scratch.radar_live_cache.remove(&ObjectId(id));
             }
         }
-        if !self.view.radar.has_map_extent()
-            && store_radar_map_extent(&mut self.view.radar_map, self.battle.bounds.world_min, self.battle.bounds.world_max).is_some()
-        {
-            self.paint_new_host_radar();
+        if self.ensure_host_radar_extent() {
             self.work.frame_scratch.radar_live_cache.clear();
         }
         self.view.radar.prepare_live_object_refresh();

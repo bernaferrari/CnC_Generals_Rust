@@ -1,6 +1,15 @@
 use generals_game_domain::math::PortableMath as _;
 use super::*;
 
+/// A script can override fall direction without moving the initial burst.
+#[derive(Default)]
+pub(in crate::game_logic) struct ToppleImpact {
+    pub attacker_pos: Option<(f32, f32)>,
+    pub override_direction: Option<(f32, f32)>,
+    pub delay: u32,
+    pub burst_location: Option<glam::Vec3>,
+}
+
 impl Object {
     /// Bounded adapters cannot execute world callbacks. Complete only local
     /// Die slots and leave the world latch untouched; shared slot receipts
@@ -90,17 +99,14 @@ impl Object {
                 crate::game_logic::host_bone_fx_damage::BoneParticleRetirement::empty(),
             ));
         }
-        let mut data =
-            crate::game_logic::host_structure_collapse::HostStructureCollapseData::default();
         // StructureCollapseUpdate.cpp:228 deliberately reads the immutable
         // template geometry, not health, selection radius, or the object's
         // mutable geometry stamp.
-        data.building_height = self
-            .thing
-            .template
-            .geometry.geometry_info
-            .max_height_above_position();
         let template = &self.thing.template;
+        let mut data = crate::game_logic::host_structure_collapse::HostStructureCollapseData {
+            building_height: template.geometry.geometry_info.max_height_above_position(),
+            ..Default::default()
+        };
         let ini = template
             .draw.receiving_client_template
             .as_ref()
@@ -294,10 +300,10 @@ impl Object {
     ) -> bool {
         let prepared = self.prepare_structure_topple_with_direction(
             current_frame,
-            attacker_pos,
-            None,
-            0,
-            None,
+            ToppleImpact {
+                attacker_pos,
+                ..Default::default()
+            },
             None,
             client_random,
         );
@@ -313,13 +319,16 @@ impl Object {
     pub(crate) fn prepare_structure_topple_with_direction(
         &mut self,
         current_frame: u32,
-        attacker_pos: Option<(f32, f32)>,
-        override_direction: Option<(f32, f32)>,
-        delay: u32,
-        burst_location: Option<glam::Vec3>,
+        impact: ToppleImpact,
         weapon_catalog: Option<&generals_sim::weapon::WeaponCatalog>,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> bool {
+        let ToppleImpact {
+            attacker_pos,
+            override_direction,
+            delay,
+            burst_location,
+        } = impact;
         if !self.is_kind_of(crate::game_logic::KindOf::Structure) {
             return false;
         }
@@ -705,7 +714,7 @@ impl Object {
                 // from GameLogicRandomValueReal.
                 sd.apply_fling_force_from_rng(ini, |lo, hi| rng.next_real(lo, hi));
             } else {
-                let ang = (self.id.0 as f32) * 0.618_033_988;
+                let ang = (self.id.0 as f32) * 0.618_034;
                 sd.apply_fling_angle(ang);
             }
         }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::game_logic::world_objects::SpawnTeam;
 
 #[test]
 fn script_disable_unit_construction_and_techtree_override_write_live() {
@@ -778,10 +779,8 @@ fn script_named_use_command_button_stops_live_unit() {
         .create_object_on_exact_script_team_with_effects_checked(
             "TestInfantry",
             0,
-            "teamAmerica",
-            team_id,
+            SpawnTeam::active("teamAmerica", team_id),
             glam::Vec3::ZERO,
-            true,
             None,
             &mut Default::default(),
         )

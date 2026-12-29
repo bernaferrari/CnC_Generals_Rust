@@ -188,9 +188,11 @@ fn thrust_tree_sound_is_at_receiving_physics_euler_not_locomotor_force() {
     let mut audio = Audio(Vec::new());
     assert!(world.move_owned_thrust_with_effects(
         id,
-        goal,
-        99999.,
-        30.,
+        crate::game_logic::object::ThrustGoal {
+            position: goal,
+            path_distance: 99999.,
+            speed: 30.
+        },
         0,
         false,
         0.,
@@ -222,8 +224,18 @@ fn source_thrust_continuation_rereads_current_physics_velocity_after_orientation
     let mut actor = thrust_actor(ObjectId(734));
     actor.movement.velocity = glam::Vec3::new(0., 30., 30.);
     let goal = actor.get_position() + glam::Vec3::X * 1000.;
-    let mut step =
-        actor.prepare_thrust_step(goal, 99999., 30., 0, false, 0., None, &mut Default::default());
+    let mut step = actor.prepare_thrust_step(
+        crate::game_logic::object::ThrustGoal {
+            position: goal,
+            path_distance: 99999.,
+            speed: 30.,
+        },
+        0,
+        false,
+        0.,
+        None,
+        &mut Default::default(),
+    );
     let (direction, acceleration, max_speed) = step.force.expect("source thrust force condition");
     if let Some(reaction) = step.reaction.take() {
         assert!(!reaction.has_tree_fx());
@@ -257,9 +269,11 @@ fn actual_owned_thrust_orientation_and_force_ignore_same_id_peer_lifecycle() {
     for receiving in [&mut world, &mut alone] {
         assert!(receiving.move_owned_thrust_with_effects(
             id,
-            goal,
-            99999.,
-            30.,
+            crate::game_logic::object::ThrustGoal {
+                position: goal,
+                path_distance: 99999.,
+                speed: 30.
+            },
             0,
             false,
             0.,

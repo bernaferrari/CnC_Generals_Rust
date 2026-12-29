@@ -152,8 +152,6 @@ impl GameLogic {
             let n = power_template.to_ascii_lowercase();
             if n.contains("a10") {
                 A10_STRIKE_IMPACT_DELAY_FRAMES
-            } else if n.contains("daisy") || n.contains("moab") || n.contains("fuelair") {
-                DAISY_CUTTER_IMPACT_DELAY_FRAMES
             } else {
                 DAISY_CUTTER_IMPACT_DELAY_FRAMES
             }

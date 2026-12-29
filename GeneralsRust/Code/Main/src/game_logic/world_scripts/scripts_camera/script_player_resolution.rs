@@ -114,9 +114,7 @@ impl GameLogic {
     }
 
     pub(super) fn has_qualified_script_area(&self, name: &str) -> bool {
-        self.host_trigger_world
-            .lock()
-            .expect("owned player polygon census")
+        crate::lock_or_recover(&self.host_trigger_world)
             .trigger_area_by_canonical_name(name)
             .is_some()
     }

@@ -46,24 +46,15 @@ impl GameLogic {
             ) {
                 return false;
             }
-            let unit = self
-                .objects
-                .get_mut(&uid)
-                .expect("position callback preserves this birth");
+            let Some(unit) = self.objects.get_mut(&uid) else {
+                return false;
+            };
             unit.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            let containment_actor_id = unit.id;
-            self.release_enclosed_object(containment_actor_id);
-            let unit = self
-                .objects
-                .get_mut(&containment_actor_id)
-                .expect("containment operation preserves this birth");
-            unit.set_ai_state(
-                AIState::Idle,
-                self.timing.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
+            let Some(unit) = self.release_passenger_to_idle(uid) else {
+                return false;
+            };
             unit.set_status_moving(false);
             unit.set_status_attacking(false);
         }

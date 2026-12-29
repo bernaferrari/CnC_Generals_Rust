@@ -138,7 +138,9 @@ impl GameLogic {
         let source_player_mask = shooter_owner_player_id
             .map(|pid| 1u32 << pid.min(31))
             .unwrap_or(0);
-        let area = AreaDamage::new(event, self.objects.read()).expect("Area event");
+        let Some(area) = AreaDamage::new(event, self.objects.read()) else {
+            return Ok(AppliedCombatDamage::default());
+        };
         let contacts = area.contacts(self, contact);
         use crate::game_logic::combat::DamageType;
         // Preserve a Patriot's explosive payload. A beam with kinetic

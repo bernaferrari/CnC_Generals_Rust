@@ -634,3 +634,45 @@ fn native_world_requires_receiver_but_same_id_headless_peer_remains_independent(
         },
     );
 }
+
+#[test]
+fn factory_failure_reports_only_the_birth_committed_before_the_callback() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "factory_failure_reports_only_the_birth_committed_before_the_callback",
+        || {
+            let mut owner = world();
+            owner.add_player(
+                Player::new(1, Team::USA, "CheckedOwner", true)
+                    .with_script_identity("CheckedOwner"),
+            );
+            let rejected = |world: &mut GameLogic, name: &str| {
+                world
+                    .create_object_for_owner_or_team_with_birth_checked(
+                        name,
+                        Team::USA,
+                        Some(1),
+                        Vec3::ZERO,
+                        None,
+                        &mut Default::default(),
+                    )
+                    .unwrap_err()
+            };
+            let next = owner.next_object_id_for_snapshot();
+            let bad = rejected(&mut owner, "CheckedBad");
+            failure(&bad.error);
+            assert_eq!(bad.committed, None);
+            assert_eq!(owner.next_object_id_for_snapshot(), next);
+
+            let parent = rejected(&mut owner, "CheckedParent");
+            failure(&parent.error);
+            let (id, (generation, epoch)) = parent.committed.unwrap();
+            assert_eq!(id, next);
+            assert!(owner.spawn_identity_matches(id, generation, epoch));
+            assert_eq!(
+                owner.host_object(id).unwrap().identity.template_name,
+                "CheckedParent"
+            );
+        },
+    );
+}

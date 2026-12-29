@@ -5,6 +5,14 @@ impl GameLogic {
         &self,
         player_id: u32,
     ) -> generals_sim::GameLogicResult<Option<(u32, Vec<u32>)>> {
+        self.read_player_default_team(player_id, |team| (team.get_id(), team.get_members().to_vec()))
+    }
+
+    pub(super) fn read_player_default_team<T>(
+        &self,
+        player_id: u32,
+        project: impl FnOnce(&gamelogic::team::Team) -> T,
+    ) -> generals_sim::GameLogicResult<Option<T>> {
         let Some(identity) = self.host_default_team_id(player_id) else {
             return Ok(None);
         };
@@ -21,7 +29,7 @@ impl GameLogic {
         if let Some(reason) = team.creation_failure() {
             return Err(generals_sim::GameLogicError::TeamCreationFailed(reason.into()));
         }
-        Ok(Some((identity, team.get_members().to_vec())))
+        Ok(Some(project(&team)))
     }
 
     /// ScriptActions::doMoveToWaypoint: admit the team in roster order before

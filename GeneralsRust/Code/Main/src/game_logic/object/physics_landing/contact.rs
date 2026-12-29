@@ -20,6 +20,23 @@ impl ContactDamage {
         }
     }
 }
+/// Fresh world observations for one phase. Re-read after every callback.
+#[derive(Default)]
+pub(in crate::game_logic) struct ContactFrame<'a> {
+    pub frame: u32,
+    pub locomotors: Option<&'a LocomotorStore>,
+    pub trigger_position: Option<(i32, i32)>,
+}
+
+type ContactPhase<S, T> = fn(
+    &mut Object,
+    S,
+    bool,
+    ContactFrame<'_>,
+    &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    &mut crate::game_logic::ObjectAudio<'_>,
+) -> ContactStep<S, T>;
+
 pub(in crate::game_logic) enum ContactStep<S, T> {
     Complete(T),
     /// Physics invalid-position disposal is not an ActiveBody damage attempt.
@@ -42,7 +59,6 @@ pub(in crate::game_logic) enum StampContact {
     AfterStickPosition,
     AfterGroundCollide(f32),
     AfterFall,
-    Grounded,
     AfterRest,
 }
 pub(in crate::game_logic) struct LandingTail {
@@ -240,12 +256,15 @@ impl Object {
         &mut self,
         state: StampContact,
         _killed: bool,
-        frame: u32,
-        locomotors: Option<&LocomotorStore>,
-        trigger_position: Option<(i32, i32)>,
+        context: ContactFrame<'_>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
+        _audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> ContactStep<StampContact, ()> {
+        let ContactFrame {
+            frame,
+            trigger_position,
+            ..
+        } = context;
         match state {
             StampContact::Start(ground_y) => {
                 self.motion.surface.ground_height = ground_y;
@@ -273,15 +292,7 @@ impl Object {
                             next: StampContact::AfterGroundCollide(impact_vy),
                         };
                     }
-                    return self.step_stamp_contact_with_effects(
-                        StampContact::Grounded,
-                        false,
-                        frame,
-                        locomotors,
-                        trigger_position,
-                        effects,
-                        audio,
-                    );
+                    return self.finish_ground_stamp();
                 } else if self.motion.physics_motion.is_in_freefall {
                     self.set_status_disabled_freefall(true);
                     self.model_condition_bits |=
@@ -309,10 +320,7 @@ impl Object {
                         next: StampContact::AfterGroundCollide(impact_vy),
                     };
                 }
-                return self.step_stamp_contact_with_effects(
-                    StampContact::Grounded, false, frame, locomotors,
-                    trigger_position, effects, audio,
-                );
+                return self.finish_ground_stamp();
             }
             StampContact::AfterStickPosition => {}
             StampContact::AfterGroundCollide(impact_vy) => {
@@ -323,53 +331,41 @@ impl Object {
                     };
                 }
                 self.motion.physics_motion.mark_landing_splat_done();
-                return self.step_stamp_contact_with_effects(
-                    StampContact::Grounded,
-                    false,
-                    frame,
-                    locomotors,
-                    trigger_position,
-                    effects,
-                    audio,
-                );
+                return self.finish_ground_stamp();
             }
             StampContact::AfterFall => {
                 self.finish_fall_contact();
                 self.motion.physics_motion.mark_landing_splat_done();
-                return self.step_stamp_contact_with_effects(
-                    StampContact::Grounded,
-                    false,
-                    frame,
-                    locomotors,
-                    trigger_position,
-                    effects,
-                    audio,
-                );
-            }
-            StampContact::Grounded => {
-                self.motion.physics_motion.was_airborne_last_frame = false;
-                self.clear_ground_freefall();
-                if self.motion.shock.stun_frames > 0 {
-                    self.motion.shock.grounded_once = true;
-                    self.model_condition_bits &= !(1u128
-                        << crate::game_logic::host_enum_table_residual::MC_BIT_STUNNED_FLAILING);
-                    self.model_condition_bits |=
-                        1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_STUNNED;
-                }
-                if self.velocity_is_very_small()
-                    && let Some(request) = self.prepare_resting_kill()
-                {
-                    return ContactStep::Damage {
-                        request,
-                        next: StampContact::AfterRest,
-                    };
-                }
+                return self.finish_ground_stamp();
             }
             StampContact::AfterRest => {}
         }
         self.stamp_airborne_target_from_locomotor();
         ContactStep::Complete(())
     }
+
+    fn finish_ground_stamp(&mut self) -> ContactStep<StampContact, ()> {
+        self.motion.physics_motion.was_airborne_last_frame = false;
+        self.clear_ground_freefall();
+        if self.motion.shock.stun_frames > 0 {
+            self.motion.shock.grounded_once = true;
+            self.model_condition_bits &=
+                !(1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_STUNNED_FLAILING);
+            self.model_condition_bits |=
+                1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_STUNNED;
+        }
+        if self.velocity_is_very_small()
+            && let Some(request) = self.prepare_resting_kill()
+        {
+            return ContactStep::Damage {
+                request,
+                next: StampContact::AfterRest,
+            };
+        }
+        self.stamp_airborne_target_from_locomotor();
+        ContactStep::Complete(())
+    }
+
     // The floor absorbs the incoming normal velocity. A bounce queues
     // its own outgoing impulse, independent of penetration depth.
     fn stop_normal_velocity(&mut self) {
@@ -430,9 +426,7 @@ impl Object {
         self.step_motion_contact_with_effects(
             state,
             killed,
-            0,
-            None,
-            None,
+            ContactFrame::default(),
             &mut Default::default(),
             audio,
         )
@@ -441,12 +435,15 @@ impl Object {
         &mut self,
         state: MotionContact,
         killed: bool,
-        frame: u32,
-        locomotors: Option<&LocomotorStore>,
-        trigger_position: Option<(i32, i32)>,
+        context: ContactFrame<'_>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> ContactStep<MotionContact, bool> {
+        let ContactFrame {
+            frame,
+            locomotors,
+            trigger_position,
+        } = context;
         match state {
             MotionContact::Start(ground_y) | MotionContact::Swept(ground_y, _) => {
                 self.apply_leftover_taxiing_locomotor_set(locomotors);
@@ -702,16 +699,7 @@ impl crate::game_logic::GameLogic {
         &mut self,
         id: ObjectId,
         state: S,
-        step: fn(
-            &mut Object,
-            S,
-            bool,
-            u32,
-            Option<&LocomotorStore>,
-            Option<(i32, i32)>,
-            &mut crate::game_logic::ScriptPresentationEffects<'_>,
-            &mut crate::game_logic::ObjectAudio<'_>,
-        ) -> ContactStep<S, T>,
+        step: ContactPhase<S, T>,
     ) -> Option<T> {
         self.drive_owned_contact_with_effects(
             id,
@@ -726,16 +714,7 @@ impl crate::game_logic::GameLogic {
         &mut self,
         id: ObjectId,
         mut state: S,
-        step: fn(
-            &mut Object,
-            S,
-            bool,
-            u32,
-            Option<&LocomotorStore>,
-            Option<(i32, i32)>,
-            &mut crate::game_logic::ScriptPresentationEffects<'_>,
-            &mut crate::game_logic::ObjectAudio<'_>,
-        ) -> ContactStep<S, T>,
+        step: ContactPhase<S, T>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<T>> {
         let Some(birth) = self
@@ -747,25 +726,25 @@ impl crate::game_logic::GameLogic {
         };
         let mut killed = false;
         loop {
-            if !self.objects.get(&id).is_some_and(|object| {
-                birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.display.visual_draw_identity_token,
-                ))
-            }) {
+            let Some(object) = self.objects.get_mut(&id) else {
+                return Ok(None);
+            };
+            if !birth.ptr_eq(&std::sync::Arc::downgrade(
+                &object.display.visual_draw_identity_token,
+            )) {
                 return Ok(None);
             }
-            let frame = self.timing.frame;
             let trigger_position = crate::lock_or_recover(&self.host_trigger_world)
                 .object_integer_position(id.0);
             let next = step(
-                self.objects
-                    .get_mut(&id)
-                    .expect("receiving birth checked above"),
+                object,
                 state,
                 killed,
-                frame,
-                self.rules.combat_rules.locomotor_definitions.receiving(),
-                Some(trigger_position),
+                ContactFrame {
+                    frame: self.timing.frame,
+                    locomotors: self.rules.combat_rules.locomotor_definitions.receiving(),
+                    trigger_position: Some(trigger_position),
+                },
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );

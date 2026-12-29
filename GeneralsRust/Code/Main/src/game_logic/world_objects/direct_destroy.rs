@@ -401,46 +401,11 @@ impl GameLogic {
             .on_tunnel_destroyed(player, id, &remaining);
         if outcome.cave_in {
             for child in outcome.cave_in_units {
-                if let Some(object) = self.objects.get_mut(&child) {
-                    let containment_actor_id = object.id;
-                    self.release_enclosed_object(containment_actor_id);
-                    let object = self
-                        .objects
-                        .get_mut(&containment_actor_id)
-                        .expect("containment operation preserves this birth");
-                }
+                self.release_enclosed_object(child);
                 self.destroy_object_with_effects(child, effects)?;
             }
         } else if let Some(entrance) = outcome.remapped_to {
-            for child in self
-                .economy
-                .infrastructure
-                .tunnel_network
-                .contained_for_player(player)
-            {
-                if let Some(object) = self.objects.get_mut(&child)
-                    && object.transit.contained_by == Some(id)
-                {
-                    let containment_actor_id = object.id;
-                    Self::set_owned_containment_in_parts(
-                        &mut self.objects,
-                        &mut self.partition_manager,
-                        &mut self.roster.ai_groups,
-                        &mut self.pathfinding_system,
-                        containment_actor_id,
-                        Some(entrance),
-                        true,
-                    );
-                    let object = self
-                        .objects
-                        .get_mut(&containment_actor_id)
-                        .expect("containment operation preserves this birth");
-                    self.economy
-                        .infrastructure
-                        .tunnel_network
-                        .stamp_contained_by_frame(child, self.timing.frame);
-                }
-            }
+            self.remap_tunnel_passengers(player, id, entrance, false);
         }
         Ok(())
     }
@@ -493,14 +458,7 @@ impl GameLogic {
                 container.transit.passengers.overlord_redirection_active = false;
             }
             self.remove_owned_occupant_with_bonus_callback(cid, id, effects);
-            if let Some(object) = self.objects.get_mut(&id) {
-                let containment_actor_id = object.id;
-                self.release_enclosed_object(containment_actor_id);
-                let object = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
-            }
+            self.release_enclosed_object(id);
             if garrison {
                 self.recalc_garrison_apparent_controller_with_effects(cid, effects)?;
             }

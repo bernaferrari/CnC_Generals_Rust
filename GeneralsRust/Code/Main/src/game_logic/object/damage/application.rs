@@ -11,7 +11,7 @@ pub(in crate::game_logic) enum DamageApplication {
         killed: bool,
         actual_damage_dealt: f32,
     },
-    KillPilot(KillPilotContinuation),
+    KillPilot(Box<KillPilotContinuation>),
     Active(ActiveDamageContinuation),
     Healing(HealingContinuation),
 }
@@ -168,7 +168,7 @@ impl DamageApplication {
                 killed: continuation.action == KillPilotAction::MovingRiderChange,
                 actual_damage_dealt: continuation.actual_damage_dealt,
             };
-            Some(continuation)
+            Some(*continuation)
         } else {
             None
         }
@@ -251,9 +251,7 @@ impl DamageApplication {
             victim_id, victim.id,
             "body callback victim identity changed"
         );
-        let Some(old_body_state) = old_body_state else {
-            return None;
-        };
+        let old_body_state = old_body_state?;
         let transition = victim.react_to_body_damage_state_change_yield_transition(
             old_body_state,
             source,
@@ -396,64 +394,30 @@ impl DamageAfterFx {
         enable_repulsors: bool,
         body_fx: &mut BodyStateFxReceiver<'_>,
     ) -> bool {
-        self.finish_with_body_fx_with_operation(
+        self.finish_operation(
             victim,
             source,
             enable_repulsors,
             body_fx,
-            0,
-            &mut Default::default(),
-            None,
+            super::BodyOperation::standalone(0, &mut Default::default()),
         )
     }
 
-    pub(in crate::game_logic) fn finish_with_body_fx_and_partition(
+    pub(in crate::game_logic) fn finish_operation(
         self,
         victim: &mut Object,
         source: Option<&HostDamageFxVictim>,
         enable_repulsors: bool,
         body_fx: &mut BodyStateFxReceiver<'_>,
-        operation_frame: u32,
-        partition: &mut crate::game_logic::partition_manager::PartitionManager,
-        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
-    ) -> bool {
-        self.finish_with_body_fx_with_operation(
-            victim,
-            source,
-            enable_repulsors,
-            body_fx,
-            operation_frame,
-            &mut crate::game_logic::ScriptPresentationEffects {
-                partition: Some(partition),
-                ..Default::default()
-            },
-            logic_random,
-        )
-    }
-
-    fn finish_with_body_fx_with_operation(
-        self,
-        victim: &mut Object,
-        source: Option<&HostDamageFxVictim>,
-        enable_repulsors: bool,
-        body_fx: &mut BodyStateFxReceiver<'_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
+        operation: super::BodyOperation<'_, '_>,
     ) -> bool {
         match self.0 {
             DamageApplication::Complete { killed, .. } => killed,
             DamageApplication::KillPilot(tail) => tail.action == KillPilotAction::MovingRiderChange,
             DamageApplication::Healing(_) => false,
-            DamageApplication::Active(tail) => tail.finish_after_damage_fx(
-                victim,
-                source,
-                enable_repulsors,
-                body_fx,
-                operation_frame,
-                operation_effects,
-                logic_random,
-            ),
+            DamageApplication::Active(tail) => {
+                tail.finish_after_damage_fx(victim, source, enable_repulsors, body_fx, operation)
+            }
         }
     }
 }
@@ -465,9 +429,7 @@ impl ActiveDamageContinuation {
         source: Option<&HostDamageFxVictim>,
         enable_repulsors: bool,
         body_fx: &mut BodyStateFxReceiver<'_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
+        operation: super::BodyOperation<'_, '_>,
     ) -> bool {
         assert_eq!(
             self.victim_id, victim.id,
@@ -484,9 +446,9 @@ impl ActiveDamageContinuation {
                 self.frame,
                 source,
                 body_fx,
-                operation_frame,
-                operation_effects,
-                logic_random,
+                operation.frame,
+                operation.effects,
+                operation.random,
             );
         }
 

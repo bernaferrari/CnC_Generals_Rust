@@ -512,12 +512,11 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
         "ammo stays pre-fire until commit_deferred"
     );
     assert_eq!(source.armament.firing.last_fire_frame, 0);
-    assert!(source.commit_deferred_weapon_fire_after_effects(
-        &mut sound,
-        Some(&solo),
-        Some(&random),
-        None,
-    ).is_some());
+    assert!(
+        source
+            .commit_deferred_weapon_fire_after_effects(Some(&solo), Some(&random), None,)
+            .is_some()
+    );
     assert_eq!(
         source.armament.secondary_weapon.as_deref().unwrap().ammo,
         Some(1),
@@ -531,14 +530,19 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
         prepare_secondary(source, &mut sound, &mut attacks, &solo, &random, 30.0, 900)
             .expect("second prepared shot");
     assert_eq!(pending.target_id, Some(TARGET));
-    assert!(source.replace_weapon_set_slot(1, Some(crate::game_logic::Weapon {
-        ammo: Some(4),
-        clip_size: 4,
-        ..crate::game_logic::Weapon::default()
-    })));
-    assert!(source.commit_deferred_weapon_fire_after_effects(
-        &mut sound, Some(&solo), Some(&random), None,
-    ).is_none());
+    assert!(source.replace_weapon_set_slot(
+        1,
+        Some(crate::game_logic::Weapon {
+            ammo: Some(4),
+            clip_size: 4,
+            ..crate::game_logic::Weapon::default()
+        })
+    ));
+    assert!(
+        source
+            .commit_deferred_weapon_fire_after_effects(Some(&solo), Some(&random), None,)
+            .is_none()
+    );
     let replacement = source.armament.slot(1).unwrap();
     assert_eq!(replacement.ammo, Some(4));
     assert_eq!(replacement.last_fire_frame, 0);

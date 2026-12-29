@@ -255,20 +255,11 @@ impl GameLogic {
                 }
                 if effects.view.is_some() {
                     self.ensure_parachute_attachment_bones(id, current_rider, effects)?;
-                    self.update_parachute_attachment_offsets(id, current_rider);
+                    let (_, pivot) = self.update_parachute_attachment_offsets(id, current_rider)?;
                     let object = self
                         .objects
                         .get(&id)
                         .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?;
-                    let pivot = object
-                        .aircraft.flights.parachute_attachments
-                        .as_ref()
-                        .ok_or_else(|| {
-                            generals_sim::GameLogicError::Configuration(
-                                "ParachuteContain cache missing".into(),
-                            )
-                        })?
-                        .para_sway_offset;
                     let matrix = crate::game_logic::object::parachute_contain::sway_matrix(
                         pivot,
                         object.status.parachute().pitch,

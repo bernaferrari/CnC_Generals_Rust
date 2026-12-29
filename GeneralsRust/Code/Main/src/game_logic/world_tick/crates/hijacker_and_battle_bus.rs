@@ -239,8 +239,9 @@ impl GameLogic {
             let vehicle_id = rider.abilities.interactions.hijacker.vehicle_id;
             // C++ deliberately tests target existence, not effectively-dead.
             // Keep following a retained wreck until the registry removes it.
-            let vehicle = vehicle_id.and_then(|id| self.objects.get(&id));
-            let Some(vehicle) = vehicle else {
+            let Some((vehicle_id, vehicle)) =
+                vehicle_id.and_then(|id| self.objects.get(&id).map(|vehicle| (id, vehicle)))
+            else {
                 let eject_pos = rider
                     .abilities.interactions.hijacker
                     .eject_pos
@@ -284,8 +285,8 @@ impl GameLogic {
                 }
                 continue;
             };
-            let vehicle_id = vehicle_id.expect("existing target has ID");
-            let vehicle_birth = std::sync::Arc::downgrade(&vehicle.display.visual_draw_identity_token);
+            let vehicle_birth =
+                std::sync::Arc::downgrade(&vehicle.display.visual_draw_identity_token);
             let position = vehicle.get_position();
             if !self.set_owned_object_position_with_effects(rider_id, position, self.timing.frame, effects)
             {

@@ -160,11 +160,6 @@ impl<'a> HostScriptExecutionDriver<'a> {
     }
 
     pub(super) fn advance_frame(&mut self) -> generals_sim::GameLogicResult<()> {
-        if self.interpreter.is_none() {
-            return Err(generals_sim::GameLogicError::Configuration(
-                "Script frame requires the session's interpreter".into(),
-            ));
-        }
         self.with_script_program(|runtime, frame, program| {
             runtime.advance_frame(frame, program).map(|_| ())
         })
@@ -172,9 +167,17 @@ impl<'a> HostScriptExecutionDriver<'a> {
 
     pub(super) fn with_script_program<R>(
         &mut self,
-        execute: impl FnOnce(&ScriptInterpreter, u32, &mut ReceivingScriptProgram<'_>) -> R,
-    ) -> R {
-        let ScriptExecution(runtime) = self.interpreter.expect("script walk borrowed its interpreter");
+        execute: impl FnOnce(
+            &ScriptInterpreter,
+            u32,
+            &mut ReceivingScriptProgram<'_>,
+        ) -> generals_sim::GameLogicResult<R>,
+    ) -> generals_sim::GameLogicResult<R> {
+        let ScriptExecution(runtime) = self.interpreter.ok_or_else(|| {
+            generals_sim::GameLogicError::Configuration(
+                "Script frame requires the session's interpreter".into(),
+            )
+        })?;
         let frame = self.world.timing.frame;
         let mut program = ReceivingScriptProgram::new(runtime, self);
         execute(runtime, frame, &mut program)
@@ -222,13 +225,31 @@ impl<'a> HostScriptExecutionDriver<'a> {
         self
     }
 
-    fn choose_victim_uses_normal(&self) -> bool {
-        self.interpreter
+    fn choose_victim_uses_normal(&self) -> generals_sim::GameLogicResult<bool> {
+        let interpreter = self.interpreter
             .map(crate::game_logic::ScriptExecution::interpreter)
             .or_else(|| self.world.script_interpreter())
-            .expect("script target selection must borrow its receiving interpreter")
-            .frame()
-            .choose_victim_always_uses_normal
+            .ok_or_else(|| generals_sim::GameLogicError::Configuration(
+                "Script target selection requires the receiving interpreter".into()
+            ))?;
+        Ok(interpreter.frame().choose_victim_always_uses_normal)
+    }
+
+    /// Infallible condition hooks distinguish a missing team from a failed
+    /// owner. Fallible action and roster hooks propagate the original error.
+    fn evaluate_team_query<T, R>(
+        name: &str,
+        team: generals_sim::GameLogicResult<Option<T>>,
+        evaluate: impl FnOnce(T) -> ScriptOwnerQuery<R>,
+    ) -> ScriptOwnerQuery<R> {
+        match team {
+            Ok(Some(value)) => evaluate(value),
+            Ok(None) => ScriptOwnerQuery::Missing,
+            Err(error) => {
+                log::error!("Script query could not read team '{name}': {error}");
+                ScriptOwnerQuery::Unavailable
+            }
+        }
     }
 
     fn status(object: &crate::game_logic::object::Object) -> ScriptObjectStatus {
@@ -236,12 +257,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
     }
 
     fn owned_team(&self, id: u32) -> Option<Arc<RwLock<gamelogic::team::Team>>> {
-        self.world
-            .team_factory
-            .lock()
-            .expect("owned script team factory")
-            .instances()
-            .find_by_id(id)
+        crate::lock_factory(&self.world.team_factory).instances().find_by_id(id)
     }
 }
 

@@ -440,13 +440,8 @@ impl GameLogic {
         let (target_is_bldg, dest_y) = self.combat_drop_rappel_dest(hover, drop_target);
 
         self.remove_owned_occupant_with_bonus_callback(container_id, pid, presentation_effects);
+        self.release_enclosed_object(pid);
         if let Some(p) = self.objects.get_mut(&pid) {
-            let containment_actor_id = p.id;
-            self.release_enclosed_object(containment_actor_id);
-            let p = self
-                .objects
-                .get_mut(&containment_actor_id)
-                .expect("containment operation preserves this birth");
             p.targeting.target = drop_target;
             let _ = p;
             if !self.set_owned_object_position_with_effects(pid, hover, self.timing.frame, presentation_effects) {
@@ -683,15 +678,12 @@ impl GameLogic {
                     break;
                 }
             } else {
-            self.remove_owned_occupant_with_bonus_callback(bldg_id, enemy_id, presentation_effects);
-            if let Some(e) = self.objects.get_mut(&enemy_id) {
-                let containment_actor_id = e.id;
-                self.release_enclosed_object(containment_actor_id);
-                let e = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
-            }
+                self.remove_owned_occupant_with_bonus_callback(
+                    bldg_id,
+                    enemy_id,
+                    presentation_effects,
+                );
+                self.release_enclosed_object(enemy_id);
             }
             if !self.objects.get(&enemy_id).is_some_and(|object| Some(object.display.visual_object_generation) == enemy_birth) {
                 continue;

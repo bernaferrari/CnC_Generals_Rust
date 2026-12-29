@@ -273,9 +273,7 @@ fn stamp_clears_freefall_before_resting_request_and_rereads_effective_death_for_
     let ContactStep::Damage { request, .. } = object.step_stamp_contact_with_effects(
         StampContact::Start(0.),
         false,
-        0,
-        None,
-        None,
+        Default::default(),
         &mut crate::game_logic::ScriptPresentationEffects::default().reborrow_for_object(partition),
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     ) else {

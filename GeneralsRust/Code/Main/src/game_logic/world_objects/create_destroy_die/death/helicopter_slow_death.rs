@@ -366,8 +366,12 @@ impl GameLogic {
                 (object.team, object.owner_player_id, object.get_position());
             let created = if let Some(team_id) = object.identity.team_instance_id {
                 let team_name = object.identity.team_instance_name.clone();
-                self.create_object_for_exact_team_with_birth_checked(
-                    template, team, owner, &team_name, team_id, position, None, effects,
+                self.spawn_with_bounty_checked(
+                    FactorySpawn::on_exact_team(
+                        template, team, owner, &team_name, team_id, position,
+                    ),
+                    None,
+                    effects,
                 )
             } else {
                 self.create_object_for_owner_or_team_with_birth_checked(

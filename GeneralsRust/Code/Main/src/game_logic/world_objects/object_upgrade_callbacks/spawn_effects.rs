@@ -1,5 +1,6 @@
 //! ObjectCreationUpgrade and ReplaceObjectUpgrade effects on the receiving world.
 use super::*;
+use crate::game_logic::game_logic::world_objects::{SpawnTeam, TeamPlacement};
 
 impl GameLogic {
     pub(super) fn replace_object_with_effects(
@@ -58,24 +59,20 @@ impl GameLogic {
             return Ok(());
         }
         let created = match (exact_team, legacy_fallback) {
-            (Some((controller, team_id)), false) => self
-                .create_replacement_on_exact_team_with_effects_checked(
-                    target,
-                    controller,
-                    &team_name,
-                    team_id,
-                    transform,
-                    interpreter,
-                    effects,
-                )?,
+            (Some((controller, team_id)), false) => self.place_team_object(
+                target,
+                controller,
+                SpawnTeam::pending(&team_name, team_id),
+                TeamPlacement::Replacement(transform),
+                interpreter,
+                effects,
+            )?,
             (Some((controller, team_id)), true) => self
                 .create_object_on_exact_script_team_with_effects_checked(
                     target,
                     controller,
-                    &team_name,
-                    team_id,
+                    SpawnTeam::active(&team_name, team_id),
                     position,
-                    true,
                     interpreter,
                     effects,
                 )?,

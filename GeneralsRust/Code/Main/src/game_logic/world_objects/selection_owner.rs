@@ -103,15 +103,14 @@ impl GameLogic {
                 object.deselect();
             }
         }
-        let object = self.objects.get_mut(&id).expect("validated selection target");
+        let object = self.objects.get_mut(&id)?;
         object.select_drawable_unconditionally();
         object.flash_as_selected();
         self.admit_local_drawable_selected(id);
         self.client_visible_contained_flash_as_selected(id);
-        self.roster.players
-            .get_mut(&player_id)
-            .expect("validated local player")
-            .selected_objects = vec![id];
+        let selected = &mut self.roster.players.get_mut(&player_id)?.selected_objects;
+        selected.clear();
+        selected.push(id);
         Some((player_id, position))
     }
 

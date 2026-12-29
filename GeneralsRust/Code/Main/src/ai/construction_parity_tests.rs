@@ -1,4 +1,5 @@
 use super::{AIDifficulty, AIPlayer};
+use crate::game_logic::game_logic::world_objects::SpawnTeam;
 use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
 use glam::Vec3;
 
@@ -351,10 +352,8 @@ fn actual_positive_powered_producers_recurse_in_player_prototype_team_member_ord
             .create_object_on_exact_script_team_with_effects_checked(
                 "AdmissionPoweredProducer",
                 1,
-                name,
-                team,
+                SpawnTeam::pending(name, team),
                 Vec3::ZERO,
-                false,
                 None,
                 &mut Default::default(),
             )

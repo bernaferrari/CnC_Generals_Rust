@@ -268,9 +268,7 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
             bounce_force: Some(force),
         },
         false,
-        0,
-        None,
-        None,
+        Default::default(),
         &mut Default::default(),
         &mut ObjectAudio::queue(&mut events),
     );

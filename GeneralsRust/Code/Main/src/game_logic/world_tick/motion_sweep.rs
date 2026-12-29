@@ -226,10 +226,14 @@ struct SegmentGroup {
 
 impl SegmentGroup {
     fn append(band: &mut Vec<Self>, index: usize, mid: Vec3, extent: Vec3) {
-        if band.last().is_none_or(|group| group.len == 4) {
-            band.push(Self::default());
-        }
-        let group = band.last_mut().expect("opened a segment group");
+        let group = match band.last_mut() {
+            Some(group) if group.len < 4 => group,
+            _ => {
+                let next = band.len();
+                band.push(Self::default());
+                &mut band[next]
+            }
+        };
         let lane = group.len;
         group.indices[lane] = index;
         for axis in 0..3 {

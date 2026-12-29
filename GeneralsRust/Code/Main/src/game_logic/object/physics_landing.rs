@@ -2,7 +2,7 @@
 use super::*;
 mod contact;
 pub(in crate::game_logic) use contact::{
-    ContactDamage, ContactStep, MotionContact, StampContact,
+    ContactDamage, ContactFrame, ContactStep, MotionContact, StampContact,
 };
 
 #[cfg(test)]

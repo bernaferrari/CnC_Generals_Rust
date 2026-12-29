@@ -1690,11 +1690,11 @@ impl GameLogic {
         let collapse_started = collapse_only != Some(false) && obj.begin_structure_collapse(
             frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            &self.logic_random,
+            &self.timing.logic_random,
         );
         #[cfg(not(feature = "game_client"))]
         let collapse_phase_ocls = if collapse_started {
-            obj.structure_collapse_data
+            obj.display.collapse.structure_collapse_data
                 .as_mut()
                 .map(|data| data.take_pending_phase_ocl())
                 .unwrap_or_default()
@@ -1766,10 +1766,12 @@ impl GameLogic {
         let prepared = self.objects.get_mut(&id).is_some_and(|object| {
             object.prepare_structure_topple_with_direction(
                 frame,
-                attacker_pos,
-                direction,
-                delay,
-                Some(burst),
+                crate::game_logic::object::ToppleImpact {
+                    attacker_pos,
+                    override_direction: direction,
+                    delay,
+                    burst_location: Some(burst),
+                },
                 self.rules.combat_rules.weapon_definitions.as_ref(),
                 &mut self.view.session_view.client_random,
             )

@@ -1,6 +1,7 @@
 //! Mine, demo trap and charge placement.
 
 use super::*;
+use crate::game_logic::game_logic::world_objects::FactorySpawn;
 
 impl GameLogic {
     /// Place a residual land mine at `position` for `team`.
@@ -1132,17 +1133,18 @@ impl GameLogic {
             position
         };
         let creation = match exact_team {
-            Some((planter_team, name, identity)) => self
-                .create_object_for_exact_team_with_birth_checked(
+            Some((planter_team, name, identity)) => self.spawn_with_bounty_checked(
+                FactorySpawn::on_exact_team(
                     template_name,
                     planter_team,
                     owner_player_id,
                     &name,
                     identity,
                     birth_position,
-                    interpreter,
-                    effects,
                 ),
+                interpreter,
+                effects,
+            ),
             None => self.create_object_for_owner_or_team_with_birth_checked(
                 template_name,
                 team,

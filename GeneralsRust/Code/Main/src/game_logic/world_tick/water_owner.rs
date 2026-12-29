@@ -3,6 +3,10 @@ use super::super::*;
 use generals_sim::scripting::world::ScriptWaterRequest;
 use generals_sim::terrain::{TerrainHeightMap, TerrainRegions, WaterHeightChange};
 
+fn terrain_lock_error<T>(_: std::sync::PoisonError<T>) -> generals_sim::GameLogicError {
+    generals_sim::GameLogicError::Threading("owned terrain lock poisoned".into())
+}
+
 impl GameLogic {
     #[cfg(test)]
     pub(in crate::game_logic) fn apply_owned_script_water(
@@ -19,9 +23,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let handle = self.services.world_services.terrain().clone();
         let change = {
-            let mut terrain = handle.write().map_err(|_| {
-                generals_sim::GameLogicError::Threading("owned terrain lock poisoned".into())
-            })?;
+            let mut terrain = handle.write().map_err(terrain_lock_error)?;
             match request {
                 ScriptWaterRequest::SetHeight { name, height } => {
                     terrain
@@ -59,26 +61,22 @@ impl GameLogic {
         let handle = self.services.world_services.terrain().clone();
         // CPP TerrainLogic.cpp:1007: scripts observe last frame's bridge
         // transitions before this terrain phase clears the aggregate gate.
-        handle
-            .write()
-            .expect("owned terrain bridge phase")
-            .begin_host_bridge_frame();
-        let count = handle
-            .read()
-            .expect("owned terrain read")
-            .regions()
-            .dynamic_water_count();
+        let count = {
+            let mut terrain = handle.write().map_err(terrain_lock_error)?;
+            terrain.begin_host_bridge_frame();
+            terrain.regions().dynamic_water_count()
+        };
         for index in (0..count).rev() {
             let change = handle
                 .write()
-                .expect("owned terrain write")
+                .map_err(terrain_lock_error)?
                 .regions_mut()
                 .advance_dynamic_water(index, self.timing.frame);
             if let Some((change, terminal)) = change {
                 self.apply_owned_water_change(change, effects)?;
                 handle
                     .write()
-                    .expect("owned terrain write")
+                    .map_err(terrain_lock_error)?
                     .regions_mut()
                     .finish_dynamic_water(index, terminal);
             }
@@ -93,9 +91,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let handle = self.services.world_services.terrain().clone();
         let ids = {
-            let terrain = handle.read().map_err(|_| {
-                generals_sim::GameLogicError::Threading("owned terrain lock poisoned".into())
-            })?;
+            let terrain = handle.read().map_err(terrain_lock_error)?;
             // Original forceMapRecalculation precedes every damage callback.
             if change.reclassify {
                 self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
@@ -123,11 +119,7 @@ impl GameLogic {
         let radius_squared = width * width + height * height;
         let mut ids = Vec::new();
         // Use the same canonical store visitation as the Main object phase.
-        let order: Vec<_> = self.objects.registered_keys().copied().collect();
-        for id in order {
-            let Some(object) = self.objects.get_mut(&id) else {
-                continue;
-            };
+        for (&id, object) in self.objects.registered_mut() {
             let position = object.get_position();
             let underwater = regions
                 .underwater_height_at(position.x, position.z, height_map)
@@ -160,43 +152,37 @@ impl GameLogic {
         let mut hit = 0;
         let terrain = self.services.world_services.terrain().clone();
         for id in ids {
-            let Some(position) = self.objects.get(&id).map(|object| object.get_position()) else {
+            let Some(object) = self.objects.get(&id) else {
                 continue;
             };
+            let position = object.get_position();
             // Recheck at the original callback point; an earlier damage effect
             // may change a later object's position or water table.
             let submerged = {
-                let terrain = terrain.read().map_err(|_| {
-                    generals_sim::GameLogicError::Threading("owned terrain lock poisoned".into())
-                })?;
+                let terrain = terrain.read().map_err(terrain_lock_error)?;
                 terrain
                     .regions()
                     .underwater_height_at(position.x, position.z, terrain.height_map())
                     .is_some()
             };
-            if !submerged {
-                continue;
-            }
-            let Some(object) = self.objects.get(&id) else {
-                continue;
-            };
-            if !object.is_alive() || object.status.destroyed {
+            if !submerged || !object.is_alive() || object.status.destroyed {
                 continue;
             }
             // TerrainLogic has no projectile/aircraft/boat exclusion. Complete
             // the canonical body callbacks before the next water candidate.
-            let result = self
-                .apply_owned_damage_with_effects(
-                    id,
-                    damage,
-                    None,
-                    crate::game_logic::combat::DamageType::Water,
-                    crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                    None,
-                    &crate::game_logic::object::DamageHitContext::default(),
-                    effects,
-                )?
-                .expect("admitted water victim remains installed");
+            let Some(result) = self.apply_owned_damage_with_effects(
+                id,
+                damage,
+                None,
+                crate::game_logic::combat::DamageType::Water,
+                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                None,
+                &crate::game_logic::object::DamageHitContext::default(),
+                effects,
+            )?
+            else {
+                continue;
+            };
             hit += 1;
             if result.destroyed
                 || self

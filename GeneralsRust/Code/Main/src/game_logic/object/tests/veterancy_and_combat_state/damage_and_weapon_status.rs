@@ -969,7 +969,7 @@ fn take_scatter_table_offset_uses_bound_pattern() {
 }
 
 #[test]
-fn fire_at_ex_never_reads_victim_faerie_status_for_cadence() {
+fn fire_at_never_reads_victim_faerie_status_for_cadence() {
     // C++ FiringTracker.cpp:66-81 + Weapon.cpp:2563-2669: TARGET_FAERIE_FIRE is
     // an attacker WeaponBonusCondition set only after the first shot at a
     // painted victim. The shot operation must never probe victim status for
@@ -1003,10 +1003,9 @@ fn fire_at_ex_never_reads_victim_faerie_status_for_cadence() {
     };
     fn shoot(logic: &mut GameLogic, id: ObjectId, frame: u32) -> bool {
         let a = logic.objects.get_mut(&id).unwrap();
-        a.fire_at_ex(
+        a.fire_at(
             ObjectId(99),
             frame as f32 / 30.0,
-            false,
             frame,
             &mut logic.weapons.combat_system,
             &mut logic.events.attack_events,

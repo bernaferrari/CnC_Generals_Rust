@@ -41,27 +41,22 @@ enum PursuitPathCheck {
 }
 
 // AIStates.cpp:2815-2854. Only a due check consumes the ten-frame interval.
-fn pursuit_path_check(
-    stuck: bool,
-    waiting: bool,
-    path_empty: bool,
-    frame: u32,
-    timestamp: u32,
-    source: glam::Vec3,
-    previous: Option<glam::Vec3>,
-    target: glam::Vec3,
-) -> PursuitPathCheck {
-    if stuck {
+fn pursuit_path_check(unit: &Object, frame: u32, target: glam::Vec3) -> PursuitPathCheck {
+    if unit.motion.blocking.is_blocked_and_stuck {
         return PursuitPathCheck::Exit;
     }
-    if waiting {
+    if unit.motion.navigation.waiting_for_path {
         return PursuitPathCheck::Wait;
     }
-    if !path_empty {
-        if frame.wrapping_sub(timestamp) < crate::game_logic::MIN_RECOMPUTE_TIME_RESIDUAL {
+    if !unit.movement.path.is_empty() {
+        if frame.wrapping_sub(unit.approach_timestamp())
+            < crate::game_logic::MIN_RECOMPUTE_TIME_RESIDUAL
+        {
             return PursuitPathCheck::Wait;
         }
-        if previous.is_some_and(|pos| crate::game_logic::is_same_position_residual(source, pos, target)) {
+        if unit.prev_victim_pos().is_some_and(|pos| {
+            crate::game_logic::is_same_position_residual(unit.get_position(), pos, target)
+        }) {
             return PursuitPathCheck::Unchanged;
         }
     }

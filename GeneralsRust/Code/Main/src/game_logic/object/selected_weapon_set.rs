@@ -357,6 +357,7 @@ impl Object {
         self.selected_weapon_row()?.name(slot)
     }
     /// Set or clear the authored RiderChange weapon condition.
+    #[cfg(test)]
     pub(crate) fn set_rider_weapon_condition_at_frame(
         &mut self,
         condition: Option<&str>,

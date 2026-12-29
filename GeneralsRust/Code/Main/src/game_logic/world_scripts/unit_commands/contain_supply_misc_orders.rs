@@ -569,12 +569,10 @@ impl GameLogic {
         if !self.set_owned_object_position_with_effects(id, drop_position, self.timing.frame, effects) {
             return Ok(false);
         }
-        let containment_actor_id = id;
-        self.release_enclosed_object(containment_actor_id);
-        let unit = self
-            .objects
-            .get_mut(&containment_actor_id)
-            .expect("containment operation preserves this birth");
+        self.release_enclosed_object(id);
+        let Some(unit) = self.objects.get_mut(&id) else {
+            return Ok(false);
+        };
         unit.clear_target(&mut crate::game_logic::ObjectAudio::queue(
             &mut self.queued_audio_events,
         ));
@@ -583,10 +581,9 @@ impl GameLogic {
         if needs_idle_entry && !self.enter_base_ai_idle_owned(id, effects)? {
             return Ok(false);
         }
-        let unit = self
-            .objects
-            .get_mut(&id)
-            .expect("owned Idle entry preserves this birth");
+        let Some(unit) = self.objects.get_mut(&id) else {
+            return Ok(false);
+        };
         if go_aggressive {
             unit.set_ai_attitude(
                 crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive,

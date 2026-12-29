@@ -14,7 +14,7 @@ impl GameLogic {
     /// filter — `playerMask` is the only player predicate. Host `player_id`
     /// maps to that mask bit (`1 << player_id`).
     pub fn select_objects(&mut self, player_id: u32, object_ids: Vec<ObjectId>) {
-        if self.roster.players.get(&player_id).is_none() {
+        if !self.roster.players.contains_key(&player_id) {
             return;
         }
         // C++ pickAndPlay VoiceSelect — queue_audio_event in select_object_list.
@@ -24,7 +24,7 @@ impl GameLogic {
     /// C++ `MSG_CREATE_SELECTED_GROUP_NO_SOUND` / `MSG_ADD_TEAM` /
     /// `MSG_REMOVE_FROM_SELECTED_GROUP` — same select writeback, no VoiceSelect.
     pub fn select_objects_no_sound(&mut self, player_id: u32, object_ids: Vec<ObjectId>) {
-        if self.roster.players.get(&player_id).is_none() {
+        if !self.roster.players.contains_key(&player_id) {
             return;
         }
         self.select_object_list_ex(1u32 << player_id.min(31), object_ids, true, false);

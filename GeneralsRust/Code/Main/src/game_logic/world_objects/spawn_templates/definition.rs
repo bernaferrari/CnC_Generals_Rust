@@ -170,35 +170,21 @@ impl GameLogic {
     /// can select the explicit Compatibility presentation route.
     pub(crate) fn admit_object_client_template(&mut self, name: &str) -> Result<(), String> {
         let template = self
-            .definitions.templates
-            .get(name)
-            .ok_or_else(|| format!("Missing receiving Object template {name}"))?;
-        if self.definitions.object_content.receiving_module_content.is_none() {
-            if template.modules.receiving_object_definition.is_none() {
-                return Ok(());
-            }
-            return Err(format!(
-                "Authored Object '{name}' has no admitted receiving module definition"
-            ));
-        }
-        let plan = self
-            .definitions.object_content.receiving_module_content
-            .as_ref()
-            .and_then(|content| content.admitted_template(name))
-            .ok_or_else(|| {
-                format!("Authored Object '{name}' has no admitted receiving module definition")
-            })?;
-
-        let template = self
-            .definitions.templates
+            .definitions
+            .templates
             .get_mut(name)
-            .expect("template loan ended above");
-        template.bind_receiving_template_facts(
-            &plan,
-            self.definitions.object_content.receiving_module_content
-                .as_ref()
-                .expect("receiving branch retained owner"),
-        )?;
+            .ok_or_else(|| format!("Missing receiving Object template {name}"))?;
+        let missing =
+            || format!("Authored Object '{name}' has no admitted receiving module definition");
+        let Some(content) = &self.definitions.object_content.receiving_module_content else {
+            return if template.modules.receiving_object_definition.is_none() {
+                Ok(())
+            } else {
+                Err(missing())
+            };
+        };
+        let plan = content.admitted_template(name).ok_or_else(missing)?;
+        template.bind_receiving_template_facts(&plan, content)?;
         template.install_receiving_client_plan(plan);
         Ok(())
     }

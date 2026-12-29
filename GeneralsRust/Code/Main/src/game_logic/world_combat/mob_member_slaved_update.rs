@@ -182,22 +182,20 @@ impl GameLogic {
         }
 
         let slaver = self.objects.get(&id).and_then(|object| object.squad.angry_mob_nexus_id);
-        let master_present = slaver.is_some_and(|master| self.objects.get(&master).is_some());
-        if !master_present {
+        let Some(master) = slaver.and_then(|id| self.objects.get(&id)) else {
             self.stop_owned_mob_member_slaved_effects(id, effects);
             self.special_ops.unit_abilities.mob_member_slaved_updates.remove(id);
             self.kill_mob_member_like_object_kill(id, effects)?;
             return Ok(());
-        }
-        let master_id = slaver.expect("master presence checked");
+        };
+        let master_id = master.id;
 
         let interfaces_ready = self.objects.get(&id).is_some_and(|object| {
             object.has_ai_update_interface()
                 && object.motion.locomotor.selected_locomotor_definition.is_some()
                 && object.display.visuals.has_drawable
-        }) && self.objects.get(&master_id).is_some_and(|master| {
-            master.has_ai_update_interface() && master.display.visuals.has_drawable
-        });
+        }) && master.has_ai_update_interface()
+            && master.display.visuals.has_drawable;
         if !interfaces_ready {
             return Ok(());
         }
@@ -366,9 +364,11 @@ impl GameLogic {
         if let Some(runtime) = self.special_ops.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
             runtime.state.catch_up_crisis_timer = 0;
         }
-        if !GameLogic::supports_spawn_behavior_child_roster(
-            self.objects.get(&master_id).expect("master presence checked"),
-        ) {
+        if !self
+            .objects
+            .get(&master_id)
+            .is_some_and(GameLogic::supports_spawn_behavior_child_roster)
+        {
             return Ok(());
         }
         if master_idle {

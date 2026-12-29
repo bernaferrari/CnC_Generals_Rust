@@ -108,11 +108,7 @@ impl GameLogic {
         let prepared = self.prepare_external_host_object_team(&object, interpreter, effects)?;
         let id = self.admit_external_object_to_prepared_team(object, prepared)?;
         self.choose_admitted_ai_locomotor(id);
-        self.partition_manager.attach_receiving_object(
-            self.objects
-                .get_mut(&id)
-                .expect("external Object admitted before partition attachment"),
-        );
+        self.attach_admitted_object(id)?;
         self.host_radar_add_object_with_effects(id, effects);
         Ok(id)
     }
@@ -189,11 +185,15 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let id = object.id;
         self.admit_host_object_storage(object)?;
-        self.partition_manager.attach_receiving_object(
-            self.objects
-                .get_mut(&id)
-                .expect("restored Object admitted before partition attachment"),
-        );
+        self.attach_admitted_object(id)
+    }
+
+    fn attach_admitted_object(&mut self, id: ObjectId) -> generals_sim::GameLogicResult<()> {
+        let object = self
+            .objects
+            .get_mut(&id)
+            .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?;
+        self.partition_manager.attach_receiving_object(object);
         Ok(())
     }
 

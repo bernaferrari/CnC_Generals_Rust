@@ -663,27 +663,6 @@ const TINT_ENV_SUSTAIN: u8 = 2;
 const TINT_ENV_DECAY: u8 = 3;
 const TINT_FADE_EPS: f32 = 1.0e-5;
 
-/// C++ `Object::setDisabledUntil` tint exceptions: HELD / SCRIPT_DISABLED / UNMANNED
-/// do not set `TINT_STATUS_DISABLED`. Every other disable type does.
-pub fn drawable_disabled_dark_tint(
-    emp: bool,
-    hacked: bool,
-    paralyzed: bool,
-    underpowered: bool,
-    freefall: bool,
-    subdued: bool,
-    default: bool,
-    script_underpowered: bool,
-) -> bool {
-    emp || hacked
-        || paralyzed
-        || underpowered
-        || freefall
-        || subdued
-        || default
-        || script_underpowered
-}
-
 fn tint_kind(disabled_dark: bool, subdual: bool, frenzy: bool) -> u8 {
     if disabled_dark {
         TINT_KIND_DISABLED
@@ -1194,31 +1173,6 @@ mod stealth_grant_tests {
         assert!((worker.display.appearance.camo_friendly_opacity - 1.0).abs() < 1e-5);
         let facts = StealthWorldFacts { owner_can_stealth: worker.sensors.concealment.innate_stealth, ..Default::default() };
         assert!(!worker.allowed_to_stealth(&StealthUpdateData::default(), facts, 700));
-    }
-
-    #[test]
-    fn unmanned_does_not_dark_tint_underpowered_does() {
-        assert!(!super::drawable_disabled_dark_tint(
-            false, false, false, false, false, false, false, false
-        ));
-        assert!(super::drawable_disabled_dark_tint(
-            false, false, false, true, false, false, false, false
-        ));
-        assert!(super::drawable_disabled_dark_tint(
-            false, false, true, false, false, false, false, false
-        ));
-        assert!(super::drawable_disabled_dark_tint(
-            false, false, false, false, true, false, false, false
-        ));
-        assert!(super::drawable_disabled_dark_tint(
-            false, false, false, false, false, true, false, false
-        ));
-        assert!(super::drawable_disabled_dark_tint(
-            false, false, false, false, false, false, true, false
-        ));
-        assert!(super::drawable_disabled_dark_tint(
-            false, false, false, false, false, false, false, true
-        ));
     }
 
     #[test]

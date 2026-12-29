@@ -2,6 +2,7 @@
 /// exposes world facts and executes the selected charge's StickyBomb effects;
 /// scan filtering, nearest ordering, module admission, and ally suppression are
 /// owned by `generals_sim::object_death`.
+use crate::game_logic::game_logic::world_objects::FactorySpawn;
 use generals_game_domain::math::PortableMath as _;
 struct OwnedObjectDeathBoobyTrapHost<'a, 'e, 'x> {
     world: &'a mut GameLogic,
@@ -285,13 +286,15 @@ impl GameLogic {
             return Ok(None);
         }
 
-        let creation = self.create_object_for_exact_team_with_birth_checked(
-            template_name,
-            team,
-            owner_player_id,
-            &team_name,
-            team_id,
-            glam::Vec3::ZERO,
+        let creation = self.spawn_with_bounty_checked(
+            FactorySpawn::on_exact_team(
+                template_name,
+                team,
+                owner_player_id,
+                &team_name,
+                team_id,
+                glam::Vec3::ZERO,
+            ),
             interpreter,
             effects,
         );
@@ -433,15 +436,11 @@ impl GameLogic {
                     .flatten()
                 })
             });
-        let Some(offset_z) = offset_z else {
-            return None;
-        };
+        let offset_z = offset_z?;
         // A typed receiving module definition is insufficient if the host
         // object's admitted template was not installed. Do not invent a
         // competing ThingTemplate here.
-        let Some(charge_template) = self.definitions.templates.get(BOOBY_TRAP_OBJECT) else {
-            return None;
-        };
+        let charge_template = self.definitions.templates.get(BOOBY_TRAP_OBJECT)?;
         if !charge_template.kind_of.contains(&KindOf::BoobyTrap) {
             return None;
         }
@@ -469,14 +468,16 @@ impl GameLogic {
                 None
             }
         };
-        let creation = self.create_object_for_exact_team_with_birth_checked(
-            BOOBY_TRAP_OBJECT,
-            owner_team,
-            owner_player_id,
-            &owner_team_name,
-            owner_team_id,
-            // C++ newObject(thing, Team*) returns before callers set any pose.
-            glam::Vec3::ZERO,
+        let creation = self.spawn_with_bounty_checked(
+            FactorySpawn::on_exact_team(
+                BOOBY_TRAP_OBJECT,
+                owner_team,
+                owner_player_id,
+                &owner_team_name,
+                owner_team_id,
+                // C++ newObject(thing, Team*) returns before callers set any pose.
+                glam::Vec3::ZERO,
+            ),
             None,
             effects,
         );

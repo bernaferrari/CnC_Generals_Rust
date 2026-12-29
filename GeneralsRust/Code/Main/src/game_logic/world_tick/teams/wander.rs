@@ -452,6 +452,7 @@ impl GameLogic {
     /// - OBJECT_STATUS_REPULSOR flag, OR
     /// - Relationship ENEMIES (not team label) and: structure only if
     ///   able-to-attack; KINDOF_INERT rejects; otherwise able-to-attack.
+    ///
     /// Order mirrors PartitionManager.cpp:4985-5022.
     pub(in crate::game_logic) fn find_closest_repulsor(
         &self,
@@ -468,55 +469,41 @@ impl GameLogic {
         let my_pos = me.get_position();
         // Pure residual acquire: nearest repulsor in range (XZ).
         // Dead units only count when explicitly flagged repulsor (ActiveBody residual).
-        let candidates: Vec<_> = self
-            .objects
-            .registered()
-            .filter_map(|(&oid, other)| {
-                if oid == unit_id {
-                    return None;
-                }
-                let alive = other.is_alive();
-                if !alive && !other.status.repulsor {
-                    return None;
-                }
-                // Stealth residual: stealthed + not detected + not disguised → reject
-                if other.status.stealthed && !other.status.detected && !other.status.disguised {
-                    return None;
-                }
-                // C++ PartitionFilterRepulsor::allow (PartitionManager.cpp:4985-5022).
-                let allow = if other.status.repulsor {
-                    true
-                } else if !alive {
-                    false
-                } else if self.object_relationship(me, other) != game_engine::common::game_common::Relationship::Enemies {
-                    false
-                } else if other.is_kind_of(KindOf::Structure) {
-                    other.can_attack()
-                } else if other.is_kind_of(KindOf::Inert) {
-                    false
-                } else {
-                    other.can_attack()
-                };
-                if !allow {
-                    return None;
-                }
-                Some(
-                    generals_sim::target_acquisition::AcquisitionCandidate {
-                        id: oid,
-                        team: other.team,
-                        position: other.get_position(),
-                        // Keep dead flagged-repulsors eligible for distance pick.
-                        is_alive: true,
-                        is_neutral: other.team == Team::Neutral,
-                        under_construction: other.status.under_construction,
-                        combat_kind: true,
-                        effectively_stealthed: false,
-                        is_air: other.is_kind_of(KindOf::Aircraft) || other.status.airborne_target,
-                        eject_invulnerable: false,
-                    },
-                )
+        let candidates = self.objects.registered().filter_map(|(&oid, other)| {
+            if oid == unit_id {
+                return None;
+            }
+            let alive = other.is_alive();
+            if !alive && !other.status.repulsor {
+                return None;
+            }
+            // Stealth residual: stealthed + not detected + not disguised → reject
+            if other.status.stealthed && !other.status.detected && !other.status.disguised {
+                return None;
+            }
+            // C++ PartitionFilterRepulsor::allow (PartitionManager.cpp:4985-5022).
+            if !other.status.repulsor
+                && (self.object_relationship(me, other)
+                    != game_engine::common::game_common::Relationship::Enemies
+                    || (!other.is_kind_of(KindOf::Structure) && other.is_kind_of(KindOf::Inert))
+                    || !other.can_attack())
+            {
+                return None;
+            }
+            Some(generals_sim::target_acquisition::AcquisitionCandidate {
+                id: oid,
+                team: other.team,
+                position: other.get_position(),
+                // Keep dead flagged-repulsors eligible for distance pick.
+                is_alive: true,
+                is_neutral: other.team == Team::Neutral,
+                under_construction: other.status.under_construction,
+                combat_kind: true,
+                effectively_stealthed: false,
+                is_air: other.is_kind_of(KindOf::Aircraft) || other.status.airborne_target,
+                eject_invulnerable: false,
             })
-            .collect();
+        });
         generals_sim::target_acquisition::pick_nearest_target_xz(
             Some(unit_id),
             (my_pos.x, my_pos.z),

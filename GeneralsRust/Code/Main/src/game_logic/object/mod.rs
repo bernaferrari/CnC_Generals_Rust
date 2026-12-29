@@ -101,10 +101,12 @@ mod bonuses;
 mod construct;
 pub(crate) use construct::{parse_auto_acquire_idle_bits, receiving_ai_policy_data};
 mod damage;
-pub(in crate::game_logic) use damage::{BodyHit, BridgeBodyCallbacks, DamageApplication, KillPilotAction};
+pub(in crate::game_logic) use damage::{
+    BodyFeedback, BodyHit, BodyOperation, BridgeBodyCallbacks, DamageApplication, KillPilotAction,
+};
 pub(in crate::game_logic) mod blast;
 mod death;
-pub(in crate::game_logic) use death::lifetime_msec_range_for_template;
+pub(in crate::game_logic) use death::{ToppleImpact, lifetime_msec_range_for_template};
 mod entity_behavior_records;
 pub(crate) use entity_behavior_records::ObjectBehaviorRecords;
 mod object_lifecycle;
@@ -124,8 +126,10 @@ mod source_template_damage_tests;
 mod entity_lifecycle_weapon_slots;
 mod fx;
 pub(in crate::game_logic) use fx::{BodyStateFx, BodyStateFxReceiver};
+#[cfg(feature = "game_client")]
+pub(in crate::game_logic) use fx::BodyFxOrigin;
 mod install;
-pub(in crate::game_logic) use install::TimedDisable;
+pub(in crate::game_logic) use install::{CrewWorld, PilotCrew, TimedDisable};
 pub(crate) use install::ScriptDisable;
 mod jets;
 #[cfg(test)]
@@ -138,10 +142,11 @@ mod orders;
 mod containment_door;
 mod panic_save;
 mod physics;
+pub(in crate::game_logic) use physics::ThrustGoal;
 mod physics_damage;
 mod physics_landing;
 pub(in crate::game_logic) use physics_landing::{
-    ContactDamage, ContactStep, MotionContact, StampContact,
+    ContactDamage, ContactFrame, ContactStep, MotionContact, StampContact,
 };
 mod physics_motion;
 #[cfg(test)]
@@ -189,7 +194,6 @@ pub use stealth::{
     SOUND_STEALTH_OFF, SOUND_STEALTH_ON,
     STEALTH_UPDATE_PULSE_PHASE_RATE, TINT_DISABLED_ATTACK_FRAMES, TINT_DISABLED_COLOR,
     TINT_FRENZY_COLOR, TINT_FRENZY_COLOR_INFANTRY, TINT_SUBDUAL_ATTACK_FRAMES, TINT_SUBDUAL_COLOR,
-    drawable_disabled_dark_tint,
     drawable_explicit_fade_opacity,
     stealth_second_material_pass_opacity, stealth_update_pulse_opacity,
 };

@@ -190,20 +190,30 @@ impl GameLogic {
             .ok_or_else(|| invalid("map Team has no admitted receiving controller"))?;
         // Original bridge and wall objects are handled in a separate prepass.
         // Leave their existing admission route until that prepass is ported.
-        let bridge_or_wall = self.definitions.templates.get(template).is_some_and(|template| {
-            template.receiving_bridge().unwrap_or_else(|| {
-                template.is_kind_of(KindOf::LandmarkBridge) || template.is_kind_of(KindOf::Bridge)
-            }) || template.is_kind_of(KindOf::WalkOnTopOfWall)
-        });
-        let id = if bridge_or_wall {
-            self.create_object_on_exact_script_team_with_effects_checked(
-                template, owner, &name, identity, position, false, None, effects,
-            )?
+        let bridge_or_wall = self
+            .definitions
+            .templates
+            .get(template)
+            .is_some_and(|template| {
+                template.receiving_bridge().unwrap_or_else(|| {
+                    template.is_kind_of(KindOf::LandmarkBridge)
+                        || template.is_kind_of(KindOf::Bridge)
+                }) || template.is_kind_of(KindOf::WalkOnTopOfWall)
+            });
+        use crate::game_logic::game_logic::world_objects::{SpawnTeam, TeamPlacement};
+        let placement = if bridge_or_wall {
+            TeamPlacement::Immediate(position)
         } else {
-            self.create_object_for_map_placement_with_effects_checked(
-                template, owner, &name, identity, position, effects,
-            )?
+            TeamPlacement::Map(position)
         };
+        let id = self.place_team_object(
+            template,
+            owner,
+            SpawnTeam::pending(&name, identity),
+            placement,
+            None,
+            effects,
+        )?;
         let Some(id) = id else {
             return Ok(None);
         };

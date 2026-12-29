@@ -38,10 +38,16 @@ impl BodyHit {
 }
 
 /// Effects are delivered synchronously, including before a rider transition yields.
-pub(super) struct BodyFeedback<'a, 'fx> {
-    pub(super) health_events: &'a mut HostHealthEvents,
-    pub(super) player_effects: &'a mut dyn FnMut(BodyPlayerEffect),
-    pub(super) body_fx: &'a mut BodyStateFxReceiver<'fx>,
+pub(in crate::game_logic) struct BodyFeedback<'a, 'fx> {
+    pub(in crate::game_logic) health_events: &'a mut HostHealthEvents,
+    pub(in crate::game_logic) player_effects: &'a mut dyn FnMut(BodyPlayerEffect),
+    pub(in crate::game_logic) body_fx: &'a mut BodyStateFxReceiver<'fx>,
+}
+
+struct PilotHit {
+    action: PilotAction,
+    amount: f32,
+    actual_damage: f32,
 }
 
 impl Object {
@@ -49,15 +55,16 @@ impl Object {
         &mut self,
         hit: BodyHit,
         context: &DamageHitContext,
-        health_events: &mut HostHealthEvents,
         ownership_events: Option<&mut crate::game_logic::host_owner_log::OwnershipEvents>,
-        mut player_effects: impl FnMut(BodyPlayerEffect),
-        body_fx: &mut BodyStateFxReceiver<'_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        feedback: BodyFeedback<'_, '_>,
+        operation: super::BodyOperation<'_, '_>,
         yield_kill_pilot: bool,
-        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> DamageApplication {
+        let BodyFeedback {
+            health_events,
+            player_effects,
+            body_fx,
+        } = feedback;
         let BodyHit {
             damage,
             source,
@@ -90,9 +97,9 @@ impl Object {
                     frame,
                     context.source(),
                     body_fx,
-                    operation_frame,
-                    operation_effects,
-                    logic_random,
+                    operation.frame,
+                    operation.effects,
+                    operation.random,
                 );
             }
             return DamageApplication::complete(false);
@@ -156,12 +163,10 @@ impl Object {
                     context,
                     BodyFeedback {
                         health_events,
-                        player_effects: &mut player_effects,
+                        player_effects,
                         body_fx,
                     },
-                    operation_frame,
-                    operation_effects,
-                    logic_random,
+                    operation,
                 );
             }
             Effect::KillGarrisoned(plan) => {
@@ -199,7 +204,7 @@ impl Object {
                         context,
                         health_events,
                         ownership_events,
-                        operation_effects,
+                        operation.effects,
                         body_fx,
                     );
                     if self.is_kind_of(crate::game_logic::KindOf::Vehicle) {
@@ -209,14 +214,16 @@ impl Object {
                 action => {
                     return self.begin_pilot_transition(
                         hit,
-                        action,
-                        amount,
-                        actual_damage,
+                        PilotHit {
+                            action,
+                            amount,
+                            actual_damage,
+                        },
                         context,
                         yield_kill_pilot,
                         BodyFeedback {
                             health_events,
-                            player_effects: &mut player_effects,
+                            player_effects,
                             body_fx,
                         },
                     );
@@ -280,13 +287,16 @@ impl Object {
     fn begin_pilot_transition(
         &mut self,
         hit: BodyHit,
-        action: PilotAction,
-        amount: f32,
-        actual_damage_dealt: f32,
+        pilot: PilotHit,
         context: &DamageHitContext,
         yield_kill_pilot: bool,
         feedback: BodyFeedback<'_, '_>,
     ) -> DamageApplication {
+        let PilotHit {
+            action,
+            amount,
+            actual_damage: actual_damage_dealt,
+        } = pilot;
         let BodyFeedback {
             health_events,
             player_effects,
@@ -340,7 +350,7 @@ impl Object {
             is_kill: context.is_kill(),
         };
         if yield_kill_pilot {
-            return DamageApplication::KillPilot(continuation);
+            return DamageApplication::KillPilot(Box::new(continuation));
         }
         self.finish_kill_pilot_after_transition(
             &continuation,
@@ -472,9 +482,7 @@ impl Object {
         adjusted: Option<f32>,
         context: &DamageHitContext,
         feedback: BodyFeedback<'_, '_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        logic_random: Option<&game_engine::common::random_value::SessionRandom>,
+        operation: super::BodyOperation<'_, '_>,
     ) -> DamageApplication {
         let BodyFeedback {
             health_events,
@@ -518,9 +526,9 @@ impl Object {
                     frame,
                     context.source(),
                     body_fx,
-                    operation_frame,
-                    operation_effects,
-                    logic_random,
+                    operation.frame,
+                    operation.effects,
+                    operation.random,
                 );
             }
             return DamageApplication::complete(false);

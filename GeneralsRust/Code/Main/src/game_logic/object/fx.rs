@@ -42,6 +42,13 @@ pub(in crate::game_logic) type BodyStateFxReceiver<'a> = dyn FnMut(
         Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
     ) + 'a;
 
+/// Source observation and its matching presentation pose for one body effect.
+#[cfg(feature = "game_client")]
+pub(in crate::game_logic) struct BodyFxOrigin<'a> {
+    pub source: Option<&'a crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
+    pub secondary: Option<&'a HostFxObjectPose>,
+}
+
 impl Object {
     pub(crate) fn complete_flammable_ignition(
         object: &mut Object,
@@ -269,8 +276,8 @@ impl crate::game_logic::GameLogic {
                         object,
                         at_object,
                         viewer,
-                        self.world_services.shroud(),
-                        &self.world_services.common().ini.fx_list,
+                        self.services.world_services.shroud(),
+                        &self.services.world_services.common().ini.fx_list,
                         &mut self.queued_audio_events,
                     )
                 });
@@ -366,7 +373,7 @@ impl crate::game_logic::GameLogic {
         match effect {
             BodyStateFx::NativeVisualState(state) => body_particles.update(object, state),
             BodyStateFx::BodyParticleState => {
-                body_particles.update(object, object.body_damage_state)
+                body_particles.update(object, object.active_body_ledger.body_damage_state)
             }
             BodyStateFx::FlammableIgnition { frame } => {
                 Object::complete_flammable_ignition(object, frame, audio, random)
@@ -379,18 +386,18 @@ impl crate::game_logic::GameLogic {
     }
 
     #[cfg(feature = "game_client")]
-    pub(crate) fn execute_body_state_fx_with_view(
+    pub(in crate::game_logic) fn execute_body_state_fx_with_view(
         object: &mut Object,
         effect: BodyStateFx,
-        source: Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
-        secondary: Option<&HostFxObjectPose>,
-        player: Option<u32>,
-        shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
+        origin: BodyFxOrigin<'_>,
         particles: &mut crate::game_logic::combat_particles::CombatParticleHost,
         frame: u32,
         damage_fx: &game_engine::common::ini::ini_damage_fx::DamageFXStore,
         view: &mut crate::game_logic::host_fx_list_dispatch::ObjectFxServices<'_, '_>,
     ) {
+        let BodyFxOrigin { source, secondary } = origin;
+        let player = view.player;
+        let shroud = view.shroud;
         match effect {
             BodyStateFx::BoneStateChange {
                 new_state, frame, ..
@@ -422,17 +429,24 @@ impl crate::game_logic::GameLogic {
                 actual_damage,
                 frame,
             } => {
-                Self::execute_armor_damage_fx_with_view(
+                crate::game_logic::host_transition_damage_fx::dispatch_armor_damage_fx_with_store(
                     object,
                     damage_type,
                     actual_damage,
                     frame,
                     source,
-                    secondary,
-                    player,
-                    shroud,
                     damage_fx,
-                    view,
+                    &mut |object, name, source| {
+                        let primary = Self::observe_host_fx_object(object, player, shroud);
+                        let secondary = source.and_then(|source| {
+                            if source.id == primary.id {
+                                Some(&primary)
+                            } else {
+                                secondary.filter(|pose| pose.id == source.id)
+                            }
+                        });
+                        Self::dispatch_fx_list_at_object_with_view(name, object, secondary, view);
+                    },
                 );
             }
             BodyStateFx::FxListDie => {
@@ -458,40 +472,6 @@ impl crate::game_logic::GameLogic {
                 )
             }
         }
-    }
-
-    #[cfg(feature = "game_client")]
-    pub(crate) fn execute_armor_damage_fx_with_view(
-        object: &mut Object,
-        damage_type: crate::game_logic::combat::DamageType,
-        actual_damage: f32,
-        frame: u32,
-        source: Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
-        secondary: Option<&HostFxObjectPose>,
-        player: Option<u32>,
-        shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
-        damage_fx: &game_engine::common::ini::ini_damage_fx::DamageFXStore,
-        view: &mut crate::game_logic::host_fx_list_dispatch::ObjectFxServices<'_, '_>,
-    ) {
-        crate::game_logic::host_transition_damage_fx::dispatch_armor_damage_fx_with_store(
-            object,
-            damage_type,
-            actual_damage,
-            frame,
-            source,
-            damage_fx,
-            &mut |object, name, source| {
-                let primary = Self::observe_host_fx_object(object, player, shroud);
-                let secondary = source.and_then(|source| {
-                    if source.id == primary.id {
-                        Some(&primary)
-                    } else {
-                        secondary.filter(|pose| pose.id == source.id)
-                    }
-                });
-                Self::dispatch_fx_list_at_object_with_view(name, object, secondary, view);
-            },
-        );
     }
 
     #[cfg(feature = "game_client")]

@@ -2,6 +2,46 @@
 
 use super::*;
 
+fn world_with_carrier() -> (GameLogic, ObjectId) {
+    let mut world = GameLogic::new();
+    let mut template = ThingTemplate::new("ChinaVehicleTroopCrawler");
+    template.add_kind_of(KindOf::Vehicle).set_health(240.0);
+    world
+        .definitions
+        .templates
+        .insert("ChinaVehicleTroopCrawler".into(), template);
+    let id = world
+        .create_object("ChinaVehicleTroopCrawler", Team::China, Vec3::ZERO)
+        .unwrap();
+    (world, id)
+}
+
+#[test]
+fn stale_carrier_cannot_add_passengers_to_a_reused_id() {
+    let (mut world, id) = world_with_carrier();
+    let carrier = PayloadCarrier {
+        id,
+        generation: world.objects[&id].display.visual_object_generation,
+    };
+    world
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .display
+        .visual_object_generation += 1;
+    let before = world.objects.registered_len();
+    world
+        .load_initial_infantry(
+            carrier,
+            chinook_and_payloads::InfantryPayload::RedGuards,
+            &mut Default::default(),
+        )
+        .unwrap();
+    assert_eq!(world.objects.registered_len(), before);
+    assert!(world.objects[&id].transit.occupants.is_empty());
+    assert!(carrier.get_mut(&mut world).is_none());
+}
+
 #[test]
 fn factory_defers_payload_until_first_update_and_empty_carrier_never_respawns() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
@@ -53,18 +93,6 @@ fn same_id_worlds_keep_initial_payload_latch_and_children_isolated() {
         module_path!(),
         "same_id_worlds_keep_initial_payload_latch_and_children_isolated",
         || {
-            fn world_with_carrier() -> (GameLogic, ObjectId) {
-                let mut world = GameLogic::new();
-                let mut template = ThingTemplate::new("ChinaVehicleTroopCrawler");
-                template.add_kind_of(KindOf::Vehicle).set_health(240.0);
-                world
-                    .definitions.templates
-                    .insert("ChinaVehicleTroopCrawler".into(), template);
-                let id = world
-                    .create_object("ChinaVehicleTroopCrawler", Team::China, Vec3::ZERO)
-                    .unwrap();
-                (world, id)
-            }
             let (mut a, id_a) = world_with_carrier();
             let (mut b, id_b) = world_with_carrier();
             assert_eq!(id_a, id_b, "fixture needs colliding object ids");

@@ -90,9 +90,7 @@ impl Object {
             && !self.status.effectively_dead
             && !self.status.death.keep_as_rubble
             && self.active_body_ledger.health.is_alive();
-        let Some(p) = self.condition.damage.poisoned_behavior.as_mut() else {
-            return None;
-        };
+        let p = self.condition.damage.poisoned_behavior.as_mut()?;
         let timing = self
             .thing
             .template

@@ -189,30 +189,21 @@ impl GameLogic {
         }
 
         let (g_name, a_name) = quad_weapon_names_for_tier(tier);
-        let (g_dmg, g_range, g_delay) = quad_ground_stats(tier);
-        let (a_dmg, a_range, a_delay) = quad_air_stats(tier);
-
-        // Use the admitted weapon definitions when the world has them.
-        let ground = catalog.and_then(|catalog| catalog.instantiate(g_name)).unwrap_or_else(|| {
-            let mut w = crate::game_logic::Weapon::default();
-            w.damage = g_dmg;
-            w.range = g_range;
-            w.reload_time = delay_frames_to_reload_secs(g_delay);
-            w.can_target_air = false;
-            w.can_target_ground = true;
-            w.projectile_speed = 0.0;
-            w
-        });
-        let mut air = catalog.and_then(|catalog| catalog.instantiate(a_name)).unwrap_or_else(|| {
-            let mut w = crate::game_logic::Weapon::default();
-            w.damage = a_dmg;
-            w.range = a_range;
-            w.reload_time = delay_frames_to_reload_secs(a_delay);
-            w.can_target_air = true;
-            w.can_target_ground = false;
-            w.projectile_speed = 0.0;
-            w
-        });
+        let weapon = |name: &str, (damage, range, delay), airborne: bool| {
+            catalog
+                .and_then(|catalog| catalog.instantiate(name))
+                .unwrap_or_else(|| crate::game_logic::Weapon {
+                    damage,
+                    range,
+                    reload_time: delay_frames_to_reload_secs(delay),
+                    can_target_air: airborne,
+                    can_target_ground: !airborne,
+                    projectile_speed: 0.0,
+                    ..Default::default()
+                })
+        };
+        let ground = weapon(g_name, quad_ground_stats(tier), false);
+        let mut air = weapon(a_name, quad_air_stats(tier), true);
         // Ensure AA residual flags even if store template lacked anti mask.
         air.can_target_air = true;
         air.can_target_ground = false;

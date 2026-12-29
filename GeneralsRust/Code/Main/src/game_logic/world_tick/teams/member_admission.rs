@@ -65,7 +65,7 @@ impl GameLogic {
         if !Self::prepared_host_team_is_current(&factory, &prepared) {
             return Ok(());
         }
-        let first = self.commit_host_team_member(id, &prepared, &factory, activate);
+        let first = self.commit_host_team_member(id, &prepared, &factory, activate)?;
         drop(factory);
         if first {
             self.admit_object_energy_influence(id);
@@ -248,7 +248,7 @@ impl GameLogic {
             ));
         }
         self.admit_host_object_storage(object)?;
-        let first = self.commit_host_team_member(id, &prepared, &factory, false);
+        let first = self.commit_host_team_member(id, &prepared, &factory, false)?;
         drop(factory);
         if first {
             self.admit_object_energy_influence(id);
@@ -262,7 +262,11 @@ impl GameLogic {
         prepared: &PreparedHostTeamAdmission,
         factory: &gamelogic::team::TeamFactory,
         activate: bool,
-    ) -> bool {
+    ) -> generals_sim::GameLogicResult<bool> {
+        let object = self
+            .objects
+            .get_mut(&id)
+            .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?;
         let mut was_member = false;
         for previous in factory.instances().snapshot() {
             if !std::sync::Arc::ptr_eq(&previous, &prepared.team) {
@@ -279,11 +283,8 @@ impl GameLogic {
                 team.set_active();
             }
         }
-        self.objects
-            .get_mut(&id)
-            .expect("prepared receiving object")
-            .identity.team_instance_id = Some(prepared.identity);
-        !was_member
+        object.identity.team_instance_id = Some(prepared.identity);
+        Ok(!was_member)
     }
 }
 

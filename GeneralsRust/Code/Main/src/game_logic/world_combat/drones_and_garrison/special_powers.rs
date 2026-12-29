@@ -102,9 +102,9 @@ impl GameLogic {
         }
         #[cfg(not(feature = "game_client"))]
         {
-            let _ = self
+            let _ = self.special_ops
                 .special_power_strikes
-                .spawn_neutron_slow_death_field(det_id, team, location, self.frame, 0);
+                .spawn_neutron_slow_death_field(det_id, team, location, self.timing.frame, 0);
         }
         // Presentation FX residual name on detonation object.
         #[cfg(feature = "game_client")]
@@ -268,7 +268,11 @@ impl GameLogic {
         self.surface_impact(location, HOST_EMP_PULSE_RADIUS,
             crate::game_logic::combat::DamageType::EMP, 160., false, Default::default());
 
-        let candidates: Vec<(ObjectId, bool, bool, bool, bool, bool, bool, bool)> = self
+        enum PulseEffect {
+            Disable(ObjectId),
+            Destroy(ObjectId),
+        }
+        let candidates: Vec<_> = self
             .objects
             .registered()
             .filter_map(|(id, obj)| {
@@ -302,56 +306,38 @@ impl GameLogic {
                 let is_spawns = obj.is_spawns_are_the_weapons();
                 let under_construction = obj.unfinished_for_targeting();
                 let emp_hardened = obj.plays(crate::game_logic::Role::EmpHardened);
-                Some((
-                    *id,
+                if should_emp_kill_airborne(is_aircraft, is_airborne, emp_hardened) {
+                    return Some(PulseEffect::Destroy(*id));
+                }
+                // EMPUpdate.cpp:240-241 exempts hardened airborne units.
+                if should_emp_skip_hardened_airborne(is_aircraft, is_airborne, emp_hardened) {
+                    return None;
+                }
+                is_legal_emp_disable_target(
                     is_vehicle,
                     is_faction_structure,
-                    is_aircraft,
-                    is_airborne,
                     is_spawns,
+                    true,
                     under_construction,
                     emp_hardened,
-                ))
+                )
+                .then_some(PulseEffect::Disable(*id))
             })
             .collect();
 
         let mut disables: u32 = 0;
         let mut airborne_kills: u32 = 0;
-        let mut destroy_ids: Vec<ObjectId> = Vec::new();
-        let mut spark_ids: Vec<ObjectId> = Vec::new();
-
-        for (
-            id,
-            is_vehicle,
-            is_faction_structure,
-            is_aircraft,
-            is_airborne,
-            is_spawns,
-            under_construction,
-            emp_hardened,
-        ) in candidates
-        {
-            if should_emp_kill_airborne(is_aircraft, is_airborne, emp_hardened) {
-                destroy_ids.push(id);
-                airborne_kills = airborne_kills.saturating_add(1);
-                continue;
-            }
-            // C++ EMPUpdate.cpp:240-241 — EMP_HARDENED airborne continue.
-            if should_emp_skip_hardened_airborne(is_aircraft, is_airborne, emp_hardened) {
-                continue;
-            }
-
-            if !is_legal_emp_disable_target(
-                is_vehicle,
-                is_faction_structure,
-                is_spawns,
-                true,
-                under_construction,
-                emp_hardened,
-            ) {
-                continue;
-            }
-
+        let mut destroy_ids = Vec::new();
+        let mut spark_ids = Vec::new();
+        for effect in candidates {
+            let id = match effect {
+                PulseEffect::Destroy(id) => {
+                    destroy_ids.push(id);
+                    airborne_kills = airborne_kills.saturating_add(1);
+                    continue;
+                }
+                PulseEffect::Disable(id) => id,
+            };
             if !self
                 .objects
                 .get(&id)

@@ -1597,7 +1597,7 @@ impl GameLogic {
         let object = self
             .objects
             .get(&structure_id)
-            .expect("validated completion birth");
+            .ok_or(generals_sim::GameLogicError::InvalidObject(structure_id.0))?;
         let (team, pos, name) = (
             object.team,
             object.get_position(),

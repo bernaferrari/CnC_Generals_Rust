@@ -1,5 +1,6 @@
 //! Reinforcement teams, transport admission and payload delivery.
 use super::*;
+use crate::game_logic::game_logic::world_objects::SpawnTeam;
 use crate::game_logic::{Object, ScriptPresentationEffects};
 use game_engine::common::thing::deliver_payload_ai_data::DeliverPayloadAIUpdateModuleData;
 
@@ -24,10 +25,8 @@ impl ReinforcementTeam<'_> {
         world.create_object_on_exact_script_team_with_effects(
             template,
             self.controller,
-            self.name,
-            self.identity,
+            SpawnTeam::pending(self.name, self.identity),
             pos,
-            false,
             self.interpreter,
             ui,
         )

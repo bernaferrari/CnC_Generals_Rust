@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::game_logic::world_objects::SpawnTeam;
 
 #[test]
 fn live_host_injects_completed_waypoint_labels_and_shroud_discovered_by() {
@@ -91,10 +92,8 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
             .create_object_on_exact_script_team_with_effects_checked(
                 "NamedCannon",
                 1,
-                "USA_Superweapons",
-                team_id,
+                SpawnTeam::active("USA_Superweapons", team_id),
                 Vec3::new(5., 0., 5.),
-                true,
                 None,
                 &mut crate::game_logic::ScriptPresentationEffects::default(),
             )
@@ -556,10 +555,8 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
             .create_object_on_exact_script_team_with_effects_checked(
                 "GarrBunkRanger",
                 1,
-                "USA_Infantry",
-                team_id,
+                SpawnTeam::active("USA_Infantry", team_id),
                 Vec3::new(20.0, 0.0, 20.0),
-                true,
                 None,
                 &mut Default::default(),
             )

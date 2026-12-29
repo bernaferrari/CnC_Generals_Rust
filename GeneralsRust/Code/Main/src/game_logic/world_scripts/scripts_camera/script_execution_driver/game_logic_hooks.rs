@@ -140,9 +140,10 @@ impl GameLogic {
     ) -> bool {
         let mut driver = HostScriptExecutionDriver::with_execution(self, engine);
         driver.with_script_program(|runtime, frame, program| {
-            runtime
-                .evaluate_call_conditions(script, None, player_name, frame, program)
-                .unwrap_or(false)
+            runtime.evaluate_call_conditions(script, None, player_name, frame, program)
+        }).unwrap_or_else(|error| {
+            log::error!("Script condition evaluation failed: {error}");
+            false
         })
     }
 }

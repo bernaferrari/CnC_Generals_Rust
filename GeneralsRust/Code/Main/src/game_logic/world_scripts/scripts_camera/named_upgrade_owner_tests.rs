@@ -1,5 +1,6 @@
 //! CPP ScriptActions5315: synchronous giveUpgrade on the actual named receiver.
 use super::*;
+use crate::game_logic::game_logic::world_objects::SpawnTeam;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 use gamelogic::scripting::engine::ScriptEngine;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
@@ -249,10 +250,8 @@ fn immediate_replacement_uses_existing_exact_team_while_interpreter_is_held() {
                 .create_object_on_exact_script_team_with_effects_checked(
                     "FakeGLANamedLoan",
                     2,
-                    "UpgradeReplacementTeam",
-                    team_id,
+                    SpawnTeam::pending("UpgradeReplacementTeam", team_id),
                     Vec3::new(100.0, 0.0, 100.0),
-                    false,
                     None,
                     &mut Default::default(),
                 )

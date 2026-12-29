@@ -15,6 +15,8 @@ pub(in crate::game_logic) use containment_death::is_specific_rider_free_to_exit;
 pub(crate) mod contamination_field_objects;
 mod crates_radar_power;
 mod create_destroy_die;
+pub(crate) use create_destroy_die::{BuildSite, SpawnTeam};
+pub(in crate::game_logic) use create_destroy_die::{FactorySpawn, TeamPlacement};
 mod damage_application;
 mod destroy_list_bounty;
 mod direct_destroy;

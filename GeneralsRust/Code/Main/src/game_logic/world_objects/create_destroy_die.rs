@@ -9,9 +9,99 @@ use generals_sim::object::spawn_point_production_exit::{
 };
 use glam::Mat4;
 
+/// Object ID plus its draw generation and world epoch. A callback can reuse the ID.
+type FactoryBirth = (ObjectId, (u64, u64));
+type FactoryResult = Result<Option<FactoryBirth>, CheckedFactoryError>;
+
 pub(crate) struct CheckedFactoryError {
     pub(crate) error: generals_sim::GameLogicError,
-    pub(crate) committed: Option<(ObjectId, (u64, u64))>,
+    pub(crate) committed: Option<FactoryBirth>,
+}
+
+impl From<generals_sim::GameLogicError> for CheckedFactoryError {
+    fn from(error: generals_sim::GameLogicError) -> Self {
+        Self {
+            error,
+            committed: None,
+        }
+    }
+}
+
+/// An exact Team instance. Reinforcements defer activation while assembling.
+#[derive(Clone, Copy)]
+pub(crate) struct SpawnTeam<'a> {
+    name: &'a str,
+    id: u32,
+    activate: bool,
+}
+
+impl<'a> SpawnTeam<'a> {
+    pub(crate) fn active(name: &'a str, id: u32) -> Self {
+        Self {
+            name,
+            id,
+            activate: true,
+        }
+    }
+
+    pub(crate) fn pending(name: &'a str, id: u32) -> Self {
+        Self {
+            name,
+            id,
+            activate: false,
+        }
+    }
+}
+
+/// Inputs to ThingFactory::newObject, distinct from the actor after its
+/// controller has been resolved (e.g. a dead player redirects to neutral).
+#[derive(Clone, Copy)]
+pub(in crate::game_logic) struct FactorySpawn<'a> {
+    template_name: &'a str,
+    team: Team,
+    owner_player_id: Option<u32>,
+    position: Vec3,
+    creation_purpose: FactoryCreationPurpose,
+    initial_team: Option<SpawnTeam<'a>>,
+}
+
+impl<'a> FactorySpawn<'a> {
+    fn new(
+        template_name: &'a str,
+        team: Team,
+        owner_player_id: Option<u32>,
+        position: Vec3,
+        creation_purpose: FactoryCreationPurpose,
+    ) -> Self {
+        Self {
+            template_name,
+            team,
+            owner_player_id,
+            position,
+            creation_purpose,
+            initial_team: None,
+        }
+    }
+
+    pub(in crate::game_logic) fn on_exact_team(
+        template: &'a str,
+        faction: Team,
+        controller: Option<u32>,
+        team_name: &'a str,
+        team_id: u32,
+        position: Vec3,
+    ) -> Self {
+        Self {
+            initial_team: Some(SpawnTeam::active(team_name, team_id)),
+            ..Self::new(
+                template,
+                faction,
+                controller,
+                position,
+                FactoryCreationPurpose::AtCreation,
+            )
+        }
+    }
 }
 
 #[cfg(test)]
@@ -25,10 +115,12 @@ mod assisted_targeting_admission_tests;
 #[path = "create_destroy_die/checked_factory_tests.rs"]
 mod checked_factory_tests;
 mod construction;
+pub(crate) use construction::BuildSite;
 mod create_modules;
 mod death;
 mod factory_constructor;
 mod factory_entries;
+pub(in crate::game_logic) use factory_entries::TeamPlacement;
 mod factory_init;
 mod factory_modules;
 mod factory_pipeline;
@@ -74,18 +166,13 @@ impl GameLogic {
         team: Team,
         position: Vec3,
     ) -> Option<ObjectId> {
-        self.with_own_services_mut(|this| {
-            let owner_player_id = this.unique_player_id_for_team(team);
-            let id = this.create_object_with_owner(
-                template_name,
-                team,
-                owner_player_id,
-                position,
-                FactoryCreationPurpose::AtCreation,
-            )?;
-            this.apply_cash_bounty_on_object_created(id);
-            Some(id)
-        })
+        self.create_object_with_script_effects(
+            template_name,
+            team,
+            position,
+            None,
+            &mut Default::default(),
+        )
     }
 
     pub(crate) fn create_object_with_script_effects(
@@ -121,13 +208,14 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.with_own_services_mut(|this| {
             let owner_player_id = this.unique_player_id_for_team(team);
-            let Some(id) = this.create_object_with_initial_team_and_ui_checked(
-                template_name,
-                team,
-                owner_player_id,
-                position,
-                FactoryCreationPurpose::AtCreation,
-                None,
+            let Some(id) = this.spawn_factory_object(
+                FactorySpawn::new(
+                    template_name,
+                    team,
+                    owner_player_id,
+                    position,
+                    FactoryCreationPurpose::AtCreation,
+                ),
                 interpreter,
                 ui,
             )?
@@ -151,15 +239,20 @@ impl GameLogic {
         let controller = locomotive.owner_player_id;
         let team_name = locomotive.identity.team_instance_name.clone();
         let initial_team = locomotive
-            .identity.team_instance_id
-            .map(|id| (team_name.as_str(), id, true));
-        self.create_object_with_initial_team_and_ui_checked(
-            template,
-            faction,
-            controller,
-            Vec3::ZERO,
-            FactoryCreationPurpose::AtCreation,
-            initial_team,
+            .identity
+            .team_instance_id
+            .map(|id| SpawnTeam::active(&team_name, id));
+        self.spawn_factory_object(
+            FactorySpawn {
+                initial_team,
+                ..FactorySpawn::new(
+                    template,
+                    faction,
+                    controller,
+                    Vec3::ZERO,
+                    FactoryCreationPurpose::AtCreation,
+                )
+            },
             None,
             effects,
         )
@@ -187,13 +280,14 @@ impl GameLogic {
         {
             return Ok(None);
         }
-        self.create_object_with_initial_team_and_ui_checked(
-            TEMPLATE,
-            Team::Neutral,
-            None,
-            position,
-            FactoryCreationPurpose::TerrainBridge,
-            None,
+        self.spawn_factory_object(
+            FactorySpawn::new(
+                TEMPLATE,
+                Team::Neutral,
+                None,
+                position,
+                FactoryCreationPurpose::TerrainBridge,
+            ),
             None,
             effects,
         )
@@ -322,13 +416,14 @@ impl GameLogic {
             if team == Team::Neutral {
                 return Ok(None);
             }
-            let Some(id) = this.create_object_with_initial_team_and_ui_checked(
-                template_name,
-                team,
-                Some(owner_player_id),
-                position,
-                purpose,
-                None,
+            let Some(id) = this.spawn_factory_object(
+                FactorySpawn::new(
+                    template_name,
+                    team,
+                    Some(owner_player_id),
+                    position,
+                    purpose,
+                ),
                 interpreter,
                 ui,
             )?
@@ -405,119 +500,55 @@ impl GameLogic {
         position: Vec3,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Result<Option<(ObjectId, (u64, u64))>, CheckedFactoryError> {
-        self.create_object_for_owner_or_team_with_birth_and_purpose_checked(
+    ) -> FactoryResult {
+        let spawn = FactorySpawn::new(
             template_name,
             team,
             owner_player_id,
             position,
             FactoryCreationPurpose::AtCreation,
-            interpreter,
-            ui,
-        )
+        );
+        self.spawn_for_owner_or_faction(spawn, interpreter, ui)
     }
 
-    fn create_object_for_owner_or_team_with_birth_and_purpose_checked(
+    fn spawn_for_owner_or_faction(
         &mut self,
-        template_name: &str,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: Vec3,
-        creation_purpose: FactoryCreationPurpose,
+        mut spawn: FactorySpawn<'_>,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Result<Option<(ObjectId, (u64, u64))>, CheckedFactoryError> {
-        let (team, owner_player_id) = match owner_player_id {
-            Some(owner) => {
-                let Some(player) = self.roster.players.get(&owner) else {
-                    return Ok(None);
-                };
-                if player.team == Team::Neutral {
-                    return Ok(None);
-                }
-                (player.team, Some(owner))
+    ) -> FactoryResult {
+        if let Some(owner) = spawn.owner_player_id {
+            let Some(player) = self.roster.players.get(&owner) else {
+                return Ok(None);
+            };
+            if player.team == Team::Neutral {
+                return Ok(None);
             }
-            None => (team, self.unique_player_id_for_team(team)),
-        };
-        let mut birth = None;
-        let creation = self.create_object_with_initial_team_and_ui_birth_checked(
-            template_name,
-            team,
-            owner_player_id,
-            position,
-            creation_purpose,
-            None,
-            interpreter,
-            ui,
-            Some(&mut birth),
-        );
-        self.complete_birth_checked_creation(creation, birth)
+            spawn.team = player.team;
+        } else {
+            spawn.owner_player_id = self.unique_player_id_for_team(spawn.team);
+        }
+        self.spawn_with_bounty_checked(spawn, interpreter, ui)
     }
 
-    fn complete_birth_checked_creation(
+    /// Factory callbacks may have registered a live actor before failing.
+    /// Keep its exact identity available to the caller for rollback.
+    pub(in crate::game_logic) fn spawn_with_bounty_checked(
         &mut self,
-        creation: generals_sim::GameLogicResult<Option<ObjectId>>,
-        birth: Option<(ObjectId, (u64, u64))>,
-    ) -> Result<Option<(ObjectId, (u64, u64))>, CheckedFactoryError> {
-        let id = match creation {
-            Ok(Some(id)) => id,
-            Ok(None) => return Ok(None),
-            Err(error) => {
-                return Err(CheckedFactoryError {
-                    error,
-                    committed: birth,
-                });
-            }
+        spawn: FactorySpawn<'_>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> FactoryResult {
+        let Some((id, birth)) = self.spawn_with_birth(spawn, interpreter, ui)? else {
+            return Ok(None);
         };
-        let Some((birth_id, birth)) = birth else {
-            return Err(CheckedFactoryError {
-                error: generals_sim::GameLogicError::InvalidObject(id.0),
-                committed: None,
-            });
-        };
-        if birth_id != id || !self.spawn_identity_matches(id, birth.0, birth.1) {
-            return Err(CheckedFactoryError {
-                error: generals_sim::GameLogicError::InvalidObject(id.0),
-                committed: Some((birth_id, birth)),
-            });
-        }
         self.apply_cash_bounty_on_object_created(id);
-        if !self.spawn_identity_matches(id, birth.0, birth.1) {
-            return Err(CheckedFactoryError {
-                error: generals_sim::GameLogicError::InvalidObject(id.0),
+        self.verify_factory_birth(id, birth)
+            .map_err(|error| CheckedFactoryError {
+                error,
                 committed: Some((id, birth)),
-            });
-        }
+            })?;
         Ok(Some((id, birth)))
-    }
-
-    /// Create through the receiving world's factory while retaining the
-    /// caller's exact Team instance. C++ ThingFactory::newObject(thing, Team*)
-    /// carries more identity than a faction plus controlling player.
-    pub(crate) fn create_object_for_exact_team_with_birth_checked(
-        &mut self,
-        template_name: &str,
-        team: Team,
-        owner_player_id: Option<u32>,
-        team_name: &str,
-        team_identity: u32,
-        position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Result<Option<(ObjectId, (u64, u64))>, CheckedFactoryError> {
-        let mut birth = None;
-        let creation = self.create_object_with_initial_team_and_ui_birth_checked(
-            template_name,
-            team,
-            owner_player_id,
-            position,
-            FactoryCreationPurpose::AtCreation,
-            Some((team_name, team_identity, true)),
-            interpreter,
-            ui,
-            Some(&mut birth),
-        );
-        self.complete_birth_checked_creation(creation, birth)
     }
 
     #[cfg(test)]
@@ -549,16 +580,22 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         let owner = owner_player_id.or_else(|| self.unique_player_id_for_team(team));
-        let id = self.create_object_with_initial_team_and_ui(
-            template_name,
-            team,
-            owner,
-            position,
-            FactoryCreationPurpose::ProductionExit,
-            None,
-            None,
-            ui,
-        )?;
+        let id = self
+            .spawn_factory_object(
+                FactorySpawn::new(
+                    template_name,
+                    team,
+                    owner,
+                    position,
+                    FactoryCreationPurpose::ProductionExit,
+                ),
+                None,
+                ui,
+            )
+            .unwrap_or_else(|error| {
+                log::error!("{error}");
+                None
+            })?;
         self.apply_cash_bounty_on_object_created(id);
         Some(id)
     }

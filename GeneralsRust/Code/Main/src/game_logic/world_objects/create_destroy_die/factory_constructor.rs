@@ -1,4 +1,5 @@
 //! Constructor callbacks run on the receiving lookup before linked registration.
+use super::factory_modules::PreparedFactoryActor;
 use super::*;
 use generals_sim::object::ConstructorLookupReceipt;
 use generals_sim::{GameLogicError, GameLogicResult};
@@ -17,16 +18,15 @@ impl GameLogic {
 
     pub(super) fn finish_factory_constructor(
         &mut self,
-        id: ObjectId,
+        actor: &PreparedFactoryActor,
         birth: (u64, u64),
-        team: Team,
-        owner_player_id: Option<u32>,
         receipt: &ConstructorLookupReceipt,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
+        let id = actor.id;
         let outcome = self
-            .run_factory_constructor_callbacks(id, birth, team, owner_player_id, interpreter, ui)
+            .run_factory_constructor_callbacks(actor, birth, interpreter, ui)
             .and_then(|()| self.object_retirement_error().map_or(Ok(()), Err));
         let registration = match outcome {
             Ok(()) => self.objects.register_constructor_lookup(receipt),
@@ -46,13 +46,17 @@ impl GameLogic {
 
     fn run_factory_constructor_callbacks(
         &mut self,
-        id: ObjectId,
+        actor: &PreparedFactoryActor,
         birth: (u64, u64),
-        team: Team,
-        owner_player_id: Option<u32>,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
+        let PreparedFactoryActor {
+            id,
+            team,
+            owner_player_id,
+            ..
+        } = *actor;
         // Object.cpp resolves the Team's attitude and attack priority before module callbacks.
         self.inherit_team_ai_defaults(id);
         // C++ Object.cpp:419-462 resolves the selected AIUpdateInterface,
@@ -68,7 +72,7 @@ impl GameLogic {
             let object = self
                 .objects
                 .get_mut(&id)
-                .expect("constructor lookup object");
+                .ok_or(GameLogicError::InvalidObject(id.0))?;
             if let Some((slots, proximity)) = object
                 .effects.mine_data
                 .as_ref()
@@ -99,7 +103,7 @@ impl GameLogic {
         let factory_position = self
             .objects
             .get(&id)
-            .expect("constructor lookup object")
+            .ok_or(GameLogicError::InvalidObject(id.0))?
             .get_position();
         self.apply_garrison_initial_roster_with_effects_checked(
             id,
@@ -130,14 +134,18 @@ impl GameLogic {
                 let parent = &self.objects[&id];
                 (parent.identity.team_instance_name.clone(), parent.identity.team_instance_id)
             };
-            let payload_team = team_id.map(|team_id| (team_name.as_str(), team_id, false));
-            let Some(payload) = self.create_object_with_initial_team_and_ui_checked(
-                &payload_name,
-                team,
-                owner_player_id,
-                Vec3::ZERO,
-                FactoryCreationPurpose::AtCreation,
-                payload_team,
+            let payload_team = team_id.map(|team_id| SpawnTeam::pending(&team_name, team_id));
+            let Some(payload) = self.spawn_factory_object(
+                FactorySpawn {
+                    initial_team: payload_team,
+                    ..FactorySpawn::new(
+                        &payload_name,
+                        team,
+                        owner_player_id,
+                        Vec3::ZERO,
+                        FactoryCreationPurpose::AtCreation,
+                    )
+                },
                 interpreter,
                 ui,
             )?

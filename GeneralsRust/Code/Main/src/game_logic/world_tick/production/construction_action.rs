@@ -49,8 +49,11 @@ impl GameLogic {
         let power = builder_owner
             .map(|owner| self.production_power_factor_for_player(owner))
             .unwrap_or(1.);
-        let frames = generals_sim::production::build_cost::build_frames_at_power(authored, power).max(1) as f32;
-        let target = self.objects.get_mut(&site).expect("borrowed site");
+        let frames = generals_sim::production::build_cost::build_frames_at_power(authored, power)
+            .max(1) as f32;
+        let Some(target) = self.objects.get_mut(&site) else {
+            return Ok(false);
+        };
         target.set_under_construction_model_conditions(true);
         // CPP510-536: percent, raw health, then producer and builder, one logic frame.
         target.work.construction.percent = (target.work.construction.percent + 1. / frames).min(1.);

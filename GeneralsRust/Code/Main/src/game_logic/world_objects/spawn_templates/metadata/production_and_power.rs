@@ -2,9 +2,9 @@
 //! and power-plant update metadata.
 
 use super::parsing::{
-    parse_bool, parse_coord3, parse_cxx_int, parse_duration_frames_prefix, parse_optional_attr,
-    parse_percent_to_real, parse_strict_duration_frames, parse_stripped_duration_frames_prefix,
-    parse_trimmed, parse_unsigned_prefix, trimmed_nonempty,
+    behaviors, exactly_one, parse_bool, parse_coord3, parse_cxx_int, parse_duration_frames_prefix,
+    parse_optional_attr, parse_percent_to_real, parse_strict_duration_frames,
+    parse_stripped_duration_frames_prefix, parse_trimmed, parse_unsigned_prefix, trimmed_nonempty,
 };
 use super::*;
 
@@ -16,21 +16,15 @@ pub(super) fn apply_authored_supply_truck_metadata(
 ) {
     use crate::game_logic::SupplyTruckMetadata;
 
-    let modules: Vec<_> = definition
-        .behavior_modules
-        .iter()
-        .filter(|module| {
-            let class = module.class_name.as_str();
-            class.eq_ignore_ascii_case("SupplyTruckAIUpdate")
-                || class.eq_ignore_ascii_case("ChinookAIUpdate")
-                || class.eq_ignore_ascii_case("WorkerAIUpdate")
-        })
-        .collect();
-    template.ai.worker_ai_update = matches!(
-        modules.as_slice(),
-        [module] if module.class_name.eq_ignore_ascii_case("WorkerAIUpdate")
-    );
-    let [module] = modules.as_slice() else {
+    let module = exactly_one(definition.behavior_modules.iter().filter(|module| {
+        let class = module.class_name.as_str();
+        class.eq_ignore_ascii_case("SupplyTruckAIUpdate")
+            || class.eq_ignore_ascii_case("ChinookAIUpdate")
+            || class.eq_ignore_ascii_case("WorkerAIUpdate")
+    }));
+    template.ai.worker_ai_update =
+        module.is_some_and(|module| module.class_name.eq_ignore_ascii_case("WorkerAIUpdate"));
+    let Some(module) = module else {
         template.docking.supply_truck_metadata = None;
         template.audio.supplies_depleted_voice.clear();
         return;
@@ -237,33 +231,23 @@ pub(super) fn apply_authored_overcharge_metadata(
         None => None,
     };
 
-    let modules: Vec<_> = definition
-        .behavior_modules
-        .iter()
-        .filter(|module| module.class_name.eq_ignore_ascii_case("OverchargeBehavior"))
-        .collect();
-    let [module] = modules.as_slice() else {
-        template.power_plant.overcharge_behavior = None;
-        return;
-    };
-
-    let parse = || -> Option<OverchargeBehaviorMetadata> {
-        Some(OverchargeBehaviorMetadata {
-            health_percent_to_drain_per_second: parse_optional_attr(
-                module,
-                "HealthPercentToDrainPerSecond",
-                parse_percent_to_real,
-                0.0,
-            )?,
-            not_allowed_when_health_below_percent: parse_optional_attr(
-                module,
-                "NotAllowedWhenHealthBelowPercent",
-                parse_percent_to_real,
-                0.0,
-            )?,
-        })
-    };
-    template.power_plant.overcharge_behavior = parse();
+    template.power_plant.overcharge_behavior =
+        exactly_one(behaviors(definition, "OverchargeBehavior")).and_then(|module| {
+            Some(OverchargeBehaviorMetadata {
+                health_percent_to_drain_per_second: parse_optional_attr(
+                    module,
+                    "HealthPercentToDrainPerSecond",
+                    parse_percent_to_real,
+                    0.0,
+                )?,
+                not_allowed_when_health_below_percent: parse_optional_attr(
+                    module,
+                    "NotAllowedWhenHealthBelowPercent",
+                    parse_percent_to_real,
+                    0.0,
+                )?,
+            })
+        });
 }
 
 /// Retain the exact `PowerPlantUpdate` interface used by
@@ -274,23 +258,16 @@ pub(super) fn apply_authored_power_plant_update_metadata(
 ) {
     use crate::game_logic::PowerPlantUpdateMetadata;
 
-    let modules: Vec<_> = definition
-        .behavior_modules
-        .iter()
-        .filter(|module| module.class_name.eq_ignore_ascii_case("PowerPlantUpdate"))
-        .collect();
-    let [module] = modules.as_slice() else {
-        template.power_plant.power_plant_update = None;
-        return;
-    };
-
-    template.power_plant.power_plant_update = parse_optional_attr(
-        module,
-        "RodsExtendTime",
-        parse_stripped_duration_frames_prefix,
-        0,
-    )
-    .map(|rods_extend_time_frames| PowerPlantUpdateMetadata {
-        rods_extend_time_frames,
-    });
+    template.power_plant.power_plant_update =
+        exactly_one(behaviors(definition, "PowerPlantUpdate")).and_then(|module| {
+            parse_optional_attr(
+                module,
+                "RodsExtendTime",
+                parse_stripped_duration_frames_prefix,
+                0,
+            )
+            .map(|rods_extend_time_frames| PowerPlantUpdateMetadata {
+                rods_extend_time_frames,
+            })
+        });
 }

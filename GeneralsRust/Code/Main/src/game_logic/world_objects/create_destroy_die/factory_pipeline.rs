@@ -5,20 +5,21 @@ use super::factory_modules::PreparedFactoryActor;
 use super::*;
 
 impl GameLogic {
-    pub(super) fn create_object_with_initial_team_and_ui_birth_checked_inner(
+    pub(super) fn run_factory(
         &mut self,
-        template_name: &str,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: Vec3,
-        creation_purpose: FactoryCreationPurpose,
-        initial_team: Option<(&str, u32, bool)>,
+        spawn: FactorySpawn<'_>,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        birth_out: Option<&mut Option<(ObjectId, (u64, u64))>>,
-    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
+    ) -> FactoryResult {
+        let FactorySpawn {
+            template_name,
+            team,
+            owner_player_id,
+            initial_team,
+            ..
+        } = spawn;
         if let Some(error) = self.object_retirement_error() {
-            return Err(error);
+            return Err(error.into());
         }
         if owner_player_id.is_some_and(|player_id| {
             self.roster.players.get(&player_id).map(|player| player.team) != Some(team)
@@ -64,14 +65,7 @@ impl GameLogic {
             owner_player_id,
             initial_team,
         )?;
-        let (mut object, actor) = self.build_initial_host_object(
-            template,
-            template_name,
-            team,
-            owner_player_id,
-            creation_purpose,
-            initial_team,
-        )?;
+        let (mut object, actor) = self.build_initial_host_object(template, spawn)?;
         let id = actor.id;
         self.install_factory_object_modules(
             &mut object,
@@ -109,32 +103,27 @@ impl GameLogic {
                 .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?,
             self.view.visual_world_epoch,
         );
-        if let Some(birth_out) = birth_out {
-            *birth_out = Some((id, birth));
-        }
-        self.finish_factory_constructor(
-            id,
-            birth,
-            actor.team,
-            actor.owner_player_id,
-            &receipt,
-            interpreter,
-            ui,
-        )?;
-        self.initialize_admitted_factory_object(&actor, birth, template_name, interpreter, ui)?;
-        self.place_and_finalize_factory_object(
-            &actor,
-            birth,
-            template_name,
-            position,
-            creation_purpose,
-            interpreter,
-            ui,
-        )?;
-        // Drawable constructor/binding effects have already run at the
-        // semantic birth boundary; never queue a second host ambient start.
-        self.verify_factory_birth(id, birth)?;
-        Ok(Some(id))
+        // Only errors after the constructor lookup is installed can carry a
+        // committed birth. Never report another actor reusing the same ID.
+        self.finish_factory_constructor(&actor, birth, &receipt, interpreter, ui)
+            .and_then(|()| {
+                self.initialize_admitted_factory_object(
+                    &actor,
+                    birth,
+                    template_name,
+                    interpreter,
+                    ui,
+                )
+            })
+            .and_then(|()| {
+                self.place_and_finalize_factory_object(&actor, birth, spawn, interpreter, ui)
+            })
+            .and_then(|()| self.verify_factory_birth(id, birth))
+            .map_err(|error| CheckedFactoryError {
+                error,
+                committed: Some((id, birth)),
+            })?;
+        Ok(Some((id, birth)))
     }
 
     fn initialize_admitted_factory_object(
@@ -167,14 +156,12 @@ impl GameLogic {
         // CPP ThingFactory317: attach after all Create callbacks, before
         // initObject's synchronous native Drawable announcement. Coverage
         // remains pending until the original partition update phase.
-        if let Some(object) = self.objects.get_mut(&id) {
-            self.partition_manager.attach_receiving_object(object);
-        }
-        // ThingFactory registers the completed constructor/onCreate result
-        // with partition before Object::initObject announces its Drawable.
-        if !actor.starts_under_construction
-            && let Some(object) = self.objects.get_mut(&id)
-        {
+        let object = self
+            .objects
+            .get_mut(&id)
+            .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?;
+        self.partition_manager.attach_receiving_object(object);
+        if !actor.starts_under_construction {
             object.cache_initial_partition_scalar_payload(&self.partition_manager);
         }
         self.admit_factory_drawable_with_effects(id, ui)?;
@@ -320,13 +307,17 @@ impl GameLogic {
         &mut self,
         actor: &PreparedFactoryActor,
         birth: (u64, u64),
-        template_name: &str,
-        position: Vec3,
-        creation_purpose: FactoryCreationPurpose,
+        spawn: FactorySpawn<'_>,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let id = actor.id;
+        let FactorySpawn {
+            template_name,
+            position,
+            creation_purpose,
+            ..
+        } = spawn;
         // Factory return-equivalent boundary: caller placement must never
         // become observable during constructor, onCreate or Drawable birth.
         if self.objects.get(&id).is_none() {
@@ -364,7 +355,7 @@ impl GameLogic {
             let object = self
                 .objects
                 .get(&id)
-                .expect("live factory object after placement");
+                .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?;
             let p = object.get_position();
             let half = object.display.selection_radius.max(20.0);
             self.economy.infrastructure.bridge_behavior.register_span(

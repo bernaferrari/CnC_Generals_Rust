@@ -144,19 +144,17 @@ impl GameLogic {
         let mut candidates: Vec<(ObjectId, f32)> = self
             .objects
             .registered()
-            .filter_map(|(&airfield_id, airfield)| {
-                (airfield_id != jet_id
+            .filter(|&(id, airfield)| {
+                *id != jet_id
                     && airfield.status.off_map == off_map
                     && Self::has_usable_airfield_parking_behavior(airfield)
                     && airfield.is_alive()
                     && !airfield.status.under_construction
-                    && self.is_friendly_airfield(jet_id, airfield_id))
-                .then(|| {
-                    (airfield_id, {
-                        let d = airfield.get_position() - jet_position;
-                        d.x * d.x + d.z * d.z
-                    })
-                })
+                    && self.is_friendly_airfield(jet_id, *id)
+            })
+            .map(|(&id, airfield)| {
+                let d = airfield.get_position() - jet_position;
+                (id, d.x * d.x + d.z * d.z)
             })
             .collect();
         candidates.sort_by(|(left_id, left_distance), (right_id, right_distance)| {

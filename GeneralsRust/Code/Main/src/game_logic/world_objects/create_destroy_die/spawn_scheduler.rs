@@ -332,10 +332,10 @@ impl GameLogic {
         let child_id = if reclaimed {
             reclaimed_child
         } else {
-            let Some(template) = spec.spawn_templates.get(index) else { return Ok(false) };
-            self.create_spawn_behavior_child_checked(
-                parent_id, template, Vec3::ZERO, 0.0, slot, None, effects,
-            )?
+            let Some(template) = spec.spawn_templates.get(index) else {
+                return Ok(false);
+            };
+            self.create_spawn_behavior_child_checked(parent_id, template, slot, effects)?
         };
         let Some(child_id) = child_id else { return Ok(false) };
         let Some(child) = self.host_object(child_id) else { return Ok(false) };

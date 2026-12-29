@@ -133,7 +133,6 @@ impl GameLogic {
         }
         let committed = attacker.commit_prepared_weapon_fire_after_effects(
             *commit,
-            &mut self.weapons.combat_system.fire_sound_loop_events,
             Some(&self.rules.combat_rules.solo_weapon_bonus_set),
             Some(&self.timing.logic_random),
             Some(&rates),

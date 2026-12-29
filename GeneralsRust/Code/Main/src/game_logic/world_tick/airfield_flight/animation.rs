@@ -28,9 +28,9 @@ impl GameLogic {
         let frame = self.timing.frame;
         if let Some(airfield) = self.objects.get_mut(&airfield_id) {
             let count = airfield.production_door_count();
-            for i in 0..count {
-                if airfield.production_door_is_held(i) != holds[i] {
-                    airfield.set_production_door_hold_open_at(i, holds[i], frame);
+            for (i, held) in holds.into_iter().take(count).enumerate() {
+                if airfield.production_door_is_held(i) != held {
+                    airfield.set_production_door_hold_open_at(i, held, frame);
                 }
             }
         }

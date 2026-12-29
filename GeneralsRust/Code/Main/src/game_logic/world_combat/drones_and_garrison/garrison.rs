@@ -1,4 +1,5 @@
 use generals_game_domain::math::PortableMath as _;
+use crate::game_logic::game_logic::world_objects::SpawnTeam;
 use super::super::super::*;
 use super::firepoints::*;
 
@@ -535,10 +536,8 @@ impl GameLogic {
                 self.create_object_on_exact_script_team_with_effects_checked(
                     &payload_name,
                     owner,
-                    &name,
-                    identity,
+                    SpawnTeam::pending(&name, identity),
                     position,
-                    false,
                     interpreter,
                     ui,
                 )?
@@ -566,26 +565,16 @@ impl GameLogic {
             }
             self.economy.infrastructure.tunnel_network
                 .stamp_contained_by_frame(occupant_id, self.timing.frame);
-            if let Some(occupant) = self.objects.get_mut(&occupant_id) {
-                let containment_actor_id = occupant.id;
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.roster.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    Some(container_id),
-                    true,
-                );
+            if self.enclose_passenger(occupant_id, container_id) {
                 if !self.set_owned_object_position_with_effects(
-                    containment_actor_id,
+                    occupant_id,
                     position,
                     self.timing.frame,
                     ui,
                 ) {
                     continue;
                 }
-                let Some(occupant) = self.objects.get_mut(&containment_actor_id) else {
+                let Some(occupant) = self.objects.get_mut(&occupant_id) else {
                     continue;
                 };
                 occupant.stop_moving(&mut crate::game_logic::ObjectAudio::queue(

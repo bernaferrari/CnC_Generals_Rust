@@ -409,13 +409,8 @@ impl GameLogic {
             .get(&jet_id)
             .map(|jet| self.locomotor_surfaces_at(jet.get_position()))
             .unwrap_or(0);
+        self.release_enclosed_object(jet_id);
         if let Some(jet) = self.objects.get_mut(&jet_id) {
-            let containment_actor_id = jet.id;
-            self.release_enclosed_object(containment_actor_id);
-            let jet = self
-                .objects
-                .get_mut(&containment_actor_id)
-                .expect("containment operation preserves this birth");
             jet.status.airborne_target = false;
             // C++ JetOrHeliTaxiState::onEnter: chooseLocomotorSet then
             // setUsePreciseZPos + setUltraAccurate (JetAIUpdate.cpp:615-616).
@@ -484,13 +479,9 @@ impl GameLogic {
             {
                 return false;
             }
-            let Some(jet) = self.objects.get_mut(&jet_id) else { return false };
-            let containment_actor_id = jet.id;
-            self.release_enclosed_object(containment_actor_id);
-            let jet = self
-                .objects
-                .get_mut(&containment_actor_id)
-                .expect("containment operation preserves this birth");
+            if !self.release_enclosed_object(jet_id) {
+                return false;
+            }
             was_parked || af.is_some()
         };
         self.remove_jet_from_airfield_occupants(jet_id, af_hint);

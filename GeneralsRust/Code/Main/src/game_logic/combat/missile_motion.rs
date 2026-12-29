@@ -4,7 +4,7 @@ use crate::game_logic::{
     ScriptPresentationEffects, game_logic::FlightTerrainView, partition_manager::PartitionManager,
 };
 use generals_sim::combat::missile_motion::{MissileBody, MissileBodyState};
-use generals_sim::time::{LOGIC_FRAME_TIMESTEP, LOGIC_FRAMES_PER_SECOND};
+use generals_sim::time::LOGIC_FRAMES_PER_SECOND;
 
 pub(super) use generals_sim::combat::missile_motion::MissileSteering;
 
@@ -213,10 +213,11 @@ impl MissileBody for ObjectMissileBody<'_, '_, '_, '_, '_> {
         ground: f32,
     ) {
         self.actor.move_towards_thrust_with_status_and_effects(
-            goal,
-            distance,
-            speed,
-            LOGIC_FRAME_TIMESTEP,
+            crate::game_logic::object::ThrustGoal {
+                position: goal,
+                path_distance: distance,
+                speed,
+            },
             frame,
             braking,
             ground,

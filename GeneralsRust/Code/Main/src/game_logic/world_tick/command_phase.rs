@@ -25,18 +25,17 @@ impl GameLogic {
     pub(crate) fn admit_native_initial_rank_points(&mut self, points: i32) {
         self.set_rank_points_to_add_at_game_start(points);
         if self.rules.match_rules.game_mode == GameMode::SinglePlayer {
-            let mut slots: Vec<_> = self.roster.players.keys().copied().collect();
-            slots.sort_unstable();
             let limit = self.rank_level_limit();
             let ranks = self.authored_ranks();
-            for slot in slots {
-                let player = self
-                    .roster.players
-                    .get_mut(&slot)
-                    .expect("retained source player slot");
-                if player.is_human {
-                    player.add_skill_points(points, &ranks, limit);
-                }
+            let mut slots: Vec<_> = self
+                .roster
+                .players
+                .iter_mut()
+                .filter(|(_, player)| player.is_human)
+                .collect();
+            slots.sort_unstable_by_key(|(slot, _)| **slot);
+            for (_, player) in slots {
+                player.add_skill_points(points, &ranks, limit);
             }
         }
     }

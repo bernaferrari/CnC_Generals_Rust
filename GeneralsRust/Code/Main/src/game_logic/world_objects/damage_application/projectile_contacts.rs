@@ -137,9 +137,9 @@ impl GameLogic {
             return Ok(false);
         }
         let objects = self.objects.read();
-        let actor = objects
-            .lookup(&projectile)
-            .expect("validated projectile actor");
+        let Some(actor) = objects.lookup(&projectile) else {
+            return Ok(false);
+        };
         if self.rules.motion_rules.enhanced()
             && !objects
                 .lookup(&other)
@@ -335,11 +335,9 @@ impl GameLogic {
         if !self.spawn_identity_matches(id, generation, epoch) {
             return;
         }
-        if let Some(projectile) = self.weapons.combat_system.get_projectiles().get(&id) {
-            let actor = self
-                .objects
-                .get_mut(&id)
-                .expect("validated projectile birth");
+        if let Some(projectile) = self.weapons.combat_system.get_projectiles().get(&id)
+            && let Some(actor) = self.objects.get_mut(&id)
+        {
             let position = detonation_pose.unwrap_or(projectile.position);
             if let Some(transform) = projectile.dumb_flight_transform(position) {
                 if actor.get_transform_matrix() != transform {
@@ -624,11 +622,10 @@ impl GameLogic {
         };
         // MissileAIUpdate::detonate hides its Drawable even when the weapon
         // leaves the actor alive for the contrail during KILL_SELF.
-        if self.spawn_identity_matches(id, birth.0, birth.1) {
-            self.objects
-                .get_mut(&id)
-                .expect("receiving projectile birth")
-                .set_drawable_hidden(true);
+        if self.spawn_identity_matches(id, birth.0, birth.1)
+            && let Some(actor) = self.objects.get_mut(&id)
+        {
+            actor.set_drawable_hidden(true);
         }
         result
     }

@@ -1565,18 +1565,9 @@ impl GameLogic {
                 player.academy_stats.record_cleared_garrisoned_building();
             }
             self.remove_owned_occupant_with_bonus_callback(target_id, occ_id, presentation_effects);
-            let containment_actor_id = occ_id;
-            self.release_enclosed_object(containment_actor_id);
-            let occ = self
-                .objects
-                .get_mut(&containment_actor_id)
-                .expect("containment operation preserves this birth");
-            occ.set_ai_state(
-                AIState::Idle,
-                self.timing.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
-            {}
+            if self.release_passenger_to_idle(occ_id).is_none() {
+                continue;
+            }
             kills = kills.saturating_add(1);
             destroy_ids.push((occ_id, occ_birth));
         }

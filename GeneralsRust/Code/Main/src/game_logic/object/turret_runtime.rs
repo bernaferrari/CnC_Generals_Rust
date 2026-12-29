@@ -127,9 +127,11 @@ impl Default for HostTurretExtra {
 
 impl HostTurretExtra {
     pub(crate) fn from_spawn(spec: &super::TurretSpawnSpec) -> Self {
-        let mut state = Self::default();
-        state.has_authored_turret = spec.has_turret;
-        state.controlled_weapon_slots = spec.controlled_weapon_slots;
+        let mut state = Self {
+            has_authored_turret: spec.has_turret,
+            controlled_weapon_slots: spec.controlled_weapon_slots,
+            ..Self::default()
+        };
         if spec.has_turret {
             state.pitch_rate = spec.pitch_rate_rad;
             state.allows_pitch = spec.allows_pitch;

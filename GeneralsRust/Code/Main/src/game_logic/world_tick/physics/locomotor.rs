@@ -60,12 +60,11 @@ impl GameLogic {
                 (self.surface_ht_at(position).unwrap_or_else(raw), 0.)
             }
         };
-        let trigger_position = lock_or_recover(&self.host_trigger_world)
-            .object_integer_position(id.0);
-        let object = self
-            .objects
-            .get_mut(&id)
-            .expect("observations do not run callbacks");
+        let trigger_position =
+            lock_or_recover(&self.host_trigger_world).object_integer_position(id.0);
+        let Some(object) = self.objects.get_mut(&id) else {
+            return Ok(false);
+        };
         let step = object.prepare_behavior_z(surface, goal_y, highest, frame);
         let reaction = step.position.map(|position| {
             object.prepare_owned_position_tree_reaction(
@@ -88,9 +87,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn move_owned_thrust_with_effects(
         &mut self,
         id: ObjectId,
-        goal: glam::Vec3,
-        on_path_dist: f32,
-        desired_speed: f32,
+        target: crate::game_logic::object::ThrustGoal,
         frame: u32,
         braking: bool,
         surface_y: f32,
@@ -103,9 +100,7 @@ impl GameLogic {
         };
         let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
         let mut step = object.prepare_thrust_step(
-            goal,
-            on_path_dist,
-            desired_speed,
+            target,
             frame,
             braking,
             surface_y,
@@ -208,7 +203,18 @@ impl GameLogic {
         .surface_at(object.get_position(), object.motion.surface.ground_height);
         let speed = object.motion.locomotor.min_speed;
         let braking = object.motion.locomotor.is_braking;
-        self.move_owned_thrust_with_effects(id, goal, 0., speed, frame, braking, surface_y, effects)
+        self.move_owned_thrust_with_effects(
+            id,
+            crate::game_logic::object::ThrustGoal {
+                position: goal,
+                path_distance: 0.,
+                speed,
+            },
+            frame,
+            braking,
+            surface_y,
+            effects,
+        )
     }
 
     #[cfg(test)]

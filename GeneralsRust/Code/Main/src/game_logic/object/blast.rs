@@ -150,10 +150,14 @@ impl Object {
     /// A man the light turned to ash keeps the pose he had. Wind or a touch
     /// takes him apart, by the rule that takes an ash tree apart.
     pub(in crate::game_logic) fn stand_as_ash(&mut self, away: Vec3) {
-        let mut ash = crate::game_logic::host_topple::HostToppleData::default();
-        ash.ash = generals_sim::environment::landscape::ash_after(1.);
-        (ash.dir_x, ash.dir_y) = glam::Vec2::new(away.x, away.z).normalize_or(glam::Vec2::X).into();
-        self.display.collapse.topple_data = Some(Box::new(ash));
+        let direction = glam::Vec2::new(away.x, away.z).normalize_or(glam::Vec2::X);
+        self.display.collapse.topple_data =
+            Some(Box::new(crate::game_logic::host_topple::HostToppleData {
+                ash: generals_sim::environment::landscape::ash_after(1.),
+                dir_x: direction.x,
+                dir_y: direction.y,
+                ..Default::default()
+            }));
         self.set_physical_velocity(Vec3::ZERO);
         self.motion.physics_motion.allow_to_fall = false;
         self.motion.shock.allow_bounce = false;

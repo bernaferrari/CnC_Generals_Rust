@@ -1,6 +1,7 @@
 //! Host script team, containment, trigger, and attack behavior.
 #![allow(unused_imports, non_snake_case)]
 use super::*;
+use crate::game_logic::game_logic::world_objects::SpawnTeam;
 use generals_game_domain::command_options::SpecialPowerCommandOption;
 
 use crate::{lock_factory, lock_or_recover, read_or_recover, write_or_recover};
@@ -608,10 +609,8 @@ impl GameLogic {
         if let Some(id) = self.create_object_on_exact_script_team_with_effects_checked(
             request.template,
             controller,
-            &name,
-            team_id,
+            SpawnTeam::pending(&name, team_id),
             position,
-            false,
             interpreter,
             ui,
         )? && let Some(object) = self.objects.get_mut(&id)
@@ -686,10 +685,8 @@ impl GameLogic {
             self.create_object_on_exact_script_team_with_effects(
                 request.template,
                 controller,
-                &selected_name,
-                identity,
+                SpawnTeam::active(&selected_name, identity),
                 pos,
-                true,
                 interpreter,
                 ui,
             )?

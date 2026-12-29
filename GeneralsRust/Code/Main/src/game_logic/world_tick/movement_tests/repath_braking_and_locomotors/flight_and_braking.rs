@@ -575,9 +575,10 @@ fn hover_ship_coasting_or_waypoint_arrival_never_jumps_30x() {
         .step_motion_contact_with_effects(
             crate::game_logic::object::MotionContact::Start(0.0),
             false,
-            frame,
-            None,
-            None,
+            crate::game_logic::object::ContactFrame {
+                frame: frame,
+                ..Default::default()
+            },
             &mut Default::default(),
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
@@ -596,9 +597,10 @@ fn hover_ship_coasting_or_waypoint_arrival_never_jumps_30x() {
         .step_motion_contact_with_effects(
             crate::game_logic::object::MotionContact::Start(0.0),
             false,
-            frame + 1,
-            None,
-            None,
+            crate::game_logic::object::ContactFrame {
+                frame: frame + 1,
+                ..Default::default()
+            },
             &mut Default::default(),
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );

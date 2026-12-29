@@ -608,6 +608,36 @@ impl Object {
         self.status.private_captured
     }
 
+    pub(super) fn clear_driver_disables(&mut self) {
+        self.set_status_disabled_unmanned(false);
+        self.set_status_disabled_hacked(false);
+        self.status.disabled.until.hacked = 0;
+        self.set_status_disabled_emp(false);
+        self.status.disabled.until.emp = 0;
+    }
+
+    pub(super) fn clear_driver_orders(&mut self, audio: &mut crate::game_logic::ObjectAudio<'_>) {
+        self.status.attacking = false;
+        self.set_status_moving(false);
+        self.stop_moving(audio);
+        self.targeting.target = None;
+        self.targeting.target_location = None;
+        self.set_status_force_attack(false);
+    }
+
+    fn inherit_driver_level(
+        &mut self,
+        level: crate::game_logic::VeterancyLevel,
+    ) -> crate::game_logic::VeterancyLevel {
+        let threshold = generals_sim::object::veterancy::experience_required_for_level(
+            level,
+            self.thing.template.veterancy.veterancy_xp_thresholds,
+        );
+        let experience = &mut self.veterancy.experience;
+        experience.current = experience.current.max(threshold);
+        std::mem::replace(&mut experience.level, level)
+    }
+
     /// Convert with optional donor (terrorist) residual endowments.
     pub fn apply_convert_to_car_bomb_from(
         &mut self,
@@ -617,7 +647,7 @@ impl Object {
         frame: u32,
     ) {
         self.apply_convert_to_car_bomb_from_with_partition_context(
-            donor, audio, feedback, None, None, None, false, frame,
+            donor, audio, feedback, None, false, frame,
         );
     }
     #[cfg(test)]
@@ -634,8 +664,6 @@ impl Object {
             audio,
             feedback,
             Some(partition),
-            None,
-            None,
             false,
             frame,
         );
@@ -653,8 +681,6 @@ impl Object {
             audio,
             feedback,
             Some(partition),
-            None,
-            None,
             true,
             frame,
         )
@@ -665,8 +691,6 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
         feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
         mut partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
-        health_bonus: Option<&[f32; game_engine::common::global_data::LEVEL_COUNT]>,
-        locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
         defer_veterancy: bool,
         frame: u32,
     ) {
@@ -674,11 +698,7 @@ impl Object {
         let receiving = self.thing().template.has_receiving_weapon_sets();
         self.set_weapon_condition_at_frame(7, true, frame);
         self.set_status_is_carbomb(true);
-        self.set_status_disabled_unmanned(false);
-        self.set_status_disabled_hacked(false);
-        self.status.disabled.until.hacked = 0;
-        self.set_status_disabled_emp(false);
-        self.status.disabled.until.emp = 0;
+        self.clear_driver_disables();
         self.set_status_hijacked(false);
         if !receiving {
             let _ = self.replace_weapon_set_slot(
@@ -688,12 +708,7 @@ impl Object {
             let _ = self.replace_weapon_set_slot(1, None);
             self.set_active_weapon_slot(0);
         }
-        self.status.attacking = false;
-        self.set_status_moving(false);
-        self.stop_moving(audio);
-        self.targeting.target = None;
-        self.targeting.target_location = None;
-        self.set_status_force_attack(false);
+        self.clear_driver_orders(audio);
         if self.ai_state() != AIState::Idle {
             self.set_ai_state(AIState::Idle, frame, audio);
         }
@@ -708,26 +723,9 @@ impl Object {
             let donor_level = d.veterancy.experience.level;
             if !defer_veterancy && !matches!(donor_level, crate::game_logic::VeterancyLevel::Rookie)
             {
-                let prev = self.veterancy.experience.level;
-                self.veterancy.experience.level = donor_level;
-
-                // Seed XP to at least the threshold for the donor level residual.
-                let thr = self.thing.template.veterancy.veterancy_xp_thresholds;
-                let need = generals_sim::object::veterancy::experience_required_for_level(
-                    donor_level, thr,
-                );
-                if self.veterancy.experience.current < need {
-                    self.veterancy.experience.current = need;
-                }
+                let prev = self.inherit_driver_level(donor_level);
                 if prev != donor_level {
-                    self.apply_veterancy_bonuses_in(
-                        prev,
-                        donor_level,
-                        audio,
-                        feedback,
-                        health_bonus,
-                        locomotors,
-                    );
+                    self.apply_veterancy_bonuses_in(prev, donor_level, audio, feedback, None, None);
                 }
             }
         }
@@ -830,7 +828,7 @@ impl Object {
         frame: u32,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
-        self.apply_hijacked_from_with_partition_context(donor, audio, None, None, None, frame, false);
+        self.apply_hijacked_from_with_partition_context(donor, audio, None, frame, false);
     }
     #[cfg(test)]
     pub(crate) fn apply_hijacked_from_with_partition_owner(
@@ -844,8 +842,6 @@ impl Object {
             donor,
             audio,
             Some(partition),
-            None,
-            None,
             frame,
             false,
         );
@@ -857,46 +853,24 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
         partition: &mut crate::game_logic::partition_manager::PartitionManager,
     ) {
-        self.apply_hijacked_from_with_partition_context(
-            donor,
-            audio,
-            Some(partition),
-            None,
-            None,
-            frame,
-            true,
-        )
+        self.apply_hijacked_from_with_partition_context(donor, audio, Some(partition), frame, true)
     }
     fn apply_hijacked_from_with_partition_context(
         &mut self,
         donor: Option<&Object>,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
         mut partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
-        health_bonus: Option<&[f32; game_engine::common::global_data::LEVEL_COUNT]>,
-        locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
         frame: u32,
         defer_veterancy: bool,
     ) {
         self.require_partition_owner(partition.as_deref());
         self.set_status_hijacked(true);
-        self.set_status_disabled_unmanned(false);
-        self.set_status_disabled_hacked(false);
-        self.status.disabled.until.hacked = 0;
-        self.set_status_disabled_emp(false);
-        self.status.disabled.until.emp = 0;
+        self.clear_driver_disables();
         self.set_status_is_carbomb(false);
-        self.status.attacking = false;
-        self.set_status_moving(false);
-        self.stop_moving(audio);
-        self.targeting.target = None;
-        self.targeting.target_location = None;
-        self.set_status_force_attack(false);
+        self.clear_driver_orders(audio);
         // C++ aiMoveToPosition(self) then aiIdle — host: clear move + Idle.
         if self.ai_state() != AIState::Idle {
             self.set_ai_state(AIState::Idle, frame, audio);
-        }
-        if self.is_kind_of(KindOf::Worker) || self.is_worker() {
-            self.targeting.target = None;
         }
         if let Some(d) = donor {
             // C++ other->setVisionRange / setShroudClearingRange from hijacker
@@ -907,39 +881,13 @@ impl Object {
                 partition,
             );
 
-            use crate::game_logic::VeterancyLevel;
-            // MAX of target and jacker veterancy.
-            let rank = |l: VeterancyLevel| -> u8 {
-                match l {
-                    VeterancyLevel::Rookie => 0,
-                    VeterancyLevel::Veteran => 1,
-                    VeterancyLevel::Elite => 2,
-                    VeterancyLevel::Heroic => 3,
-                }
-            };
-            let highest = if rank(d.veterancy.experience.level) >= rank(self.veterancy.experience.level) {
-                d.veterancy.experience.level
-            } else {
-                self.veterancy.experience.level
-            };
-            if !defer_veterancy && rank(highest) > rank(self.veterancy.experience.level) {
-                let prev = self.veterancy.experience.level;
-                self.veterancy.experience.level = highest;
-
-                let thr = self.thing.template.veterancy.veterancy_xp_thresholds;
-                let need = generals_sim::object::veterancy::experience_required_for_level(
-                    highest, thr,
-                );
-                if self.veterancy.experience.current < need {
-                    self.veterancy.experience.current = need;
-                }
-                self.apply_veterancy_bonuses_quiet_in(
-                    prev,
-                    highest,
-                    health_bonus,
-                    locomotors,
-                    frame,
-                );
+            use crate::game_logic::host_usa_pilot::veterancy_rank;
+            let level = d.veterancy.experience.level;
+            if !defer_veterancy
+                && veterancy_rank(level) > veterancy_rank(self.veterancy.experience.level)
+            {
+                let prev = self.inherit_driver_level(level);
+                self.apply_veterancy_bonuses_quiet_in(prev, level, None, None, frame);
             }
         }
     }

@@ -1,6 +1,84 @@
 //! Ambulance and default unit AutoHeal updates.
 use super::*;
 
+/// The radius pass snapshots ownership and position before any healing callback.
+struct HealActor {
+    id: ObjectId,
+    team: Team,
+    owner: Option<u32>,
+    position: (f32, f32),
+}
+
+impl HealActor {
+    fn observe(object: &crate::game_logic::Object) -> Self {
+        let pos = object.get_position();
+        Self {
+            id: object.id,
+            team: object.team,
+            owner: object.owner_player_id,
+            position: (pos.x, pos.z),
+        }
+    }
+}
+
+struct HealPulse {
+    healer: HealActor,
+    infantry_due: bool,
+    vehicle_due: bool,
+}
+
+#[derive(Clone, Copy)]
+enum PatientKind {
+    Infantry,
+    GroundVehicle,
+}
+
+impl PatientKind {
+    fn damaged(object: &crate::game_logic::Object) -> Option<Self> {
+        if !object.is_alive() || object.transit.contained_by.is_some() || object.status.off_map {
+            return None;
+        }
+        let health = &object.active_body_ledger.health;
+        let damaged = health.current + 0.01 < health.maximum;
+        if !damaged {
+            return None;
+        }
+        if object.is_kind_of(KindOf::Infantry) {
+            return Some(Self::Infantry);
+        }
+        let vehicle = object.is_kind_of(KindOf::Vehicle)
+            || object.identity.object_type == ObjectType::Vehicle;
+        let aircraft = object.is_kind_of(KindOf::Aircraft)
+            || object.identity.object_type == ObjectType::Aircraft
+            || object.status.airborne_target;
+        (vehicle && !aircraft).then_some(Self::GroundVehicle)
+    }
+
+    fn due(self, pulse: &HealPulse) -> bool {
+        match self {
+            Self::Infantry => pulse.infantry_due,
+            Self::GroundVehicle => pulse.vehicle_due,
+        }
+    }
+
+    fn amount(self, allied: bool, same_object: bool) -> Option<f32> {
+        use crate::game_logic::host_heal::{
+            AMBULANCE_INFANTRY_HEAL_AMOUNT, AMBULANCE_VEHICLE_HEAL_AMOUNT,
+            is_legal_ambulance_infantry_heal_target, is_legal_ambulance_vehicle_heal_target,
+        };
+        match self {
+            Self::Infantry => {
+                is_legal_ambulance_infantry_heal_target(true, true, true, allied, same_object)
+                    .then_some(AMBULANCE_INFANTRY_HEAL_AMOUNT)
+            }
+            Self::GroundVehicle => {
+                is_legal_ambulance_vehicle_heal_target(true, false, true, true, allied, same_object)
+                    .then_some(AMBULANCE_VEHICLE_HEAL_AMOUNT)
+            }
+        }
+    }
+}
+
 impl GameLogic {
     #[cfg(test)]
     /// Host USA Ambulance AutoHeal: heal damaged ally infantry + vehicles in radius.
@@ -24,10 +102,8 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_heal::{
-            AMBULANCE_HEAL_DELAY_FRAMES, AMBULANCE_INFANTRY_HEAL_AMOUNT,
-            AMBULANCE_VEHICLE_HEAL_AMOUNT, HOST_AMBULANCE_HEAL_RADIUS, HostAmbulanceAutoHealData,
-            ambulance_heal_is_ally, in_heal_radius_2d, is_ambulance_healer,
-            is_legal_ambulance_infantry_heal_target, is_legal_ambulance_vehicle_heal_target,
+            AMBULANCE_HEAL_DELAY_FRAMES, HOST_AMBULANCE_HEAL_RADIUS, HostAmbulanceAutoHealData,
+            ambulance_heal_is_ally, in_heal_radius_2d,
         };
         use game_engine::common::game_common::Relationship;
 
@@ -35,192 +111,83 @@ impl GameLogic {
             return Ok(());
         }
 
-        // Snapshot healers: alive ambulance/medic residual units.
-        let healer_ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if !obj.is_alive()
-                    || !obj.plays(crate::game_logic::Role::Ambulance)
-                {
-                    return None;
-                }
-                // C++ GameLogic.cpp:3678 gates the module update:
-                // `!dis.any() || dis ∩ getDisabledTypesToProcess()`, and
-                // AutoHealBehavior.h:115 processes exactly DISABLED_HELD, so an
-                // EMP'd / underpowered / hacked / paralyzed healer does not
-                // tick its heal clocks unless it is also HELD.
-                if obj.has_disabled_type() && !obj.status.disabled.held {
-                    return None;
-                }
-                Some(*id)
-            })
-            .collect();
-
-        if healer_ids.is_empty() {
-            return Ok(());
-        }
-
-        // C++ AutoHealBehavior.cpp:94-104: each module instance randomizes its
-        // first wake frame at construction so ambulances do not pulse in
-        // lockstep, then sleeps HealingDelay per module (AutoHealBehavior.cpp:269).
-        // Clocks tick whether or not any candidate is in range — the module
-        // update runs regardless of scan results.
-        let mut due_healers: Vec<(ObjectId, Team, Option<u32>, f32, f32, bool, bool)> =
-            Vec::with_capacity(healer_ids.len());
-        for healer_id in healer_ids {
-            if self
-                .objects
-                .get(&healer_id)
-                .is_some_and(|obj| obj.condition.healing.ambulance_auto_heal.is_none())
+        // GameLogic.cpp:3678, AutoHealBehavior.h:115. HELD is the one
+        // disable which permits both ambulance module clocks to advance.
+        let mut pulses = Vec::new();
+        for healer in self.objects.registered_values_mut() {
+            if !healer.is_alive()
+                || !healer.plays(crate::game_logic::Role::Ambulance)
+                || (healer.has_disabled_type() && !healer.status.disabled.held)
             {
-                let hi = AMBULANCE_HEAL_DELAY_FRAMES as i32;
-                let infantry_frames = self.timing.logic_random.next_int(1, hi);
-                let vehicle_frames = self.timing.logic_random.next_int(1, hi);
-                if let Some(obj) = self.objects.get_mut(&healer_id) {
-                    obj.condition.healing.ambulance_auto_heal =
-                        Some(HostAmbulanceAutoHealData::new_randomized(
-                            infantry_frames,
-                            vehicle_frames,
-                        ));
-                }
-            }
-            let Some(obj) = self.objects.get_mut(&healer_id) else {
-                continue;
-            };
-            let (infantry_due, vehicle_due) = match obj.condition.healing.ambulance_auto_heal.as_mut() {
-                Some(clocks) => clocks.tick(dt),
-                None => (false, false),
-            };
-            if !infantry_due && !vehicle_due {
                 continue;
             }
-            let pos = obj.get_position();
-            due_healers.push((
-                healer_id,
-                obj.team,
-                obj.owner_player_id,
-                pos.x,
-                pos.z,
-                infantry_due,
-                vehicle_due,
-            ));
-        }
-
-        if due_healers.is_empty() {
-            return Ok(());
-        }
-
-        // Snapshot damaged candidates: infantry (ModuleTag_22) or ground vehicles (ModuleTag_23).
-        // C++ AutoHealBehavior.cpp:222-248 scans the partition manager; enclosed
-        // riders are unregistered while contained (OpenContain.cpp:231-237) and
-        // PartitionFilterSameMapStatus excludes off-map objects, so neither is
-        // reachable by the radius scan.
-        let candidates: Vec<(ObjectId, Team, Option<u32>, f32, f32, bool, bool, bool)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if !obj.is_alive() {
-                    return None;
-                }
-                if obj.transit.contained_by.is_some() || obj.status.off_map {
-                    return None;
-                }
-                let is_infantry = obj.is_kind_of(KindOf::Infantry);
-                let is_vehicle =
-                    obj.is_kind_of(KindOf::Vehicle) || obj.identity.object_type == ObjectType::Vehicle;
-                let is_aircraft = obj.is_kind_of(KindOf::Aircraft)
-                    || obj.identity.object_type == ObjectType::Aircraft
-                    || obj.status.airborne_target;
-                if !is_infantry && !(is_vehicle && !is_aircraft) {
-                    return None;
-                }
-                let damaged = obj.active_body_ledger.health.current + 0.01 < obj.active_body_ledger.health.maximum;
-                if !damaged {
-                    return None;
-                }
-                let pos = obj.get_position();
-                Some((
-                    *id,
-                    obj.team,
-                    obj.owner_player_id,
-                    pos.x,
-                    pos.z,
-                    is_infantry,
-                    is_vehicle,
-                    is_aircraft,
-                ))
-            })
-            .collect();
-
-        if candidates.is_empty() {
-            return Ok(());
-        }
-
-        let now = self.timing.frame;
-        let mut heal_ticks: u32 = 0;
-        for (healer_id, healer_team, healer_owner, hx, hz, infantry_due, vehicle_due) in &due_healers
-        {
-            for (
-                target_id,
-                target_team,
-                target_owner,
-                tx,
-                tz,
-                is_infantry,
-                is_vehicle,
-                is_aircraft,
-            ) in &candidates
-            {
-                // Each module pulses on its own clock: ModuleTag_22 heals
-                // infantry, ModuleTag_23 heals ground vehicles.
-                let module_due = if *is_infantry { *infantry_due } else { *vehicle_due };
-                if !module_due {
-                    continue;
-                }
-                let same_team = *healer_team == *target_team;
-                let player_allies = match (healer_owner, target_owner) {
-                    (Some(a), Some(b)) => {
-                        Some(self.player_relationship(*a, *b) == Relationship::Allies)
-                    }
-                    _ => None,
-                };
-                let allies = ambulance_heal_is_ally(same_team, player_allies);
-                let is_self = *healer_id == *target_id;
-                let legal = if *is_infantry {
-                    is_legal_ambulance_infantry_heal_target(true, true, true, allies, is_self)
-                } else {
-                    is_legal_ambulance_vehicle_heal_target(
-                        *is_vehicle,
-                        *is_aircraft,
-                        true,
-                        true,
-                        allies,
-                        is_self,
+            // AutoHealBehavior.cpp:94-104, 269. Initialize infantry first,
+            // then vehicle, exactly once in registration order.
+            let clocks = healer
+                .condition
+                .healing
+                .ambulance_auto_heal
+                .get_or_insert_with(|| {
+                    let hi = AMBULANCE_HEAL_DELAY_FRAMES as i32;
+                    HostAmbulanceAutoHealData::new_randomized(
+                        self.timing.logic_random.next_int(1, hi),
+                        self.timing.logic_random.next_int(1, hi),
                     )
+                });
+            let (infantry_due, vehicle_due) = clocks.tick(dt);
+            if infantry_due || vehicle_due {
+                pulses.push(HealPulse {
+                    healer: HealActor::observe(healer),
+                    infantry_due,
+                    vehicle_due,
+                });
+            }
+        }
+        if pulses.is_empty() {
+            return Ok(());
+        }
+
+        // AutoHealBehavior.cpp:222-248. Contained and off-map objects are
+        // outside the partition scan. Keep membership stable for this pulse.
+        let candidates: Vec<_> = self
+            .objects
+            .registered_values()
+            .filter_map(|target| {
+                let kind = PatientKind::damaged(target)?;
+                Some((HealActor::observe(target), kind))
+            })
+            .collect();
+        let now = self.timing.frame;
+        let mut heal_ticks = 0_u32;
+        for pulse in pulses {
+            let healer = &pulse.healer;
+            for (target, kind) in &candidates {
+                if !kind.due(&pulse)
+                    || !in_heal_radius_2d(
+                        healer.position,
+                        target.position,
+                        HOST_AMBULANCE_HEAL_RADIUS,
+                    )
+                {
+                    continue;
+                }
+                let player_allies = healer
+                    .owner
+                    .zip(target.owner)
+                    .map(|(a, b)| self.player_relationship(a, b) == Relationship::Allies);
+                let allied = ambulance_heal_is_ally(healer.team == target.team, player_allies);
+                let Some(amount) = kind.amount(allied, healer.id == target.id) else {
+                    continue;
                 };
-                if !legal {
-                    continue;
-                }
-                if !in_heal_radius_2d((*hx, *hz), (*tx, *tz), HOST_AMBULANCE_HEAL_RADIUS) {
-                    continue;
-                }
-                let amount = if *is_infantry {
-                    AMBULANCE_INFANTRY_HEAL_AMOUNT
-                } else {
-                    AMBULANCE_VEHICLE_HEAL_AMOUNT
-                };
-                if amount <= 0.0 {
-                    continue;
-                }
-                if self
-                    .objects
-                    .get(target_id)
-                    .is_some_and(|target| target.is_alive())
+                if amount > 0.0
+                    && self
+                        .objects
+                        .get(&target.id)
+                        .is_some_and(|target| target.is_alive())
                     && self.attempt_owned_healing_from_sole_benefactor_with_effects(
-                        *target_id,
+                        target.id,
                         amount,
-                        *healer_id,
+                        healer.id,
                         AMBULANCE_HEAL_DELAY_FRAMES,
                         now,
                         presentation_effects,

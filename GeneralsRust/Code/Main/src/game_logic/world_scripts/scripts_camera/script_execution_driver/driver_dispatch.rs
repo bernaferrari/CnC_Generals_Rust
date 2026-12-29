@@ -363,6 +363,60 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         self.world.script_command_button_upgrade(ObjectId(member), upgrade)
     }
 
+    fn skirmish_approach_path(
+        &mut self,
+        team: &str,
+        path: &str,
+        as_team: bool,
+        follow: bool,
+        current_player: Option<&str>,
+        calling: Option<u32>,
+        condition: Option<u32>,
+    ) -> Option<generals_sim::GameLogicResult<()>> {
+        let player = current_player.and_then(|name| self.world.authored_script_player_id(name));
+        Some(self.world.apply_owned_skirmish_approach_path(
+            team, path, as_team, follow, player, calling, condition,
+        ))
+    }
+
+    fn team_area_transition(
+        &mut self,
+        transition: ScriptTeamAreaTransition,
+        team: &str,
+        area: &str,
+        current_player: Option<&str>,
+        calling: Option<u32>,
+        condition: Option<u32>,
+        surfaces_allowed: u32,
+    ) -> ScriptOwnerQuery<bool> {
+        let members = self.world.read_owned_script_team(
+            team,
+            calling,
+            condition,
+            // C++ Team::m_enteredOrExited gates this query until update_team_states.
+            |team| team.did_enter_or_exit().then(|| team.get_members().to_vec()),
+        );
+        Self::evaluate_team_query(team, members, |members| {
+            let Some(name) = self.world.qualified_script_area(area, current_player) else {
+                return ScriptOwnerQuery::Missing;
+            };
+            let Some(members) = members else {
+                return ScriptOwnerQuery::Present(false);
+            };
+            self.with_team_trigger(&name, |trigger, frame, host| {
+                evaluate_team_area_transition(
+                    transition,
+                    true,
+                    &members,
+                    surfaces_allowed,
+                    trigger,
+                    frame,
+                    host,
+                )
+            })
+        })
+    }
+
     forward_ref! {
         script_audio_duration_ms(name: &str) -> Option<f32> => drive_script_audio_duration_ms;
         side_script_current_player(side_index: usize) -> ScriptOwnerQuery<Option<String>> => drive_side_script_current_player;
@@ -445,7 +499,6 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         named_attack_team(unit: &str, team: &str, this_object: Option<ObjectID>, calling: Option<u32>, condition: Option<u32>) -> Option<GameLogicResult<()>> => drive_named_attack_team;
         skirmish_attack_nearest_group(team: &str, comparison: Option<ComparisonType>, value: i32, calling: Option<u32>, condition: Option<u32>) -> Option<GameLogicResult<()>> => drive_skirmish_attack_nearest_group;
         skirmish_button_on_most_valuable(team: &str, button: &str, range: f32, calling: Option<u32>, condition: Option<u32>) -> Option<GameLogicResult<()>> => drive_skirmish_button_on_most_valuable;
-        skirmish_approach_path(team: &str, path: &str, as_team: bool, follow: bool, current_player: Option<&str>, calling: Option<u32>, condition: Option<u32>) -> Option<GameLogicResult<()>> => drive_skirmish_approach_path;
         team_area_membership(team: &str, area: &str, current_player: Option<&str>, calling: Option<u32>, condition: Option<u32>, which_to_consider: u32) -> ScriptOwnerQuery<ScriptTeamAreaMembership> => drive_team_area_membership;
         player_outside_area_preflight(player: &str, player_mask: u32, area: &str, current_player: Option<&str>) -> ScriptOwnerQuery<(u32, bool)> => drive_player_outside_area_preflight;
         player_area_value(player: &str, player_mask: u32, area: &str, current_player: Option<&str>, query: ScriptPlayerAreaQuery<'_>) -> ScriptOwnerQuery<ScriptPlayerAreaCensus> => drive_player_area_value;
@@ -483,7 +536,6 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         set_team_state(name: &str, state: &str, calling: Option<u32>, condition: Option<u32>) -> Option<GameLogicResult<()>> => drive_set_team_state;
         set_named_train_held(name: &str, held: bool, this_object: Option<u32>) -> Option<()> => drive_set_named_train_held;
         set_named_cave_index(name: &str, index: i32, this_object: Option<u32>) -> Option<()> => drive_set_named_cave_index;
-        team_area_transition(transition: ScriptTeamAreaTransition, team: &str, area: &str, current_player: Option<&str>, calling: Option<u32>, condition: Option<u32>, surfaces_allowed: u32) -> ScriptOwnerQuery<bool> => drive_team_area_transition;
     }
 
     forward_mut_some! {

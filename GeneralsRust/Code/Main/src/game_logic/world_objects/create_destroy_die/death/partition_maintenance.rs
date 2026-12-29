@@ -41,7 +41,7 @@ impl OwnedObjectDeathPartitionHost<'_> {
         let Some(source) = world.roster.players.get(&controller) else {
             return Relationship::Neutral;
         };
-        if world.roster.players.get(&target).is_none() {
+        if !world.roster.players.contains_key(&target) {
             return Relationship::Neutral;
         }
         let Some(default_team) = world.host_default_team_id(target) else {

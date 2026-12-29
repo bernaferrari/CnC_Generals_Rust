@@ -532,10 +532,10 @@ impl Object {
     }
 
     pub(super) fn notify_native_pose_installed(&mut self) {
-        self.display.visuals.native_pose_revision = self
-            .display.visuals.native_pose_revision
-            .checked_add(1)
-            .expect("Object native pose notification sequence exhausted");
+        // Receivers compare revisions for equality. Keep zero reserved for an
+        // unobserved pose and always advance, even at the counter boundary.
+        let revision = &mut self.display.visuals.native_pose_revision;
+        *revision = revision.wrapping_add(1).max(1);
     }
 
     pub fn get_transform_matrix(&self) -> Mat4 {
@@ -587,8 +587,13 @@ impl Object {
             let r = self.display.selection_radius.max(1.0);
             (r, r)
         };
-        let size = (major + minor).min(150.0).max(20.0);
-        (3.0, (size * 2.0).max(20.0))
+        let size = major + minor;
+        let size = if size.is_nan() {
+            150.0
+        } else {
+            size.clamp(20.0, 150.0)
+        };
+        (3.0, size * 2.0)
     }
 
     /// Presentation overlay: C++ Z-up height of the health bar above ground pose.
@@ -1397,6 +1402,16 @@ mod native_pose_notification_tests {
         object.set_orientation_with_effects(0.7, &mut Default::default());
         assert_eq!(object.get_orientation(), 0.7);
         assert_eq!(object.native_pose_revision(), before + 1);
+    }
+
+    #[test]
+    fn pose_revision_wraps_without_publishing_the_unobserved_value() {
+        let mut object = Object::new_simple(ObjectId(1), ObjectType::Vehicle, "PoseWrap".into());
+        object.display.visuals.native_pose_revision = u64::MAX;
+        object.set_position(object.get_position());
+        assert_eq!(object.native_pose_revision(), 1);
+        object.set_position(object.get_position());
+        assert_eq!(object.native_pose_revision(), 2);
     }
 
     #[test]

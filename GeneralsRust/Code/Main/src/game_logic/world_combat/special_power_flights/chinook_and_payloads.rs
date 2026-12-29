@@ -4,6 +4,85 @@
 use generals_game_domain::math::PortableMath as _;
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(super) enum InfantryPayload {
+    TankHunters,
+    RedGuards,
+}
+
+impl InfantryPayload {
+    fn passengers(self, world: &mut GameLogic) -> (&'static str, usize) {
+        use crate::game_logic::{host_listening_outpost as outpost, host_troop_crawler as crawler};
+        let templates = &mut world.definitions.templates;
+        let (existing, fallback, health, cost, count) = match self {
+            Self::TankHunters => (
+                outpost::preferred_payload_template(
+                    templates.contains_key(outpost::LISTENING_OUTPOST_PAYLOAD_TEMPLATE),
+                    templates.contains_key(outpost::LISTENING_OUTPOST_PAYLOAD_TEMPLATE_ALT),
+                ),
+                outpost::LISTENING_OUTPOST_PAYLOAD_TEMPLATE_ALT,
+                70.0,
+                110,
+                outpost::LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT,
+            ),
+            Self::RedGuards => (
+                crawler::resolve_payload_template_name(|name| templates.contains_key(name)),
+                crawler::TROOP_CRAWLER_PAYLOAD_TEMPLATE_ALIAS,
+                55.0,
+                70,
+                crawler::TROOP_CRAWLER_INITIAL_PAYLOAD_COUNT,
+            ),
+        };
+        if let Some(name) = existing {
+            return (name, count);
+        }
+
+        let mut infantry = ThingTemplate::new(fallback);
+        infantry
+            .add_kind_of(KindOf::Infantry)
+            .add_kind_of(KindOf::Selectable)
+            .add_kind_of(KindOf::Attackable)
+            .set_health(health)
+            .set_cost(cost, 0);
+        match self {
+            Self::TankHunters => {
+                // ChinaInfantry.ini SET_NORMAL. The exit-door terrain check
+                // requires a ground locomotor even with a synthetic template.
+                infantry.set_locomotor_name(
+                    crate::game_logic::locomotor_bootstrap::MISSILE_DEFENDER_LOCOMOTOR,
+                );
+            }
+            Self::RedGuards => {
+                infantry.set_primary_weapon_name(
+                    crate::game_logic::weapon_bootstrap::REDGUARD_PRIMARY_WEAPON,
+                );
+            }
+        }
+        templates.insert(fallback.to_owned(), infantry);
+        (fallback, count)
+    }
+
+    fn arm(self, unit: &mut Object) {
+        let weapon = &mut unit.armament.weapon;
+        match self {
+            Self::TankHunters if weapon.as_ref().is_none_or(|w| w.damage < 1.0) => {
+                *weapon =
+                    Some(crate::game_logic::host_listening_outpost::tank_hunter_missile_weapon());
+            }
+            Self::RedGuards if weapon.is_none() => {
+                *weapon = Some(Weapon {
+                    damage: 15.0,
+                    range: 100.0,
+                    reload_time: 1.0,
+                    last_fire_time: 0.0,
+                    ..Weapon::default()
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
 impl GameLogic {
     #[cfg(test)]
     /// Residual Combat Chinook honesty: successful load count.
@@ -188,247 +267,75 @@ impl GameLogic {
         self.logistics.transports.troop_crawler.record_unload();
     }
 
-    pub(in super::super::super) fn apply_listening_outpost_initial_payload_with_effects_checked(
+    /// TransportContain creates passengers in order. Capacity and controller
+    /// may change inside a birth callback, so sample both for every slot.
+    pub(super) fn load_initial_infantry(
         &mut self,
-        outpost_id: ObjectId,
-        team: Team,
-        position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        carrier: PayloadCarrier,
+        kind: InfantryPayload,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_listening_outpost::{
-            LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT, LISTENING_OUTPOST_PAYLOAD_TEMPLATE,
-            LISTENING_OUTPOST_PAYLOAD_TEMPLATE_ALT, preferred_payload_template,
-            tank_hunter_missile_weapon,
-        };
-
-        // Ensure a payload template is available (retail or host seed).
-        if !self
-            .definitions.templates
-            .contains_key(LISTENING_OUTPOST_PAYLOAD_TEMPLATE)
-            && !self
-                .definitions.templates
-                .contains_key(LISTENING_OUTPOST_PAYLOAD_TEMPLATE_ALT)
-        {
-            // Inject residual TankHunter template for host playability residual.
-            let mut th = ThingTemplate::new(LISTENING_OUTPOST_PAYLOAD_TEMPLATE_ALT);
-            th.add_kind_of(KindOf::Infantry)
-                .add_kind_of(KindOf::Selectable)
-                .add_kind_of(KindOf::Attackable)
-                .set_health(70.0)
-                .set_cost(110, 0)
-                // ChinaInfantry.ini SET_NORMAL. Without a ground locomotor,
-                // the exit-door terrain check strands the fallback passengers.
-                .set_locomotor_name(crate::game_logic::locomotor_bootstrap::MISSILE_DEFENDER_LOCOMOTOR);
-            self.definitions.templates
-                .insert(LISTENING_OUTPOST_PAYLOAD_TEMPLATE_ALT.to_string(), th);
-        }
-
-        let payload_name = preferred_payload_template(
-            self.definitions.templates
-                .contains_key(LISTENING_OUTPOST_PAYLOAD_TEMPLATE),
-            self.definitions.templates
-                .contains_key(LISTENING_OUTPOST_PAYLOAD_TEMPLATE_ALT),
-        );
-        let Some(payload_name) = payload_name else {
+        let Some(parent) = carrier.get(self) else {
             return Ok(());
         };
-
-        for _ in 0..LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT {
-            // Capacity check before spawn (avoid orphan infantry on full residual).
-            let has_space = self
-                .objects
-                .get(&outpost_id)
-                .map(|o| o.has_capacity_for(1))
-                .unwrap_or(false);
-            if !has_space {
+        let team = parent.team;
+        let position = parent.get_position();
+        let (template, count) = kind.passengers(self);
+        for _ in 0..count {
+            let Some(parent) = carrier.get(self).filter(|o| o.has_capacity_for(1)) else {
                 break;
-            }
-
-            let owner = self
-                .objects
-                .get(&outpost_id)
-                .and_then(|parent| parent.owner_player_id);
-            let Some(hunter_id) = self.create_object_for_owner_or_team_with_effects_checked(
-                payload_name,
+            };
+            let Some(passenger) = self.create_object_for_owner_or_team_with_effects_checked(
+                template,
                 team,
-                owner,
+                parent.owner_player_id,
                 position,
-                interpreter,
+                None,
                 ui,
             )?
             else {
                 break;
             };
-
-            // Ensure TankHunter residual missile weapon for armed-riders residual.
-            if let Some(hunter) = self.objects.get_mut(&hunter_id) {
-                if hunter.armament.weapon.is_none()
-                    || hunter
-                        .armament.weapon
-                        .as_ref()
-                        .map(|w| w.damage < 1.0)
-                        .unwrap_or(true)
-                {
-                    hunter.armament.weapon = Some(tank_hunter_missile_weapon());
-                }
-                let containment_actor_id = hunter.id;
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.roster.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    Some(outpost_id),
-                    true,
-                );
-                let hunter = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
-                hunter.set_ai_state(
-                    AIState::Docked,
-                    self.timing.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-                {}
-                hunter.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                hunter.set_status_moving(false);
-                hunter.set_status_attacking(false);
-                hunter.targeting.target = None;
-                let _ = hunter;
-                if !self.set_owned_object_position_with_effects(containment_actor_id, position, self.timing.frame, ui) {
-                    continue;
-                }
-            }
-
-            if let Some(outpost) = self.objects.get_mut(&outpost_id) {
-                outpost.add_occupant(hunter_id);
-            }
-            self.logistics.transports.listening_outpost.record_initial_payload_dock();
-        }
-
-        self.refresh_battle_bus_armed_riders_weapon_set(outpost_id);
-
-        Ok(())
-    }
-
-    pub(in super::super::super) fn apply_troop_crawler_initial_payload_with_effects_checked(
-        &mut self,
-        crawler_id: ObjectId,
-        team: Team,
-        position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_troop_crawler::{
-            TROOP_CRAWLER_INITIAL_PAYLOAD_COUNT, TROOP_CRAWLER_PAYLOAD_TEMPLATE,
-            TROOP_CRAWLER_PAYLOAD_TEMPLATE_ALIAS, resolve_payload_template_name,
-        };
-        use crate::game_logic::weapon_bootstrap::REDGUARD_PRIMARY_WEAPON;
-
-        // Ensure a payload template is available (retail or host seed).
-        if !self.definitions.templates.contains_key(TROOP_CRAWLER_PAYLOAD_TEMPLATE)
-            && !self
-                .definitions.templates
-                .contains_key(TROOP_CRAWLER_PAYLOAD_TEMPLATE_ALIAS)
-            && !self.definitions.templates.contains_key("TestInfantry")
-        {
-            let mut rg = ThingTemplate::new(TROOP_CRAWLER_PAYLOAD_TEMPLATE_ALIAS);
-            rg.add_kind_of(KindOf::Infantry)
-                .add_kind_of(KindOf::Selectable)
-                .add_kind_of(KindOf::Attackable)
-                .set_health(55.0)
-                .set_cost(70, 0)
-                .set_primary_weapon_name(REDGUARD_PRIMARY_WEAPON);
-            self.definitions.templates
-                .insert(TROOP_CRAWLER_PAYLOAD_TEMPLATE_ALIAS.to_string(), rg);
-        }
-
-        let payload_name = resolve_payload_template_name(|n| self.definitions.templates.contains_key(n));
-        let Some(payload_name) = payload_name else {
-            return Ok(());
-        };
-
-        for i in 0..TROOP_CRAWLER_INITIAL_PAYLOAD_COUNT {
-            let has_space = self
-                .objects
-                .get(&crawler_id)
-                .map(|o| o.has_capacity_for(1))
-                .unwrap_or(false);
-            if !has_space {
+            if carrier.get(self).is_none() {
                 break;
             }
-
-            let owner = self
-                .objects
-                .get(&crawler_id)
-                .and_then(|parent| parent.owner_player_id);
-            let Some(guard_id) = self.create_object_for_owner_or_team_with_effects_checked(
-                payload_name,
-                team,
-                owner,
+            let Some(unit) = self.objects.get_mut(&passenger) else {
+                continue;
+            };
+            kind.arm(unit);
+            self.enclose_passenger(passenger, carrier.id);
+            let Some(unit) = self.objects.get_mut(&passenger) else {
+                continue;
+            };
+            let mut audio = crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events);
+            unit.set_ai_state(AIState::Docked, self.timing.frame, &mut audio);
+            unit.stop_moving(&mut audio);
+            unit.set_status_moving(false);
+            unit.set_status_attacking(false);
+            unit.targeting.target = None;
+            if !self.set_owned_object_position_with_effects(
+                passenger,
                 position,
-                interpreter,
+                self.timing.frame,
                 ui,
-            )?
-            else {
+            ) {
+                continue;
+            }
+            let Some(parent) = carrier.get_mut(self) else {
                 break;
             };
-
-            if let Some(guard) = self.objects.get_mut(&guard_id) {
-                // Ensure residual combat weapon so assault-deploy attack residual works.
-                if guard.armament.weapon.is_none() {
-                    guard.armament.weapon = Some(Weapon {
-                        damage: 15.0,
-                        range: 100.0,
-                        reload_time: 1.0,
-                        last_fire_time: 0.0,
-                        ..Weapon::default()
-                    });
+            parent.add_occupant(passenger);
+            let transports = &mut self.logistics.transports;
+            match kind {
+                InfantryPayload::TankHunters => {
+                    transports.listening_outpost.record_initial_payload_dock()
                 }
-                let containment_actor_id = guard.id;
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.roster.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    Some(crawler_id),
-                    true,
-                );
-                let guard = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
-                guard.set_ai_state(
-                    AIState::Docked,
-                    self.timing.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-                {}
-                guard.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-                guard.set_status_moving(false);
-                guard.set_status_attacking(false);
-                guard.targeting.target = None;
-                let _ = guard;
-                if !self.set_owned_object_position_with_effects(containment_actor_id, position, self.timing.frame, ui) {
-                    continue;
-                }
+                InfantryPayload::RedGuards => transports.troop_crawler.record_initial_payload(),
             }
-
-            if let Some(crawler) = self.objects.get_mut(&crawler_id) {
-                crawler.add_occupant(guard_id);
-            }
-            self.logistics.transports.troop_crawler.record_initial_payload();
-            // Initial payload docks count as residual loads for honesty bookkeeping.
-            let _ = i;
         }
-
+        if matches!(kind, InfantryPayload::TankHunters) && carrier.get(self).is_some() {
+            self.refresh_battle_bus_armed_riders_weapon_set(carrier.id);
+        }
         Ok(())
     }
 
@@ -495,13 +402,8 @@ impl GameLogic {
                 if !self.set_owned_object_position_with_effects(occ_id, crawler_pos + offset, self.timing.frame, presentation_effects) {
                     continue;
                 }
+                self.release_enclosed_object(occ_id);
                 let Some(unit) = self.objects.get_mut(&occ_id) else { continue };
-                let containment_actor_id = unit.id;
-                self.release_enclosed_object(containment_actor_id);
-                let unit = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
                 unit.set_status_moving(false);
             }
             // GoAggressiveOnExit residual: attack designated target.

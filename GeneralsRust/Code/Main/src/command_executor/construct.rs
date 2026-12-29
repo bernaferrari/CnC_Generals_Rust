@@ -1,6 +1,7 @@
 //! Dozer/build/resume/cancel construction.
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
+use crate::game_logic::game_logic::world_objects::BuildSite;
 #[path = "construct/admission.rs"]
 mod admission;
 use crate::command_system::{
@@ -185,11 +186,9 @@ impl<'a> CommandExecutor<'a> {
             }
 
             let building_id = self.game_logic.create_dozer_scaffold_with_effects(
-                template_name,
+                BuildSite::new(template_name, location, orientation),
                 self.current_player_id,
                 unit_id,
-                location,
-                orientation,
                 build_cost,
                 &mut self.ui,
             )?;

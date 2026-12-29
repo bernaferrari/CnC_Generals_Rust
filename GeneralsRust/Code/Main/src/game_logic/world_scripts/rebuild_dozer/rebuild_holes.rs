@@ -1,5 +1,6 @@
 //! GLA rebuild-hole spawn, worker respawn, reconstruction restart, and bomb transfer.
 use super::*;
+use crate::game_logic::game_logic::world_objects::BuildSite;
 
 use generals_sim::object_death::{
     ObjectDeathReconstructionFacts, ObjectDeathReconstructionHoleFacts,
@@ -612,12 +613,10 @@ impl GameLogic {
             // The real construct factory supplies both status bits before onCreate,
             // skips rebuild payment, and admits the supplied worker task once.
             let Some(new_id) = self.create_rebuild_scaffold_with_effects(
-                &rebuild_name,
+                BuildSite::new(&rebuild_name, pos, orient),
                 team,
                 owner_player_id,
                 worker_id,
-                pos,
-                orient,
                 effects,
             )?
             else {

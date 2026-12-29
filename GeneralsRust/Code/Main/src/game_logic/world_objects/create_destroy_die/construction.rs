@@ -1,6 +1,36 @@
 //! Ordinary Dozer scaffold birth through the same owned ThingFactory route.
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(crate) struct BuildSite<'a> {
+    template: &'a str,
+    position: Vec3,
+    orientation: f32,
+}
+
+impl<'a> BuildSite<'a> {
+    pub(crate) fn new(template: &'a str, position: Vec3, orientation: f32) -> Self {
+        Self {
+            template,
+            position,
+            orientation,
+        }
+    }
+}
+
+/// Only a new dozer order withdraws money. Rebuilds carry a builder but
+/// skip prerequisite checks and start with RECONSTRUCTING already set.
+enum Construction {
+    Unassigned,
+    Dozer {
+        constructor: ObjectId,
+        cost: Resources,
+    },
+    Rebuild {
+        constructor: ObjectId,
+    },
+}
+
 impl GameLogic {
     #[cfg(test)]
     /// Adapter for script/fixture callers with no builder or payment operation.
@@ -12,7 +42,14 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.with_own_services_mut(|this| {
             let owner = this.unique_player_id_for_team(team);
-            Ok(this.create_scaffold(template_name, team, owner, position, 0.0, None, None)?)
+            this.create_scaffold(
+                BuildSite::new(template_name, position, 0.0),
+                team,
+                owner,
+                Construction::Unassigned,
+                |_, _| {},
+                &mut Default::default(),
+            )
         })
     }
 
@@ -24,22 +61,19 @@ impl GameLogic {
         orientation: f32,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.with_own_services_mut(|this| {
-            let team = (match this.roster.players.get(&owner_player_id) {
-                Some(value) => value,
-                None => return Ok(None),
-            })
-            .team;
-            if team == Team::Neutral {
+            let Some(player) = this.roster.players.get(&owner_player_id) else {
+                return Ok(None);
+            };
+            if player.team == Team::Neutral {
                 return Ok(None);
             }
             this.create_scaffold(
-                template_name,
-                team,
+                BuildSite::new(template_name, position, orientation),
+                player.team,
                 Some(owner_player_id),
-                position,
-                orientation,
-                None,
-                None,
+                Construction::Unassigned,
+                |_, _| {},
+                &mut Default::default(),
             )
         })
     }
@@ -56,24 +90,20 @@ impl GameLogic {
         orientation: f32,
         cost: Resources,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        Ok(self.create_dozer_scaffold_with_effects(
-            template_name,
+        self.create_dozer_scaffold_with_effects(
+            BuildSite::new(template_name, position, orientation),
             owner_player_id,
             constructor,
-            position,
-            orientation,
             cost,
             &mut Default::default(),
-        )?)
+        )
     }
 
     pub(crate) fn create_dozer_scaffold_with_effects(
         &mut self,
-        template_name: &str,
+        site: BuildSite<'_>,
         owner_player_id: u32,
         constructor: ObjectId,
-        position: Vec3,
-        orientation: f32,
         cost: Resources,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
@@ -84,125 +114,34 @@ impl GameLogic {
         {
             self.dozer_record_construct_kind_owned(constructor, &birth, false)?;
         }
-        let (owner, team) = (match self.unit_owner_if_can_construct(constructor) {
-            Some(value) => value,
-            None => return Ok(None),
-        });
+        let Some((owner, team)) = self.unit_owner_if_can_construct(constructor) else {
+            return Ok(None);
+        };
         if owner != owner_player_id
-            || !(match self.roster.players.get(&owner) {
-                Some(value) => value,
-                None => return Ok(None),
-            })
-            .can_afford(&cost)
+            || !self
+                .roster
+                .players
+                .get(&owner)
+                .is_some_and(|player| player.can_afford(&cost))
         {
             return Ok(None);
         }
-        self.create_scaffold_with_factory_observer_and_ui(
-            template_name,
+        self.create_scaffold(
+            site,
             team,
             Some(owner),
-            position,
-            orientation,
-            Some(constructor),
-            Some(cost),
+            Construction::Dozer { constructor, cost },
             |_, _| {},
             ui,
         )
     }
 
-    fn create_scaffold(
-        &mut self,
-        template_name: &str,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: Vec3,
-        orientation: f32,
-        constructor: Option<ObjectId>,
-        cost: Option<Resources>,
-    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        self.create_scaffold_with_factory_observer(
-            template_name,
-            team,
-            owner_player_id,
-            position,
-            orientation,
-            constructor,
-            cost,
-            |_, _| {},
-        )
-    }
-
-    // A synchronous borrowed observation of the real factory return seam.
-    // Tests cannot publish a world or replace the actual onCreate callbacks.
-    fn create_scaffold_with_factory_observer(
-        &mut self,
-        template_name: &str,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: Vec3,
-        orientation: f32,
-        constructor: Option<ObjectId>,
-        cost: Option<Resources>,
-        observe_factory: impl FnMut(&GameLogic, ObjectId),
-    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        self.create_scaffold_with_factory_observer_and_ui(
-            template_name,
-            team,
-            owner_player_id,
-            position,
-            orientation,
-            constructor,
-            cost,
-            observe_factory,
-            &mut Default::default(),
-        )
-    }
-
-    fn create_scaffold_with_factory_observer_and_ui(
-        &mut self,
-        template_name: &str,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: Vec3,
-        orientation: f32,
-        constructor: Option<ObjectId>,
-        cost: Option<Resources>,
-        observe_factory: impl FnMut(&GameLogic, ObjectId),
-        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        self.create_scaffold_with_purpose_and_effects(
-            template_name,
-            team,
-            owner_player_id,
-            position,
-            orientation,
-            constructor,
-            cost,
-            FactoryCreationPurpose::OrdinaryConstruction,
-            observe_factory,
-            ui,
-        )
-    }
-}
-
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod difficulty_owner_tests;
-
-#[cfg(test)]
-mod terrain_owner_tests;
-
-impl GameLogic {
     fn create_rebuild_scaffold_observed(
         &mut self,
-        template_name: &str,
+        site: BuildSite<'_>,
         team: Team,
         owner: Option<u32>,
         constructor: ObjectId,
-        position: Vec3,
-        orientation: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         observer: impl FnMut(&GameLogic, ObjectId),
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
@@ -217,15 +156,11 @@ impl GameLogic {
         if owner.is_none() {
             return Ok(None);
         } // CPP construct's owningPlayer sanity, after latch assignment
-        let site = self.create_scaffold_with_purpose_and_effects(
-            template_name,
+        let site = self.create_scaffold(
+            site,
             team,
             owner,
-            position,
-            orientation,
-            Some(constructor),
-            None,
-            FactoryCreationPurpose::Reconstruction,
+            Construction::Rebuild { constructor },
             observer,
             effects,
         )?;
@@ -237,39 +172,39 @@ impl GameLogic {
 
     pub(in crate::game_logic) fn create_rebuild_scaffold_with_effects(
         &mut self,
-        template_name: &str,
+        site: BuildSite<'_>,
         team: Team,
         owner: Option<u32>,
         constructor: ObjectId,
-        position: Vec3,
-        orientation: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        self.create_rebuild_scaffold_observed(
-            template_name,
-            team,
-            owner,
-            constructor,
-            position,
-            orientation,
-            effects,
-            |_, _| {},
-        )
+        self.create_rebuild_scaffold_observed(site, team, owner, constructor, effects, |_, _| {})
     }
 
-    fn create_scaffold_with_purpose_and_effects(
+    fn create_scaffold(
         &mut self,
-        template_name: &str,
+        site: BuildSite<'_>,
         team: Team,
         owner_player_id: Option<u32>,
-        position: Vec3,
-        orientation: f32,
-        constructor: Option<ObjectId>,
-        cost: Option<Resources>,
-        purpose: FactoryCreationPurpose,
+        construction: Construction,
         mut observe_factory: impl FnMut(&GameLogic, ObjectId),
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
+        let BuildSite {
+            template: template_name,
+            position,
+            orientation,
+        } = site;
+        let (purpose, constructor) = match construction {
+            Construction::Unassigned => (FactoryCreationPurpose::OrdinaryConstruction, None),
+            Construction::Dozer { constructor, .. } => (
+                FactoryCreationPurpose::OrdinaryConstruction,
+                Some(constructor),
+            ),
+            Construction::Rebuild { constructor } => {
+                (FactoryCreationPurpose::Reconstruction, Some(constructor))
+            }
+        };
         if owner_player_id.is_some_and(|player_id| {
             self.roster.players.get(&player_id).map(|player| player.team) != Some(team)
         }) {
@@ -317,29 +252,20 @@ impl GameLogic {
         }
         // ThingFactory runs onCreate on the authored body and initial complete
         // percentage, with UNDER_CONSTRUCTION already visible and no builder.
-        let id = (match self.create_object_with_initial_team_and_ui_checked(
-            template_name,
-            team,
-            owner_player_id,
-            Vec3::ZERO,
-            purpose,
-            None,
-            None,
-            ui,
-        )? {
-            Some(value) => value,
-            None => return Ok(None),
-        });
+        let spawn = FactorySpawn::new(template_name, team, owner_player_id, Vec3::ZERO, purpose);
+        let Some(id) = self.spawn_factory_object(spawn, None, ui)? else {
+            return Ok(None);
+        };
         observe_factory(self, id);
         if let Some(object) = self.objects.get_mut(&id) {
             object.work.producer_id = constructor;
             object.work.construction.builder_id = constructor;
         }
-        if let (Some(player_id), Some(cost)) = (owner_player_id, cost) {
-            let player = (match self.roster.players.get_mut(&player_id) {
-                Some(value) => value,
-                None => return Ok(None),
-            });
+        if let (Some(player_id), Construction::Dozer { cost, .. }) = (owner_player_id, construction)
+        {
+            let Some(player) = self.roster.players.get_mut(&player_id) else {
+                return Ok(None);
+            };
             // Money::withdraw clamps if onCreate changed the available cash.
             // Power is activated on completion, not bought with the scaffold.
             player.withdraw_construction_money(cost.supplies, &mut self.events.economy_events);
@@ -353,14 +279,7 @@ impl GameLogic {
         }
         // DozerAIUpdate.cpp:1692-1702: flatten, snap, then path admission.
         self.flatten_and_snap_construction(id, ui);
-        self.block_structure_object_path(id);
-        if let Some(object) = self.objects.get(&id)
-            && object.is_kind_of(KindOf::WalkOnTopOfWall)
-        {
-            let height = self.pathfind_ai_rules().wall_height;
-            self.pathfinding_system
-                .add_wall_piece_from_object(object, height);
-        }
+        self.register_structure_path(id);
         // Player::onStructureCreated is intentionally empty in C++ (1628).
         // This is not the completion callback and must not activate power/score.
         if let Some(object) = self.objects.get_mut(&id) {
@@ -386,14 +305,19 @@ impl GameLogic {
         observer: impl FnMut(&GameLogic, ObjectId),
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.create_rebuild_scaffold_observed(
-            template,
+            BuildSite::new(template, position, 0.),
             team,
             owner,
             constructor,
-            position,
-            0.,
             &mut Default::default(),
             observer,
         )
     }
 }
+
+#[cfg(test)]
+mod difficulty_owner_tests;
+#[cfg(test)]
+mod terrain_owner_tests;
+#[cfg(test)]
+mod tests;

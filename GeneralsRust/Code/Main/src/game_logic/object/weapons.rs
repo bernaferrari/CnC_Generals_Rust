@@ -1056,9 +1056,9 @@ impl Object {
                             next_ready, sibling_interval,
                         ))
                     });
-                    for index in 0..3 {
+                    for (index, stamp) in stamps.into_iter().enumerate() {
                         if let (Some(stamp), Some(sibling)) =
-                            (stamps[index], self.armament.slot_mut(index as u8))
+                            (stamp, self.armament.slot_mut(index as u8))
                         {
                             sibling.last_fire_time = stamp;
                             sibling.reloading_clip = true;

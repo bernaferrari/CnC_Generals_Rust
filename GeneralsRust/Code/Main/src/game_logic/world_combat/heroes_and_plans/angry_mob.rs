@@ -109,13 +109,14 @@ impl GameLogic {
                 (object.is_alive() && self.objects.angry_mob_flight(*id).is_some()).then_some(*id)
             })
             .collect();
-        let mut impact: Vec<(
-            ObjectId,
-            Option<ObjectId>,
-            Option<ObjectId>,
-            glam::Vec3,
-            AngryMobProjectileKind,
-        )> = Vec::new();
+        struct Impact {
+            id: ObjectId,
+            source: Option<ObjectId>,
+            intended: Option<ObjectId>,
+            pos: glam::Vec3,
+            kind: AngryMobProjectileKind,
+        }
+        let mut impacts = Vec::new();
         for id in flying {
             let (Some(object), Some(flight)) =
                 (self.objects.get(&id), self.objects.angry_mob_flight(id))
@@ -131,10 +132,23 @@ impl GameLogic {
                 continue;
             }
             if elapsed >= duration {
-                impact.push((id, source, flight.intended_target, flight.aim, flight.kind));
+                impacts.push(Impact {
+                    id,
+                    source,
+                    intended: flight.intended_target,
+                    pos: flight.aim,
+                    kind: flight.kind,
+                });
             }
         }
-        for (id, source, intended, pos, kind) in impact {
+        for Impact {
+            id,
+            source,
+            intended,
+            pos,
+            kind,
+        } in impacts
+        {
             let team = self.objects.get(&id).map(|o| o.team);
             if let Some(o) = self.objects.get_mut(&id) {
                 {
@@ -221,45 +235,42 @@ impl GameLogic {
                 Some((*id, d))
             })
             .collect();
+        let (damage_name, death_name) = match kind {
+            AngryMobProjectileKind::Molotov => {
+                (ANGRY_MOB_MOLOTOV_DAMAGE_TYPE, ANGRY_MOB_MOLOTOV_DEATH_TYPE)
+            }
+            AngryMobProjectileKind::Rock => (ANGRY_MOB_ROCK_DAMAGE_TYPE, ANGRY_MOB_ROCK_DEATH_TYPE),
+        };
+        let damage_type = crate::game_logic::armor::damage_type_from_legacy_name(damage_name);
+        let death_type = crate::game_logic::armor::death_type_from_legacy_name(death_name);
         for (vid, dist) in victims {
             let dmg = angry_mob_projectile_damage_at(kind, dist);
             if dmg <= 0.0 {
                 continue;
             }
-            if let Some(v) = self.objects.get_mut(&vid) {
-                let (dt_name, death_name) = match kind {
-                    AngryMobProjectileKind::Molotov => {
-                        (ANGRY_MOB_MOLOTOV_DAMAGE_TYPE, ANGRY_MOB_MOLOTOV_DEATH_TYPE)
-                    }
-                    AngryMobProjectileKind::Rock => {
-                        (ANGRY_MOB_ROCK_DAMAGE_TYPE, ANGRY_MOB_ROCK_DEATH_TYPE)
-                    }
-                };
-                let receiving_damage_id = v.id;
-                let destroyed = self.apply_settled_damage_owned_with_effects(
-                    receiving_damage_id,
-                    dmg,
-                    source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        dt_name,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        death_name,
-                    ),
-                    None,
-                    presentation_effects,
-                )?;
-                let v = self
-                    .objects
-                    .get_mut(&receiving_damage_id)
-                    .expect("bounded residual victim remains installed");
-                hits = hits.saturating_add(1);
-                if destroyed {
-                    any_destroyed = true;
-                    let team = v.team;
+            let Some(victim) = self.objects.get(&vid) else {
+                continue;
+            };
+            let birth = std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token);
+            let destroyed = self.apply_settled_damage_owned_with_effects(
+                vid,
+                dmg,
+                source,
+                damage_type,
+                death_type,
+                None,
+                presentation_effects,
+            )?;
+            hits = hits.saturating_add(1);
+            if destroyed {
+                any_destroyed = true;
+                if let Some(victim) = self.objects.get(&vid).filter(|obj| {
+                    birth.as_ptr()
+                        == std::sync::Arc::as_ptr(&obj.display.visual_draw_identity_token)
+                }) {
                     let _ = self.mark_object_for_destruction_with_effects(
                         vid,
-                        Some(team),
+                        Some(victim.team),
                         presentation_effects,
                     );
                 }

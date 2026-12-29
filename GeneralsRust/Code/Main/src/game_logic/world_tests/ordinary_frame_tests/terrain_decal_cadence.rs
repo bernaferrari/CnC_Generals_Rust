@@ -2,6 +2,7 @@
 //! Exercise Main's admitted object and ordinary frame boundary. Calling the
 //! crate decal domain operation explicitly is not retail crate-spawn evidence.
 use super::*;
+use crate::game_logic::game_logic::world_objects::SpawnTeam;
 
 use crate::game_logic::host_battlemaster::{
     CRATE_DECAL_FADE_IN_RATE, TERRAIN_DECAL_CRATE, TERRAIN_DECAL_NONE,
@@ -41,10 +42,8 @@ fn admitted_decal() -> (GameLogic, ObjectId) {
         .create_object_on_exact_script_team_with_effects_checked(
             NAME,
             0,
-            &team_name,
-            team_id,
+            SpawnTeam::pending(&team_name, team_id),
             Vec3::ZERO,
-            false,
             None,
             &mut Default::default(),
         )

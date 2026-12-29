@@ -138,16 +138,13 @@ impl GameLogic {
                     );
             }
             obj.refresh_follow_path_extra_distance();
-            let mut next = obj
-                .movement
-                .current_path_position()
-                .expect("next path node");
-            if !goal.keep_goal_y {
-                next.y = obj.get_position().y;
+            if let Some(mut next) = obj.movement.current_path_position() {
+                if !goal.keep_goal_y {
+                    next.y = obj.get_position().y;
+                }
+                obj.movement.target_position = Some(next);
+                return true;
             }
-            obj.movement.target_position = Some(next);
-
-            return true;
         }
         // Out of a friend's way. Now back to where he was told to go.
         if !thrust && obj.resume_after_yield() {

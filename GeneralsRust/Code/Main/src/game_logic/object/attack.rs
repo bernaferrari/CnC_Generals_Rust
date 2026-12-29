@@ -1,12 +1,14 @@
 use super::*;
 use generals_sim::weapon::TurretType;
 
+type SlotBonuses = [(f32, f32, f32, f32, f32); 3];
+
 #[derive(Clone, Copy)]
 enum WeaponShotRoute {
     Autonomous {
         drives_on: bool,
         owned_rof: Option<[f32; 3]>,
-        owned_bonuses: Option<[(f32, f32, f32, f32, f32); 3]>,
+        owned_bonuses: Option<SlotBonuses>,
     },
     Passive {
         slot: u8,
@@ -279,7 +281,8 @@ impl Object {
         identity_attachment()
     }
 
-    /// Fire at target. `target_is_infantry` selects ScatterRadiusVsInfantry residual.
+    /// Standalone shots use base scatter. The world supplies target kind and
+    /// the exact barrel event through `prepare_autonomous_shot`.
     pub fn fire_at(
         &mut self,
         target_id: ObjectId,
@@ -289,44 +292,30 @@ impl Object {
         attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> bool {
-        self.fire_at_ex(
-            target_id,
-            current_time,
+        let Some((slot, pending)) = self.prepare_weapon_shot_with_operation(
+            WeaponShotRoute::Autonomous {
+                drives_on: false,
+                owned_rof: None,
+                owned_bonuses: None,
+            },
+            ShotVictim::Object(target_id),
             false,
             logic_frame,
-            combat,
-            attack_events,
-            audio,
-        )
-    }
-
-    /// Fire at target with KindOf-aware scatter.
-    pub fn fire_at_ex(
-        &mut self,
-        target_id: ObjectId,
-        current_time: f32,
-        target_is_infantry: bool,
-        logic_frame: u32,
-        combat: &mut super::combat::CombatSystem,
-        attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> bool {
-        let Some(slot) = self.fire_at_ex_defer_weapon_barrel_advance(
-            target_id,
-            current_time,
-            target_is_infantry,
-            logic_frame,
-            combat,
-            attack_events,
-            audio,
+            ShotContext {
+                current_time,
+                logic_frame,
+                sound_events: &mut combat.fire_sound_loop_events,
+                attack_events,
+                content: None,
+                audio,
+                effects: &mut Default::default(),
+                commit: ShotCommit::Immediate,
+            },
         ) else {
             return false;
         };
-        // This legacy Object-only entry point has no owning GameLogic from
-        // which to allocate a durable actual-discharge sequence. Preserve its
-        // logical cursor behavior, but keep it deliberately presentation
-        // eventless. Live GameLogic fire paths use the deferred entry point
-        // and record_accepted_weapon_discharge instead.
+        super::combat::queue_projectile(combat, pending);
+        self.blow_defector_cover();
         // C++ Weapon.cpp:2509-2554: DAMAGE_DISARM skips barrel advance.
         let is_disarm = self
             .selected_native_weapon_rule(slot)
@@ -340,42 +329,6 @@ impl Object {
             self.advance_weapon_barrel_after_shot(slot);
         }
         true
-    }
-
-    /// Execute one accepted shot without advancing its exact WeaponSet barrel.
-    ///
-    /// The owning GameLogic must immediately finish this through
-    /// `record_accepted_weapon_discharge`, which captures the pre-advance
-    /// barrel, advances it once, stamps its durable marker, and freezes a
-    /// renderer-facing event. Object-only legacy paths retain `fire_at_ex`.
-    pub(crate) fn fire_at_ex_defer_weapon_barrel_advance(
-        &mut self,
-        target_id: ObjectId,
-        current_time: f32,
-        target_is_infantry: bool,
-        logic_frame: u32,
-        combat: &mut super::combat::CombatSystem,
-        attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> Option<u8> {
-        let (slot, pending) = self.prepare_weapon_shot(
-            WeaponShotRoute::Autonomous {
-                drives_on: false,
-                owned_rof: None,
-                owned_bonuses: None,
-            },
-            target_id,
-            current_time,
-            target_is_infantry,
-            logic_frame,
-            &mut combat.fire_sound_loop_events,
-            attack_events,
-            None,
-            audio,
-        )?;
-        super::combat::queue_projectile(combat, pending);
-        self.blow_defector_cover();
-        Some(slot)
     }
 
     /// One ordinary current-weapon discharge without changing the passenger's
@@ -449,7 +402,7 @@ impl Object {
         target: ObjectId,
         infantry: bool,
         rates: [f32; 3],
-        bonuses: [(f32, f32, f32, f32, f32); 3],
+        bonuses: SlotBonuses,
         drives_on: bool,
         context: ShotContext<'_, '_, '_>,
     ) -> Option<(u8, super::combat::PendingProjectile)> {
@@ -463,36 +416,6 @@ impl Object {
             infantry,
             context.logic_frame,
             context,
-        )
-    }
-
-    fn prepare_weapon_shot(
-        &mut self,
-        route: WeaponShotRoute,
-        target_id: ObjectId,
-        current_time: f32,
-        target_is_infantry: bool,
-        logic_frame: u32,
-        sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
-        attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
-        content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> Option<(u8, super::combat::PendingProjectile)> {
-        self.prepare_weapon_shot_with_operation(
-            route,
-            ShotVictim::Object(target_id),
-            target_is_infantry,
-            logic_frame,
-            ShotContext {
-                current_time,
-                logic_frame,
-                sound_events,
-                attack_events,
-                content,
-                audio,
-                effects: &mut Default::default(),
-                commit: ShotCommit::Immediate,
-            },
         )
     }
 
@@ -741,7 +664,6 @@ impl Object {
         if takes_up_attack && entered_attack {
             self.set_ai_state(AIState::Attacking, logic_frame, audio);
         }
-        {}
 
         let shot_rof = owned_rof
             .map(|rates| rates[slot as usize])
@@ -752,7 +674,6 @@ impl Object {
             )
             });
         let fire_weapon_name = self.weapon_name_for_slot(slot).map(str::to_owned);
-        let name = fire_weapon_name.as_deref();
         // C++ WeaponTemplate keeps each of these references per veterancy
         // level. Capture the shooter rank before the mutable weapon-slot
         // borrow below so the launched projectile carries the exact names
@@ -890,22 +811,26 @@ impl Object {
                 weapon.can_target_air && !weapon.can_target_ground,
             )
         };
-        let mut auto_reloaded_clip = false;
-        if defer_post_fire_commit {
-            self.armament.firing.pending_weapon_fire_commit = None; // replaced after pending is built
+        // Freeze the same weapon and timing inputs for both delivery paths.
+        let shot = super::PendingWeaponFireCommit {
+            slot,
+            weapon_revision: self.weapon_instance_revision(slot)?,
+            rule: native_rule,
+            current_time,
+            logic_frame,
+            target_id: target_object,
+            shot_rof,
+            fire_weapon_name,
+            owned_rof: owned_rof.copied(),
+            disarm_early_return: is_disarm_shot,
+        };
+        let native_rule = &shot.rule;
+        let auto_reloaded_clip = if defer_post_fire_commit {
+            self.armament.firing.pending_weapon_fire_commit = None;
+            false
         } else {
-            auto_reloaded_clip = self.commit_weapon_ammo_and_clock(
-                slot,
-                current_time,
-                logic_frame,
-                name,
-                native_rule.as_deref(),
-                shot_rof,
-                owned_rof.map_or(shot_rof, |rates| rates[slot as usize]),
-                random,
-                is_disarm_shot,
-            )?;
-        }
+            self.commit_weapon_ammo_and_clock(&shot, owned_rof, random)?
+        };
         let shooter_id = self.id;
         let shooter_pos = match route {
             WeaponShotRoute::Autonomous { .. } => self.get_position(),
@@ -976,7 +901,7 @@ impl Object {
             // the mutable slot's effective range for missing/zero authored data.
             attack_range: native_rule.as_ref().map_or(0.0, |rule| rule.attack_range),
             min_attack_range: native_rule.as_ref().map_or(0.0, |rule| rule.minimum_attack_range),
-            historic_weapon_key: fire_weapon_name.clone().unwrap_or_default(),
+            historic_weapon_key: shot.fire_weapon_name.clone().unwrap_or_default(),
             damage_status_type: native_rule
                 .as_ref()
                 .map(|rule| rule.damage_status_type.into()),
@@ -994,34 +919,15 @@ impl Object {
         self.activate_leech_range_for_slot(slot);
         if defer_post_fire_commit {
             // CPP privateFireWeapon commits ammo/timers only after fireWeaponTemplate.
-            self.armament.firing.pending_weapon_fire_commit = Some(Box::new(super::PendingWeaponFireCommit {
-                slot,
-                weapon_revision: self.weapon_instance_revision(slot)?,
-                rule: native_rule,
-                current_time,
-                logic_frame,
-                target_id: target_object,
-                shot_rof,
-                fire_weapon_name: fire_weapon_name.clone(),
-                owned_rof: owned_rof.copied(),
-                disarm_early_return: is_disarm_shot,
-            }));
-            return Some((slot, pending));
+            self.armament.firing.pending_weapon_fire_commit = Some(Box::new(shot));
+        } else {
+            self.apply_weapon_fire_post_effects_commit(
+                &shot,
+                solo_set,
+                auto_reloaded_clip,
+                Some(sound_events),
+            );
         }
-        self.apply_weapon_fire_post_effects_commit(
-            slot,
-            current_time,
-            logic_frame,
-            target_object,
-            fire_weapon_name.as_deref(),
-            owned_rof,
-            solo_set,
-            random,
-            native_rule.as_deref(),
-            auto_reloaded_clip,
-            true,
-            sound_events,
-        );
         Some((slot, pending))
     }
 
@@ -1029,19 +935,17 @@ impl Object {
     #[cfg(test)]
     pub(crate) fn commit_deferred_weapon_fire_after_effects(
         &mut self,
-        sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
         random: Option<&game_engine::common::random_value::SessionRandom>,
         reload_rates: Option<&[f32; 3]>,
     ) -> Option<(u8, Option<ObjectId>, Option<String>)> {
         let commit = self.armament.firing.pending_weapon_fire_commit.take()?;
-        self.commit_prepared_weapon_fire_after_effects(*commit, sound_events, solo_set, random, reload_rates)
+        self.commit_prepared_weapon_fire_after_effects(*commit, solo_set, random, reload_rates)
     }
 
     pub(in crate::game_logic) fn commit_prepared_weapon_fire_after_effects(
         &mut self,
         commit: super::PendingWeaponFireCommit,
-        sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
         random: Option<&game_engine::common::random_value::SessionRandom>,
         reload_rates: Option<&[f32; 3]>,
@@ -1049,56 +953,33 @@ impl Object {
         if self.weapon_instance_revision(commit.slot) != Some(commit.weapon_revision) {
             return None;
         }
-        let slot = commit.slot;
-        let name = commit.fire_weapon_name.as_deref();
-        let auto_reloaded_clip = self.commit_weapon_ammo_and_clock(
-            slot,
-            commit.current_time,
-            commit.logic_frame,
-            name,
-            commit.rule.as_deref(),
-            commit.shot_rof,
-            reload_rates.map_or(commit.shot_rof, |rates| rates[slot as usize]),
-            random,
-            commit.disarm_early_return,
-        )?;
-        self.apply_weapon_fire_post_effects_commit(
-            slot,
-            commit.current_time,
-            commit.logic_frame,
-            commit.target_id,
-            name,
-            commit.owned_rof.as_ref(),
-            solo_set,
-            random,
-            commit.rule.as_deref(),
-            auto_reloaded_clip,
-            false,
-            sound_events,
-        );
-        Some((slot, commit.target_id, commit.fire_weapon_name))
+        let auto_reloaded_clip =
+            self.commit_weapon_ammo_and_clock(&commit, reload_rates, random)?;
+        self.apply_weapon_fire_post_effects_commit(&commit, solo_set, auto_reloaded_clip, None);
+        Some((commit.slot, commit.target_id, commit.fire_weapon_name))
     }
 
     /// C++ privateFireWeapon commits the one sampled deadline after delivery.
     fn commit_weapon_ammo_and_clock(
         &mut self,
-        slot: u8,
-        current_time: f32,
-        frame: u32,
-        name: Option<&str>,
-        rule: Option<&generals_sim::weapon::WeaponDefinition>,
-        rof: f32,
-        reload_rof: f32,
+        shot: &super::PendingWeaponFireCommit,
+        reload_rates: Option<&[f32; 3]>,
         random: Option<&game_engine::common::random_value::SessionRandom>,
-        disarm_early_return: bool,
     ) -> Option<bool> {
+        let slot = shot.slot;
+        let frame = shot.logic_frame;
+        let current_time = shot.current_time;
+        let rof = shot.shot_rof;
+        let reload_rof = reload_rates.map_or(rof, |rates| rates[usize::from(slot)]);
+        let name = shot.fire_weapon_name.as_deref();
+        let rule = shot.rule.as_deref();
         let weapon = self.armament.slot_mut(slot)?;
         Self::consume_ammo_on_fire_selected(weapon, current_time, name, rule);
         weapon.last_fire_frame = frame;
         let empty = weapon.ammo == Some(0) && (rule.is_none() || weapon.clip_size > 0);
         let auto_reload = Self::auto_reloaded_clip_after_firing_selected(weapon, name, rule);
         weapon.reloading_clip = empty;
-        if disarm_early_return && !empty && !auto_reload {
+        if shot.disarm_early_return && !empty && !auto_reload {
             // C++ Weapon.cpp:2542-2553: DAMAGE_DISARM decrements shot count and
             // ammo, and only starts a reload if clip reached 0 with auto-reload;
             // it returns before stamping any between-shots deadline.
@@ -1179,20 +1060,20 @@ impl Object {
 
     fn apply_weapon_fire_post_effects_commit(
         &mut self,
-        slot: u8,
-        current_time: f32,
-        logic_frame: u32,
-        target_id: Option<ObjectId>,
-        fire_weapon_name: Option<&str>,
-        owned_rof: Option<&[f32; 3]>,
+        shot: &super::PendingWeaponFireCommit,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
-        _random: Option<&game_engine::common::random_value::SessionRandom>,
-        native_rule: Option<&generals_sim::weapon::WeaponDefinition>,
         auto_reloaded_clip: bool,
-        record_tracker: bool,
-        sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
+        immediate_sounds: Option<
+            &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
+        >,
     ) {
-        if record_tracker {
+        let slot = shot.slot;
+        let current_time = shot.current_time;
+        let logic_frame = shot.logic_frame;
+        let target_id = shot.target_id;
+        let owned_rof = shot.owned_rof.as_ref();
+        let native_rule = shot.rule.as_deref();
+        if immediate_sounds.is_some() {
             let possible_next_shot_frame = self
                 .possible_next_shot_frame_for_slot_with_optional_solo_set(
                     slot,
@@ -1240,9 +1121,13 @@ impl Object {
         if let Some(weapon) = self.armament.slot_mut(slot) {
             weapon.last_fire_frame = logic_frame;
         }
-        if record_tracker {
+        if let Some(sound_events) = immediate_sounds {
             let frame = logic_frame;
-            self.stamp_fire_sound_loop_after_shot(frame, fire_weapon_name, sound_events);
+            self.stamp_fire_sound_loop_after_shot(
+                frame,
+                shot.fire_weapon_name.as_deref(),
+                sound_events,
+            );
             self.stamp_auto_reload_when_idle_from_slot(slot, frame);
         }
         self.armament.firing.last_fire_slot = slot;

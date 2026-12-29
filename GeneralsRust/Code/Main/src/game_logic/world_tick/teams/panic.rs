@@ -365,9 +365,7 @@ impl GameLogic {
             let next = (|| -> Option<Option<(u32, glam::Vec3, f32, bool)>> {
                 let terrain_owner_handle = self.services.world_services.terrain();
                 let terrain = read_or_recover(terrain_owner_handle);
-                let Some(current) = terrain.waypoints().by_id(panic.current_waypoint_id) else {
-                    return None;
-                };
+                let current = terrain.waypoints().by_id(panic.current_waypoint_id)?;
                 let count = current.get_num_links();
                 // C++ getNextWaypoint calls RandomValue(0, linkCount - 1)
                 // even for zero links. The unsigned range wraps to zero and

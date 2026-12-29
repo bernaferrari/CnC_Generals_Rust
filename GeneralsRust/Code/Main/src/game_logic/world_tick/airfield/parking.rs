@@ -357,9 +357,7 @@ impl GameLogic {
             }
             return None;
         }
-        let Some(jet) = self.objects.get_mut(&jet_id) else {
-            return None;
-        };
+        let jet = self.objects.get_mut(&jet_id)?;
         jet.work.producer_id = Some(airfield_id);
         jet.capture_jet_producer_location(airfield_pos);
         self.sync_airfield_hangar_doors(airfield_id);
