@@ -167,16 +167,7 @@ impl GameLogic {
         crate::game_logic::combat::PendingProjectile {
             shooter_id: object.id,
             shooter_pos: position,
-            source_context: Some(crate::game_logic::combat::ProjectileLaunchContext {
-                source_team: object.team,
-                projectile_team_id,
-                source_owner_player_id: object.owner_player_id,
-                source_veterancy: rank,
-                source_orientation: object.get_orientation(),
-                source_velocity: object.physical_velocity(),
-                launch_transform: None,
-                launcher_bonus_mask: object.projectile_launch_bonus_mask(),
-            }),
+            source_context: Some(object.projectile_launch_context(projectile_team_id, None)),
             target_id: target,
             target_pos: Some(target_position),
             self_damage_position: rule.damage_dealt_at_self_position.then_some(position),

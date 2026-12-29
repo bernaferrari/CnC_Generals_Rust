@@ -344,24 +344,23 @@ impl GameLogic {
         };
         let placement = if at_destination {
             ProjectilePlacement::AtDestination
-        } else if let Some((id, _)) = birth {
-            ProjectilePlacement::ReceivingFlight(id)
         } else {
-            ProjectilePlacement::StandaloneFlight
+            ProjectilePlacement::Flight(birth.map(|(id, _)| id))
         };
-        let accepted = crate::game_logic::combat::materialize_accepted_projectile(
+        let scene = crate::game_logic::combat::ShotScene {
+            objects: self.objects.read(),
+            frame: self.timing.frame,
+            definitions: &self.rules.combat_rules.projectile_definitions,
+            partition: Some(&self.partition_manager),
+            random: &self.timing.logic_random,
+            terrain: Some(self.services.world_services.terrain()),
+        };
+        let accepted = scene.materialize(
             &mut self.weapons.combat_system,
-            self.objects.read(),
             Some(&mut self.special_ops.countermeasures),
-            self.timing.frame,
             pending,
-            self.rules.combat_rules.projectile_definitions.get(&projectile_name),
-            self.rules.combat_rules.projectile_definitions.geometry(&projectile_name),
-            Some(&self.partition_manager),
-            &mut self.roster.object_ids,
             placement,
-            &self.timing.logic_random,
-            Some(self.services.world_services.terrain()),
+            &mut self.roster.object_ids,
         );
         let ready = match accepted {
             Some(MaterializedWeaponShot::ImmediateDamage(damage)) => Some(damage),

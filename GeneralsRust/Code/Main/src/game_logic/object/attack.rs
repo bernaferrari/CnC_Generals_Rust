@@ -73,6 +73,24 @@ impl ShotVictim {
 }
 
 impl Object {
+    /// Capture the shooter at acceptance, before a queued shot can outlive it.
+    pub(in crate::game_logic) fn projectile_launch_context(
+        &self,
+        projectile_team_id: Option<u32>,
+        launch_transform: Option<glam::Mat4>,
+    ) -> super::combat::ProjectileLaunchContext {
+        super::combat::ProjectileLaunchContext {
+            source_team: self.team,
+            projectile_team_id,
+            source_owner_player_id: self.owner_player_id,
+            source_veterancy: self.veterancy.experience.level,
+            source_orientation: self.get_orientation(),
+            source_velocity: self.physical_velocity(),
+            launch_transform,
+            launcher_bonus_mask: self.projectile_launch_bonus_mask(),
+        }
+    }
+
     /// Immutable AssistedTargetingUpdate data follows the receiving template
     /// through both birth and restore, including map overrides.
     pub(crate) fn assisted_targeting(&self) -> Option<generals_sim::weapon::AssistedTargeting> {
@@ -908,16 +926,7 @@ impl Object {
         let pending = super::combat::PendingProjectile {
             shooter_id,
             shooter_pos,
-            source_context: Some(super::combat::ProjectileLaunchContext {
-                source_team: self.team,
-                projectile_team_id,
-                source_owner_player_id: self.owner_player_id,
-                source_veterancy: veterancy,
-                source_orientation: self.get_orientation(),
-                source_velocity: self.physical_velocity(),
-                launch_transform,
-                launcher_bonus_mask: self.projectile_launch_bonus_mask(),
-            }),
+            source_context: Some(self.projectile_launch_context(projectile_team_id, launch_transform)),
             // Weapon.cpp uses the intended target to determine travel time,
             // even when the eventual projectileless damage is at the source.
             target_id: target_object,

@@ -2,7 +2,10 @@
 
 pub use generals_sim::combat::DamageEvent;
 
+use crate::game_logic::projectile_definitions::{ProjectileDefinitions, ProjectileProfile};
+use crate::game_logic::weapon_bootstrap::{HostProjectileFlight, HostProjectileLifecycle};
 use crate::read_or_recover;
+use generals_sim::weapon::WeaponDeliveryDecision;
 
 #[derive(Debug, Clone)]
 pub(in crate::game_logic) enum ProjectileDetonationSource {
@@ -381,8 +384,16 @@ pub fn nearer_live_bridge_attack_point_with_terrain(
                 let mut info = gamelogic::terrain::BridgeAttackInfo::new();
                 bridge.get_bridge_info().attack_points(&mut info);
                 matched = Some((
-                    glam::Vec3::new(info.attack_point1.x, info.attack_point1.z, info.attack_point1.y),
-                    glam::Vec3::new(info.attack_point2.x, info.attack_point2.z, info.attack_point2.y),
+                    glam::Vec3::new(
+                        info.attack_point1.x,
+                        info.attack_point1.z,
+                        info.attack_point1.y,
+                    ),
+                    glam::Vec3::new(
+                        info.attack_point2.x,
+                        info.attack_point2.z,
+                        info.attack_point2.y,
+                    ),
                 ));
             }
         });
@@ -432,31 +443,26 @@ pub(in crate::game_logic) fn drain_pending_projectiles_with_partition(
     object_ids: &mut generals_sim::object::ObjectIds,
     random: &game_engine::common::random_value::SessionRandom,
 ) {
-    let pending = combat.take_pending_projectiles();
-
-    for p in pending {
-        let profile = definitions.get(&p.projectile_object_name);
-        let geometry = definitions.geometry(&p.projectile_object_name);
+    let scene = ShotScene {
+        objects,
+        frame,
+        definitions,
+        partition,
+        random,
+        terrain: None,
+    };
+    for p in combat.take_pending_projectiles() {
         if let Some(
             MaterializedWeaponShot::ImmediateDamage(immediate)
             | MaterializedWeaponShot::Laser {
                 damage: immediate, ..
             },
-        ) = materialize_accepted_projectile(
+        ) = scene.materialize(
             combat,
-            objects,
             None,
-            frame,
             p,
-            profile,
-            geometry,
-            partition,
+            ProjectilePlacement::Flight(None),
             object_ids,
-            ProjectilePlacement::StandaloneFlight,
-            random,
-            // Detached drain fixtures own no terrain height map; the
-            // victim-cache fallback inside materialization applies.
-            None,
         ) {
             combat.defer_projectileless_shot(immediate);
         }
@@ -464,8 +470,8 @@ pub(in crate::game_logic) fn drain_pending_projectiles_with_partition(
 }
 
 pub(in crate::game_logic) enum ProjectilePlacement {
-    ReceivingFlight(ObjectId),
-    StandaloneFlight,
+    /// Use the actor already born in the world, or allocate an ID when flight starts.
+    Flight(Option<ObjectId>),
     AtDestination,
 }
 
@@ -515,13 +521,17 @@ struct ShotAim<'a> {
 impl<'a> ShotAim<'a> {
     fn resolve(
         shot: &PendingProjectile,
-        objects: HostObjectRead<'a>,
-        frame: u32,
-        lifecycle: Option<crate::game_logic::weapon_bootstrap::HostProjectileLifecycle>,
+        scene: &ShotScene<'a>,
+        lifecycle: Option<HostProjectileLifecycle>,
         projectileless: bool,
-        random: &game_engine::common::random_value::SessionRandom,
-        terrain: Option<&std::sync::Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>>,
     ) -> Option<Self> {
+        let ShotScene {
+            objects,
+            frame,
+            terrain,
+            random,
+            ..
+        } = *scene;
         use crate::game_logic::weapon_bootstrap::{
             HostProjectileLifecycle, scatter_aim_offset_logic, structure_scatter_aim_origin,
         };
@@ -593,186 +603,87 @@ impl<'a> ShotAim<'a> {
     }
 }
 
-/// Materialize exactly one already accepted shot in its receiving match.
-/// This does not read, drain, or rearrange that match's previously queued shots.
-/// The ordinary queued phase and synchronous passive-fire route share this body.
-/// Return work that requires the owning match: immediate Body damage or a
-/// stationary projectile Object. Later delayed shots are installed directly.
-pub(in crate::game_logic) fn materialize_accepted_projectile(
-    combat: &mut CombatSystem,
-    objects: HostObjectRead<'_>,
-    countermeasures: Option<&mut generals_sim::combat::countermeasures::CountermeasuresRegistry>,
-    frame: u32,
-    p: PendingProjectile,
-    profile: Option<&crate::game_logic::projectile_definitions::ProjectileProfile>,
-    geometry: Option<crate::game_logic::HostGeometryInfo>,
-    partition: Option<&crate::game_logic::partition_manager::PartitionManager>,
-    object_ids: &mut generals_sim::object::ObjectIds,
-    placement: ProjectilePlacement,
-    random: &game_engine::common::random_value::SessionRandom,
-    terrain: Option<&std::sync::Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>>,
-) -> Option<MaterializedWeaponShot> {
-    use crate::game_logic::weapon_bootstrap::{HostProjectileFlight, HostProjectileLifecycle};
-    use generals_sim::weapon::WeaponDeliveryDecision;
-    // Accepted records retain their captured lifecycle. Otherwise resolve only
-    // the already-borrowed effective profile of this same receiving session.
-    let projectile_lifecycle = p
-        .projectile_lifecycle
-        .or_else(|| profile.map(|profile| profile.lifecycle));
-    // C++ Weapon::fireWeaponTemplate executes FireOCL at the source when
-    // the weapon fires, independent of whether a later projectile target
-    // can still be resolved.  Freeze the source state at launch because
-    // the source may die before the host drains this queue.
-    let source_context = p.source_context.or_else(|| {
-        objects
-            .lookup(&p.shooter_id)
-            .map(|source| ProjectileLaunchContext {
-                source_team: source.team,
-                projectile_team_id: None,
-                source_owner_player_id: source.owner_player_id,
-                source_veterancy: source.veterancy.experience.level,
-                source_orientation: source.get_orientation(),
-                source_velocity: source.physical_velocity(),
-                launch_transform: None,
-                launcher_bonus_mask: source.projectile_launch_bonus_mask(),
-            })
-    });
-    let source_context = source_context.unwrap_or(ProjectileLaunchContext {
-        source_team: crate::game_logic::Team::Neutral,
-        projectile_team_id: None,
-        source_owner_player_id: None,
-        source_veterancy: crate::game_logic::VeterancyLevel::Rookie,
-        source_orientation: 0.0,
-        source_velocity: Vec3::ZERO,
-        launch_transform: None,
-        launcher_bonus_mask: 0,
-    });
-    let has_effect =
-        |name: &str| !name.trim().is_empty() && !name.trim().eq_ignore_ascii_case("None");
-    // C++ `Weapon::fireWeaponTemplate` handles FireFX and FireOCL at
-    // acceptance independently.  In particular, a target that vanishes
-    // before this deferred host queue drains must not erase its muzzle FX.
-    if has_effect(&p.fire_fx_name) || has_effect(&p.fire_ocl_name) {
-        combat.fire_ocl.push(WeaponFireOcl {
-            origin: p.shooter_pos,
-            shooter_id: p.shooter_id,
-            target_id: p.target_id,
-            target_position: p.target_pos,
-            weapon_speed: p.speed_unit.distance_per_logic_frame(p.speed),
-            primary_damage_radius: p.splash_radius,
-            source_team: source_context.source_team,
-            source_veterancy: source_context.source_veterancy,
-            source_orientation: source_context.source_orientation,
-            source_velocity: source_context.source_velocity,
-            fire_fx_name: p.fire_fx_name.clone(),
-            fire_ocl_name: p.fire_ocl_name.clone(),
-        });
-    }
+fn launch_context(p: &PendingProjectile, shooter: Option<&Object>) -> ProjectileLaunchContext {
+    p.source_context
+        .or_else(|| shooter.map(|source| source.projectile_launch_context(None, None)))
+        .unwrap_or(ProjectileLaunchContext {
+            source_team: crate::game_logic::Team::Neutral,
+            projectile_team_id: None,
+            source_owner_player_id: None,
+            source_veterancy: crate::game_logic::VeterancyLevel::Rookie,
+            source_orientation: 0.0,
+            source_velocity: Vec3::ZERO,
+            launch_transform: None,
+            launcher_bonus_mask: 0,
+        })
+}
 
-    let projectileless = is_projectileless_object_name(&p.projectile_object_name);
-    let aim = ShotAim::resolve(
-        &p,
-        objects,
-        frame,
-        projectile_lifecycle,
-        projectileless,
-        random,
-        terrain,
-    )?;
-    let actor_id = match placement {
-        ProjectilePlacement::ReceivingFlight(id) => Some(id),
-        ProjectilePlacement::StandaloneFlight => None,
-        ProjectilePlacement::AtDestination => {
-            // Weapon.cpp:1137 places Objects with no ProjectileUpdateInterface
-            // at the destination, where their own Update/Die modules run.
-            return Some(MaterializedWeaponShot::PlaceProjectile(aim.destination));
+impl CombatSystem {
+    /// FireOCL and muzzle FX still run if the target vanished since acceptance.
+    fn emit_fire_effects(
+        &mut self,
+        p: &PendingProjectile,
+        source_context: ProjectileLaunchContext,
+    ) {
+        let has_effect =
+            |name: &str| !name.trim().is_empty() && !name.trim().eq_ignore_ascii_case("None");
+        // C++ `Weapon::fireWeaponTemplate` handles FireFX and FireOCL at
+        // acceptance independently.  In particular, a target that vanishes
+        // before this deferred host queue drains must not erase its muzzle FX.
+        if has_effect(&p.fire_fx_name) || has_effect(&p.fire_ocl_name) {
+            self.fire_ocl.push(WeaponFireOcl {
+                origin: p.shooter_pos,
+                shooter_id: p.shooter_id,
+                target_id: p.target_id,
+                target_position: p.target_pos,
+                weapon_speed: p.speed_unit.distance_per_logic_frame(p.speed),
+                primary_damage_radius: p.splash_radius,
+                source_team: source_context.source_team,
+                source_veterancy: source_context.source_veterancy,
+                source_orientation: source_context.source_orientation,
+                source_velocity: source_context.source_velocity,
+                fire_fx_name: p.fire_fx_name.clone(),
+                fire_ocl_name: p.fire_ocl_name.clone(),
+            });
         }
-    };
+    }
+}
 
-    // C++ Weapon.cpp:998-1075: generals-sim admits projectile creation,
-    // laser delivery, same-frame damage, or delayed damage. The host only
-    // materializes the admitted effect; in particular, no CombatSystem dummy
-    // is spawned for a projectileless shot.
-    let delivery_source_pos = p.self_damage_position.unwrap_or(p.shooter_pos);
-    let delivery =
+impl ShotAim<'_> {
+    fn delivery(
+        &self,
+        p: &PendingProjectile,
+        has_projectile_template: bool,
+        frame: u32,
+    ) -> WeaponDeliveryDecision {
+        // C++ Weapon.cpp:998-1075: generals-sim admits projectile creation,
+        // laser delivery, same-frame damage, or delayed damage. The host only
+        // materializes the admitted effect; in particular, no CombatSystem dummy
+        // is spawned for a projectileless shot.
+        let delivery_source_pos = p.self_damage_position.unwrap_or(p.shooter_pos);
         generals_sim::weapon::evaluate_weapon_delivery(generals_sim::weapon::WeaponDeliveryFacts {
             // Weapon.cpp:397-405 resolves ProjectileObject through
             // TheThingFactory once at template load. Empty/NONE is an authored
             // projectileless weapon; a nonempty name whose receiving catalog has
             // no object/flight resolution also yields a NULL template after the
             // C++ content-error assert. It must not synthesize a flight object.
-            has_projectile_template: !projectileless && profile.is_some(),
+            has_projectile_template,
             is_projectile_detonation: false,
             is_laser: p.selected_weapon_is_laser,
-            scatter_radius: aim.scatter_radius,
+            scatter_radius: self.scatter_radius,
             primary_damage_radius: p.splash_radius,
             secondary_damage_radius: p.secondary_damage_radius,
             damage_dealt_at_self_position: p.self_damage_position.is_some(),
-            source_victim_distance: delivery_source_pos.distance(aim.victim_pos),
+            source_victim_distance: delivery_source_pos.distance(self.victim_pos),
             weapon_speed: p.speed_unit.distance_per_logic_frame(p.speed),
-            victim_exists: aim.goal.is_some(),
+            victim_exists: self.goal.is_some(),
             inflict_damage: true,
             current_frame: frame,
-        });
-    match delivery {
-        WeaponDeliveryDecision::CreateProjectile => {}
-        WeaponDeliveryDecision::Laser { direct_object_hit } => {
-            // A near scatter still hits the live victim. A miss or
-            // coordinate shot keeps its scattered beam endpoint.
-            let target = aim.goal_object().filter(|_| direct_object_hit);
-            let damage_pos = target.map_or(aim.destination, Object::get_position);
-            let beam_target = target.map(|object| object.id);
-            let damage_id = beam_target.filter(|_| p.self_damage_position.is_none());
-            return Some(MaterializedWeaponShot::Laser {
-                damage: LiveProjectilelessDelayedDamage::new(frame, p, damage_pos, damage_id),
-                target: beam_target,
-            });
-        }
-        WeaponDeliveryDecision::ImmediateDamage {
-            damage_at_source,
-            damage_id_is_victim,
-        }
-        | WeaponDeliveryDecision::DelayedDamage {
-            damage_at_source,
-            damage_id_is_victim,
-            ..
-        } => {
-            let damage_pos = if damage_at_source {
-                delivery_source_pos
-            } else {
-                aim.victim_pos
-            };
-            let damage_id = aim
-                .goal
-                .filter(|_| !damage_at_source && damage_id_is_victim);
-            if let WeaponDeliveryDecision::DelayedDamage { damage_frame, .. } = delivery {
-                combat.shots.defer(LiveProjectilelessDelayedDamage::new(
-                    damage_frame,
-                    p,
-                    damage_pos,
-                    damage_id,
-                ));
-                return None;
-            }
-            return Some(MaterializedWeaponShot::ImmediateDamage(
-                LiveProjectilelessDelayedDamage::new(frame, p, damage_pos, damage_id),
-            ));
-        }
+        })
     }
+}
 
-    // CreateProjectile requires a resolved profile. Stationary Objects
-    // without a flight module were placed at their destination above.
-    let profile = profile?;
-    let launch_pos = source_context
-        .launch_transform
-        .map_or(p.shooter_pos, |transform| transform.w_axis.truncate());
-    let flight_target = if matches!(profile.flight, HostProjectileFlight::Dumb(_)) {
-        aim.goal_object()
-            .map(dumb_projectile_target_center)
-            .unwrap_or(aim.destination)
-    } else {
-        aim.destination
-    };
+fn flight_speed(p: &PendingProjectile, launch_pos: Vec3, flight_target: Vec3) -> f32 {
     // C++ DumbProjectileBehavior.cpp:348 ScaleWeaponSpeed (2D range
     // ratio) runs on the spawned projectile's behavior, never on a
     // projectileless shot's Weapon.cpp speed path.
@@ -795,78 +706,200 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
     }
 
     // WeaponSpeed is distance per logic frame. Normalize after scaling.
-    let speed = p.speed_unit.distance_per_second(flight_speed);
-    let id = actor_id.unwrap_or_else(|| {
-        crate::game_logic::world_objects::allocate_live_object_id(object_ids, objects, combat)
-    });
-    let tracking = aim.goal.is_some()
-        && matches!(
-            projectile_lifecycle,
-            Some(HostProjectileLifecycle::Missile {
-                try_to_follow_target: true,
+    p.speed_unit.distance_per_second(flight_speed)
+}
+
+/// Read access for one combat phase. Detached fixtures have no terrain or partition.
+/// The caller retains the mutable combat, ID allocation and countermeasure owners.
+pub(in crate::game_logic) struct ShotScene<'a> {
+    pub objects: HostObjectRead<'a>,
+    pub frame: u32,
+    pub definitions: &'a ProjectileDefinitions,
+    pub partition: Option<&'a crate::game_logic::partition_manager::PartitionManager>,
+    pub random: &'a game_engine::common::random_value::SessionRandom,
+    pub terrain: Option<&'a std::sync::Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>>,
+}
+
+impl ShotScene<'_> {
+    /// Resolve exactly one accepted shot without draining or rearranging the queue.
+    pub(in crate::game_logic) fn materialize(
+        &self,
+        combat: &mut CombatSystem,
+        countermeasures: Option<
+            &mut generals_sim::combat::countermeasures::CountermeasuresRegistry,
+        >,
+        p: PendingProjectile,
+        placement: ProjectilePlacement,
+        object_ids: &mut generals_sim::object::ObjectIds,
+    ) -> Option<MaterializedWeaponShot> {
+        let frame = self.frame;
+        let profile = self.definitions.get(&p.projectile_object_name);
+        let lifecycle = p
+            .projectile_lifecycle
+            .or_else(|| profile.map(|row| row.lifecycle));
+        let shooter = self.objects.lookup(&p.shooter_id);
+        let source = launch_context(&p, shooter);
+        combat.emit_fire_effects(&p, source);
+        let projectileless = is_projectileless_object_name(&p.projectile_object_name);
+        let aim = ShotAim::resolve(&p, self, lifecycle, projectileless)?;
+        let ProjectilePlacement::Flight(actor_id) = placement else {
+            return Some(MaterializedWeaponShot::PlaceProjectile(aim.destination));
+        };
+        let delivery = aim.delivery(&p, !projectileless && profile.is_some(), frame);
+        match delivery {
+            WeaponDeliveryDecision::CreateProjectile => {
+                let profile = profile?;
+                let id = actor_id.unwrap_or_else(|| {
+                    crate::game_logic::world_objects::allocate_live_object_id(
+                        object_ids,
+                        self.objects,
+                        combat,
+                    )
+                });
+                let (mut proj, valid) = self.flight(p, profile, &aim, id, source, shooter);
+                report_launch_to_countermeasures(
+                    &mut proj,
+                    aim.victim,
+                    countermeasures,
+                    frame,
+                    self.random,
+                );
+                if valid {
+                    combat.projectiles.admit(proj);
+                }
+                None
+            }
+            WeaponDeliveryDecision::Laser { direct_object_hit } => {
+                // A near scatter still hits the live victim. A miss or
+                // coordinate shot keeps its scattered beam endpoint.
+                let target = aim.goal_object().filter(|_| direct_object_hit);
+                let damage_pos = target.map_or(aim.destination, Object::get_position);
+                let beam_target = target.map(|object| object.id);
+                let damage_id = beam_target.filter(|_| p.self_damage_position.is_none());
+                Some(MaterializedWeaponShot::Laser {
+                    damage: LiveProjectilelessDelayedDamage::new(frame, p, damage_pos, damage_id),
+                    target: beam_target,
+                })
+            }
+            WeaponDeliveryDecision::ImmediateDamage {
+                damage_at_source,
+                damage_id_is_victim,
+            }
+            | WeaponDeliveryDecision::DelayedDamage {
+                damage_at_source,
+                damage_id_is_victim,
                 ..
-            })
+            } => {
+                let damage_pos = if damage_at_source {
+                    p.self_damage_position.unwrap_or(p.shooter_pos)
+                } else {
+                    aim.victim_pos
+                };
+                let damage_id = aim
+                    .goal
+                    .filter(|_| !damage_at_source && damage_id_is_victim);
+                if let WeaponDeliveryDecision::DelayedDamage { damage_frame, .. } = delivery {
+                    combat.shots.defer(LiveProjectilelessDelayedDamage::new(
+                        damage_frame,
+                        p,
+                        damage_pos,
+                        damage_id,
+                    ));
+                    return None;
+                }
+                Some(MaterializedWeaponShot::ImmediateDamage(
+                    LiveProjectilelessDelayedDamage::new(frame, p, damage_pos, damage_id),
+                ))
+            }
+        }
+    }
+
+    fn flight(
+        &self,
+        p: PendingProjectile,
+        profile: &ProjectileProfile,
+        aim: &ShotAim<'_>,
+        id: ObjectId,
+        source_context: ProjectileLaunchContext,
+        shooter: Option<&Object>,
+    ) -> (Projectile, bool) {
+        let projectile_lifecycle = p.projectile_lifecycle.unwrap_or(profile.lifecycle);
+        let launch_pos = source_context
+            .launch_transform
+            .map_or(p.shooter_pos, |transform| transform.w_axis.truncate());
+        let flight_target = if matches!(profile.flight, HostProjectileFlight::Dumb(_)) {
+            aim.goal_object()
+                .map(dumb_projectile_target_center)
+                .unwrap_or(aim.destination)
+        } else {
+            aim.destination
+        };
+        let speed = flight_speed(&p, launch_pos, flight_target);
+        let tracking = aim.goal.is_some()
+            && matches!(
+                projectile_lifecycle,
+                HostProjectileLifecycle::Missile {
+                    try_to_follow_target: true,
+                    ..
+                }
+            );
+        let homing = match projectile_lifecycle {
+            HostProjectileLifecycle::Missile { .. } => tracking,
+            lifecycle => lifecycle.follows_target(),
+        };
+        let mut proj = Projectile::fired(
+            id,
+            launch_pos,
+            aim.destination,
+            p.damage,
+            p.splash_radius,
+            p.shooter_id,
+            aim.goal,
+            speed,
+            homing,
         );
-    let homing = match projectile_lifecycle {
-        Some(HostProjectileLifecycle::Missile { .. }) => tracking,
-        Some(lifecycle) => lifecycle.follows_target(),
-        None => p.is_homing,
-    };
-    let mut proj = Projectile::fired(
-        id,
-        launch_pos,
-        aim.destination,
-        p.damage,
-        p.splash_radius,
-        p.shooter_id,
-        aim.goal,
-        speed,
-        homing,
-    );
-    apply_pending_payload(&mut proj, &p);
-    proj.projectile_object_name = p.projectile_object_name;
-    proj.collision_geometry = geometry;
-    proj.detonation_fx_name = p.detonation_fx_name;
-    proj.detonation_ocl_name = p.detonation_ocl_name;
-    proj.exhaust_name = p.exhaust_name;
-    proj.source_team = source_context.source_team;
-    proj.launcher_bonus_mask = source_context.launcher_bonus_mask;
-    proj.source_projectile_team_id = source_context.projectile_team_id;
-    proj.source_owner_player_id = source_context.source_owner_player_id;
-    proj.source_team_instance_name = objects
-        .lookup(&p.shooter_id)
-        .map(|o| o.identity.team_instance_name.clone())
-        .unwrap_or_default();
-    proj.source_veterancy = source_context.source_veterancy;
-    proj.stream_binding = p.stream_binding;
-    proj.die_on_detonate = p.die_on_detonate;
-    proj.projectile_collides = p.projectile_collides;
-    proj.set_projectile_lifecycle(projectile_lifecycle);
-    proj.flight = Some(profile.flight.clone());
-    proj.is_small_missile = profile.is_small_missile;
-    // A zero WeaponSpeed does not disable an authored missile's locomotor.
-    if matches!(profile.flight, HostProjectileFlight::Missile(_)) {
-        proj.is_homing = tracking;
+        apply_pending_payload(&mut proj, &p);
+        proj.collision_geometry = self.definitions.geometry(&p.projectile_object_name);
+        proj.projectile_object_name = p.projectile_object_name;
+        proj.detonation_fx_name = p.detonation_fx_name;
+        proj.detonation_ocl_name = p.detonation_ocl_name;
+        proj.exhaust_name = p.exhaust_name;
+        proj.source_team = source_context.source_team;
+        proj.launcher_bonus_mask = source_context.launcher_bonus_mask;
+        proj.source_projectile_team_id = source_context.projectile_team_id;
+        proj.source_owner_player_id = source_context.source_owner_player_id;
+        proj.source_team_instance_name = shooter
+            .map(|o| o.identity.team_instance_name.clone())
+            .unwrap_or_default();
+        proj.source_veterancy = source_context.source_veterancy;
+        proj.stream_binding = p.stream_binding;
+        proj.die_on_detonate = p.die_on_detonate;
+        proj.projectile_collides = p.projectile_collides;
+        proj.set_projectile_lifecycle(Some(projectile_lifecycle));
+        proj.flight = Some(profile.flight.clone());
+        proj.is_small_missile = profile.is_small_missile;
+        // A zero WeaponSpeed does not disable an authored missile's locomotor.
+        if matches!(profile.flight, HostProjectileFlight::Missile(_)) {
+            proj.is_homing = tracking;
+        }
+        let flight_valid =
+            proj.bind_authored_flight(launch_pos, flight_target, speed, |start, end| {
+                self.partition
+                    .and_then(|owner| owner.terrain_high_along_line(start, end))
+            });
+        if proj.uses_missile_object_goal()
+            && let Some(target) = aim.goal_object()
+        {
+            // MissileAIUpdate.cpp:251–259 lifts only the initial move goal.
+            // Keep the original victim position captured by bind_authored_flight.
+            let facts = missile_goal_object_facts(target);
+            proj.target_position = generals_sim::combat::missile_goal::missile_goal_object_on_enter(
+                facts.position,
+                facts.max_height_above_position,
+            );
+        }
+        (proj, flight_valid)
     }
-    let flight_valid = proj.bind_authored_flight(launch_pos, flight_target, speed, |start, end| {
-        partition.and_then(|owner| owner.terrain_high_along_line(start, end))
-    });
-    if proj.uses_missile_object_goal()
-        && let Some(target) = aim.goal_object()
-    {
-        // MissileAIUpdate.cpp:251–259 lifts only the initial move goal.
-        // Keep the original victim position captured by bind_authored_flight.
-        let facts = missile_goal_object_facts(target);
-        proj.target_position = generals_sim::combat::missile_goal::missile_goal_object_on_enter(
-            facts.position,
-            facts.max_height_above_position,
-        );
-    }
-    report_launch_to_countermeasures(&mut proj, aim.victim, countermeasures, frame, random);
-    if flight_valid {
-        combat.projectiles.admit(proj);
-    }
-    None
 }
 
 /// Weapon.cpp:1144–1155 reports at launch, including when the scattered
