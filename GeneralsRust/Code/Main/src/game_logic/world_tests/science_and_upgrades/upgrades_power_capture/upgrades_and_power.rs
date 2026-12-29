@@ -3,12 +3,14 @@ use super::*;
 #[test]
 fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     use crate::command_system::SpecialPowerType;
-    use crate::game_logic::host_paradrop::HostParadropKind;
+    use crate::game_logic::host_paradrop::{
+        AMERICA_PARADROP_UNIT_COUNT, AMERICA_RANGER_TEMPLATE, HostParadropKind, HostParadropPhase,
+        PARADROP_PARACHUTE_CONTAINER, PARADROP_TRANSPORT,
+    };
     use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
-    use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+    use crate::game_logic::{Player, Team};
 
     let mut logic = GameLogic::new();
-    logic.install_test_paradrop();
     // A live session runs past frame 0 (the Dozer machine picks its request next update).
     logic.timing.frame = 10;
     logic.admit_production_energy_base(game_engine::common::ini::ini_game_data::ProductionEnergyRules::default().overlay_ini_text("GameData\nLowEnergyPenaltyModifier=1\nMinLowEnergyProductionSpeed=.5\nMaxLowEnergyProductionSpeed=.8\nEnd").unwrap());
@@ -46,10 +48,18 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
                 FixtureObject::new("OwnerScopedReadySupplyCenter")
                     .kind_of("STRUCTURE FS_SUPPLY_CENTER")
                     .health(1_000.0),
-                // The paradrop's authored passenger (the Ranger template it drops).
-                FixtureObject::new(crate::game_logic::host_paradrop::AMERICA_RANGER_TEMPLATE)
+                // Deployment resolves all three objects from the same admitted catalog.
+                FixtureObject::new(AMERICA_RANGER_TEMPLATE)
                     .kind_of("INFANTRY SELECTABLE")
                     .health(120.0),
+                FixtureObject::new(PARADROP_TRANSPORT)
+                    .kind_of("AIRCRAFT VEHICLE")
+                    .health(800.0)
+                    .module("Behavior = PhysicsBehavior FlightPhysics\n Mass = 20\nEnd"),
+                FixtureObject::new(PARADROP_PARACHUTE_CONTAINER)
+                    .kind_of("PARACHUTE")
+                    .module("Behavior = ParachuteContain Chute\n AllowInsideKindOf = INFANTRY\n ParachuteOpenDist = 25\nEnd")
+                    .module("Behavior = PhysicsBehavior ChutePhysics\n Mass = 1\nEnd"),
             ],
         );
     }
@@ -229,49 +239,36 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
             Vec3::new(200.0, 0.0, 0.0),
         )
         .expect("player-owned paradrop");
+    let mission = logic.special_ops.deployments.host_paradrops.get(paradrop_id).unwrap();
+    assert_eq!(mission.source_owner_player_id, Some(0));
     assert_eq!(
-        logic
-            .special_ops.deployments.host_paradrops
-            .get(paradrop_id)
-            .and_then(|mission| mission.source_owner_player_id),
-        Some(0)
-    );
-    // The drop is due one approach delay after the frame the power fired on;
-    // this world has already run its dozer/construction frames by now, so the
-    // due frame comes from the mission, not from frame 0.
-    let due_frame = logic
-        .special_ops.deployments.host_paradrops
-        .get(paradrop_id)
-        .map(|mission| mission.drop_frame)
-        .expect("queued paradrop");
-    assert_eq!(
-        due_frame,
+        mission.drop_frame,
         logic.timing.frame + HostParadropKind::AmericaParadrop.drop_delay_frames()
     );
-    logic.timing.frame = due_frame;
-    logic.update_paradrops();
-    let mission = logic
-        .special_ops.deployments.host_paradrops
-        .get(paradrop_id)
-        .expect("completed paradrop");
-    assert!(
-        !mission.spawned_unit_ids.is_empty(),
-        "paradrop spawned nothing: rangers_alive={:?} mission={:?} plan_template_in_store={} frame={}",
-        logic
-            .objects
-            .registered()
-            .filter(|(_, o)| o.identity.template_name == crate::game_logic::host_paradrop::AMERICA_RANGER_TEMPLATE)
-            .map(|(id, o)| (*id, o.owner_player_id, o.get_position(), o.is_alive()))
-            .collect::<Vec<_>>(),
-        logic.special_ops.deployments.host_paradrops.get(paradrop_id),
-        logic.definitions.templates.contains_key(crate::game_logic::host_paradrop::AMERICA_RANGER_TEMPLATE),
-        logic.timing.frame
-    );
-    assert!(mission.spawned_unit_ids.iter().all(|id| {
-        logic
-            .host_object(*id)
-            .is_some_and(|object| object.owner_player_id == Some(0))
-    }));
+    let plane = mission.transport_object_id.expect("admitted cargo plane");
+    assert_eq!(logic.objects[&plane].owner_player_id, Some(0));
+
+    // The plane must reach the drop zone before the door opens. Rangers
+    // leave on successive release frames, each in its own parachute.
+    for _ in 0..300 {
+        logic.timing.frame += 1;
+        logic.update_paradrop_cargo_planes();
+        logic.update_paradrops();
+        let mission = logic.special_ops.deployments.host_paradrops.get(paradrop_id).unwrap();
+        if !mission.is_pending() {
+            break;
+        }
+    }
+    let mission = logic.special_ops.deployments.host_paradrops.get(paradrop_id).unwrap();
+    assert_eq!(mission.phase, HostParadropPhase::Completed);
+    assert_eq!(mission.spawned_unit_ids.len(), AMERICA_PARADROP_UNIT_COUNT as usize);
+    for ranger_id in &mission.spawned_unit_ids {
+        let ranger = &logic.objects[ranger_id];
+        assert_eq!(ranger.identity.template_name, AMERICA_RANGER_TEMPLATE);
+        assert_eq!(ranger.owner_player_id, Some(0));
+        let chute = ranger.transit.contained_by.expect("Ranger in parachute");
+        assert_eq!(logic.objects[&chute].owner_player_id, Some(0));
+    }
 }
 
 #[test]
