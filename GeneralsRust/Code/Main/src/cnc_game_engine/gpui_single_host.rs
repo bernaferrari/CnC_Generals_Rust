@@ -50,6 +50,18 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{MouseButton as NativeButton, MouseScrollDelta};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
+fn window_metrics(window: &Window) -> super::host_window::WindowMetrics {
+    let scale = f64::from(window.scale_factor()).max(0.5);
+    let viewport = window.viewport_size();
+    let pixels = |points: gpui::Pixels| (f64::from(f32::from(points)) * scale).round() as u32;
+    super::host_window::WindowMetrics::new(
+        pixels(viewport.width),
+        pixels(viewport.height),
+        scale,
+        window.is_fullscreen(),
+    )
+}
+
 fn activation_event(window_id: winit::window::WindowId, active: bool) -> winit::event::Event<()> {
     winit::event::Event::WindowEvent {
         window_id,
@@ -83,7 +95,6 @@ struct GeneralsGpuiHostView {
     crowd_probe: Option<crowd_probe::CrowdProbeState>,
     inspector: host_view::Inspector,
     budget_monitor: FrameBudgetMonitor,
-    last_physical_size: (u32, u32),
     last_surface_size: (u32, u32),
     runtime_bridge: Option<super::RuntimeHostBridge>,
     last_frame_start: Option<Instant>,
@@ -121,14 +132,9 @@ impl GeneralsGpuiHostView {
         archive_images: Vec<crate::assets::archive::ArchiveImage>,
         menu_events: Receiver<MenuEvent>,
     ) -> Result<Self, String> {
-        let scale = f64::from(window.scale_factor()).max(0.5);
-        let viewport = window.viewport_size();
-        let phys_w = (f64::from(f32::from(viewport.width)) * scale)
-            .round()
-            .max(1.0) as u32;
-        let phys_h = (f64::from(f32::from(viewport.height)) * scale)
-            .round()
-            .max(1.0) as u32;
+        let metrics = window_metrics(window);
+        let (phys_w, phys_h) = (metrics.size.width, metrics.size.height);
+        let scale = metrics.scale;
 
         let gpui_host = if portable {
             info!("GPUI portable compositor active");
@@ -228,7 +234,6 @@ impl GeneralsGpuiHostView {
                 .map(|status_path| crowd_probe::CrowdProbeState::new(std::path::PathBuf::from(status_path))),
             inspector: Default::default(),
             budget_monitor: FrameBudgetMonitor::new(),
-            last_physical_size: (phys_w, phys_h),
             last_surface_size: (phys_w, phys_h),
             runtime_bridge: super::RuntimeHostBridge::from_command_line(&cmd_args),
             last_frame_start: None,
@@ -355,7 +360,6 @@ pub fn run_cnc_game_in_gpui(
                                     crowd_probe: None,
                                     inspector: Default::default(),
                                     budget_monitor: FrameBudgetMonitor::new(),
-                                    last_physical_size: (width, height),
                                     last_surface_size: (width, height),
                                     runtime_bridge: None,
                                     last_frame_start: None,

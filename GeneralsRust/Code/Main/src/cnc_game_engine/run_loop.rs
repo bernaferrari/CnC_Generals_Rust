@@ -254,12 +254,11 @@ impl WindowFrames {
             }
         }
 
-        let mut before_logic = |_: &mut CnCGameEngine, _: &FrameTiming| -> std::result::Result<(), String> { Ok(()) };
         let started = Instant::now();
         let film = engine.golden_movie_step();
         let update = film.unwrap_or_else(|| engine.begin_window_frame(started, render_frame));
         let HostFrameUpdate { frame_started, ww3d_elapsed, update_elapsed } = if update {
-            engine.drive_frame_update(&mut self.last_drive_frame_start, &mut before_logic)?
+            engine.drive_frame_update(&mut self.last_drive_frame_start)?
         } else {
             HostFrameUpdate { frame_started: started, ww3d_elapsed: Duration::ZERO, update_elapsed: Duration::ZERO }
         };
@@ -1051,12 +1050,6 @@ pub(super) struct HostFrameUpdate {
 }
 
 impl CnCGameEngine {
-    /// The update half of one C++ `GameEngine::execute` iteration
-    /// (GameEngine.cpp:732-752, 856-866): WW3D clock, radar, audio, then the
-    /// client/logic update. Shared by the windowed run loop and every engine
-    /// of a multi-instance host so both drive the same frame order.
-    /// `before_logic` runs after the radar/audio update with the frame timing,
-    /// before the logic update (integration telemetry hook).
     pub(super) fn async_full_tick_eligible(&self) -> bool {
         #[cfg(feature = "game_client")]
         {
@@ -1089,13 +1082,13 @@ impl CnCGameEngine {
         }
     }
 
+    /// The update half of one C++ `GameEngine::execute` iteration
+    /// (GameEngine.cpp:732-752, 856-866): WW3D clock, radar, audio, then the
+    /// client/logic update. Shared by the windowed run loop and every engine
+    /// of a multi-instance host so both drive the same frame order.
     pub(super) fn drive_frame_update(
         &mut self,
         last_drive_frame_start: &mut Option<Instant>,
-        before_logic: &mut dyn FnMut(
-            &mut CnCGameEngine,
-            &FrameTiming,
-        ) -> std::result::Result<(), String>,
     ) -> std::result::Result<HostFrameUpdate, String> {
         let frame_started = Instant::now();
         // Full decoupled 30 Hz mode: poll `SimWorker` without blocking so Main
@@ -1242,7 +1235,6 @@ impl CnCGameEngine {
         self.host_update_the_radar();
         self.host_update_the_audio();
         if let Some(timing) = frame_timing {
-            before_logic(self, &timing)?;
             self.update_with_timing(&timing)?;
         } else {
             self.update_with_frame_clock()?;

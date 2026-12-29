@@ -545,7 +545,7 @@ fn drive_instance(
         // the presentation build (bounded, see `PresentationDefer`).
         let present_due = Instant::now() >= next_present;
         engine.set_next_frame_unseen(!present_due);
-        engine.drive_frame_update(&mut last_drive_frame_start, &mut |_, _| Ok(()))?;
+        engine.drive_frame_update(&mut last_drive_frame_start)?;
         let now = Instant::now();
         if present_due && engine.should_present_w3d_frame() {
             next_present = now + spawn.present_interval;
