@@ -110,16 +110,7 @@ macro_rules! impl_bootstrap_subsystem {
                 $display_name
             }
 
-            fn init(&mut self) -> Result<()> {
-                let result: Result<()> = (|| -> Result<()> { $init })();
-                if let Err(err) = result {
-                    warn!(
-                        "Optional bootstrap subsystem {} initialization warning: {}",
-                        $display_name, err
-                    );
-                }
-                Ok(())
-            }
+            fn init(&mut self) -> Result<()> $init
 
             fn reset(&mut self) -> Result<()> {
                 Ok(())

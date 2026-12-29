@@ -48,7 +48,7 @@ pub(crate) fn loose_bootstrap_ini_paths(file: &str, loose_dirs: &[&str]) -> Vec<
 }
 
 /// An archive supplied by the application instead of a native install path.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ArchiveImage {
     pub name: String,
     pub bytes: Arc<[u8]>,
@@ -69,9 +69,9 @@ pub struct ArchiveFileSystem {
     /// reflects on-disk reality (boot's legacy-duplicate cleanup is the one
     /// mutation that can invalidate a scan captured moments earlier).
     scan_mounted_paths: Vec<PathBuf>,
-    /// `(name, byte len)` keys of the application-supplied images mounted by
-    /// the last `init_with_images`, in mount order.
-    init_image_keys: Vec<(String, usize)>,
+    /// Retain the same immutable byte handles as the mounts. Matching only
+    /// names and lengths would reuse stale data after a same-size edit.
+    init_images: Vec<ArchiveImage>,
     // The explicit user choice belongs to this archive owner. Reusing the
     // startup scan must not mount an already selected BIG a second time.
     selected_mod: Option<PathBuf>,
@@ -285,7 +285,7 @@ impl ArchiveFileSystem {
             live_asset_resolver: LiveAssetResolver::new(super::resolver::default_asset_roots()),
             scan_probe_list: Vec::new(),
             scan_mounted_paths: Vec::new(),
-            init_image_keys: Vec::new(),
+            init_images: Vec::new(),
             selected_mod: None,
         }
     }
@@ -494,10 +494,7 @@ impl ArchiveFileSystem {
         let local_roots = self.core.search_paths().to_vec();
         self.add_local_search_roots(local_roots);
         self.mount_images(images)?;
-        self.init_image_keys = images
-            .iter()
-            .map(|image| (image.name.clone(), image.bytes.len()))
-            .collect();
+        images.clone_into(&mut self.init_images);
         self.warn_if_base_archives_missing();
         Ok(())
     }
@@ -521,14 +518,7 @@ impl ArchiveFileSystem {
     /// for the requested image set: the scan must be fresh and the
     /// application-supplied images must match exactly.
     pub(crate) fn construction_is_reusable(&self, images: &[ArchiveImage]) -> bool {
-        let requested: Vec<(String, usize)> = images
-            .iter()
-            .map(|image| (image.name.clone(), image.bytes.len()))
-            .collect();
-        if self.init_image_keys != requested {
-            return false;
-        }
-        self.scan_is_fresh()
+        self.init_images == images && self.scan_is_fresh()
     }
 
     pub(crate) fn mount_images(&mut self, images: &[ArchiveImage]) -> Result<()> {
@@ -731,25 +721,25 @@ impl ArchiveFileSystem {
         paths: &[&'a str],
         mut read_loose: impl FnMut(&str) -> Option<String>,
     ) -> std::result::Result<Vec<(&'a str, String)>, String> {
-        let mut sources = Vec::new();
-        for &path in paths {
-            let text = if let Some(bytes) = self.read_mod_definition(path).map_err(|e| e.to_string())? {
-                Some(String::from_utf8(bytes).map_err(|error| format!("{path}: {error}"))?)
-            } else if let Some(text) = read_loose(path) {
-                Some(text)
-            } else {
-                match self.open_file_sync(path) {
-                    Ok(bytes) => {
-                        Some(String::from_utf8(bytes).map_err(|error| format!("{path}: {error}"))?)
-                    }
-                    Err(_) => None,
-                }
-            };
-            if let Some(text) = text {
-                sources.push((path, text));
+        ordered_ini_texts(paths, |path| {
+            if let Some(bytes) = self.read_mod_definition(path).map_err(|e| e.to_string())? {
+                return decode_ini(path, bytes).map(Some);
             }
-        }
-        Ok(sources)
+            if let Some(text) = read_loose(path) {
+                return Ok(Some(text));
+            }
+            self.read_base_ini(path)
+        })
+    }
+
+    fn read_base_ini(&mut self, path: &str) -> std::result::Result<Option<String>, String> {
+        self.open_file_sync(path).ok().map(|bytes| decode_ini(path, bytes)).transpose()
+    }
+
+    fn from_images(images: &[ArchiveImage]) -> Result<Self> {
+        let mut system = Self::new();
+        system.init_with_images(images)?;
+        Ok(system)
     }
 
     /// Definition admission distinguishes true absence from a selected source
@@ -1242,53 +1232,72 @@ pub struct ArchiveStatistics {
 
 use crate::lock_or_recover;
 
-/// Get or initialize this application's shared archive handle for ordered
-/// startup INI reads.
-///
-/// Startup GameData/Eva reads run before the asset manager exists. They need
-/// exactly the construction boot later installs into the shared slot — a
-/// pristine `ArchiveFileSystem::new()` plus `init_with_images` with the same
-/// application images — so building it here and keeping it in the per-
-/// application slot is byte-identical to the throwaway reader startup used
-/// to construct per call, while collapsing the repeated full BIG scan/mount
-/// passes (GameData, Eva, then the boot shared init) into one.
-///
-/// Returns `Ok(None)` when no per-application MainServices bag is published
-/// on this thread; standalone probes and tests must fall back to a locally
-/// constructed reader so they never adopt another application's mounts.
-/// `Err` is the init failure the caller propagates, preserving the previous
-/// boot-aborting behavior for an unreadable archive set.
-pub(crate) fn application_archive_or_init_for_startup(
+fn decode_ini(path: &str, bytes: Vec<u8>) -> std::result::Result<String, String> {
+    String::from_utf8(bytes).map_err(|error| format!("{path}: {error}"))
+}
+
+fn ordered_ini_texts<'a>(
+    paths: &[&'a str],
+    mut read: impl FnMut(&str) -> std::result::Result<Option<String>, String>,
+) -> std::result::Result<Vec<(&'a str, String)>, String> {
+    let mut sources = Vec::with_capacity(paths.len());
+    for &path in paths {
+        if let Some(text) = read(path)? {
+            sources.push((path, text));
+        }
+    }
+    Ok(sources)
+}
+
+/// GameData and Eva may be needed before the application has an asset manager.
+/// A selected mod takes precedence even over loose files. Otherwise defer BIG
+/// discovery until the first loose miss, and share the scan with later boot.
+pub(crate) fn read_startup_ini_sources<'a>(
+    services: Option<&crate::main_services::MainServices>,
+    paths: &[&'a str],
     images: &[ArchiveImage],
-) -> std::result::Result<Option<Arc<Mutex<ArchiveFileSystem>>>, String> {
-    let Some(services) = crate::main_services::try_main_services() else {
-        return Ok(None);
-    };
+    mut read_loose: impl FnMut(&str) -> Option<String>,
+) -> std::result::Result<Vec<(&'a str, String)>, String> {
+    let existing = services.and_then(|s| lock_or_recover(&s.archive_system).clone());
+    if let Some(existing) = existing {
+        let mut archive = lock_or_recover(&existing);
+        if archive.selected_mod().is_some() && archive.construction_is_reusable(images) {
+            return archive.read_ordered_ini_sources(paths, read_loose);
+        }
+    }
+
+    let mut reader = None;
+    ordered_ini_texts(paths, |path| {
+        if let Some(text) = read_loose(path) {
+            return Ok(Some(text));
+        }
+        let handle = match &reader {
+            Some(handle) => handle,
+            None => reader.insert(startup_archive(images, services)?),
+        };
+        lock_or_recover(handle).read_base_ini(path)
+    })
+}
+
+fn startup_archive(
+    images: &[ArchiveImage],
+    services: Option<&crate::main_services::MainServices>,
+) -> std::result::Result<Arc<Mutex<ArchiveFileSystem>>, String> {
+    let mount = || ArchiveFileSystem::from_images(images)
+        .map(|system| Arc::new(Mutex::new(system)))
+        .map_err(|error| format!("startup archive admission: {error}"));
+    let Some(services) = services else { return mount() };
     let mut slot = lock_or_recover(&services.archive_system);
     if let Some(existing) = slot.as_ref() {
-        // Reuse is exact only when the existing construction is byte-
-        // identical to what a fresh local reader would produce right now:
-        // same application images, and a scan that still reflects on-disk
-        // reality. Boot's legacy-duplicate INIZH cleanup (and, theoretically,
-        // differing image sets between startup callers) otherwise make the
-        // shared reader answer differently than the throwaway construction
-        // startup used before — in that case the caller must fall back to a
-        // local reader exactly as it always has.
-        let reusable = {
-            let system = lock_or_recover(existing);
-            system.construction_is_reusable(images)
-        };
-        if reusable {
-            return Ok(slot.clone());
+        if lock_or_recover(existing).construction_is_reusable(images) {
+            return Ok(Arc::clone(existing));
         }
-        return Ok(None);
+        // Cleanup may have removed a duplicate INIZH archive. Leave replacement
+        // of stale mounts and reapplication of the selected mod to boot.
+        drop(slot);
+        return mount();
     }
-    let mut system = ArchiveFileSystem::new();
-    system
-        .init_with_images(images)
-        .map_err(|error| format!("startup archive admission: {error}"))?;
-    *slot = Some(Arc::new(Mutex::new(system)));
-    Ok(slot.clone())
+    Ok(Arc::clone(slot.insert(mount()?)))
 }
 
 /// Ordered default-probe replay for a second archive owner in this
@@ -1354,19 +1363,13 @@ pub(crate) fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> R
         );
     }
 
-    let archive_system = Arc::new(Mutex::new(ArchiveFileSystem::new()));
-
+    let mut system = ArchiveFileSystem::from_images(images)?;
+    if let Some(previous) = slot.as_ref()
+        && let Some(path) = lock_or_recover(previous).selected_mod()
     {
-        let mut system = lock_or_recover(&archive_system);
-        system.init_with_images(images)?;
-        if let Some(previous) = slot.as_ref()
-            && let Some(path) = lock_or_recover(previous).selected_mod()
-        {
-            system.mount_selected_mod(path)?;
-        }
+        system.mount_selected_mod(path)?;
     }
-
-    *slot = Some(archive_system);
+    *slot = Some(Arc::new(Mutex::new(system)));
     Ok(())
 }
 

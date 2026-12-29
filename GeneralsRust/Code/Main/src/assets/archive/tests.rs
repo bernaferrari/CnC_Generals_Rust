@@ -765,3 +765,33 @@ fn warn_base_archives_does_not_treat_zh_w3d_as_base() {
     assert!(!"w3denglish.big".ends_with("w3d.big"));
     assert!(!"textureszh.big".ends_with("textures.big"));
 }
+
+#[test]
+fn startup_reads_are_lazy_and_never_reuse_changed_application_bytes() {
+    const PATH: &str = "Data/INI/StartupOwnerFixture.ini";
+    let owner = crate::main_services::MainServices::new();
+    let temp = tempfile::tempdir().unwrap();
+    let big = temp.path().join("fixture.big");
+    let image = |text| {
+        create_single_file_big(&big, PATH, text).unwrap();
+        ArchiveImage {
+            name: "fixture.big".to_owned(),
+            bytes: std::fs::read(&big).unwrap().into(),
+        }
+    };
+    let first = [image(b"first")];
+    let second = [image(b"other")];
+    let loose = read_startup_ini_sources(Some(&owner), &[PATH], &first, |_| Some("loose".into()));
+    assert_eq!(loose.unwrap()[0].1, "loose");
+    assert!(lock_or_recover(&owner.archive_system).is_none());
+
+    let read = |images: &[ArchiveImage]| {
+        read_startup_ini_sources(Some(&owner), &[PATH], images, |_| None).unwrap().remove(0).1
+    };
+    assert_eq!(read(&first), "first");
+    assert_eq!(read(&second), "other");
+    assert_eq!(read(&first), "first");
+    let mounted = lock_or_recover(&owner.archive_system).clone().unwrap();
+    assert!(lock_or_recover(&mounted).construction_is_reusable(&first));
+    assert!(!lock_or_recover(&mounted).construction_is_reusable(&second));
+}

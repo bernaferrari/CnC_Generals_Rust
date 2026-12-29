@@ -1,8 +1,6 @@
 //! Ordered application startup content admission, before UI and map workers.
 use super::*;
 
-use crate::lock_or_recover;
-
 const MULTIPLAYER_PATHS: &[&str] = &[
     "Data/INI/Default/Multiplayer.ini",
     "Data/INI/Multiplayer.ini",
@@ -28,73 +26,12 @@ impl CnCGameEngine {
             return assets.read_ordered_ini_sources(paths, Self::read_startup_ini_from_disk);
         }
 
-        // A profile mod mounts after resolving the user data root but before
-        // Eva and the gameplay baseline. Respect its INIs even when the base
-        // install also exposes a loose extraction of the same virtual path.
-        if let Some(services) = crate::main_services::try_main_services() {
-            let handle = lock_or_recover(&services.archive_system).clone();
-            if let Some(handle) = handle {
-                let mut archive = lock_or_recover(&handle);
-                if archive.selected_mod().is_some() && archive.construction_is_reusable(archive_images) {
-                    return archive.read_ordered_ini_sources(paths, Self::read_startup_ini_from_disk);
-                }
-            }
-        }
-
-        // Before the application service exists, startup has its own archive
-        // reader. It must never adopt another application's published manager.
-        //
-        // When this application's own service bag is published (every boot
-        // path publishes it before startup reads run), the reader is the
-        // per-application shared archive slot: the exact construction boot
-        // later installs there, so the pre-constructor GameData read, the
-        // mid-boot Eva read and the boot shared archive init collapse into
-        // one scan/mount pass instead of three serial ones. Standalone
-        // probes and tests without a published bag keep the throwaway local
-        // reader, byte-identical to the previous behavior.
-        let mut texts = Vec::new();
-        let mut startup_archive: Option<std::sync::Arc<Mutex<crate::assets::archive::ArchiveFileSystem>>> =
-            None;
-        for &path in paths {
-            let text = if let Some(text) = Self::read_startup_ini_from_disk(path) {
-                Some(text)
-            } else {
-                if startup_archive.is_none() {
-                    let handle = match crate::assets::archive::application_archive_or_init_for_startup(
-                        archive_images,
-                    )? {
-                        Some(shared) => shared,
-                        None => {
-                            let mut archive =
-                                crate::assets::archive::ArchiveFileSystem::new();
-                            archive
-                                .init_with_images(archive_images)
-                                .map_err(|error| format!("startup archive admission: {error}"))?;
-                            std::sync::Arc::new(Mutex::new(archive))
-                        }
-                    };
-                    startup_archive = Some(handle);
-                }
-                let bytes = {
-                    let mut archive = lock_or_recover(
-                        startup_archive
-                            .as_ref()
-                            .expect("startup archive initialized"),
-                    );
-                    archive.open_file_sync(path)
-                };
-                match bytes {
-                    Ok(bytes) => {
-                        Some(String::from_utf8(bytes).map_err(|error| format!("{path}: {error}"))?)
-                    }
-                    Err(_) => None,
-                }
-            };
-            if let Some(text) = text {
-                texts.push((path, text));
-            }
-        }
-        Ok(texts)
+        crate::assets::archive::read_startup_ini_sources(
+            crate::main_services::try_main_services().as_deref(),
+            paths,
+            archive_images,
+            Self::read_startup_ini_from_disk,
+        )
     }
 
     pub(super) fn load_startup_multiplayer_definitions(
