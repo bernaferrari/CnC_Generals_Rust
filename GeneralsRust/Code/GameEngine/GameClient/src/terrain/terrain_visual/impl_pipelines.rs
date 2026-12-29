@@ -490,33 +490,16 @@ impl TerrainVisualImpl {
         let texture_layout = Arc::new(device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("Road Texture Bind Group Layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                ],
+                entries: &[tex_entry(0), sampler_entry(1)],
             },
         ));
 
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let standard = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Road Pipeline Layout"),
             bind_group_layouts: &[Some(camera_layout.as_ref()), Some(texture_layout.as_ref())],
             immediate_size: 0,
         });
-        let enhanced_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let with_memory = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Road surface response"),
             bind_group_layouts: &[
                 Some(camera_layout.as_ref()),
@@ -527,14 +510,30 @@ impl TerrainVisualImpl {
         });
         self.roads.road_texture_bind_group_layout = Some(texture_layout);
 
-        let ground_overlay_pipeline = |label, vertex_entry, vertex_layout, fragment, write_depth| {
-            let pipeline_layout = match fragment {
-                "fs_main_placement" | "fs_texture_diffuse_placement" | "fs_bridge" => &enhanced_layout,
-                _ => &pipeline_layout,
-            };
+        // Roads and decals sit directly on terrain. Pull both forward to avoid z-fighting.
+        let ground_bias = wgpu::DepthBiasState {
+            constant: -2,
+            slope_scale: -1.0,
+            clamp: 0.0,
+        };
+        let depth = |write, bias| {
+            Some(wgpu::DepthStencilState {
+                format: TERRAIN_PIPELINES_DEPTH_FORMAT,
+                depth_write_enabled: Some(write),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias,
+            })
+        };
+        let surface_depth = || depth(true, ground_bias);
+        let decal_depth = || depth(false, ground_bias);
+        let road = || ("vs_main", RoadVertex::desc());
+        let scorch = || ("vs_scorch", RoadVertex::desc());
+
+        let overlay = |label, layout, (vertex_entry, vertex_layout), fragment, depth_stencil| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: Some(pipeline_layout),
+                layout: Some(layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some(vertex_entry),
@@ -551,118 +550,91 @@ impl TerrainVisualImpl {
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: None,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    unclipped_depth: false,
-                    conservative: false,
-                },
-                depth_stencil: (fragment != "fs_imprint").then_some(wgpu::DepthStencilState {
-                    format: TERRAIN_PIPELINES_DEPTH_FORMAT,
-                    depth_write_enabled: Some(write_depth),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual), // Roads should render on top of terrain
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState {
-                        constant: -2,
-                        slope_scale: -1.0,
-                        clamp: 0.0,
-                    },
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: 1,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil,
+                multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        self.roads.road_pipeline = Some(ground_overlay_pipeline(
+
+        self.roads.road_pipeline = Some(overlay(
             "Road Pipeline",
-            "vs_main",
-            RoadVertex::desc(),
+            &standard,
+            road(),
             "fs_main",
-            true,
+            surface_depth(),
         ));
-        self.bridges.bridge_pipeline = Some(ground_overlay_pipeline(
-            "Bridge deck", "vs_main", RoadVertex::desc(), "fs_bridge", true,
+        self.bridges.bridge_pipeline = Some(overlay(
+            "Bridge deck",
+            &with_memory,
+            road(),
+            "fs_bridge",
+            surface_depth(),
         ));
-        self.scorch.pipeline = Some(ground_overlay_pipeline(
-            "Scorch relief", "vs_scorch", RoadVertex::desc(), "fs_scorch", false,
+        self.scorch.pipeline = Some(overlay(
+            "Scorch relief",
+            &standard,
+            scorch(),
+            "fs_scorch",
+            decal_depth(),
         ));
         self.tracks.imprint_pipelines = Some([
-            ground_overlay_pipeline("Impact material bake", "vs_imprint", RoadVertex::desc(), "fs_imprint", false),
-            ground_overlay_pipeline("Lit impact material", "vs_scorch", RoadVertex::desc(), "fs_lit_imprint", false),
+            overlay(
+                "Impact material bake",
+                &standard,
+                ("vs_imprint", RoadVertex::desc()),
+                "fs_imprint",
+                None,
+            ),
+            overlay(
+                "Lit impact material",
+                &standard,
+                scorch(),
+                "fs_lit_imprint",
+                decal_depth(),
+            ),
         ]);
-        self.gpu.terrain_alpha_pipeline = Some(ground_overlay_pipeline(
+        self.gpu.terrain_alpha_pipeline = Some(overlay(
             "Terrain Alpha Pipeline",
-            "vs_main",
-            RoadVertex::desc(),
+            &standard,
+            road(),
             "fs_texture_diffuse",
-            false,
+            decal_depth(),
         ));
         // Only road draws use these variants. Props, snow, tracks and bibs
         // share the ordinary pipelines and must never inherit placement tint.
         self.roads.placement_road_pipelines = Some([
-            ground_overlay_pipeline("Road placement", "vs_main", RoadVertex::desc(), "fs_main_placement", true),
-            ground_overlay_pipeline("Authored road placement", "vs_main", RoadVertex::desc(), "fs_texture_diffuse_placement", false),
+            overlay(
+                "Road placement",
+                &with_memory,
+                road(),
+                "fs_main_placement",
+                surface_depth(),
+            ),
+            overlay(
+                "Authored road placement",
+                &with_memory,
+                road(),
+                "fs_texture_diffuse_placement",
+                decal_depth(),
+            ),
         ]);
-        self.tracks.tank_track_pipeline = Some(ground_overlay_pipeline(
+        self.tracks.tank_track_pipeline = Some(overlay(
             "Tank Track Pipeline",
-            "vs_tank_track",
-            TerrainTrackVertex::gpu_layout(),
+            &standard,
+            ("vs_tank_track", TerrainTrackVertex::gpu_layout()),
             "fs_track",
-            false,
+            decal_depth(),
         ));
-        self.snow.pipeline = Some(
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("Snow Pipeline"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &[Some(RoadVertex::desc())],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_snow"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Bgra8Unorm,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: None,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    unclipped_depth: false,
-                    conservative: false,
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: TERRAIN_PIPELINES_DEPTH_FORMAT,
-                    // C++ W3DSnow.cpp:384 _PresetAlphaShader DEPTH_WRITE_DISABLE.
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: 1,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                multiview_mask: None,
-                cache: None,
-            }),
-        );
+        // W3DSnow.cpp:384 _PresetAlphaShader disables depth writes. Flakes need no ground bias.
+        self.snow.pipeline = Some(overlay(
+            "Snow Pipeline",
+            &standard,
+            road(),
+            "fs_snow",
+            depth(false, wgpu::DepthBiasState::default()),
+        ));
 
         Ok(())
     }
