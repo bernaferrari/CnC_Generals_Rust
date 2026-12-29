@@ -10,10 +10,12 @@ pub mod judge;
 #[cfg(any(target_arch = "wasm32", feature = "judge"))]
 mod wire;
 
-pub const RELEASE: &str = "traffic-0.2";
-#[cfg(any(feature = "flow", feature = "direct"))]
+pub const RELEASE: &str = "traffic-0.3";
+#[cfg(any(feature = "flow", feature = "direct", feature = "hybrid"))]
 pub mod baselines;
 pub mod evaluation;
+#[cfg(feature = "hybrid")]
+pub mod hybrid;
 pub mod physics;
 pub mod replay;
 pub mod scenarios;
@@ -90,8 +92,63 @@ pub struct Command {
     pub velocity: Vec2,
 }
 
+/// Reachable by native and Wasm solvers. Dimensions multiply both hull axes.
+/// Grip controls traction on the current surface, including braking.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+pub struct Dynamics {
+    pub size: f32,
+    pub speed: f32,
+    pub acceleration: f32,
+    pub steering: f32,
+    pub grip: f32,
+}
+
+impl Default for Dynamics {
+    fn default() -> Self {
+        Self {
+            size: 1.,
+            speed: 1.,
+            acceleration: 1.,
+            steering: 1.,
+            grip: 1.,
+        }
+    }
+}
+
+impl Dynamics {
+    fn sample(seed: u64) -> Self {
+        if seed < 8 {
+            return Self::default();
+        }
+        let mut state = (seed >> 3).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut sample = |min: f32, range: f32| {
+            let r = (state & 255) as f32 / 255.;
+            state >>= 8;
+            min + range * r
+        };
+        Self {
+            size: sample(0.90, 0.10),
+            speed: sample(0.91, 0.18),
+            acceleration: sample(0.85, 0.30),
+            steering: sample(0.84, 0.32),
+            grip: sample(0.72, 0.28),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
+pub struct Objective {
+    pub priority: Option<u16>,
+    pub escort: Option<(u16, u16, f32)>,
+    pub deadline: Option<u32>,
+    pub shuttle: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Grid {
+    pub dynamics: Dynamics,
+    pub objective: Objective,
+    pub revision: u32,
     pub width: usize,
     pub height: usize,
     pub cell: f32,
@@ -105,8 +162,24 @@ impl Grid {
             width,
             height,
             cell,
+            dynamics: Dynamics::default(),
+            objective: Objective::default(),
+            revision: 0,
             blocked: vec![false; width * height],
         }
+    }
+
+    pub fn speed(&self, kind: Kind) -> f32 {
+        kind.speed() * self.dynamics.speed
+    }
+    pub fn accel(&self, kind: Kind) -> f32 {
+        kind.accel() * self.dynamics.acceleration * self.dynamics.grip
+    }
+    pub fn turn_rate(&self, kind: Kind) -> f32 {
+        kind.turn_rate() * self.dynamics.steering * self.dynamics.grip.sqrt()
+    }
+    pub fn half(&self, kind: Kind) -> Vec2 {
+        kind.half() * self.dynamics.size
     }
 
     pub fn block(&mut self, x: usize, y: usize) {
@@ -132,6 +205,7 @@ impl Grid {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Scene {
+    pub rules: scenarios::Rules,
     pub redirect: Option<Redirect>,
     pub name: &'static str,
     pub grid: Grid,
@@ -148,9 +222,6 @@ pub struct Redirect {
 impl Scene {
     /// Apply the selected map symmetry to terrain, poses and orders together.
     fn variant(mut self, seed: u64, order: u64) -> Self {
-        if seed == 0 && order == 0 {
-            return self;
-        }
         let grid = &mut self.grid;
         let reflect_x = seed & 1 != 0;
         let reflect_y = seed & 2 != 0;
@@ -210,6 +281,13 @@ impl Scene {
                 *offset = Vec2::new(offset.y, offset.x);
             }
         }
+        self.grid.dynamics = Dynamics::sample(seed);
+        self.grid.objective = Objective {
+            priority: self.rules.priority,
+            escort: self.rules.escort,
+            deadline: self.rules.deadline,
+            shuttle: self.rules.shuttle,
+        };
         let mut state = seed ^ order.wrapping_mul(0x9e37_79b9_7f4a_7c15);
         if state == 0 {
             return self;

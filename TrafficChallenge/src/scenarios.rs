@@ -1,10 +1,14 @@
-//! Fixed synthetic courses. Distances, vehicle dimensions and velocities all
+//! Reproducible synthetic courses. Distances, vehicle dimensions and velocities all
 //! use the simulator's world units. There are no external maps or random spawns.
 use crate::{Agent, Grid, HZ, Kind, Scene};
 use glam::{Vec2, vec2};
 use std::ops::Range;
 
+mod events;
 mod generated;
+mod networks;
+mod operations;
+pub use events::{Rules, TerrainChange};
 
 pub const NAMES: &[&str] = &[
     "open",
@@ -19,6 +23,29 @@ pub const NAMES: &[&str] = &[
     "redirect",
     "thousand",
     "legion",
+    "dispatch",
+    "collapse",
+    "manhattan",
+    "emergency",
+    "reversal",
+    "escort",
+    "gridlock",
+    "parking",
+    "rush",
+    "construction",
+    "deadline",
+];
+
+pub const EXTRA_NAMES: &[&str] = &[
+    "marathon",
+    "stress",
+    "stress-100",
+    "stress-1000",
+    "stress-5000",
+    "stress-10000",
+    "stress-25000",
+    "stress-50000",
+    "stress-100000",
 ];
 
 /// Three low bits choose the orientation. A separate permutation salt lets
@@ -29,7 +56,7 @@ pub fn build(name: &str, seed: u64) -> Option<Scene> {
 
 pub fn build_ordered(name: &str, seed: u64, order: u64) -> Option<Scene> {
     let mut layout = generated::Layout::new(seed >> 3);
-    let scene = match name {
+    let mut scene = match name {
         "open" => open(),
         // Retain the centered opening as a calibration case in all orientations.
         "gate" if seed < 8 => gate(20..23),
@@ -41,12 +68,28 @@ pub fn build_ordered(name: &str, seed: u64, order: u64) -> Option<Scene> {
         "merge" => layout.merge(),
         "evacuation" => layout.evacuation(),
         "redirect" => layout.redirect(),
-        "stress" => layout.stress(),
+        "dispatch" => layout.dispatch("dispatch", 60),
+        "marathon" => layout.dispatch("marathon", 600),
+        "collapse" => layout.collapse(),
+        "manhattan" => layout.manhattan(),
+        "emergency" => layout.emergency(),
+        "reversal" => layout.reversal(),
+        "escort" => layout.escort(),
+        "gridlock" => layout.gridlock(),
+        "parking" => layout.parking(),
+        "rush" => layout.rush(),
+        "construction" => layout.construction(),
+        "deadline" => layout.deadline(crate::Dynamics::sample(seed)),
+        "stress" => networks::stress("stress", 10_000),
         "through" => through(),
-        "thousand" => crossing("thousand", 1, layout.roads()),
-        "legion" => crossing("legion", 2, layout.roads()),
-        _ => return None,
+        "thousand" => crossing("thousand", 1, layout),
+        "legion" => crossing("legion", 2, layout),
+        _ => {
+            let label = *EXTRA_NAMES.iter().find(|&&key| key == name)?;
+            networks::stress(label, label.strip_prefix("stress-")?.parse().ok()?)
+        }
     };
+    scene.rules.transform(&scene.grid, seed);
     Some(scene.variant(seed, order))
 }
 
@@ -57,6 +100,7 @@ fn course(name: &'static str, width: usize, height: usize, seconds: u32) -> Scen
         agents: Vec::new(),
         ticks: seconds * HZ,
         redirect: None,
+        rules: Rules::default(),
     }
 }
 
@@ -176,14 +220,17 @@ fn through() -> Scene {
     s
 }
 
-fn crossing(name: &'static str, scale: usize, openings: [Range<usize>; 5]) -> Scene {
+fn crossing(name: &'static str, scale: usize, mut layout: generated::Layout) -> Scene {
     // Scale the frontage and army together. Keeping the crossing distance
     // fixed makes the larger case a test of congestion and solver cost.
     let mut s = course(name, 144, 156 * scale, if scale == 1 { 50 } else { 60 });
     // Keep the same total frontage while redistributing usable width among
     // the five crossings. A lane assignment for one layout can jam the next.
-    let gaps = openings.map(|r| r.start * scale..r.end * scale);
-    divider(&mut s.grid, 68..76, |y| {
+    let gaps = layout.roads().map(|r| r.start * scale..r.end * scale);
+    // Shift the banks independently. Every crossing remains between the
+    // inner-most deployment columns, even at maximum spacing and hull size.
+    let banks = 64 + layout.pick(6)..74 + layout.pick(7);
+    divider(&mut s.grid, banks, |y| {
         gaps.iter().any(|gap| gap.contains(&y))
     });
     let at = |x, y| vec2(x, y * scale as f32);
@@ -194,7 +241,7 @@ fn crossing(name: &'static str, scale: usize, openings: [Range<usize>; 5]) -> Sc
         Kind::Tank,
         210 * scale,
         14,
-        40.,
+        38. + layout.pick(3) as f32,
         at(315., 355.),
         Some(at(1115., 415.)),
     );
@@ -203,7 +250,7 @@ fn crossing(name: &'static str, scale: usize, openings: [Range<usize>; 5]) -> Sc
         Kind::Tank,
         125 * scale,
         9,
-        40.,
+        38. + layout.pick(5) as f32,
         at(1115., 510.),
         Some(at(320., 355.)),
     );
@@ -212,7 +259,7 @@ fn crossing(name: &'static str, scale: usize, openings: [Range<usize>; 5]) -> Sc
         Kind::Car,
         250 * scale,
         15,
-        31.,
+        29. + layout.pick(4) as f32,
         at(305., 1055.),
         Some(at(1130., 1175.)),
     );
@@ -223,7 +270,7 @@ fn crossing(name: &'static str, scale: usize, openings: [Range<usize>; 5]) -> Sc
         Kind::Infantry,
         415 * scale,
         21,
-        8.,
+        7. + layout.pick(2) as f32,
         at(990., 1400.),
         Some(at(990., 802.)),
     );
@@ -237,11 +284,11 @@ mod tests {
     #[test]
     fn courses_have_stable_rosters_and_room_to_reach_every_goal() {
         assert!(build("unknown", 0).is_none());
-        assert_eq!(NAMES.len(), 12);
-        for (&name, count) in NAMES
-            .iter()
-            .zip([20, 24, 57, 36, 89, 16, 72, 50, 432, 25, 1000, 2000])
-        {
+        assert_eq!(NAMES.len(), 23);
+        for (&name, count) in NAMES.iter().zip([
+            20, 24, 57, 36, 89, 16, 72, 50, 432, 25, 1000, 2000, 48, 30, 64, 61, 36, 19, 24, 24,
+            180, 40, 240,
+        ]) {
             let s = build(name, 0).unwrap();
             assert_eq!(s.name, name);
             assert_eq!(s.agents.len(), count);

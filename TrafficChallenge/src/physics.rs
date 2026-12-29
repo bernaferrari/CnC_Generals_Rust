@@ -15,10 +15,10 @@ struct Hull {
 }
 
 impl Hull {
-    fn of(a: &Agent) -> Self {
+    fn of(grid: &Grid, a: &Agent) -> Self {
         Self {
             axis: Vec2::from_angle(a.heading),
-            half: a.kind.half(),
+            half: grid.half(a.kind),
             disc: a.kind == Kind::Infantry,
         }
     }
@@ -181,23 +181,25 @@ fn radial_push(d: Vec2, radius: f32) -> Vec2 {
     d * (radius / d2.sqrt() - 1.)
 }
 
-pub fn overlap(a: &Agent, b: &Agent) -> f32 {
-    Hull::of(a).separate(Hull::of(b), b.pos - a.pos).length()
+pub fn overlap(grid: &Grid, a: &Agent, b: &Agent) -> f32 {
+    Hull::of(grid, a)
+        .separate(Hull::of(grid, b), b.pos - a.pos)
+        .length()
 }
 
 pub fn hits_wall(grid: &Grid, a: &Agent) -> bool {
-    Hull::of(a).blocked(grid, a.pos, Vec2::ZERO)
+    Hull::of(grid, a).blocked(grid, a.pos, Vec2::ZERO)
 }
 
 fn drive(grid: &Grid, a: &mut Agent, cmd: Command) -> Hull {
-    let mut hull = Hull::of(a);
+    let mut hull = Hull::of(grid, a);
     let wish = if cmd.velocity.is_finite() {
-        cmd.velocity.clamp_length_max(a.kind.speed())
+        cmd.velocity.clamp_length_max(grid.speed(a.kind))
     } else {
         Vec2::ZERO
     };
     if wish != Vec2::ZERO {
-        let limit = a.kind.turn_rate() * DT;
+        let limit = grid.turn_rate(a.kind) * DT;
         let turn = hull
             .axis
             .perp_dot(wish)
@@ -219,7 +221,7 @@ fn drive(grid: &Grid, a: &mut Agent, cmd: Command) -> Hull {
             }
         }
     }
-    let dv = a.kind.accel() * DT;
+    let dv = grid.accel(a.kind) * DT;
     let velocity = if hull.disc {
         a.velocity + (wish - a.velocity).clamp_length_max(dv)
     } else {
@@ -253,15 +255,29 @@ pub struct Physics {
     heads: Vec<usize>,
     next: Vec<usize>,
     hulls: Vec<Hull>,
+    diameter: f32,
     corrections: Vec<Vec2>,
+    correction_distance: f64,
 }
 
 impl Physics {
+    /// Actual displacement from contact resolution, including contacts
+    /// separated successfully before the residual overlap measurement.
+    pub fn correction_distance(&self) -> f64 {
+        self.correction_distance
+    }
+
     pub fn step(&mut self, grid: &Grid, agents: &mut [Agent], commands: &[Command]) -> usize {
         assert_eq!(agents.len(), commands.len());
+        self.correction_distance = 0.;
         self.hulls.clear();
+        self.diameter = 2. * grid.half(Kind::Infantry).x;
         for (a, &cmd) in agents.iter_mut().zip(commands) {
-            self.hulls.push(drive(grid, a, cmd));
+            let hull = drive(grid, a, cmd);
+            if !hull.disc {
+                self.diameter = self.diameter.max(2. * hull.half.length());
+            }
+            self.hulls.push(hull);
         }
         self.next.resize(agents.len(), EMPTY);
         self.corrections.resize(agents.len(), Vec2::ZERO);
@@ -271,14 +287,20 @@ impl Physics {
                 return 0;
             }
             for ((a, hull), &push) in agents.iter_mut().zip(&self.hulls).zip(&self.corrections) {
-                a.pos += hull.travel(grid, a.pos, push.clamp_length_max(2.));
+                if push != Vec2::ZERO {
+                    let step = hull.travel(grid, a.pos, push.clamp_length_max(2.));
+                    self.correction_distance += f64::from(step.length());
+                    a.pos += step;
+                }
             }
         }
         self.pairs(grid, agents, false)
     }
 
     fn pairs(&mut self, grid: &Grid, agents: &[Agent], resolve: bool) -> usize {
-        let diameter = 2. * Kind::Tank.half().length();
+        // Smaller bins keep all-pedestrian crowds close to linear even at
+        // 100,000 actors. A diagonal bounds every orientation of a chassis.
+        let diameter = self.diameter;
         let width = ((grid.width as f32 * grid.cell) / diameter).ceil() as usize + 2;
         let height = ((grid.height as f32 * grid.cell) / diameter).ceil() as usize + 2;
         self.heads.resize(width * height, EMPTY);
@@ -353,7 +375,7 @@ mod tests {
         grid.block(8, 8);
         let mut tank = agent(Kind::Tank, 70., 70.);
         assert!(!hits_wall(&grid, &tank));
-        let hull = Hull::of(&tank);
+        let hull = Hull::of(&grid, &tank);
         assert!(hull.blocked(&grid, tank.pos, Vec2::new(45., 30.)));
         assert!(!hull.can_turn(&grid, tank.pos, 0., std::f32::consts::PI, 3));
         tank.heading = std::f32::consts::FRAC_PI_4;
@@ -369,7 +391,7 @@ mod tests {
         let mut tank = agent(Kind::Tank, 661.1694, 292.3311);
         tank.heading = -0.495687;
         let push = Vec2::new(9.230632e-5, 0.027559126);
-        let hull = Hull::of(&tank);
+        let hull = Hull::of(&grid, &tank);
         assert!(!hits_wall(&grid, &tank));
         let rounded = tank.pos + push;
         assert!(rounded.x - tank.pos.x > push.x);
@@ -405,7 +427,7 @@ mod tests {
         let mut grid = Grid::new(15, 15, 10.);
         grid.block(7, 7);
         let walker = agent(Kind::Infantry, 68., 68.);
-        let hull = Hull::of(&walker);
+        let hull = Hull::of(&grid, &walker);
         assert!(!hits_wall(&grid, &walker));
         assert!(hull.blocked(&grid, walker.pos, Vec2::ONE));
         assert!(hull.blocked(&grid, Vec2::new(50., 75.), 50. * Vec2::X));
@@ -421,7 +443,7 @@ mod tests {
             for i in 0..128 {
                 let yaw = i as f32 * 0.17;
                 let a = agent(kind, 50., 76. + (i % 49) as f32);
-                let hull = Hull::of(&Agent { heading: yaw, ..a });
+                let hull = Hull::of(&grid, &Agent { heading: yaw, ..a });
                 let step = Vec2::new(100., (i % 11) as f32 - 5.);
                 assert!(!hull.blocked(&grid, a.pos, Vec2::ZERO));
                 assert!(!hull.blocked(&grid, a.pos + step, Vec2::ZERO));
@@ -477,7 +499,7 @@ mod tests {
             assert!(pair[0].pos.x > pair[1].pos.x + 20.);
             assert!((pair[1].pos.y - 100.) * side > 8.);
             assert!(pair[1].pos.x < 140.);
-            assert_eq!(overlap(&pair[0], &pair[1]), 0.);
+            assert_eq!(overlap(&grid, &pair[0], &pair[1]), 0.);
         }
     }
 
@@ -504,7 +526,7 @@ mod tests {
         for (i, a) in agents.iter().enumerate() {
             assert!(!hits_wall(&grid, a));
             for b in &agents[..i] {
-                expected += usize::from(overlap(a, b) > RESIDUAL);
+                expected += usize::from(overlap(&grid, a, b) > RESIDUAL);
             }
         }
         assert!(count > 0);

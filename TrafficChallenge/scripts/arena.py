@@ -8,7 +8,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ("Cargo.toml", "Cargo.lock", "src")
-EXTRAS = ("tests", "README.md", "AGENTS.md", ".gitignore", "scripts", "PROTOCOL.md")
+EXTRAS = ("tests", "README.md", "AGENTS.md", ".gitignore", "scripts", "PROTOCOL.md", "isolation")
 
 
 def copy_source(src, dst):

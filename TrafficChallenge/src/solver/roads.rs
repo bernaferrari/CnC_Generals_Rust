@@ -66,7 +66,7 @@ impl Roads {
                 }
                 if low < row {
                     let width = (row - low) as f32 * grid.cell;
-                    let count = ((width / (2. * Kind::Tank.half().y + 3.)) as usize).max(1);
+                    let count = ((width / (2. * grid.half(Kind::Tank).y + 3.)) as usize).max(1);
                     let span = width / count as f32;
                     for lane in 0..count {
                         result.lanes.push(Lane {
@@ -91,14 +91,14 @@ impl Roads {
         result
     }
 
-    pub fn reserve(&mut self, agent: &Agent, goal: Vec2) -> Vec<Crossing> {
+    pub fn reserve(&mut self, grid: &Grid, agent: &Agent, goal: Vec2) -> Vec<Crossing> {
         let mut route = Vec::new();
         let x = self.axis;
         let y = 1 - x;
         let sign = (goal[x] - agent.pos[x]).signum();
         let side = usize::from(sign > 0.);
-        let half = agent.kind.half();
-        let speed = agent.kind.speed();
+        let half = grid.half(agent.kind);
+        let speed = grid.speed(agent.kind);
         for strip in &self.strips {
             let road = self.lanes[strip.start];
             if agent.pos[x].min(goal[x]) >= road.entry || agent.pos[x].max(goal[x]) <= road.exit {

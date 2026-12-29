@@ -5,12 +5,27 @@ use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Default)]
 pub struct Solver {
+    revision: u32,
     fields: BTreeMap<u16, Field>,
 }
 
 impl Solver {
     pub fn plan(&mut self, _: u32, grid: &Grid, agents: &[Agent], commands: &mut [Command]) {
-        if cfg!(feature = "flow") {
+        self.route(grid, agents, commands, cfg!(feature = "flow"));
+    }
+
+    pub(crate) fn route(
+        &mut self,
+        grid: &Grid,
+        agents: &[Agent],
+        commands: &mut [Command],
+        use_field: bool,
+    ) {
+        if use_field {
+            if self.revision != grid.revision {
+                self.fields.clear();
+                self.revision = grid.revision;
+            }
             // The middle of the destination footprint is independent of actor order.
             let mut bounds = BTreeMap::new();
             for a in agents {
@@ -33,7 +48,7 @@ impl Solver {
         }
         for (a, c) in agents.iter().zip(commands) {
             let Some(goal) = a.goal else { continue };
-            let target = if cfg!(feature = "flow") {
+            let target = if use_field {
                 let field = &self.fields[&a.group];
                 if goal.distance(a.pos) < grid.cell * 6.
                     || a.pos.distance(field.anchor) < grid.cell * 10.
@@ -48,9 +63,9 @@ impl Solver {
             let delta = target - a.pos;
             let range = delta.length();
             if range > 0.65 * a.tolerance() {
-                let braking = (2. * a.kind.accel() * (range - 0.35 * a.tolerance())).sqrt();
-                c.velocity =
-                    delta / range * (braking - a.kind.accel() * DT).clamp(0., a.kind.speed());
+                let braking = (2. * grid.accel(a.kind) * (range - 0.35 * a.tolerance())).sqrt();
+                c.velocity = delta / range
+                    * (braking - grid.accel(a.kind) * DT).clamp(0., grid.speed(a.kind));
             }
         }
     }

@@ -1,6 +1,7 @@
 """Build your own module or evaluate compiled Wasm submissions with a clean judge."""
 import argparse
 import hashlib
+from itertools import product
 import json
 import math
 import os
@@ -8,16 +9,17 @@ from pathlib import Path
 import platform
 import secrets
 import shutil
-import statistics
 import subprocess
 import sys
 import tempfile
+import time
 
 from arena import split
+from leaderboard import rank, summarize
 from report import write_html
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "traffic-0.2"
+VERSION = "traffic-0.3"
 TARGET = "wasm32-unknown-unknown"
 MAX_BYTES = 4 * 1024 * 1024
 
@@ -32,6 +34,14 @@ def save(path, data):
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
         tmp.write(text)
     os.replace(tmp.name, path)
+
+
+def check_output(path, inputs):
+    """Keep both generated artifacts separate from every input and each other."""
+    destinations = (path, path.with_suffix(".html"))
+    sources = {p.resolve() for p in inputs if p is not None}
+    if path.suffix != ".json" or any(p.is_symlink() or p.resolve() in sources for p in destinations):
+        raise ValueError("choose a separate .json report path and .html sibling")
 
 
 def build(module=None):
@@ -69,6 +79,39 @@ def validate(manifest):
             raise ValueError(f"{field} must contain distinct unsigned 64-bit integers")
 
 
+def load_report(path):
+    """Recompute rankings from raw cases before sharing or scoring a ledger."""
+    data = json.loads(path.read_bytes())
+    manifest = data["pack"]
+    validate(manifest)
+    courses, repeat = data["courses"], data["repeat"]
+    if not courses or len(set(courses)) != len(courses) or type(repeat) is not int or repeat <= 0:
+        raise ValueError("invalid course or repetition manifest")
+    expected = set(product(courses, manifest["seeds"], manifest["orders"]))
+    names = set()
+    for entry in data["contestants"]:
+        if entry["name"] in names:
+            raise ValueError("duplicate module filename")
+        names.add(entry["name"])
+        if "error" in entry:
+            if "cases" in entry or "summary" in entry:
+                raise ValueError("failed submissions must not have scores")
+            continue
+        remaining = expected.copy()
+        for row in entry["cases"]:
+            result = row["result"]
+            key = (result["scene"], result["seed"], result["order"])
+            if result["benchmark"] != VERSION or key not in remaining:
+                raise ValueError("unexpected or duplicate case")
+            if len(row["timings"]) != repeat:
+                raise ValueError("missing or extra timing samples")
+            remaining.remove(key)
+        if remaining:
+            raise ValueError("incomplete case matrix")
+    rank(data, data.get("reference"))
+    return data
+
+
 def measure(binary, module, scene, seed, order, names, repeats, timeout):
     """Every repeat starts fresh. Retain raw timing samples and compare outcomes."""
     args = [str(binary), scene, "--wasm", str(module), "--seed", str(seed),
@@ -93,25 +136,6 @@ def measure(binary, module, scene, seed, order, names, repeats, timeout):
     return rows
 
 
-def summarize(rows):
-    outcomes = [r["result"]["outcome"] for r in rows]
-    # Cartesian packs have equal order counts per seed and equal seeds per family.
-    p95 = max(statistics.median(t["tick"]["p95_ms"] for t in row["timings"]) for row in rows)
-    peak = max(statistics.median(t["tick"]["peak_ms"] for t in row["timings"]) for row in rows)
-    walls = sum(o["wall_ticks"] for o in outcomes)
-    return {
-        "score": statistics.mean(o["score"] for o in outcomes),
-        "settled": sum(o["settled"] for o in outcomes),
-        "ordered": sum(o["ordered"] for o in outcomes),
-        "mean_worst_formation": statistics.mean(o["worst_formation"] for o in outcomes),
-        "final_overlaps": sum(o["final_overlaps"] for o in outcomes),
-        "wall_ticks": walls,
-        "worst_p95_ms": p95,
-        "worst_peak_ms": peak,
-        "within_budget": not walls and p95 <= 1000 / 30 and peak <= 250,
-    }
-
-
 def freeze(path, dest):
     if path.suffix != ".wasm" or path.is_symlink() or not path.is_file():
         raise ValueError("submit a regular .wasm file")
@@ -124,68 +148,125 @@ def freeze(path, dest):
 
 
 def compare(args):
-    if args.out.suffix != ".json" or (args.pack and args.out.resolve() == args.pack.resolve()):
-        raise ValueError("choose a separate .json report path")
+    check_output(args.out, [args.pack, args.binary, *args.modules])
     if args.repeat < 1 or not math.isfinite(args.timeout) or args.timeout <= 0:
         raise ValueError("positive repeat count and timeout required")
-    manifest = json.loads(args.pack.read_text()) if args.pack else pack([0, 137], [0, 1])
+    if args.fixed_binary and not args.binary:
+        raise ValueError("--fixed-binary requires --binary")
+    if args.scene == "standard":
+        args.scene = "all"
+    if args.reference and args.reference not in {p.name for p in args.modules}:
+        raise ValueError("--reference must name a submitted module, including .wasm")
+    pack_sha256 = None
+    if args.pack:
+        raw = args.pack.read_bytes()
+        manifest = json.loads(raw)
+        pack_sha256 = digest(raw)
+    else:
+        manifest = pack([0, 137], [0, 1]) if args.scene == "all" else pack([0], [0])
     validate(manifest)
     if len({p.name for p in args.modules}) != len(args.modules):
         raise ValueError("give each module a distinct filename")
     # A concurrent native cargo run can replace target/release/traffic-challenge.
     # Keep the exact executable whose digest is recorded throughout the round.
     with tempfile.TemporaryDirectory() as tmp:
-        source = build()
-        binary = Path(tmp) / source.name
-        shutil.copy2(source, binary)
-        return run_round(args, manifest, binary, Path(tmp))
+        source = args.binary.resolve(strict=True) if args.binary else build()
+        if args.fixed_binary:
+            binary = source
+        else:
+            binary = Path(tmp) / "judge" / source.name
+            binary.parent.mkdir()
+            shutil.copy2(source, binary)
+        return run_round(args, manifest, binary, Path(tmp), pack_sha256)
 
 
-def run_round(args, manifest, binary, work):
-    names = subprocess.check_output([binary, "--list"], text=True).splitlines()
-    if args.scene != "all":
-        if args.scene not in names + ["stress"]:
-            raise ValueError("unknown scene")
-        names = [args.scene]
-    results = []
-    report = {"pack": manifest, "scene": args.scene, "repeat": args.repeat,
+def course_names(binary, scene):
+    try:
+        version = subprocess.check_output([binary, "--judge-version"], text=True, timeout=20,
+                                          stderr=subprocess.PIPE).strip()
+    except subprocess.CalledProcessError as error:
+        raise ValueError("expected a compatible judge built with --features judge") from error
+    if version != VERSION:
+        raise ValueError(f"expected {VERSION} judge, got {version}")
+
+    def names(suite):
+        return subprocess.check_output([binary, "--list", suite], text=True, timeout=20).splitlines()
+    if scene in ("all", "quick", "extreme"):
+        selected = names(scene)
+        if not selected or len(set(selected)) != len(selected):
+            raise ValueError("invalid course manifest")
+        return selected
+    if scene not in (names("all") + names("extras") + names("extreme")):
+        raise ValueError("unknown scene")
+    return [scene]
+
+
+def schedule(entries, manifest, args, binary, work, names):
+    """Rotate the lead submission at each seed/order to distribute thermal drift."""
+    index = 0
+    for seed in manifest["seeds"]:
+        for order in manifest["orders"]:
+            for k in range(len(entries)):
+                i = (k + index) % len(entries)
+                entry = entries[i]
+                if "error" in entry:
+                    continue
+                try:
+                    print(f"{entry['name']}  seed {seed}  order {order}", file=sys.stderr)
+                    started = time.perf_counter()
+                    before = os.times()
+                    rows = measure(binary, work / str(i), args.scene, seed, order,
+                                   names, args.repeat, args.timeout)
+                    after = os.times()
+                    # One child per repeat, covering the whole selected suite.
+                    # Include compilation and reporting, exclude the Cargo build.
+                    cpu = (after.children_user - before.children_user
+                           + after.children_system - before.children_system)
+                    entry.setdefault("processes", []).append({
+                        "seed": seed, "order": order,
+                        "wall_seconds": time.perf_counter() - started,
+                        "cpu_seconds": cpu if os.name == "posix" else None,
+                    })
+                    entry.setdefault("cases", []).extend(rows)
+                except (ValueError, KeyError, TypeError, OSError, subprocess.TimeoutExpired) as error:
+                    entry.pop("cases", None)
+                    entry["error"] = str(error)
+            index += 1
+
+
+def run_round(args, manifest, binary, work, pack_sha256):
+    names = course_names(binary, args.scene)
+    entries = []
+    report = {"pack": manifest, "scene": args.scene, "courses": names, "repeat": args.repeat,
               "timeout_seconds": args.timeout, "judge_sha256": digest(binary.read_bytes()),
-              "rustc": subprocess.check_output(["rustc", "-V"], text=True, cwd=ROOT).strip(),
-              "machine": platform.platform(), "contestants": results}
+              "rustc": "Prebuilt judge" if args.binary else subprocess.check_output(
+                  ["rustc", "-V"], text=True, cwd=ROOT).strip(),
+              "machine": platform.platform(), "contestants": entries}
+    if pack_sha256:
+        report["pack_sha256"] = pack_sha256
     for i, path in enumerate(args.modules):
         entry = {"name": path.name}
         try:
             entry["sha256"] = freeze(path, work / str(i))
         except (ValueError, OSError) as error:
             entry["error"] = str(error)
-        results.append(entry)
-    for i, entry in enumerate(results):
-        if "error" not in entry:
-            try:
-                rows = []
-                for seed in manifest["seeds"]:
-                    for order in manifest["orders"]:
-                        print(f"{entry['name']}  seed {seed}  order {order}", file=sys.stderr)
-                        rows.extend(measure(binary, work / str(i), args.scene, seed, order,
-                                            names, args.repeat, args.timeout))
-                entry["cases"] = rows
-                entry["courses"] = {n: summarize([r for r in rows if r["result"]["scene"] == n])
-                                    for n in names}
-                entry["summary"] = summarize(rows)
-            except (ValueError, OSError, subprocess.TimeoutExpired) as error:
-                entry["error"] = str(error)
+        entries.append(entry)
+    schedule(entries, manifest, args, binary, work, names)
+    for entry in entries:
         if "error" in entry:
             print(f"{entry['name']} failed: {entry['error']}", file=sys.stderr)
+    if args.fixed_binary and digest(binary.read_bytes()) != report["judge_sha256"]:
+        raise ValueError("fixed judge changed during evaluation")
+    valid = rank(report, args.reference)
     save(args.out, report)
-    valid = [e for e in results if "summary" in e]
-    valid.sort(key=lambda e: (e["summary"]["within_budget"], e["summary"]["score"]), reverse=True)
     write_html(report, args.out.with_suffix(".html"))
     for entry in valid:
         s = entry["summary"]
-        label = "pass" if s["within_budget"] else "over budget"
+        label = ("frontier" if s["pareto"] else "pass") if s["within_budget"] else "over budget"
         print(f"{entry['name']:<23} {s['score']:6.2f}  {s['settled']}/{s['ordered']} settled  "
-              f"worst p95 {s['worst_p95_ms']:.2f} ms  {label}")
-    return int(len(valid) != len(results))
+              f"worst p95 {s['worst_p95_ms']:.3f} ms  {label}")
+    print(f"Saved {args.out} and {args.out.with_suffix('.html')}", file=sys.stderr)
+    return int(len(valid) != len(entries))
 
 
 def main():
@@ -195,16 +276,25 @@ def main():
     copies.add_argument("paths", nargs="+", type=Path)
     emit = commands.add_parser("build", help="compile your local trusted checkout")
     emit.add_argument("out", type=Path)
-    emit.add_argument("--baseline", choices=["direct", "flow", "starter"], default="starter")
+    emit.add_argument("--baseline", choices=["direct", "flow", "starter", "hybrid"], default="starter")
     generate = commands.add_parser("pack", help="create a fresh organizer-only evaluation pack")
     generate.add_argument("out", type=Path)
-    generate.add_argument("--layouts", type=int, default=4)
+    generate.add_argument("--layouts", type=int, default=8)
+    generate.add_argument("--orders", type=int, default=2)
+    render = commands.add_parser("report", help="render a saved judge report as an offline website")
+    render.add_argument("source", type=Path)
+    render.add_argument("--out", type=Path, required=True)
     judge = commands.add_parser("judge", help="run only compiled modules against this judge")
     judge.add_argument("modules", nargs="+", type=Path)
     judge.add_argument("--pack", type=Path)
     judge.add_argument("--repeat", type=int, default=1)
-    judge.add_argument("--scene", default="all")
-    judge.add_argument("--timeout", type=float, default=120)
+    judge.add_argument("--scene", "--suite", default="all",
+                       help="quick, all (standard), extreme or individual course name")
+    judge.add_argument("--binary", type=Path, help="use a trusted prebuilt judge without Cargo")
+    judge.add_argument("--fixed-binary", action="store_true",
+                       help="use --binary in place on a read-only filesystem")
+    judge.add_argument("--reference", help="module filename to use for paired score differences")
+    judge.add_argument("--timeout", type=float, help="seconds per seed/order and repeat")
     judge.add_argument("--out", type=Path, default=Path("runs/results.json"))
     args = parser.parse_args()
     if args.action == "split":
@@ -216,13 +306,22 @@ def main():
         args.out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(artifact, args.out)
         print(f"{args.out}  {digest(args.out.read_bytes())}")
+    elif args.action == "report":
+        if args.out.suffix != ".html" or args.source.resolve() == args.out.resolve():
+            parser.error("choose a separate .html path")
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        write_html(load_report(args.source), args.out)
     elif args.action == "pack":
+        if not 1 <= args.orders <= 64:
+            parser.error("choose 1–64 orders")
         if not 1 <= args.layouts <= 256 or args.out.exists() or args.out.suffix != ".json":
             parser.error("choose 1–256 layouts and a new .json file")
         seeds = secrets.SystemRandom().sample(range(1024, 2**50), args.layouts)
-        save(args.out, pack([v * 8 + secrets.randbelow(8) for v in seeds], [0, 1]))
+        save(args.out, pack([v * 8 + secrets.randbelow(8) for v in seeds], list(range(args.orders))))
         print(f"Pack SHA-256  {digest(args.out.read_bytes())}")
     else:
+        if args.timeout is None:
+            args.timeout = 600 if args.scene in ("extreme", "marathon") else 120
         return compare(args)
     return 0
 

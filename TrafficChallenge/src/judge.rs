@@ -1,5 +1,9 @@
 //! Only the host advances physics and computes results. No guest imports or WASI.
-use crate::{Agent, Command, Grid, wire};
+use crate::{
+    Agent, Command, Grid,
+    evaluation::{self, Resources},
+    wire,
+};
 use std::{io::Read, path::Path};
 use wasmtime::{
     Config, Engine, Instance, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, TypedFunc,
@@ -39,10 +43,23 @@ impl Judge {
         Ok(Self(module))
     }
 
-    /// Instantiation, terrain copy and initialization are charged to tick zero.
-    pub fn planner(
+    pub fn run(
         &self,
-    ) -> impl FnMut(u32, &Grid, &[Agent], &mut [Command]) -> Result<(), String> + '_ {
+        scene: &crate::Scene,
+        seed: u64,
+        replay: Option<&mut crate::replay::Replay>,
+    ) -> Result<evaluation::Report, String> {
+        let mut resources = Resources::default();
+        let mut report = evaluation::try_run(scene, seed, self.planner(&mut resources), replay)?;
+        report.resources = resources;
+        Ok(report)
+    }
+
+    /// Instantiation, terrain copy and initialization are charged to tick zero.
+    fn planner<'a>(
+        &'a self,
+        resources: &'a mut Resources,
+    ) -> impl FnMut(u32, &Grid, &[Agent], &mut [Command]) -> Result<(), String> + 'a {
         let mut session = None;
         move |tick, grid, agents, out| {
             if tick == 0 {
@@ -54,7 +71,7 @@ impl Judge {
             session
                 .as_mut()
                 .ok_or("missing initialization")?
-                .step(tick, agents, out)
+                .step(tick, grid, agents, out, resources)
         }
     }
 }
@@ -64,6 +81,8 @@ struct Session {
     memory: Memory,
     handle: u32,
     offset: usize,
+    terrain: TypedFunc<u32, ()>,
+    revision: Option<u32>,
     plan: TypedFunc<(u32, u32), ()>,
     io: Vec<u8>,
 }
@@ -94,22 +113,26 @@ impl Session {
             (n as u32, grid.width as u32, grid.height as u32, grid.cell),
         )?;
         let offset = buffer.call(&mut store, handle)? as usize;
-        let tiles: Vec<_> = grid.blocked.iter().map(|&b| u8::from(b)).collect();
-        memory
-            .write(&mut store, offset, &tiles)
-            .map_err(|e| wasmtime::Error::msg(e.to_string()))?;
-        terrain.call(&mut store, handle)?;
         Ok(Self {
             store,
             memory,
             handle,
             offset,
+            terrain,
+            revision: None,
             plan,
             io: vec![0; n * wire::RECORD],
         })
     }
 
-    fn step(&mut self, tick: u32, agents: &[Agent], out: &mut [Command]) -> Result<(), String> {
+    fn step(
+        &mut self,
+        tick: u32,
+        grid: &Grid,
+        agents: &[Agent],
+        out: &mut [Command],
+        resources: &mut Resources,
+    ) -> Result<(), String> {
         for (bytes, actor) in self
             .io
             .as_chunks_mut::<{ wire::RECORD }>()
@@ -124,15 +147,34 @@ impl Session {
         } else {
             TICK_FUEL
         };
-        self.store
-            .set_fuel(fixed.max(agents.len() as u64 * FUEL_PER_UNIT))
-            .map_err(|e| e.to_string())?;
+        let init = if tick == 0 {
+            INIT_FUEL - self.store.get_fuel().map_err(|e| e.to_string())?
+        } else {
+            0
+        };
+        let budget = fixed.max(agents.len() as u64 * FUEL_PER_UNIT);
+        self.store.set_fuel(budget).map_err(|e| e.to_string())?;
+        if self.revision != Some(grid.revision) {
+            self.memory
+                .write(&mut self.store, self.offset, &wire::terrain(grid))
+                .map_err(|e| e.to_string())?;
+            self.terrain
+                .call(&mut self.store, self.handle)
+                .map_err(|e| format!("terrain at tick {tick}: {e:#}"))?;
+            self.revision = Some(grid.revision);
+        }
         self.memory
             .write(&mut self.store, self.offset, &self.io)
             .map_err(|e| e.to_string())?;
         self.plan
             .call(&mut self.store, (self.handle, tick))
             .map_err(|e| format!("tick {tick}: {e:#}"))?;
+        let fuel = init + budget - self.store.get_fuel().map_err(|e| e.to_string())?;
+        resources.fuel += fuel;
+        resources.peak_tick_fuel = resources.peak_tick_fuel.max(fuel);
+        resources.peak_memory_bytes = resources
+            .peak_memory_bytes
+            .max(self.memory.data_size(&self.store));
         let reply = &mut self.io[..out.len() * wire::COMMAND];
         self.memory
             .read(&self.store, self.offset, reply)
@@ -151,7 +193,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{evaluation, scenarios};
+    use crate::scenarios;
 
     fn run(body: &str, pages: u32, offset: i32) -> Result<(), String> {
         let bytes = wat::parse_str(format!(
@@ -166,7 +208,44 @@ mod tests {
         .unwrap();
         let engine = Judge::compile(&bytes)?;
         let scene = scenarios::build("open", 0).unwrap();
-        evaluation::try_run(&scene, 0, engine.planner(), None).map(|_| ())
+        engine.run(&scene, 0, None).map(|_| ())
+    }
+
+    #[test]
+    fn guest_observes_road_revisions_before_planning_and_starts_fresh_each_run() {
+        let mut scene = scenarios::build("open", 137).unwrap();
+        scene.ticks = 20;
+        for (tick, blocked) in [(3, true), (8, false)] {
+            scene.rules.changes.push(scenarios::TerrainChange {
+                tick,
+                blocked,
+                cells: vec![0],
+            });
+        }
+        let size = scene.grid.blocked.len();
+        let bytes=wat::parse_str(format!(r#"(module
+            (memory (export "memory") 1)
+            (global $revision (mut i32) (i32.const -1))
+            (func (export "create") (param i32 i32 i32 f32) (result i32) i32.const 1)
+            (func (export "buffer") (param i32) (result i32) i32.const 0)
+            (func (export "terrain") (param i32)
+                global.get $revision i32.const 1 i32.add global.set $revision
+                i32.const {size} i32.load global.get $revision i32.ne if unreachable end
+                i32.const 0 i32.load8_u global.get $revision i32.const 1 i32.and i32.ne if unreachable end)
+            (func (export "plan") (param i32) (param $t i32)
+                local.get $t i32.const 3 i32.ge_u
+                local.get $t i32.const 8 i32.ge_u
+                i32.add global.get $revision i32.ne if unreachable end
+                i32.const 0 i32.const 0 i32.const 160 memory.fill)
+        )"#)).unwrap();
+        let judge = Judge::compile(&bytes).unwrap();
+        let first = judge.run(&scene, 137, None).unwrap();
+        let second = judge.run(&scene, 137, None).unwrap();
+        assert_eq!(first.outcome, second.outcome);
+        assert_eq!(first.resources.peak_memory_bytes, 65536);
+        assert!(first.resources.peak_tick_fuel > 0);
+        assert!(first.resources.fuel > first.resources.peak_tick_fuel);
+        assert_eq!(first.resources.fuel, second.resources.fuel);
     }
 
     #[test]

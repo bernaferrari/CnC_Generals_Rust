@@ -1,7 +1,9 @@
 //! One allocation per instance. The judge discards the instance after one course.
-#[cfg(any(feature = "flow", feature = "direct"))]
+#[cfg(all(not(feature = "hybrid"), any(feature = "flow", feature = "direct")))]
 use crate::baselines::Solver;
-#[cfg(not(any(feature = "flow", feature = "direct")))]
+#[cfg(feature = "hybrid")]
+use crate::hybrid::Solver;
+#[cfg(not(any(feature = "flow", feature = "direct", feature = "hybrid")))]
 use crate::solver::Solver;
 use crate::{Agent, Command, Grid, wire};
 
@@ -16,7 +18,7 @@ struct Guest {
 #[unsafe(no_mangle)]
 pub extern "C" fn create(n: usize, width: usize, height: usize, cell: f32) -> usize {
     Box::into_raw(Box::new(Guest {
-        io: vec![0; (width * height).max(n * wire::RECORD)],
+        io: vec![0; (width * height + wire::METADATA).max(n * wire::RECORD)],
         grid: Grid::new(width, height, cell),
         agents: Vec::with_capacity(n),
         commands: vec![Command::default(); n],
@@ -36,9 +38,7 @@ pub unsafe extern "C" fn buffer(handle: usize) -> usize {
 pub unsafe extern "C" fn terrain(handle: usize) {
     // SAFETY: see the instance contract above.
     let state = unsafe { &mut *(handle as *mut Guest) };
-    for (tile, &byte) in state.grid.blocked.iter_mut().zip(&state.io) {
-        *tile = byte != 0;
-    }
+    wire::read_terrain(&mut state.grid, &state.io);
 }
 
 #[unsafe(no_mangle)]

@@ -1,88 +1,77 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Traffic lab · replay</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#111918;color:#e3ede8;font:14px system-ui,sans-serif;font-variant-numeric:tabular-nums}
-main{max-width:1500px;margin:auto;padding:clamp(12px,2vw,32px)}header,footer,section{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-header{margin-bottom:18px}h1{font-size:24px;letter-spacing:-.7px;margin:0 auto 0 0;text-transform:capitalize}
-small{color:#9bafa9;display:block;font-size:11px;letter-spacing:1.5px;font-weight:500;text-transform:uppercase;margin-bottom:4px}
-strong{font-size:20px;font-weight:550}canvas{display:block;width:100%;height:clamp(320px,65vh,980px);background:#182421;border:1px solid #364440;border-radius:8px;touch-action:none;cursor:grab}
-canvas:active{cursor:grabbing}section{padding:14px 0}footer{font-size:13px;color:#b4c4be}button,select{cursor:pointer;border-radius:6px;border:1px solid #45534e;background:#1d2c27;color:#edf7ef;font:inherit;padding:8px 13px}
-button:hover,select:hover{background:#2a4036}#play{background:#bef3a5;color:#12351b;min-width:74px;border:0;font-weight:650}input{accent-color:#bdf3a7}#seek{flex:1;min-width:110px}#legend{display:flex;gap:13px;flex-wrap:wrap;margin-right:auto}#hint{margin:14px 0;color:#95a8a1;font-size:12px}
-</style>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Traffic Challenge · Replay</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
 <main>
-<header><h1><small>Traffic lab / Replay</small><span id="name"></span></h1>
-<div><small>Final arrivals</small><strong id="arrivals"></strong></div>
-<div><small>Overlaps now</small><strong id="contacts"></strong></div>
-<div><small>Score</small><strong id="score"></strong></div></header>
-<canvas id="map" aria-label="Overhead map of unit movement"></canvas>
-<section><button id="play">Play</button><span id="time"></span><input id="seek" aria-label="Time" type="range" min="0" value="0">
-<select id="rate" aria-label="Playback rate"><option value=".25">0.25×</option><option selected value="1">1×</option><option value="2">2×</option><option value="5">5×</option></select>
-<button id="reset">Fit map</button></section>
-<footer><div id="legend"></div><label><input type="checkbox" id="goals"> Show posts</label><label><input type="checkbox" id="tails" checked> Trails</label></footer>
-<p id="hint">Space to play or pause · Arrow keys to step · Scroll to zoom · Drag to pan</p>
-</main><script>
+<header>
+  <div class="identity">
+    <small>Traffic Challenge <span>/</span> Replay</small>
+    <h1 id="name"></h1>
+    <p id="case"></p>
+  </div>
+  <button id="compare">Compare replay</button>
+  <input id="file" type="file" accept=".html,text/html" hidden>
+  <button id="remove" hidden>Remove B</button>
+</header>
+<p id="message" role="status" hidden></p>
+<div id="panes"></div>
+<template id="pane">
+  <article>
+    <div class="summary">
+      <div class="run"><b></b><span></span></div>
+      <div><small>Score</small><strong class="score"></strong></div>
+      <div><small>Final arrivals</small><strong class="settled"></strong></div>
+      <div><small>Overlaps now</small><strong class="overlaps"></strong></div>
+      <div><small>p95 tick</small><strong class="cost"></strong></div>
+    </div>
+    <canvas class="map" aria-label="Overhead map. Click a unit to inspect it."></canvas>
+    <div class="inspection"></div>
+  </article>
+</template>
+<div class="controls">
+  <button id="play">Play</button>
+  <span id="time"></span>
+  <input type="range" aria-label="Time" id="seek" min="0" value="0">
+  <select id="rate" aria-label="Playback rate"><option value=".25">0.25×</option><option selected value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="20">20×</option></select>
+  <button id="fit">Fit map</button>
+</div>
+<div class="tools">
+  <label>Layer <select id="layer"><option value="units">Units</option><option value="congestion">Congestion</option><option value="traffic">Occupancy</option></select></label>
+  <select id="formation" aria-label="Formation"><option value="all">All formations</option></select>
+  <label><input type="checkbox" id="posts">Show posts</label>
+  <label><input type="checkbox" id="trails" checked>Trails</label>
+  <label>Unit <input id="unit" type="number" min="0" placeholder="ID"></label>
+  <button id="clear" hidden>Clear selection</button>
+</div>
+<p id="layer-note" hidden></p>
+<div id="legend"></div>
+<section class="analytics">
+  <div>
+    <div class="bar">
+      <h2>Timeline</h2>
+      <select id="metric" aria-label="Timeline metric"><option value="0">Tick time</option><option value="1">Planner time</option><option value="2">Overlaps</option></select>
+    </div>
+    <canvas id="chart" aria-label="Performance over time. Click to seek."></canvas>
+    <div id="values"></div>
+  </div>
+  <div>
+    <div class="bar"><h2>Bookmarks</h2><small>Click to jump</small></div>
+    <div id="marks"></div>
+  </div>
+</section>
+<p class="help">Click a unit for its full route · Drag to pan · Scroll to zoom · Space to play or pause · Arrow keys to step</p>
+</main>
+<script id="traffic-data" type="application/json">/*DATA*/</script>
+<script>
 "use strict";
-const {scene,report,hz,frames,sizes}=/*DATA*/;
-const el=id=>document.getElementById(id),canvas=el("map"),ctx=canvas.getContext("2d");
-const {agents,grid,ticks}=scene, {outcome}=report, width=grid.width*grid.cell,height=grid.height*grid.cell;
-frames.unshift({tick:0,overlaps:0,poses:agents.map(a=>[10*a.pos[0],10*a.pos[1],a.heading*1000])});
-const palette=["#86d4ff","#fdab67","#c7a0ff","#e3e981","#54d7ae","#fd90a6"];
-const ink=a=>a.goal?palette[a.group%palette.length]:"#9aa4a1";
-el("name").textContent=scene.name+" · "+agents.length+" units";
-el("arrivals").textContent=outcome.settled+" / "+outcome.ordered;
-el("score").textContent=outcome.score.toFixed(1);
-for(const a of [...new Map(agents.map(a=>[a.group,a])).values()].sort((a,b)=>a.group-b.group)){
- const text=document.createElement("span"); text.style.color=ink(a);
- text.textContent="● "+(a.goal?a.kind+" "+(a.group+1):"Parked")+" · "+agents.filter(b=>b.group===a.group).length;
- el("legend").append(text);
-}
-const scrub=el("seek");scrub.max=frames.length-1;
-let i=0,playing=false,clock=0,last=0,request=0,zoom=1,ox=0,oy=0,drag=null;
-function draw(){
- const f=frames[i], w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio,2);
- if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
- const scale=zoom*Math.min((w-18)/width,(h-18)/height);
- ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);ctx.translate(w/2+ox,h/2+oy);ctx.scale(scale,scale);ctx.translate(-width/2,-height/2);
- ctx.fillStyle="#22352e";ctx.fillRect(0,0,width,height);
- ctx.lineWidth=1/scale;ctx.strokeStyle="#2c4238";ctx.beginPath();
- for(let x=0;x<=width;x+=grid.cell*5){ctx.moveTo(x,0);ctx.lineTo(x,height)}
- for(let y=0;y<=height;y+=grid.cell*5){ctx.moveTo(0,y);ctx.lineTo(width,y)}
- ctx.stroke();ctx.fillStyle="#66736a";
- grid.blocked.forEach((b,k)=>{if(b)ctx.fillRect((k%grid.width)*grid.cell,Math.floor(k/grid.width)*grid.cell,grid.cell+.2,grid.cell+.2)});
- agents.forEach((a,k)=>{
-   const [x,y,u]=f.poses[k], [l,r]=sizes[k], color=ink(a);ctx.lineWidth=1/scale;
-   if(el("goals").checked&&a.goal){const d=scene.redirect&&f.tick<=scene.redirect.tick?scene.redirect.initial_offset:[0,0];ctx.strokeStyle=color;ctx.strokeRect(a.goal[0]+d[0]-3,a.goal[1]+d[1]-3,6,6)}
-   if(el("tails").checked&&i>0){ctx.strokeStyle=color+"75";ctx.beginPath();
-     for(let j=Math.max(0,i-14);j<=i;j+=2){const p=frames[j].poses[k];ctx.lineTo(p[0]/10,p[1]/10)}
-     ctx.stroke()}
-   ctx.save();ctx.translate(x/10,y/10);ctx.rotate(u/1000);ctx.fillStyle=color;
-   if(a.kind==="Infantry"){ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill()}
-   else{ctx.fillRect(-l,-r,2*l,2*r);ctx.fillStyle="#14241f";ctx.fillRect(.35*l,-.8*r,.22*l,1.6*r)}
-   ctx.restore();
- });
- el("contacts").textContent=f.overlaps;scrub.value=i;el("time").textContent=(f.tick/hz).toFixed(1)+" / "+(ticks/hz).toFixed(1)+" s";
-}
-function play(on){
- cancelAnimationFrame(request);
- playing=on;el("play").textContent=on?"Pause":"Play";last=performance.now();
- if(on)request=requestAnimationFrame(animate);
-}
-function animate(t){if(!playing)return;clock+=Math.max(0,t-last)*hz*Number(el("rate").value)/1000;last=t;
- let prev=i;while(i<frames.length-1&&frames[i+1].tick<=clock)i++;if(i!==prev)draw();
- if(i===frames.length-1)play(false);else request=requestAnimationFrame(animate)}
-function seek(n){i=Math.min(frames.length-1,Math.max(0,n));clock=frames[i].tick;draw()}
-el("play").onclick=()=>{if(i===frames.length-1)seek(0);play(!playing)};
-scrub.oninput=()=>seek(Number(scrub.value));el("reset").onclick=()=>{zoom=1;ox=oy=0;draw()};
-for(const key of ["goals","tails"])el(key).onchange=draw;
-canvas.onwheel=e=>{e.preventDefault();const z=Math.max(1,Math.min(12,zoom*Math.exp(-e.deltaY*.002)));
- const x=e.offsetX-canvas.clientWidth/2,y=e.offsetY-canvas.clientHeight/2;
- ox=x-(x-ox)*z/zoom;oy=y-(y-oy)*z/zoom;zoom=z;if(z===1)ox=oy=0;draw()};
-canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX-ox,e.clientY-oy]};
-canvas.onpointermove=e=>{if(drag){ox=e.clientX-drag[0];oy=e.clientY-drag[1];draw()}};
-canvas.onlostpointercapture=()=>drag=null;
-window.onkeydown=e=>{if(e.target.tagName==="SELECT"||e.target.tagName==="INPUT")return;
- if(e.code==="Space"){e.preventDefault();el("play").click()}
- if(["ArrowLeft","ArrowRight"].includes(e.code)){e.preventDefault();play(false);seek(i+(e.code==="ArrowLeft"?-1:1))}};
-window.onresize=draw;draw();
-</script></html>
+/*MODEL*/
+/*DRAW*/
+/*CONTROLS*/
+</script>
+</body>
+</html>

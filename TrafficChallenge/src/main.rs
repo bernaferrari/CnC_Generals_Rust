@@ -1,13 +1,39 @@
 use std::{env, path::PathBuf, process::ExitCode};
 use traffic_challenge::{evaluation, replay::Replay, scenarios, solver::Solver};
 
-const USAGE: &str = "traffic-challenge [all|SCENE] [--seed N] [--json] [--replay FILE.html]
-  --list          Show the available courses
+const USAGE: &str =
+    "traffic-challenge [all|quick|extreme|SCENE] [--seed N] [--json] [--replay FILE.html]
+  --list [SUITE]  Show the available courses
   --seed N        Vary layout, orientation and actor IDs (default 0)
   --order N       Permute actors independently of layout (default 0)
   --wasm FILE     Judge a compiled solver (requires --features judge)
   --json          Emit an array of reports, even for a single course
   --replay FILE   Save a self-contained replay of a single course";
+
+fn suite(name: &str) -> Option<&'static [&'static str]> {
+    match name {
+        "all" | "standard" => Some(scenarios::NAMES),
+        "quick" => Some(&[
+            "open",
+            "gate",
+            "intersection",
+            "dispatch",
+            "collapse",
+            "warehouse",
+        ]),
+        "extreme" => Some(&[
+            "stress-100",
+            "stress-1000",
+            "stress-5000",
+            "stress-10000",
+            "stress-25000",
+            "stress-50000",
+            "stress-100000",
+        ]),
+        "extras" => Some(scenarios::EXTRA_NAMES),
+        _ => None,
+    }
+}
 
 fn execute() -> Result<(), String> {
     let mut order = 0;
@@ -17,8 +43,15 @@ fn execute() -> Result<(), String> {
     let mut judge = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            #[cfg(feature = "judge")]
+            "--judge-version" => {
+                println!("{}", traffic_challenge::RELEASE);
+                return Ok(());
+            }
             "--list" => {
-                println!("{}", scenarios::NAMES.join("\n"));
+                let which = args.next().unwrap_or_else(|| "all".into());
+                let names = suite(&which).ok_or_else(|| format!("unknown suite {which}"))?;
+                println!("{}", names.join("\n"));
                 return Ok(());
             }
             "-h" | "--help" => {
@@ -55,11 +88,11 @@ fn execute() -> Result<(), String> {
         }
     }
     let name = name.as_deref().unwrap_or("all");
-    let names = if name == "all" {
+    let names = if let Some(names) = suite(name) {
         if replay.is_some() {
             return Err("choose a single course for --replay".into());
         }
-        scenarios::NAMES
+        names
     } else {
         std::slice::from_ref(&name)
     };
@@ -91,7 +124,7 @@ fn execute() -> Result<(), String> {
         };
         #[cfg(feature = "judge")]
         let mut report = match &judge {
-            Some(judge) => evaluation::try_run(&scene, seed, judge.planner(), frames.as_mut()),
+            Some(judge) => judge.run(&scene, seed, frames.as_mut()),
             None => native(frames.as_mut()),
         }?;
         #[cfg(not(feature = "judge"))]

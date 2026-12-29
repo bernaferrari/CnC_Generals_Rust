@@ -1,0 +1,248 @@
+// The camera stays in world units so a location always lines up across panes.
+const camera = {x:width/2, y:height/2, zoom:1};
+function transform(canvas) {
+  const w=canvas.clientWidth, h=canvas.clientHeight;
+  const scale=camera.zoom*Math.min((w-20)/width, (h-20)/height);
+  return {scale, x:w/2-camera.x*scale, y:h/2-camera.y*scale};
+}
+
+function setup(canvas) {
+  const ratio=Math.min(devicePixelRatio,2);
+  const w=canvas.clientWidth, h=canvas.clientHeight;
+  if (canvas.width!==Math.round(w*ratio)) canvas.width=Math.round(w*ratio);
+  if (canvas.height!==Math.round(h*ratio)) canvas.height=Math.round(h*ratio);
+  const ctx=canvas.getContext("2d");
+  ctx.setTransform(ratio,0,0,ratio,0,0);
+  ctx.clearRect(0,0,w,h);
+  return ctx;
+}
+
+function paintTerrain(pane) {
+  const canvas=pane.terrain;
+  const density=Math.max(1, Math.min(8, Math.floor(2048/Math.max(grid.width,grid.height))));
+  canvas.width=grid.width*density;
+  canvas.height=grid.height*density;
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#21332e";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="#34453e";
+  for (let i=0; i<canvas.width; i+=5*density) ctx.fillRect(i,0,1,canvas.height);
+  for (let i=0; i<canvas.height; i+=5*density) ctx.fillRect(0,i,canvas.width,1);
+  ctx.fillStyle="#748179";
+  pane.blocked.forEach((b,i) => {
+    if (b) ctx.fillRect((i%grid.width)*density,Math.floor(i/grid.width)*density,density,density);
+  });
+}
+
+// Each cell accumulates sampled actor-seconds over the complete recording.
+// The scale is shared across A and B, with a square-root ramp for sparse roads.
+function heatSamples(pane, layer) {
+  const values = new Float32Array(grid.blocked.length);
+  const goals = agents.map(a => a.goal);
+  const members = visible();
+  let cursor=0, maximum=0;
+  for (let i=1; i<pane.frames.length; i++) {
+    const {tick,poses} = pane.frames[i];
+    const prev=pane.frames[i-1], dt=(tick-prev.tick)/hz;
+    const {orders}=pane.data;
+    while (cursor<orders.length && orders[cursor][0]<=tick) {
+      const [,id,goal]=orders[cursor++];
+      goals[id]=goal;
+    }
+    for (const id of members) {
+      const k=id*3, x=poses[k]/10, y=poses[k+1]/10;
+      if (layer==="congestion") {
+        const goal=goals[id];
+        const [,,tolerance,speed]=actors[id];
+        if (!goal || Math.hypot(goal[0]-x, goal[1]-y) <= tolerance) continue;
+        // 10% of the speed limit, with positions quantized in tenths.
+        if (Math.hypot(poses[k]-prev.poses[k],poses[k+1]-prev.poses[k+1])>=dt*speed) continue;
+      }
+      const pixel=Math.floor(y/grid.cell)*grid.width+Math.floor(x/grid.cell);
+      values[pixel]+=dt;
+      maximum=Math.max(values[pixel], maximum);
+    }
+  }
+  return {values, maximum};
+}
+
+function refreshHeat() {
+  const layer=el("layer").value;
+  const note=el("layer-note");
+  note.hidden=layer==="units";
+  if (note.hidden) {
+    panes.forEach(pane => pane.heat=null);
+    return;
+  }
+  const all=panes.map(pane => heatSamples(pane,layer));
+  const maximum=Math.max(...all.map(s => s.maximum));
+  panes.forEach((pane,i) => {
+    const image=document.createElement("canvas");
+    image.width=grid.width;
+    image.height=grid.height;
+    const c=image.getContext("2d");
+    const pixels=c.createImageData(grid.width,grid.height);
+    all[i].values.forEach((value,pixel) => {
+      if (value===0) return;
+      const v=Math.sqrt(value/maximum);
+      const k=4*pixel;
+      pixels.data[k]=255;
+      pixels.data[k+1]=220-147*v;
+      pixels.data[k+2]=95-43*v;
+      pixels.data[k+3]=65+180*v;
+    });
+    c.putImageData(pixels,0,0);
+    pane.heat=image;
+  });
+  note.textContent="Whole run · " + (layer==="congestion" ? "Sampled speed below 10% of limit away from assigned posts" : "Time spent in each cell") +
+      " · Yellow to red · Peak " + maximum.toFixed(1) + " actor-seconds per cell";
+}
+
+function trail(ctx, pane, id, first, last, step, ink) {
+  ctx.strokeStyle=ink;
+  ctx.beginPath();
+  const k=3*id;
+  for (let j=first; j<=last; j+=step) {
+    const p=pane.frames[j].poses;
+    ctx.lineTo(p[k]/10,p[k+1]/10);
+  }
+  ctx.stroke();
+}
+
+function drawMap(pane) {
+  const {canvas}=pane;
+  const {tick,poses}=pane.frames[frame];
+  syncState(pane,tick);
+  const ctx=setup(canvas);
+  const view=transform(canvas);
+  const unit=1/view.scale;
+  ctx.translate(view.x,view.y);
+  ctx.scale(view.scale,view.scale);
+  ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(pane.terrain,0,0,width,height);
+  if (pane.heat) ctx.drawImage(pane.heat,0,0,width,height);
+  const members=visible();
+  const tails=el("trails").checked && frame>0;
+  const posts=el("posts").checked;
+  ctx.lineWidth=unit;
+  ctx.globalAlpha=pane.heat ? 0.38 : 1;
+  const left=-view.x*unit-25, top=-view.y*unit-25;
+  const right=left+canvas.clientWidth*unit+50, bottom=top+canvas.clientHeight*unit+50;
+  for (const id of members) {
+    const a=agents[id], goal=pane.goals[id], k=3*id;
+    const x=poses[k]/10, y=poses[k+1]/10;
+    const ink=goal ? color(a.group) : "#a5b1ad";
+    if (posts && goal) {
+      ctx.strokeStyle=ink;
+      ctx.strokeRect(goal[0]-3,goal[1]-3,6,6);
+    }
+    if (x<left || x>right || y<top || y>bottom) continue;
+    if (tails && selected===null) trail(ctx,pane,id,Math.max(0,frame-14),frame,2,ink+"80");
+    ctx.fillStyle=ink;
+    const [l,r]=actors[id];
+    if (a.kind==="Infantry") {
+      if (r<unit) ctx.fillRect(x-unit,y-unit,2*unit,2*unit);
+      else {
+        ctx.beginPath();
+        ctx.arc(x,y,r,0,Math.PI*2);
+        ctx.fill();
+      }
+    } else {
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.rotate(poses[k+2]/1000);
+      ctx.fillRect(-l,-r,2*l,2*r);
+      ctx.fillStyle="#152725";
+      ctx.fillRect(.35*l,-.8*r,.22*l,1.6*r);
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha=1;
+  if (selected!==null) {
+    const k=selected*3, goal=pane.goals[selected];
+    ctx.lineWidth=1.6*unit;
+    trail(ctx,pane,selected,0,frame,1,"#fff");
+    ctx.setLineDash([5*unit,4*unit]);
+    trail(ctx,pane,selected,frame,frames.length-1,1,"#ffffff8c");
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(poses[k]/10,poses[k+1]/10,Math.max(8*unit,actors[selected][0]+3),0,Math.PI*2);
+    ctx.strokeStyle="#fff";
+    ctx.stroke();
+    if (goal) ctx.strokeRect(goal[0]-5,goal[1]-5,10,10);
+  }
+  pane.overlaps.textContent=format(timingTick?pane.data.measurements[timingTick-1][2]:0);
+  inspect(pane);
+}
+
+function inspect(pane) {
+  const box=pane.inspection;
+  box.replaceChildren();
+  if (selected!==null) {
+    const {poses,tick}=pane.frames[frame], k=selected*3;
+    const x=poses[k]/10, y=poses[k+1]/10;
+    const prev=pane.frames[Math.max(0,frame-1)];
+    const speed=frame ? hz*Math.hypot(poses[k]-prev.poses[k],poses[k+1]-prev.poses[k+1])/(10*(tick-prev.tick)) : 0;
+    const goal=pane.goals[selected];
+    const a=agents[selected];
+    text(box,"#" + selected + " " + a.kind + " · G" + a.group, color(a.group),"strong");
+    text(box,"(" + x.toFixed(1) + ", " + y.toFixed(1) + ")");
+    text(box,speed.toFixed(1) + " units/s");
+    text(box,goal ? Math.hypot(goal[0]-x,goal[1]-y).toFixed(1) + " to post" : "No active order");
+    return;
+  }
+  const o=pane.out;
+  const group=o.formations.find(f=>f.group===filter);
+  if (filter!==null) {
+    text(box, group ? "G"+filter+" · "+group.settled+" / "+group.ordered+" settled" : "G"+filter+" · Parked");
+  } else {
+    text(box,"Weakest group "+(100*o.worst_formation).toFixed(1)+"%");
+  }
+  if (scene.rules?.shuttle) text(box,format(o.jobs_completed)+" jobs · "+o.jobs_per_minute.toFixed(1)+"/min");
+  if (scene.rules?.deadline) text(box,(100*o.on_time_fraction).toFixed(1)+"% on time");
+  if (scene.rules?.priority!=null) text(box,(100*o.priority_fraction).toFixed(1)+"% priority credit");
+  if (scene.rules?.escort) text(box,(100*o.escort_fraction).toFixed(1)+"% in escort range");
+  text(box,o.jam_s_per_unit.toFixed(1)+" s jam per unit");
+  text(box,Math.round(o.turn_deg_per_unit)+"° per unit");
+  if (pane.data.report.resources?.peak_memory_bytes) {
+    text(box,(pane.data.report.resources.peak_memory_bytes/1048576).toFixed(1)+" MiB peak");
+    text(box,format(pane.data.report.resources.peak_tick_fuel)+" peak fuel per tick");
+  }
+}
+
+function drawChart() {
+  const canvas=el("chart"), ctx=setup(canvas);
+  const w=canvas.clientWidth, h=canvas.clientHeight;
+  const metric=Number(el("metric").value);
+  const max=Math.max(1,...panes.map(p=>p.peaks[metric].value));
+  const display=value=>metric===2 ? format(value) : (value/1000).toFixed(3)+" ms";
+  const values=el("values");
+  values.replaceChildren();
+  const tick=timingTick;
+  for (const pane of panes) {
+    const samples=pane.data.measurements;
+    ctx.beginPath();
+    // Retain isolated spikes even when several ticks map to one pixel.
+    for (let x=0; x<w; x++) {
+      const begin=Math.floor(x*ticks/w);
+      let value=samples[begin][metric];
+      for (let j=begin+1;j<Math.floor((x+1)*ticks/w);j++) value=Math.max(value,samples[j][metric]);
+      ctx.lineTo(x,h-3-(h-8)*value/max);
+    }
+    ctx.lineWidth=1.4;
+    ctx.strokeStyle=pane.accent;
+    ctx.stroke();
+    text(values,pane.letter+" · "+display(tick?samples[tick-1][metric]:0)+" · Peak "+display(pane.peaks[metric].value),pane.accent);
+  }
+  ctx.fillStyle="#fff";
+  ctx.fillRect(Math.min(w-1,tick*w/ticks),0,1,h);
+  const sample=frames[frame].tick;
+  text(values,"Tick "+tick+(sample===tick ? "" : " · Map sampled at "+sample));
+}
+
+function draw() {
+  for (const pane of panes) drawMap(pane);
+  drawChart();
+  el("time").textContent=seconds(frames[frame].tick)+" / "+seconds(ticks);
+  el("seek").value=frame;
+}

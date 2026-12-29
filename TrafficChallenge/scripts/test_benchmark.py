@@ -1,4 +1,6 @@
 import argparse
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 import tempfile
@@ -6,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import bench
-from report import write_html
+from report import write_html, write_trials
 from trials import aggregate
 
 
@@ -16,9 +18,10 @@ class Benchmark(unittest.TestCase):
             cargo_output = Path(tmp) / "judge"
             cargo_output.write_bytes(b"fixed judge")
             args = argparse.Namespace(out=Path(tmp) / "scores.json", pack=None,
+                                      binary=None, fixed_binary=False, scene="all", reference=None,
                                       modules=[Path("a.wasm")], repeat=1, timeout=10)
 
-            def while_running(args, manifest, binary, work):
+            def while_running(args, manifest, binary, work, pack_sha256):
                 cargo_output.write_bytes(b"native solver")
                 self.assertEqual(binary.read_bytes(), b"fixed judge")
                 return 0
@@ -82,3 +85,153 @@ class Benchmark(unittest.TestCase):
         ledger["trials"][0]["agent"] = "b"
         with self.assertRaises(ValueError):
             aggregate(report, ledger)
+
+
+def sample(score=70, *, name="open", seed=0, order=0, p95=1):
+    outcome = dict(score=score, settled=8, ordered=10, worst_formation=.25, final_overlaps=0,
+                   wall_ticks=0, jobs_completed=3, jobs_per_minute=12)
+    resources = dict(peak_memory_bytes=1048576, fuel=4567, peak_tick_fuel=234)
+    result = dict(benchmark=bench.VERSION, scene=name, seed=seed, order=order,
+                  outcome=outcome, resources=resources)
+    timings = [dict(tick=dict(p95_ms=p95, peak_ms=p95 * 2), planner=dict(p95_ms=p95 / 2))]
+    return dict(result=result, timings=timings)
+
+
+def solver(name, *cases):
+    return dict(name=name, sha256="digest", cases=list(cases))
+
+
+class Ranking(unittest.TestCase):
+    def test_equal_scores_share_ranks_but_only_fastest_gets_frontier(self):
+        entries = [solver(name, sample(score, p95=cost)) for name, score, cost in
+                   [("a", 70, 2), ("b", 70, 1), ("c", 70, 1), ("d", 60, 1),
+                    ("e", 55, .75), ("f", 100, 45)]]
+        ranked = bench.rank(dict(contestants=entries))
+        self.assertEqual([e["summary"]["rank"] for e in ranked], [1, 1, 1, 4, 5, None])
+        self.assertEqual([e["name"] for e in ranked if e["summary"]["pareto"]], ["b", "c", "e"])
+        self.assertEqual(entries[-1]["summary"]["budget_failures"], ["p95"])
+
+    def test_paired_bootstrap_groups_orientations_and_orders(self):
+        def case_set(delta):
+            return [sample(50 + i + order + delta, seed=seed, order=order)
+                    for i, seed in enumerate([0, 2, 8, 16, 24]) for order in range(3)]
+        candidate = solver("<strong>", *reversed(case_set(5)))
+        reference = solver("starter.wasm", *case_set(0))
+        report = dict(contestants=[candidate, reference])
+        bench.rank(report)
+        paired, summary = candidate["paired"], candidate["summary"]
+        self.assertEqual(paired["delta_ci95"], [5, 5])
+        self.assertEqual(paired["wins"], 15)
+        self.assertEqual(summary["max_order_spread"], 2)
+        self.assertEqual(summary["layout_count"], 4)
+        self.assertEqual(summary["peak_memory_bytes"], 1048576)
+        self.assertEqual(summary["fuel"], 15 * 4567)
+        self.assertEqual(summary["jobs_completed"], 45)
+        del candidate["cases"][:3]
+        del reference["cases"][-3:]
+        bench.rank(report)
+        self.assertIsNone(candidate["paired"]["delta_ci95"])
+        self.assertIsNone(candidate["summary"]["score_ci95"])
+        candidate["cases"][1] = candidate["cases"][0]
+        with self.assertRaisesRegex(ValueError, "matched"):
+            bench.rank(report)
+
+    def test_scaling_exponent_and_offline_render(self):
+        entry = solver("<a>&", sample(name="stress-1000", p95=10),
+                       sample(name="stress-100", p95=1))
+        report = dict(pack=bench.pack([0], [0]), scene="extreme", contestants=[entry],
+                      repeat=1, machine="m", rustc="r")
+        bench.rank(report)
+        self.assertAlmostEqual(entry["scaling"][1]["exponent"], 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "site.html"
+            write_html(report, path)
+            html = path.read_text()
+            self.assertIn("Scaling curve", html)
+            self.assertIn("&lt;a&gt;&amp;", html)
+            self.assertNotIn("<a>&", html)
+            self.assertNotIn("https://", html)
+
+    def test_spend_cap_and_regressions_include_failed_attempts(self):
+        report = dict(scene="all", contestants=[
+            solver(name, sample(score), sample(other, name="gate"))
+            for name, score, other in [("start", 50, 50), ("one", 45, 75), ("two", 90, 80)]])
+        bench.rank(report)
+        ledger = dict(starter="start", budget_seconds=120, budget_usd=3, trials=[
+            dict(agent="agent", module=name, elapsed_seconds=90, cost_usd=cost)
+            for name, cost in [("one", 3), ("two", 4)]])
+        data = aggregate(report, ledger)["agents"]["agent"]
+        a, b = data["trials"]
+        self.assertEqual(a["regressed_courses"], ["open"])
+        self.assertEqual(a["gain_per_hour"], 400)
+        self.assertEqual(b["failure"], "spend limit")
+        self.assertEqual(data["gain_per_usd"], -40 / 7)
+        self.assertEqual(data["regression_rate"], .5)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "agent.html"
+            write_trials(aggregate(report, ledger), path)
+            self.assertIn("spend limit", path.read_text())
+        ledger["trials"][1].pop("cost_usd")
+        with self.assertRaisesRegex(ValueError, "cost_usd"):
+            aggregate(report, ledger)
+
+    def test_immutable_judge_no_build_rotates_and_freezes_pack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary, pack, out = root / "judge", root / "pack.json", root / "result.json"
+            modules = [root / f"{v}.wasm" for v in ["x", "y"]]
+            for module in modules:
+                module.write_bytes(b"\0asm")
+            binary.write_bytes(b"judge")
+            payload = json.dumps(bench.pack([11], [0, 1])).encode()
+            pack.write_bytes(payload)
+            args = argparse.Namespace(out=out, pack=pack, modules=modules, repeat=1,
+                                      timeout=2, scene="quick", fixed_binary=True,
+                                      binary=binary, reference="y.wasm")
+            calls = []
+
+            def measure(exe, module, scene, seed, order, names, repeat, timeout):
+                self.assertEqual(exe, binary.resolve())
+                self.assertEqual(module.read_bytes(), b"\0asm")
+                calls.append((module.name, order))
+                return [sample(seed=seed, order=order)]
+
+            with redirect_stdout(StringIO()), redirect_stderr(StringIO()), \
+                    patch.object(bench, "build", side_effect=AssertionError), \
+                    patch("bench.platform.platform", return_value="host"), \
+                    patch.object(bench, "measure", side_effect=measure), \
+                    patch("bench.subprocess.check_output", side_effect=[bench.VERSION, "open\n"]) as run:
+                self.assertEqual(bench.compare(args), 0)
+            self.assertEqual(run.call_count, 2)
+            run.assert_called_with([binary.resolve(), "--list", "quick"], text=True, timeout=20)
+            self.assertEqual(calls, [("0", 0), ("1", 0), ("1", 1), ("0", 1)])
+            report = json.loads(out.read_text())
+            self.assertEqual(report["reference"], "y.wasm")
+            self.assertEqual(report["pack_sha256"], bench.digest(payload))
+            self.assertTrue(out.with_suffix(".html").is_file())
+            report["contestants"][0]["summary"]["score"] = 99
+            bench.save(out, report)
+            self.assertEqual(bench.load_report(out)["contestants"][0]["summary"]["score"], 70)
+            for entry in report["contestants"]:
+                entry["cases"].pop()
+            bench.save(out, report)
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                bench.load_report(out)
+
+    def test_plain_native_binary_rejected_before_measuring(self):
+        error = bench.subprocess.CalledProcessError(1, ["native", "--judge-version"])
+        with patch("bench.subprocess.check_output", side_effect=error):
+            with self.assertRaisesRegex(ValueError, "features judge"):
+                bench.course_names("native", "all")
+
+    def test_output_pair_cannot_overwrite_inputs(self):
+        for extension in ("json", "html"):
+            with self.assertRaisesRegex(ValueError, "separate"):
+                bench.check_output(Path("scores.json"), [Path(f"scores.{extension}")])
+
+    def test_unavailable_explicit_reference_stays_unavailable_on_rerender(self):
+        candidate = solver("one", sample())
+        report = dict(contestants=[candidate, dict(name="missing", error="trap")])
+        bench.rank(report, "missing")
+        bench.rank(report, report["reference"])
+        self.assertIsNone(candidate["paired"])

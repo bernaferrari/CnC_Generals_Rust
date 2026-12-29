@@ -1,0 +1,10 @@
+**
+!Cargo.lock
+!Cargo.toml
+!src/
+!src/**
+!scripts/
+!scripts/*.py
+!scripts/report.css
+!isolation/
+!isolation/entrypoint.sh

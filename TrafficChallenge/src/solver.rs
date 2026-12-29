@@ -8,6 +8,7 @@ use roads::{Crossing, Roads};
 
 #[derive(Default)]
 pub struct Solver {
+    revision: u32,
     roads: Roads,
     routes: Vec<Route>,
     lights: Vec<Light>,
@@ -31,11 +32,15 @@ struct Light {
 
 impl Solver {
     fn route_batch(&mut self, grid: &Grid, agents: &[Agent]) {
+        self.revision = grid.revision;
         self.roads = Roads::survey(grid);
         self.lights = self.roads.lanes.iter().map(|_| Light::default()).collect();
         self.routes.clear();
         for a in agents {
-            let path = a.goal.map(|p| self.roads.reserve(a, p)).unwrap_or_default();
+            let path = a
+                .goal
+                .map(|p| self.roads.reserve(grid, a, p))
+                .unwrap_or_default();
             self.routes.push(Route {
                 goal: a.goal,
                 path,
@@ -49,7 +54,7 @@ impl Solver {
         for i in 0..self.roads.lanes.len() {
             if self.roads.lanes[i].single {
                 for sign in [1., -1.] {
-                    self.schedule_convoy(i, sign, span, agents);
+                    self.schedule_convoy(grid, i, sign, span, agents);
                 }
             }
         }
@@ -57,7 +62,14 @@ impl Solver {
 
     /// Book headway at the first shared gate. Until their departures, waiting
     /// drivers hold position on green or make space for the convoy on red.
-    fn schedule_convoy(&mut self, lane_id: usize, sign: f32, span: f32, agents: &[Agent]) {
+    fn schedule_convoy(
+        &mut self,
+        grid: &Grid,
+        lane_id: usize,
+        sign: f32,
+        span: f32,
+        agents: &[Agent],
+    ) {
         let lane = self.roads.lanes[lane_id];
         let x = self.roads.axis;
         let y = 1 - x;
@@ -74,7 +86,7 @@ impl Solver {
             let left = (entry - a.pos[x]).abs();
             let lateral = (a.pos[y] - lane.center).abs();
             // Penalize oblique approaches to allow for lining up.
-            let eta = (left.hypot(lateral) + 0.4 * lateral) / a.kind.speed();
+            let eta = (left.hypot(lateral) + 0.4 * lateral) / grid.speed(a.kind);
             members.push((id, eta));
         }
         if members.is_empty() {
@@ -90,13 +102,13 @@ impl Solver {
             let k = agents[id].kind;
             self.routes[id].bay[y] += shift;
             self.routes[id].start = (free - eta).max(0.);
-            free = free.max(eta) + (2. * k.half().x + 16.) / k.speed();
+            free = free.max(eta) + (2. * grid.half(k).x + 16.) / grid.speed(k);
         }
     }
 
     /// A finite convoy keeps the right of way until its last bumper
     /// clears. The other entrance stays free of waiting vehicles.
-    fn advance_lights(&mut self, tick: u32, agents: &[Agent]) {
+    fn advance_lights(&mut self, grid: &Grid, tick: u32, agents: &[Agent]) {
         for light in &mut self.lights {
             light.remaining = [0; 2];
         }
@@ -104,7 +116,7 @@ impl Solver {
             while let Some(&Crossing { lane, sign }) = route.path.get(route.next) {
                 let road = self.roads.lanes[lane];
                 let out = if sign > 0. { road.exit } else { road.entry };
-                if (a.pos[self.roads.axis] - out) * sign < a.kind.half().length() + 2. {
+                if (a.pos[self.roads.axis] - out) * sign < grid.half(a.kind).length() + 2. {
                     self.lights[lane].remaining[usize::from(sign > 0.)] += 1;
                     break;
                 }
@@ -123,7 +135,7 @@ impl Solver {
         }
     }
 
-    fn target(&self, tick: u32, id: usize, a: &Agent, goal: Vec2) -> (Vec2, bool) {
+    fn target(&self, grid: &Grid, tick: u32, id: usize, a: &Agent, goal: Vec2) -> (Vec2, bool) {
         let route = &self.routes[id];
         let Some(&Crossing { lane, sign }) = route.path.get(route.next) else {
             return (goal, false);
@@ -133,7 +145,7 @@ impl Solver {
         let road = self.roads.lanes[lane];
         let entry = if sign > 0. { road.entry } else { road.exit };
         let distance = sign * (entry - a.pos[x]);
-        let margin = a.kind.half().length();
+        let margin = grid.half(a.kind).length();
         let mut aim = a.pos;
         if road.single && sign != self.lights[lane].sign {
             return (route.bay, true);
@@ -155,6 +167,7 @@ impl Solver {
 
     pub fn plan(&mut self, tick: u32, grid: &Grid, agents: &[Agent], commands: &mut [Command]) {
         if tick == 0
+            || self.revision != grid.revision
             || self.routes.len() != agents.len()
             || self
                 .routes
@@ -164,24 +177,25 @@ impl Solver {
         {
             self.route_batch(grid, agents);
         }
-        self.advance_lights(tick, agents);
+        self.advance_lights(grid, tick, agents);
         self.neighbors.rebuild(grid, agents);
         for (id, a) in agents.iter().enumerate() {
             commands[id].velocity = Vec2::ZERO;
             let Some(goal) = a.goal else { continue };
-            let (aim, aligned) = self.target(tick, id, a, goal);
+            let (aim, aligned) = self.target(grid, tick, id, a, goal);
             let delta = aim - a.pos;
             let range = delta.length();
             if range <= 0.65 * a.tolerance() {
                 continue;
             }
             let forward = delta / range;
-            let braking = (2. * a.kind.accel() * (range - 0.35 * a.tolerance())).sqrt();
-            let speed = (braking - a.kind.accel() * DT).clamp(0., a.kind.speed());
+            let braking = (2. * grid.accel(a.kind) * (range - 0.35 * a.tolerance())).sqrt();
+            let speed = (braking - grid.accel(a.kind) * DT).clamp(0., grid.speed(a.kind));
             commands[id].velocity = if aim == goal && range < 2.5 * a.tolerance() {
                 forward * speed
             } else {
-                self.neighbors.steer(agents, id, forward, speed, aligned)
+                self.neighbors
+                    .steer(grid, agents, id, forward, speed, aligned)
             };
         }
     }
@@ -229,13 +243,21 @@ impl Neighbors {
         (1 + (p.y / CELL) as usize) * self.width + 1 + (p.x / CELL) as usize
     }
 
-    fn steer(&self, agents: &[Agent], id: usize, front: Vec2, speed: f32, aligned: bool) -> Vec2 {
+    fn steer(
+        &self,
+        grid: &Grid,
+        agents: &[Agent],
+        id: usize,
+        front: Vec2,
+        speed: f32,
+        aligned: bool,
+    ) -> Vec2 {
         let a = &agents[id];
         let side = front.perp();
         let center = self.index(a.pos);
         let mut limit = speed;
         let mut lateral = 0.;
-        let half = a.kind.half();
+        let half = grid.half(a.kind);
         for row in [center - self.width, center, center + self.width] {
             for &head in &self.heads[row - 1..=row + 1] {
                 let mut key = head;
@@ -251,12 +273,12 @@ impl Neighbors {
                     if ahead <= 0. || ahead > CELL {
                         continue;
                     }
-                    let width = half.y + b.kind.half().y + 1.;
+                    let width = half.y + grid.half(b.kind).y + 1.;
                     let offset = delta.dot(side);
                     if offset.abs() >= width {
                         continue;
                     }
-                    let gap = ahead - half.x - b.kind.half().x;
+                    let gap = ahead - half.x - grid.half(b.kind).x;
                     let peer_speed = b.velocity.dot(front);
                     if !aligned
                         && (peer_speed < -2. || b.velocity.length_squared() < 4.)

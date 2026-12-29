@@ -8,7 +8,7 @@ impl Layout {
         Self(seed.wrapping_add(0x9e37_79b9_7f4a_7c15))
     }
 
-    fn pick(&mut self, choices: usize) -> usize {
+    pub(super) fn pick(&mut self, choices: usize) -> usize {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
         ((self.0 >> 32) % choices as u64) as usize
     }
@@ -196,20 +196,6 @@ impl Layout {
         }
         let edge = 27 + self.pick(7);
         divider(&mut s.grid, 55..65, |y| !(edge..86 - edge).contains(&y));
-        s
-    }
-
-    pub(super) fn stress(&mut self) -> Scene {
-        let mut s = course("stress", 150, 100, 14);
-        deploy(
-            &mut s,
-            Kind::Infantry,
-            10000,
-            100,
-            9.,
-            vec2(500., 500.),
-            Some(vec2(900., 500.)),
-        );
         s
     }
 }

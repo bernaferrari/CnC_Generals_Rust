@@ -1,0 +1,57 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+
+import bench
+import publish
+
+
+class Publication(unittest.TestCase):
+    def test_only_public_manifests(self):
+        for name, (suite, courses, seeds, orders, solvers) in publish.PUBLIC.items():
+            data = dict(scene=suite, courses=courses, pack=bench.pack(seeds, orders),
+                        contestants=[dict(name=s + ".wasm") for s in solvers])
+            self.assertEqual(set(publish.check_public(data, name)), solvers)
+            for pack in (bench.pack([239847], orders), bench.pack(seeds, [88])):
+                with self.assertRaises(ValueError):
+                    publish.check_public(dict(data, pack=pack), name)
+            with self.assertRaises(ValueError):
+                publish.check_public(dict(data, courses=courses[:-1]), name)
+
+    def test_archive_rejects_work_files_and_seed_packs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "source.zip"
+            for extra in ("", "runs/private.txt", "scripts/pack.json", "../pack", "src/x.wasm"):
+                with zipfile.ZipFile(archive, "w") as z:
+                    for name in ("Cargo.toml", "src/solver.rs", "README.md", "PROTOCOL.md", extra):
+                        if name:
+                            z.writestr("TrafficChallenge/" + name, "")
+                if extra:
+                    with self.assertRaises(ValueError):
+                        publish.check_archive(archive)
+                else:
+                    publish.check_archive(archive)
+
+    def test_replays_must_match_reference_and_use_the_local_viewer(self):
+        case = dict(benchmark=bench.VERSION, scene="parking", seed=137, order=0,
+                    outcome={"settled": 24})
+        sample = dict(report=case, scene={"name": "parking"}, seed="137", order="0")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hybrid.replay.html"
+            path.write_text(publish.MARKER + json.dumps(sample) + "</script><script>foreign()</script>")
+            data = publish.replay(path, {"cases": [{"result": case}]})
+            self.assertNotIn("foreign()", publish.player(data))
+            case["outcome"]["settled"] = 0
+            with self.assertRaises(ValueError):
+                publish.replay(path, {"cases": [{"result": case}]})
+
+    def test_never_overwrite_a_site_or_leave_partial_results(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(ValueError):
+                publish.publish(root, root, root / "missing.zip")
+            with self.assertRaises(OSError):
+                publish.publish(root, root / "site", root / "missing.zip")
+            self.assertFalse((root / "site").exists())
