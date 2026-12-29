@@ -9,6 +9,24 @@ import publish
 
 
 class Publication(unittest.TestCase):
+    def test_memory_limit_is_visible_without_publishing_private_backtraces(self):
+        suite, courses, seeds, orders, _ = publish.PUBLIC["scale"]
+        hybrid = dict(name="hybrid.wasm", error="private path: forcing trap when growing memory to 67371008 bytes")
+        starter = dict(name="starter.wasm")
+        data = dict(scene=suite, courses=courses, pack=bench.pack(seeds, orders),
+                    contestants=[starter, hybrid])
+        for _ in range(2):
+            entries = publish.check_public(data, "scale")
+            self.assertEqual(entries["hybrid"]["error"], publish.MEMORY_LIMIT)
+            self.assertNotIn("private", json.dumps(data))
+        for reason in ("timeout", "forcing trap when growing memory to 2048 bytes"):
+            hybrid["error"] = reason
+            with self.assertRaises(ValueError):
+                publish.check_public(data, "scale")
+        hybrid["error"] = starter["error"] = publish.MEMORY_LIMIT
+        with self.assertRaises(ValueError):
+            publish.check_public(data, "scale")
+
     def test_only_public_manifests(self):
         for name, (suite, courses, seeds, orders, solvers) in publish.PUBLIC.items():
             data = dict(scene=suite, courses=courses, pack=bench.pack(seeds, orders),

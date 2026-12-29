@@ -187,13 +187,17 @@ python3 scripts/bench.py report runs/reference.json --out runs/standings.html
 
 Use the same judge and solver binaries for all public reports. After running the reference, scaling, tactical orders and parking commands above, package a public example site from a clean release checkout. A new output directory keeps different releases separate.
 
+The reference Hybrid module exceeds the 64 MiB Wasm limit on the load suite. The judge returns a nonzero status and saves the disqualification alongside Starter. Check the failure before continuing with the replay commands. The publisher accepts a memory disqualification in a performance suite only when at least one planner completed it. It removes the local backtrace and gives the failed planner no score.
+
 Building the site requires Node.js 24 and npm. The publisher type-checks the React and TypeScript code, compiles Tailwind CSS, and renders the page with public results. The shadcn/ui components live in `web/src/components/ui`. Running the benchmark and opening a published site or replay require no Node.js installation.
 
 ```sh
 npm ci --prefix web
-for suite in control dynamics groups logistics scale endurance; do
+for suite in control dynamics groups logistics endurance; do
   python3 scripts/bench.py judge runs/starter.wasm runs/hybrid.wasm --suite "$suite" --out "runs/$suite.json"
 done
+# A partial round exits nonzero. Keep the JSON for inspection.
+python3 scripts/bench.py judge runs/starter.wasm runs/hybrid.wasm --suite scale --out runs/scale.json
 for scene in screen scatter artillery transport; do
   cargo run --release --locked --features judge -- "$scene" --wasm runs/starter.wasm --replay "runs/$scene.replay.html"
 done

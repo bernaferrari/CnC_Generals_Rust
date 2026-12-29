@@ -13,7 +13,7 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs"
 import { PlannerDetails } from "./PlannerDetails"
 import { cn } from "@/lib/utils"
-import type { Release, Workload, Ranking } from "@/model"
+import type { Release, Workload, Ranking, Planner } from "@/model"
 
 const suites = {
   reference: {
@@ -239,6 +239,14 @@ export function Leaderboard({ suites: results }: { suites: Release["suites"] }) 
                     <PlannerRow key={row.planner} row={row} scaling={scaling} />
                   ))}
                 </table>
+                {(Object.keys(suite.failures) as Planner[]).map((name) => (
+                  <p
+                    key={name}
+                    className="border-t bg-[#191c22] px-4 py-4 text-sm text-[#ffae69] sm:px-8"
+                  >
+                    <strong>{planners[name].title} disqualified</strong> · {suite.failures[name]}
+                  </p>
+                ))}
               </div>
               <div className="text-muted-foreground mt-4 flex flex-wrap items-center justify-between gap-4 text-[13px]">
                 <p>

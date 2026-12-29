@@ -50,6 +50,7 @@ export interface Suite {
   courses: number
   cases: number
   rows: Ranking[]
+  failures: Partial<Record<Planner, string>>
 }
 export interface Replay {
   name:

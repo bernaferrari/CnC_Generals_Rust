@@ -5,6 +5,7 @@ from itertools import groupby
 import json
 from pathlib import Path, PurePosixPath
 from math import degrees
+import re
 import shutil
 import subprocess
 import tempfile
@@ -34,6 +35,7 @@ PUBLIC = {
 }
 SAMPLE = ("parking", 137, 0)
 MARKER = '<script id="traffic-data" type="application/json">'
+MEMORY_LIMIT = "Exceeded the 64 MiB Wasm memory limit."
 
 
 def check_public(data, name):
@@ -42,9 +44,19 @@ def check_public(data, name):
             or sorted(data["courses"]) != sorted(courses)):
         raise ValueError(f"{name} must use only the public courses, seeds and orders")
     entries = data["contestants"]
-    if ({e["name"] for e in entries} != {s + ".wasm" for s in solvers}
-            or any("error" in e for e in entries)):
-        raise ValueError(f"missing, failed or unexpected solver in {name}")
+    if len(entries) != len(solvers) or {e["name"] for e in entries} != {s + ".wasm" for s in solvers}:
+        raise ValueError(f"missing or unexpected solver in {name}")
+    failures = [e for e in entries if "error" in e]
+    if len(failures) == len(entries):
+        raise ValueError(f"no completed run in {name}")
+    for entry in failures:
+        # Keep resource disqualifications visible. Never copy raw trap output
+        # (which can contain local paths) or publish an infrastructure failure.
+        limit = re.search(r"forcing trap when growing memory to (\d+) bytes$", entry["error"])
+        exceeded = entry["error"] == MEMORY_LIMIT or (limit and int(limit[1]) > 64 * 2**20)
+        if name not in {"scale", "endurance", "scaling"} or not exceeded:
+            raise ValueError(f"unexpected failure in {name}")
+        entry["error"] = MEMORY_LIMIT
     return {e["name"][:-5]: e for e in entries}
 
 
@@ -167,11 +179,14 @@ def summarize(entries):
     fields = ("score", "settled", "ordered", "control", "worst_p50_ms", "worst_p95_ms",
               "worst_p99_ms", "worst_peak_ms", "worst_late_streak", "late_ticks", "ticks",
               "within_budget", "budget_failures", "rank", "starved_cases")
-    ranked = sorted(entries.items(), key=lambda pair: (pair[1]["summary"]["rank"] or 99,
-                                                       -pair[1]["summary"]["score"]))
+    failures = {name: e["error"] for name, e in entries.items() if "error" in e}
+    completed = ((name, e) for name, e in entries.items() if "error" not in e)
+    ranked = sorted(completed, key=lambda pair: (pair[1]["summary"]["rank"] or 99,
+                                                  -pair[1]["summary"]["score"]))
     rows = [dict(planner=name, scaling=e["scaling"], **{k: e["summary"][k] for k in fields})
             for name, e in ranked]
-    return dict(courses=len(ranked[0][1]["courses"]), cases=len(ranked[0][1]["cases"]), rows=rows)
+    return dict(courses=len(ranked[0][1]["courses"]), cases=len(ranked[0][1]["cases"]),
+                rows=rows, failures=failures)
 
 
 def website(site, entries, samples, blob):
