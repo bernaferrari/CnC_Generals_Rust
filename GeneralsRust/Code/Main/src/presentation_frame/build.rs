@@ -226,9 +226,9 @@ struct RiderChangeRoster {
 }
 
 impl RiderChangeRosters {
-    fn allowed_templates(&mut self, logic: &GameLogic, container: &Object) -> Vec<String> {
+    fn allowed_templates(&mut self, logic: &GameLogic, container: &Object) -> &[String] {
         if !container.supports_authored_rider_change_normal_enter() {
-            return Vec::new();
+            return &[];
         }
         let rows = &container.get_template().transport.contain_module.rider_change_riders;
         // Keep unsupported rows and their order: an unsupported equivalent
@@ -241,7 +241,7 @@ impl RiderChangeRosters {
                 )
             })
         };
-        if let Some(entry) = self.entries.iter().find(|entry| {
+        if let Some(index) = self.entries.iter().position(|entry| {
             entry.rules.len() == rows.len()
                 && entry
                     .rules
@@ -249,14 +249,14 @@ impl RiderChangeRosters {
                     .map(|(name, eligible)| (name.as_ref(), *eligible))
                     .eq(rules())
         }) {
-            return entry.templates.clone();
+            return &self.entries[index].templates;
         }
-        let templates = logic.rider_change_presentation_templates(container);
+        let index = self.entries.len();
         self.entries.push(RiderChangeRoster {
             rules: rules().map(|(name, eligible)| (name.into(), eligible)).collect(),
-            templates: templates.clone(),
+            templates: logic.rider_change_presentation_templates(container),
         });
-        templates
+        &self.entries[index].templates
     }
 }
 

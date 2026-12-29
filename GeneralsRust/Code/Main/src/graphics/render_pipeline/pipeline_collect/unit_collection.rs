@@ -357,32 +357,99 @@ struct UnitDraw<'a> {
     style: &'a UnitStyle,
 }
 
+/// Shared across all the actor's Draw modules, initialized only once a
+/// loaded model actually needs animation and weapon playback.
 struct DrawView<'a> {
+    actor: Option<&'a crate::presentation_frame::RenderableObject>,
     frame: Option<&'a crate::presentation_frame::PresentationFrame>,
     camera: Vec3,
     delta_time: f32,
     shots: &'a [&'a crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
 }
 
+/// Frame-local visibility policy. Frustum checks are per-model, while
+/// shroud, fog-memory eligibility and remains belong to the whole actor.
+struct ModelVisibility {
+    planes: [CullingPlane; 6],
+    camera: Vec3,
+    sea_level: Option<f32>,
+    warmed: smallvec::SmallVec<[*const crate::assets::W3DModel; 8]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModelPass {
+    Main,
+    Mirror,
+    FogMemory,
+}
+
+#[derive(Clone, Copy)]
+struct ActorVisibility {
+    hidden: bool,
+    remembers_ghost: bool,
+    draw_offscreen: bool,
+}
+
+impl ActorVisibility {
+    fn admit(
+        self,
+        visibility: SceneVisibility,
+        counts: &mut CollectionCounts,
+    ) -> Option<ModelPass> {
+        let culled = !self.draw_offscreen && visibility == SceneVisibility::Culled;
+        counts.frustum_culled += usize::from(culled);
+        counts.fow_filtered += usize::from(self.hidden);
+        if self.hidden || culled {
+            return self.remembers_ghost.then_some(ModelPass::FogMemory);
+        }
+        if !self.draw_offscreen && visibility == SceneVisibility::MirrorOnly {
+            return Some(ModelPass::Mirror);
+        }
+        Some(ModelPass::Main)
+    }
+}
+
+impl ModelVisibility {
+    fn classify(&self, center: Vec3, radius: f32) -> SceneVisibility {
+        scene_visibility(&self.planes, center, radius, self.camera, self.sea_level)
+    }
+
+    /// Stage only cached, player-visible models just outside the frustum.
+    /// Shared meshes in a formation spend the texture budget once.
+    fn warm(
+        &mut self,
+        graphics: &GraphicsSystem,
+        forward: &mut ForwardPass,
+        name: &str,
+        center: Vec3,
+        radius: f32,
+    ) {
+        if self.warmed.len() == self.warmed.inline_size()
+            || forward.pending_texture_stream.len() >= 64
+            || !world_sphere_in_expanded_frustum(&self.planes, center, radius + 48., self.camera)
+        {
+            return;
+        }
+        let Some(model) = graphics.get_model(name) else {
+            return;
+        };
+        let key = Arc::as_ptr(model);
+        if self.warmed.contains(&key) {
+            return;
+        }
+        self.warmed.push(key);
+        for texture in model.texture_dependencies().take(12) {
+            if ForwardPass::is_valid_texture_name(texture) {
+                forward.queue_texture_stream(texture);
+            }
+        }
+    }
+}
+
 impl RenderPipeline {
-    /// Collect render items from game objects - equivalent to C++ RenderPipeline::CollectRenderItems()
-    /// Integrates FOW visibility filtering.
-    ///
-    /// # Presentation boundary (host path)
-    /// When `presentation_frame` is set, the **main unit mesh pass** iterates
-    /// `PresentationFrame::unit_render_inputs()` only:
-    /// position / orientation / team / model_key / selected / selection_radius /
-    /// aliveness / engine_bridged / **fow_visibility** / shell FOW bypass —
-    /// all snapshot-owned.
-    ///
-    /// Remaining residuals (not unit identity; see mesh_asset_resolve residual notes):
-    /// - live fallback when no presentation frame is set (boot/loading)
-    /// - mesh asset resolve: GraphicsSystem cache + AssetManager + filesystem residual
-    ///   (`assets::mesh_asset_resolve`); deferred load budget still incremental
-    /// - terrain / cell-grid FOW overlay (not unit mesh identity)
-    ///
-    /// Do **not** re-read live position/orientation/health/team/selected/model_key/FOW
-    /// when presentation owns those fields.
+    /// Collect meshes from the frozen frame. Identity, pose, visibility and
+    /// model keys belong to that snapshot. Only asset loading and client
+    /// playback may consult the receiving renderer during collection.
     pub(in crate::graphics::render_pipeline) fn collect_render_items(
         &mut self,
         graphics_system: &mut GraphicsSystem,
@@ -430,11 +497,7 @@ impl RenderPipeline {
         let mut frame_poses = std::mem::take(&mut self.frame_poses);
         frame_poses.begin_collection();
 
-        // Snapshot ownership: when presentation is present, drive the main unit
-        // mesh pass from unit_render_inputs (no live object identity / FOW re-read).
-        // Keep frame installed for post-collect execute (minimap/shell/heightmap).
-        // Share the immutable frame: copying its object roster and shroud bytes
-        // here adds allocations on every draw without changing any render input.
+        // Share the installed frame with the minimap and post-collection passes.
         let presentation = self.presentation_frame.clone();
         // Consume detached restore data once against the frame actually drawn,
         // after any number of startup/load presentation handoffs.
@@ -453,19 +516,13 @@ impl RenderPipeline {
                 }
             }),
         );
-        let mut frame_binding_cache =
-            super::super::pipeline_drawable_state::FrameAnimationBindingCache::default();
-        let mut frame_topology_cache =
-            super::super::pipeline_drawable_state::FrameWeaponTopologyCache::default();
+        let mut frame_binding_cache = pipeline_drawable_state::FrameAnimationBindingCache::default();
+        let mut frame_topology_cache = pipeline_drawable_state::FrameWeaponTopologyCache::default();
         let presentation_unit_pass = presentation.is_some();
         // Reset live-identity residual each collect; presentation path must stay at 0.
         self.debug_last_live_unit_identity_reads = 0;
         self.debug_last_presentation_live_fallback_reads = 0;
-        // Shell FOW bypass from snapshot when available (no live GameLogic re-read).
-        let bypass_fow = presentation
-            .as_ref()
-            .map(|p| p.fow_shell_bypass)
-            .unwrap_or(false);
+        let bypass_fow = presentation.as_ref().is_some_and(|frame| frame.fow_shell_bypass);
 
         let (mut unit_inputs, draw_index) = self.prepare_collection_inputs(presentation.as_ref());
         let volume_shadow_casters = draw_index.volume;
@@ -476,11 +533,6 @@ impl RenderPipeline {
         );
 
         let mut counts = CollectionCounts::default();
-        // Inspect a bounded set of cached models just outside the view. A
-        // formation can repeat one mesh hundreds of times in the same frame.
-        let mut nearby_models = [None; 8];
-        let mut nearby_count = 0usize;
-
         let view_proj = *projection_matrix * *view_matrix;
         let frustum_planes = extract_frustum_planes(&view_proj);
         #[cfg(feature = "game_client")]
@@ -491,12 +543,15 @@ impl RenderPipeline {
         #[cfg(not(feature = "game_client"))]
         let sea_level = None;
 
+        let mut visibility = ModelVisibility {
+            planes: frustum_planes,
+            camera: camera_position,
+            sea_level,
+            warmed: Default::default(),
+        };
         let mut render_model_load_elapsed = Duration::ZERO;
         let mut render_item_build_elapsed = Duration::ZERO;
-        // A single C++ Drawable can own multiple source Draw modules and each
-        // module can produce many meshes. `renderOneObject` refreshes its
-        // clear timestamp once for the accepted Drawable, so retain one full
-        // binding key per collection rather than one record per mesh.
+        // renderOneObject refreshes visibility once per Drawable, across all its meshes.
         let mut direct_scene_candidate_bindings =
             game_engine::common::fast_hash::FxHashSet::with_capacity_and_hasher(
                 unit_inputs.len(),
@@ -532,8 +587,6 @@ impl RenderPipeline {
         } else {
             None
         };
-        // C++ constructor-prepended Drawable visitation; render depth sorting
-        // remains a later stage and never chooses callback execution priority.
         let enhanced = presentation.as_deref().is_some_and(|f| f.poses.host_physics_visuals.enhanced);
         self.hear_sites(presentation.as_deref());
         let mut taking: Option<(ObjectID, usize, super::super::ruins::remains::Kind, usize)> = None;
@@ -599,9 +652,7 @@ impl RenderPipeline {
                 .as_ref()
                 .and_then(|frame| frame.scene.native_ghost_scale_sources.get(&object_id))
                 .filter(|scales| u.draw_playback_identity.as_ref() == Some(&scales.identity));
-            // The receiving completion copies only the actual Drawable instance
-            // for this draw. Its canonical mutable owner remains in GameClient;
-            // asset drawScale is baked separately from frozen instance scale.
+            // GameClient owns the Drawable. Its instance scale is separate from asset drawScale.
             #[cfg(feature = "game_client")]
             let (
                 binding,
@@ -623,9 +674,7 @@ impl RenderPipeline {
             } else {
                 None
             };
-            // Presentation froze the exact destination models; apply the
-            // drawable runtime at collection before borrowing any per-input
-            // specialized draw payloads.
+            // Resolve transitions before reading the specialized draw payload.
             u.apply_live_draw_transition_playback(
                 self.forward_pass.application_assets.as_deref(),
                 &mut self.native_draw_world.live_draw_playback,
@@ -642,40 +691,32 @@ impl RenderPipeline {
                 _ => Vec::new(),
             };
             #[cfg(feature = "game_client")]
+            let ground = native_receiver.as_deref().and_then(|r| r.ground_conditions());
+            #[cfg(feature = "game_client")]
             let instance = self.sinking_hulls.instance(
-                u,
-                instance,
-                self.native_terrain.as_ref(),
-                native_receiver
-                    .as_deref()
-                    .and_then(|receiver| receiver.ground_conditions()),
-                camera_position,
+                u, instance, self.native_terrain.as_ref(), ground, camera_position,
             );
             let drawable_world_matrix = u.world_matrix_with_drawable_instance(instance);
-            // Enhanced: ground-resting bodies follow the terrain's relief sink.
             #[cfg(feature = "game_client")]
             let drawable_world_matrix = u.relief_grounded(
                 drawable_world_matrix,
-                crate::presentation_frame::relief_grounding::drawn_relief(
-                    self.native_terrain.is_some(),
-                    native_receiver
-                        .as_deref()
-                        .and_then(|receiver| receiver.ground_conditions()),
-                ),
+                crate::presentation_frame::relief_grounding::drawn_relief(self.native_terrain.is_some(), ground),
             );
             let drawable_world_matrix = self.climb(u, drawable_world_matrix);
             #[cfg(feature = "game_client")]
             let specialized_draw = u.specialized_draw.as_deref();
-            // Presentation froze the exact destination model for each
-            // ConditionState. Apply C++ current/next TransitionState at the
-            // draw collection boundary using this RenderPipeline's explicit
-            // state owner; never reconstruct a model from mesh-name suffixes.
-            let site = self.sites.look(object_id).filter(|_| u.conditions.enhanced_models && self.native_terrain.as_ref().is_some());
-            // Until the first spade goes in there is only the plan: the same
-            // see-through building the player put down, for nobody else to see.
-            let planned = u.conditions.under_construction && u.conditions.enhanced_models && u.conditions.construction_percent <= 0.;
+            let enhanced_terrain = u.conditions.enhanced_models && self.native_terrain.is_some();
+            let site = self.sites.look(object_id).filter(|_| enhanced_terrain);
+            let planned = u.conditions.under_construction
+                && u.conditions.enhanced_models && u.conditions.construction_percent <= 0.;
             if planned {
-                if !bypass_fow && !presentation.as_deref().is_none_or(|f| f.objects.by_id(object_id).is_none_or(|o| f.is_owned_by_local(o))) { continue; }
+                // Only the owner sees the translucent plan before work starts.
+                if !bypass_fow && let Some(frame) = presentation.as_deref()
+                    && let Some(obj) = frame.objects.by_id(object_id)
+                    && !frame.is_owned_by_local(obj)
+                {
+                    continue;
+                }
                 u.presentation_opacity *= PLAN_OPACITY;
             }
             let sold = site.is_some_and(|s| s.0 == Stage::Selling);
@@ -683,68 +724,56 @@ impl RenderPipeline {
             let template_name = u.template_name.as_str();
             let selection_radius = u.selection_radius;
 
-            // `UnitRenderInput::from_renderable` normalizes old snapshots to
-            // one module. Keep the same compatibility at this boundary for
-            // direct test/boot inputs which still provide only `model_key`.
-            let mut draw_models = selected_draw_models_for_collection(&u.draw_models, &u.model_key);
-            // It is taken down as it stood.
-            let whole = if sold { self.ruins.standing.get(&object_id).map(|s| s.draws.clone()) } else { None };
-            if let Some(whole) = whole.filter(|w| !w.is_empty()) { draw_models = std::borrow::Cow::Owned(whole); }
+            // A sale uses the standing building even if its current Draw state is empty.
+            let mut draw_models = match sold.then(|| self.ruins.standing.get(&object_id)).flatten() {
+                Some(standing) if !standing.draws.is_empty() => std::borrow::Cow::Owned(standing.draws.clone()),
+                _ => selected_draw_models_for_collection(&u.draw_models, &u.model_key),
+            };
             #[cfg(feature = "game_client")]
-            if draw_models.is_empty() {
-                if let Some(spec) = specialized_draw {
-                    if spec.is_debris() && !spec.model_name.trim().is_empty() {
-                        draw_models.to_mut().push(crate::assets::AuthoredDrawModel {
-                            module_index: 0,
-                            model_key: spec.model_name.clone(),
-                            ..Default::default()
-                        });
-                    }
+            if let Some(spec) = specialized_draw {
+                if spec.is_science_hidden() {
+                    continue;
+                }
+                if draw_models.is_empty() && spec.is_debris() {
+                    draw_models = selected_draw_models_for_collection(&[], &spec.model_name);
                 }
             }
-            #[cfg(feature = "game_client")]
-            if specialized_draw.is_some_and(|spec| spec.is_science_hidden()) {
-                continue;
-            }
-
             if u.conditions.is_structure && self.ruins.holds(object_id) { continue; }
             counts.alive_objects += 1;
 
             if draw_models.is_empty() && native_ghost_scales.is_none() {
-                // Every source selection deliberately suppressed this object.
-                // Eligible fog-memory owners still publish the empty current
-                // observation, invalidating earlier art rather than borrowing it.
                 continue;
             }
-
-            // FOW never-explored skip: presentation path uses snapshot only.
-            // Unit inputs always carry presentation FOW snapshot.
-            // Resolve an unseen map landmark once for the frozen scene.
-            // Never submit the live mesh or its effects to the main pass.
+            // Unseen landmarks still need a model for fog memory.
             let chart_only = native_ghost_scales.is_some_and(|scales| scales.chart_only);
-            let fow_visibility = {
-                let snap_vis = u.fow_visibility;
-                if !chart_only && !bypass_fow && !snap_vis.should_render() {
-                    counts.fow_filtered += 1;
-                    trace!(
-                        "Skipping object {} - never explored (presentation FOW) by player {}",
-                        object_id, self.current_player_id
-                    );
-                    continue;
-                }
-                if bypass_fow {
-                    ObjectVisibility::FULLY_VISIBLE
-                } else {
-                    snap_vis
-                }
-            };
-
+            let fow_visibility = if bypass_fow { ObjectVisibility::FULLY_VISIBLE } else { u.fow_visibility };
+            if !chart_only && !fow_visibility.should_render() {
+                counts.fow_filtered += 1;
+                trace!("Skipping unexplored object {object_id} for player {}", self.current_player_id);
+                continue;
+            }
             let style = UnitStyle {
                 visibility: fow_visibility,
                 flash: u.selection_flash_intensity(),
                 flash_color: u.selection_flash_color_rgba(),
                 death_tint: unit_death_tint(u),
             };
+            let actor_visibility = ActorVisibility {
+                hidden: chart_only || frozen_direct_candidate_is_scene_culled(
+                    &self.presentation_direct_shroud_states,
+                    self.presentation_direct_shroud_host_epoch,
+                    object_id,
+                    u.drawable_shroud,
+                ),
+                remembers_ghost: native_ghost_scales.is_some(),
+                draw_offscreen: care != Care::Living,
+            };
+            let framed = !planned && site.is_some_and(|s| matches!(s.0, Stage::Building | Stage::Selling));
+            let construction_front = self.unit_construction_front(
+                u, site, framed, planned, drawable_world_matrix,
+            );
+            let replace_scaffolds = u.conditions.is_structure && enhanced_terrain;
+            let draw_view = std::cell::OnceCell::new();
             let mut missing_unit_art = None;
             let mut expected_ghost_models = 0;
             let site_from = self.render_items.len();
@@ -761,10 +790,9 @@ impl RenderPipeline {
                     // texture and exact source mesh are owned by terrain.
                     continue;
                 }
-                // Our own frame and cladding stand in for the authored scaffolds.
-                let framed = !planned && site.is_some_and(|s| matches!(s.0, Stage::Building | Stage::Selling));
-                if u.conditions.is_structure && u.conditions.enhanced_models && self.native_terrain.as_ref().is_some()
-                    && only_for_construction(u, draw_module_index) { continue; }
+                if replace_scaffolds && only_for_construction(u, draw_module_index) {
+                    continue;
+                }
                 expected_ghost_models += 1;
                 // A queued v4 visual record is a one-shot candidate. Remove
                 // it before culling/model resolution so an unavailable mesh
@@ -779,9 +807,6 @@ impl RenderPipeline {
                     counts.model_missing += 1;
                     continue;
                 }
-                let construction_front = self.unit_construction_front(
-                    u, site, framed, planned, drawable_world_matrix,
-                );
                 if construction_front.is_some_and(|(ash, mode)| mode == 3 && ash > 0.85) { continue; }
                 let mut draw_world_matrix = drawable_world_matrix;
                 if !framed {
@@ -801,78 +826,27 @@ impl RenderPipeline {
                     selection_radius,
                     world_matrix,
                 );
-                let admission = scene_visibility(
-                    &frustum_planes,
-                    cull_center,
-                    cull_radius,
-                    camera_position,
-                    sea_level,
-                );
-                // The dead finish their fall off screen too.
-                let in_frustum = admission != SceneVisibility::Culled || care != Care::Living;
-                let mirror_only = admission == SceneVisibility::MirrorOnly && care == Care::Living;
-                if !in_frustum {
-                    counts.frustum_culled += 1;
-                }
-
-                // C++ `RTS3DScene::Visibility_Check` first accepts the
-                // RenderObj's frustum sphere, then removes a direct Drawable
-                // that is source-hidden (`m_hidden || m_hiddenByStealth`) or
-                // whose GameClient update marked it fully obscured. The
-                // immutable sidecar was captured before this execute call;
-                // do not query or mutate GameClient here, and do not turn
-                // this into the later `renderOneObject` clear-frame/material
-                // decision.
-                let scene_culled = chart_only
-                    || frozen_direct_candidate_is_scene_culled(
-                        &self.presentation_direct_shroud_states,
-                        self.presentation_direct_shroud_host_epoch,
-                        object_id,
-                        u.drawable_shroud,
-                    );
-                if scene_culled {
-                    counts.fow_filtered += 1;
-                }
-                // Only eligible immobile fog-memory actors need an offscreen
-                // native observation. Preserve existing early culling for
-                // ordinary actors instead of advancing their unused playback.
-                if native_ghost_scales.is_none() && (!in_frustum || scene_culled) {
-                    // Only stage already-known, visible-to-this-player art. No
-                    // model loads, animation or fog reveals in the lookahead.
-                    if !scene_culled && nearby_count < nearby_models.len()
-                        && self.forward_pass.pending_texture_stream.len() < 64
-                        && world_sphere_in_expanded_frustum(
-                            &frustum_planes, cull_center, cull_radius + 48., camera_position,
-                        )
-                        && let Some(model) = graphics_system.get_model(model_name)
-                        && !nearby_models[..nearby_count].contains(&Some(Arc::as_ptr(model)))
-                    {
-                        nearby_models[nearby_count] = Some(Arc::as_ptr(model));
-                        nearby_count += 1;
-                        for texture in model.texture_dependencies().take(12) {
-                            if ForwardPass::is_valid_texture_name(texture) {
-                                self.forward_pass.queue_texture_stream(texture);
-                            }
-                        }
+                let admission = visibility.classify(cull_center, cull_radius);
+                let Some(pass) = actor_visibility.admit(admission, &mut counts) else {
+                    if !actor_visibility.hidden {
+                        visibility.warm(
+                            graphics_system, &mut self.forward_pass, model_name,
+                            cull_center, cull_radius,
+                        );
                     }
                     continue;
-                }
-
+                };
+                let mirror_only = pass == ModelPass::Mirror;
                 let model_load_started = trace_costs.then(Instant::now);
-                let render_model_load_result = Self::ensure_render_model_loaded(
-                    self.forward_pass.application_assets.as_deref(),
-                    &mut self.failed_model_resolutions,
-                    graphics_system,
-                    template_name,
-                    model_name,
-                    loading,
+                let render_model_load_result = self.load_draw_model(
+                    graphics_system, template_name, model_name, loading,
                 );
                 if let Some(start) = model_load_started { render_model_load_elapsed += start.elapsed(); }
 
                 // Palms and reeds grow from our own fronds. The object keeps
                 // deciding how they lean, burn and fall.
                 #[cfg(feature = "game_client")]
-                if !mirror_only && let Some(species) = self.native_terrain().and_then(|t| t.draws_species(model_name)) {
+                if pass == ModelPass::Main && let Some(species) = self.native_terrain().and_then(|t| t.draws_species(model_name)) {
                     if let RenderModelLoadResult::Ready(model) = &render_model_load_result {
                         let stem = rooted_stem(&species, model, u, world_matrix);
                         if let Some(grove) = self.native_terrain.as_mut().and_then(|t| t.grove()) {
@@ -883,28 +857,27 @@ impl RenderPipeline {
                 }
 
                 let render_item_build_started = trace_costs.then(Instant::now);
-                let missing_distance = match render_model_load_result {
+                let debug_fallback = match render_model_load_result {
                     RenderModelLoadResult::Ready(w3d_model) => {
                         let render_item_count_before_model = self.render_items.len();
-                        let distance_to_camera = world_position.distance(camera_position);
                         {
-                            let animation_object = presentation
-                                .as_deref()
-                                .and_then(|frame| frame.objects.by_id(object_id));
-                            let visual_plans = shots.get(&object_id).map_or(&[][..], Vec::as_slice);
-                            let pose = self.prepare_model_pose(
-                                u, draw_model, &w3d_model, world_matrix, animation_object, pending_client_drawable_restore,
-                                visual_plans, &mut frame_binding_cache, &mut frame_topology_cache, trace_id,
-                            );
-                            let view = DrawView {
-                                frame: presentation.as_deref(), camera: camera_position, delta_time, shots: visual_plans,
-                            };
+                            let view = draw_view.get_or_init(|| DrawView {
+                                actor: presentation.as_deref().and_then(|frame| frame.objects.by_id(object_id)),
+                                frame: presentation.as_deref(),
+                                camera: camera_position,
+                                delta_time,
+                                shots: shots.get(&object_id).map_or(&[][..], Vec::as_slice),
+                            });
                             let draw = UnitDraw {
                                 unit: u, draw: draw_model, model: &w3d_model, world: world_matrix, instance,
                                 ghost_scale: native_ghost_scales.map(|s| s.asset_scale),
-                                visible: in_frustum && !scene_culled, tint: scene_light_tint, construction_front,
+                                visible: pass != ModelPass::FogMemory, tint: scene_light_tint, construction_front,
                                 site, planned, framed, style: &style,
                             };
+                            let pose = self.prepare_model_pose(
+                                &draw, view, pending_client_drawable_restore,
+                                &mut frame_binding_cache, &mut frame_topology_cache, trace_id,
+                            );
                             if !self.submit_unit_model(
                                 graphics_system, view, draw, pose, &mut frame_poses, &mut ghost_render_objects,
                                 #[cfg(feature = "game_client")] &mut native_receiver,
@@ -935,21 +908,21 @@ impl RenderPipeline {
                             self.sample_missing_model(template_name, model_name, "[zero-mesh Ready]");
                         }
                         // A ready model can also fail to produce a usable pose.
-                        Some(distance_to_camera)
+                        true
                     }
                     RenderModelLoadResult::SkippedByBudget => {
                         self.debug_last_model_budget_skips += 1;
                         self.sample_missing_model(template_name, model_name, "[budget]");
                         counts.model_missing += 1;
-                        None
+                        false
                     }
                     RenderModelLoadResult::Deferred => {
                         // AssetManager is not initialized. Leave the key retryable next frame.
                         counts.model_missing += 1;
-                        None
+                        false
                     }
                     RenderModelLoadResult::Failed => {
-                        if u.conditions.enhanced_models && !scene_culled && in_frustum && !mirror_only
+                        if u.conditions.enhanced_models && pass == ModelPass::Main
                             && real_w3d_name_resolved(model_name)
                             && !model_name.eq_ignore_ascii_case("none")
                         {
@@ -962,10 +935,10 @@ impl RenderPipeline {
                             ));
                         }
                         counts.model_missing += 1;
-                        Some(world_position.distance(camera_position))
+                        true
                     }
                 };
-                if let Some(distance) = missing_distance
+                if debug_fallback && pass != ModelPass::FogMemory
                     && Self::missing_model_debug_cubes_enabled()
                     && !real_w3d_name_resolved(model_name)
                     && let Some(fallback) = graphics_system.get_model_or_fallback("__fallback_cube__")
@@ -980,7 +953,7 @@ impl RenderPipeline {
                         &mesh.material,
                         RenderPass::ForwardOpaque,
                     );
-                    item.distance = distance;
+                    item.distance = world_position.distance(camera_position);
                     style.apply(&mut item, u, style.death_tint, construction_front);
                     apply_unit_opacity(&mut item, u);
                     item.sea_mirror_only = mirror_only;
@@ -1072,7 +1045,7 @@ impl RenderPipeline {
     fn submit_unit_model(
         &mut self,
         graphics_system: &mut GraphicsSystem,
-        view: DrawView<'_>,
+        view: &DrawView<'_>,
         draw: UnitDraw<'_>,
         pose: PreparedModelPose,
         frame_poses: &mut installed_draw_pose::FramePoses,
@@ -1081,7 +1054,7 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")] particles: Option<&PendingParticleModule<'_>>,
         #[cfg(feature = "game_client")] binding: Option<game_client::core::PresentationDirectDrawableBindingKey>,
     ) -> bool {
-        let DrawView { frame: presentation, camera: camera_position, delta_time, shots: visual_plans } = view;
+        let DrawView { actor: animation_object, frame: presentation, camera: camera_position, delta_time, shots: visual_plans } = *view;
         let UnitDraw {
             unit: u, draw: draw_model, model: w3d_model, world: world_matrix, instance,
             ghost_scale, visible: in_frustum, tint: scene_light_tint, construction_front,
@@ -1097,7 +1070,6 @@ impl RenderPipeline {
         let model_name = draw_model.model_key.as_str();
         let world_position = world_matrix.w_axis.truncate();
         let distance_to_camera = world_position.distance(camera_position);
-        let animation_object = presentation.and_then(|f| f.objects.by_id(object_id));
         #[cfg(feature = "game_client")]
         let specialized_draw = u.specialized_draw.as_deref();
         let mesh_pose_at = |frame, admitted| {
@@ -1113,15 +1085,10 @@ impl RenderPipeline {
         };
         let pre_cull_frame = anim_frame;
         let pre_cull_mesh_pose = mesh_pose_at(pre_cull_frame, None);
-        // Retain the real native ModelDraw pose before any
-        // mesh visibility/frustum output is converted into
-        // ordinary items. C++ clones hidden children too.
+        // Fog memory captures the pre-cull pose, including hidden children.
         let color = super::super::native_ghost_color(u.team_color);
         if let (Some(color), Some(scale)) = (color, ghost_scale) {
-            // C++ asset creation scales geometry/HTree; the
-            // Drawable instance scale remains in its matrix.
-            // Geometry owns the absolute scale. Reuse the
-            // pose kernel without it; never invert zero.
+            // Geometry already owns its asset scale. Never invert a zero scale.
             let mut parent =
                 u.world_matrix_without_geometry_scale_and_instance(instance);
             parent.w_axis = world_matrix.w_axis;
@@ -1142,23 +1109,12 @@ impl RenderPipeline {
             }
         }
 
-        // C++ ModelDraw updates its RenderObj even when
-        // RTS3DScene later rejects it. A culled building
-        // must not retain an earlier animation/turret pose
-        // when PartitionData subsequently captures fog.
         if !in_frustum {
             return false;
         }
 
-        // Parent RTS3DScene eligibility was accepted above.
-        // Freeze ONE receiving RenderObj hierarchy now, before
-        // mesh visibility/rigid transforms/aggregate palettes.
-        // ForwardPass consumes those immutable results; it must
-        // not advance a second clock or write another owner.
-        let visual_state_key = (
-            NativeDrawOwnerId::Actor(object_id.0),
-            draw_module_index,
-        );
+        // Freeze the admitted hierarchy once before sampling meshes and attachments.
+        let visual_state_key = (NativeDrawOwnerId::Actor(object_id.0), draw_module_index);
         let visual_state = self
             .native_draw_world
             .drawable_visual_states
@@ -1187,12 +1143,7 @@ impl RenderPipeline {
             );
         }
 
-        // C++ `HLodClass::Update_Sub_Object_Transforms`
-        // samples its additional-model parent bones after
-        // the same turret/recoil controls that position
-        // the rigid mesh children below. Retain the exact
-        // aggregate poses before the mesh loop so every
-        // resolvable external child sees that state once.
+        // HLodClass samples attachment poses after turret and recoil controls.
         let aggregate_poses = w3d_model
             .aggregate_attachment_poses_for_primary_turret_and_weapon_controls(
                 animation_binding.as_ref(),
@@ -1344,11 +1295,8 @@ impl RenderPipeline {
                 );
             }
             #[cfg(feature = "game_client")]
-            if let Some(spec) = specialized_draw {
-                if let Some(uv) = spec.tread_uv_for_mesh(&mesh.name) {
-                    render_item.uv_offset_override =
-                        Some(glam::Vec2::new(uv[0], uv[1]));
-                }
+            if let Some(uv) = specialized_draw.and_then(|spec| spec.tread_uv_for_mesh(&mesh.name)) {
+                render_item.uv_offset_override = Some(glam::Vec2::new(uv[0], uv[1]));
             }
 
             if let Some(kind) = rocket {
@@ -1379,20 +1327,11 @@ impl RenderPipeline {
             world_matrix.w_axis.y +=
                 self.wheels.settle(&mut self.render_items, first_part);
         }
-        // `HLodClass` renders each AdditionalModel after
-        // its selected parent LOD. The independently
-        // created child keeps the parent Drawable's world
-        // transform/FOW ownership, while its exact HTree
-        // attachment pose was frozen above with the same
-        // HAnim, turret, and recoil controls as the rigid
-        // source children.
+        // Additional models inherit the selected LOD's material and world transform.
         if let Some(aggregate_poses) = aggregate_poses {
-            let fallback_parent_material = W3DMaterial::default();
-            let parent_material = w3d_model
-                .meshes
-                .first()
-                .map(|mesh| &mesh.material)
-                .unwrap_or(&fallback_parent_material);
+            let fallback = W3DMaterial::default();
+            let (parent_material, parent_name) = w3d_model.meshes.first()
+                .map_or((&fallback, ""), |mesh| (&mesh.material, mesh.name.as_str()));
             let mut aggregate_parent_item = RenderItem::new(
                 object_id,
                 model_name.to_string(),
@@ -1405,13 +1344,7 @@ impl RenderPipeline {
             aggregate_parent_item.field_skin = use_field_replacements;
             style.apply(&mut aggregate_parent_item, u, u.status_tint, construction_front);
             aggregate_parent_item.scene_light_tint = scene_light_tint;
-            aggregate_parent_item.apply_house_color_livery(
-                w3d_model
-                    .meshes
-                    .first()
-                    .map(|m| m.name.as_str())
-                    .unwrap_or(""),
-            );
+            aggregate_parent_item.apply_house_color_livery(parent_name);
             apply_unit_opacity(&mut aggregate_parent_item, u);
             self.render_items.extend(
                 super::super::hlod_aggregate_render::collect_cached_hlod_aggregate_render_items(
@@ -1541,33 +1474,30 @@ impl RenderPipeline {
     /// parent visibility admission. Both observations use the same child state.
     fn prepare_model_pose(
         &mut self,
-        u: &crate::presentation_frame::UnitRenderInput,
-        draw_model: &crate::assets::AuthoredDrawModel,
-        w3d_model: &Arc<crate::assets::W3DModel>,
-        world_matrix: Mat4,
-        animation_object: Option<&crate::presentation_frame::RenderableObject>,
+        draw: &UnitDraw<'_>,
+        view: &DrawView<'_>,
         pending_client_drawable_restore: Option<
             crate::save_load::snapshot::ClientDrawableStateSnapshot,
         >,
-        visual_plans: &[&crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
         frame_binding_cache: &mut pipeline_drawable_state::FrameAnimationBindingCache,
         frame_topology_cache: &mut pipeline_drawable_state::FrameWeaponTopologyCache,
         trace_id: Option<u32>,
     ) -> PreparedModelPose {
+        let UnitDraw { unit: u, draw: draw_model, model: w3d_model, world: world_matrix, .. } = *draw;
         let object_id = u.id;
         let draw_module_index = draw_model.module_index;
         let authored_primary_turret = &draw_model.primary_turret;
         let template_name = u.template_name.as_str();
         let (animation_binding, anim_frame, weapon_controls) = self.advance_authored_draw_animation(
             object_id,
-            animation_object,
+            view.actor,
             draw_module_index,
             w3d_model,
             template_name,
             draw_model,
             u.draw_animation_completion_target(draw_module_index),
             pending_client_drawable_restore,
-            visual_plans,
+            view.shots,
             frame_binding_cache,
             frame_topology_cache,
         );
@@ -1576,7 +1506,7 @@ impl RenderPipeline {
                 u.conditions.object_type,
                 crate::presentation_frame::PresentationObjectType::Infantry
             )
-            && let Some(obj) = animation_object
+            && let Some(obj) = view.actor
         {
             let animation_name = animation_binding
                 .as_ref()
@@ -1785,6 +1715,23 @@ impl RenderPipeline {
             .or_else(|| u.conditions.is_structure.then(|| self.ruins.marked(u.id)).flatten())
     }
 
+    fn load_draw_model(
+        &mut self,
+        graphics: &mut GraphicsSystem,
+        template: &str,
+        model: &str,
+        loading: &mut ModelLoading,
+    ) -> RenderModelLoadResult {
+        Self::ensure_render_model_loaded(
+            self.forward_pass.application_assets.as_deref(),
+            &mut self.failed_model_resolutions,
+            graphics,
+            template,
+            model,
+            loading,
+        )
+    }
+
     fn sample_missing_model(&mut self, template_name: &str, model_name: &str, reason: &str) {
         if self.debug_last_missing_model_samples.len() < 16 {
             self.debug_last_missing_model_samples
@@ -1819,13 +1766,8 @@ impl RenderPipeline {
             } else {
                 p.projectile_object_name.as_str()
             };
-            let render_model_load_result = Self::ensure_render_model_loaded(
-                self.forward_pass.application_assets.as_deref(),
-                &mut self.failed_model_resolutions,
-                graphics_system,
-                template_name,
-                model_name,
-                loading,
+            let render_model_load_result = self.load_draw_model(
+                graphics_system, template_name, model_name, loading,
             );
             match render_model_load_result {
                 RenderModelLoadResult::Ready(w3d_model) => {
@@ -1921,4 +1863,42 @@ fn presentation_regression_mesh_material_only_replaces_missing_textures() {
     assert!(matches!(resolved, Cow::Borrowed(_)));
     assert_eq!(resolved.texture_name.as_deref(), Some("authored.dds"));
     assert!(missing.is_empty());
+}
+
+#[test]
+fn presentation_regression_visibility_separates_fog_memory_from_visible_meshes() {
+    use SceneVisibility::{Culled, Main, MirrorOnly};
+
+    let mut counts = CollectionCounts::default();
+    let living = ActorVisibility {
+        hidden: false,
+        remembers_ghost: false,
+        draw_offscreen: false,
+    };
+    assert_eq!(living.admit(Main, &mut counts), Some(ModelPass::Main));
+    assert_eq!(
+        living.admit(MirrorOnly, &mut counts),
+        Some(ModelPass::Mirror)
+    );
+    assert_eq!(living.admit(Culled, &mut counts), None);
+
+    let ghost = ActorVisibility {
+        remembers_ghost: true,
+        ..living
+    };
+    assert_eq!(ghost.admit(Culled, &mut counts), Some(ModelPass::FogMemory));
+    let hidden = ActorVisibility {
+        hidden: true,
+        ..ghost
+    };
+    for pass in [Main, MirrorOnly, Culled] {
+        assert_eq!(hidden.admit(pass, &mut counts), Some(ModelPass::FogMemory));
+    }
+    let remains = ActorVisibility {
+        draw_offscreen: true,
+        ..living
+    };
+    assert_eq!(remains.admit(Culled, &mut counts), Some(ModelPass::Main));
+    assert_eq!(counts.frustum_culled, 3);
+    assert_eq!(counts.fow_filtered, 3);
 }

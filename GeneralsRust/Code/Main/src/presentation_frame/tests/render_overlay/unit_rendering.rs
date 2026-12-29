@@ -107,11 +107,34 @@ End
         "the hidden bike has a roster row without a resident Drawable"
     );
 
+    let unchanged = PresentationFrame::try_publish_into(
+        &mut world,
+        1,
+        None,
+        true,
+        Default::default(),
+        Some(&first),
+    )
+    .unwrap();
+    for id in [bike, hidden_bike] {
+        let previous = first.objects.by_id(id).unwrap();
+        assert!(unchanged.objects.by_id(id).unwrap().shares_payload_with(previous));
+    }
+
     let rider = spawn(&mut world, "MemoAlternate", 48.0);
     spawn(&mut peer, "MemoUnrelated", 48.0);
     assert_eq!(riders(&first, bike), ["MemoRifle"]);
 
-    let current = publish(&mut world);
+    let current = PresentationFrame::try_publish_into(
+        &mut world,
+        1,
+        None,
+        true,
+        Default::default(),
+        Some(&unchanged),
+    )
+    .unwrap();
+    assert_eq!(current.objects, publish(&mut world).objects);
     assert_eq!(current.frame, first.frame, "spawning a rider did not advance the clock");
     assert_eq!(riders(&current, bike), ["MemoRifle", "MemoAlternate"]);
     assert_eq!(riders(&current, hidden_bike), ["MemoRifle", "MemoAlternate"]);

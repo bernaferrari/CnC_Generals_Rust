@@ -15,6 +15,8 @@ pub(crate) struct SnapshotLists {
 }
 
 impl SnapshotLists {
+    const UPGRADE_LIMIT: usize = 24;
+
     pub(super) fn kinds(&mut self, object: &Object) -> Arc<Vec<KindOf>> {
         let set = object.thing().template.kind_of;
         Arc::clone(
@@ -29,21 +31,17 @@ impl SnapshotLists {
         current: &std::collections::HashSet<String>,
         prior: Option<&Arc<[String]>>,
     ) -> Arc<[String]> {
-        const LIMIT: usize = 24;
         if current.is_empty() {
             return self.no_upgrades.clone();
         }
-        // A truncated list cannot prove that a newly inserted name sorts
-        // after the visible prefix. Re-sort borrowed keys in that case.
         if let Some(old) = prior
-            && current.len() == old.len()
-            && old.iter().all(|name| current.contains(name))
+            && Self::upgrades_match(current, old)
         {
             return old.clone();
         }
         let mut names: Vec<_> = current.iter().collect();
         names.sort_unstable();
-        names.truncate(LIMIT);
+        names.truncate(Self::UPGRADE_LIMIT);
         names.into_iter().cloned().collect()
     }
 
@@ -78,12 +76,16 @@ impl SnapshotLists {
         current: &std::collections::HashSet<String>,
         old: &[String],
     ) -> bool {
-        if current.is_empty() {
-            return old.is_empty();
+        if old.len() != current.len().min(Self::UPGRADE_LIMIT)
+            || !old.iter().all(|name| current.contains(name))
+        {
+            return false;
         }
-        // Only claim a match when the visible slice holds the full set so a
-        // truncated list can never hide a newly inserted name sorting earlier.
-        current.len() == old.len() && old.iter().all(|name| current.contains(name))
+        // A truncated sorted prefix is unchanged only if no new member
+        // sorts before its last entry. No copied strings or sorted scratch.
+        current.len() == old.len()
+            || current.iter().filter(|name| *name <= &old[Self::UPGRADE_LIMIT - 1]).count()
+                == Self::UPGRADE_LIMIT
     }
 
     pub(super) fn path_matches(
@@ -128,6 +130,8 @@ mod tests {
         let cache = SnapshotLists::default();
         let mut set: std::collections::HashSet<_> = (1..=24).map(|n| format!("u{n:02}")).collect();
         let first = cache.upgrades(&set, None);
+        assert!(Arc::ptr_eq(&first, &cache.upgrades(&set, Some(&first))));
+        set.insert("z".into());
         assert!(Arc::ptr_eq(&first, &cache.upgrades(&set, Some(&first))));
         set.insert("a".into());
         let changed = cache.upgrades(&set, Some(&first));

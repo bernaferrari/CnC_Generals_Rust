@@ -241,25 +241,6 @@ pub struct RenderableObject {
 }
 
 impl RenderableObject {
-    /// Only immutable payloads cross publications. Playback equality covers
-    /// birth, not the installed native pose. Tints are sampled afresh below.
-    pub(super) fn publish(data: RenderableObjectData, previous: Option<&Self>) -> Self {
-        if let Some(old) = previous
-            && old.id == data.id
-            && old.position == data.position
-            && old.position.is_negative_bitmask() == data.position.is_negative_bitmask()
-            && old.orientation.to_bits() == data.orientation.to_bits()
-            && old.health_current == data.health_current
-            && std::sync::Arc::ptr_eq(&old.path_waypoints, &data.path_waypoints)
-            && let (Some(a), Some(b)) = (&old.visual.draw_playback_identity, &data.visual.draw_playback_identity)
-            && a.native_pose() == b.native_pose()
-            && *old.data == data
-        {
-            return Self::reuse_unchanged(old);
-        }
-        Self::from(data)
-    }
-
     pub(super) fn reuse_unchanged(old: &Self) -> Self {
         Self {
             data: old.data.clone(),

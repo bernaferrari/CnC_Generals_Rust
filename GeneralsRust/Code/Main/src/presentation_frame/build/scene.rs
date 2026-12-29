@@ -223,13 +223,13 @@ macro_rules! publish_object {
             $lists.retain_path_row($slot, &row.path_waypoints);
             RenderableObject::reuse_unchanged(row)
         } else {
-            RenderableObject::publish(RenderableObjectData {
+            RenderableObject::from(RenderableObjectData {
                 $($(#[$attr])* $field: $value,)*
                 $($group: $ty {
                     $($(#[$sub_attr])* $part: $sample,)*
                 },)*
                 $($list: $collect,)*
-            }, previous)
+            })
         }
     }};
 }
@@ -917,6 +917,191 @@ pub(super) fn freeze(
     scene
 }
 
+impl RenderOrders {
+    fn observe(logic: &GameLogic, obj: &Object, canonical: Option<&Object>) -> Self {
+        Self {
+            is_surrendered: obj.orders.is_surrendered,
+            is_deployed: obj.status.deployed,
+            hacking_packing_or_unpacking: logic.economy.income.hacker_income.is_hacking(obj.id),
+            repulsor: obj.status.repulsor,
+            is_panicking: obj.orders.is_panicking,
+            move_destination: canonical.and_then(|object| object.movement.target_position),
+            target_location: obj.targeting.target_location,
+            guard_target: obj.active_guard_target(),
+            using_ability: obj.status.using_ability,
+            airborne_target: obj.status.airborne_target,
+            ai_state_ordinal: obj.ai_state().to_ordinal(),
+            attack_target: canonical.and_then(|object| object.targeting.target),
+            guard_position: obj.active_guard_position(),
+            force_attack: obj.targeting.force_attack,
+            ai_attitude: obj.orders.ai_attitude,
+            guard_radius: obj.orders.guard_radius,
+        }
+    }
+}
+
+impl RenderExplosives {
+    fn observe(obj: &Object, logic_frame: u32) -> Self {
+        let (bomb_type, bomb_timer_seconds) = freeze_sticky_bomb_overlay(obj, logic_frame);
+        Self {
+            remote_charge_planter: obj.remote_charge_planter(),
+            is_carbomb: obj.status.is_carbomb,
+            bomb_type,
+            bomb_timer_seconds,
+            demo_suicided_detonating: obj.life.demise.demo_suicided_detonating,
+            has_mine: obj.effects.mine_data.is_some(),
+        }
+    }
+}
+
+impl RenderCapture {
+    fn observe(logic: &GameLogic, obj: &Object) -> Self {
+        let template = obj.get_template();
+        let captured = obj.has_captured_model_condition() || obj.is_private_captured();
+        let capture_power_ready = template
+            .capture
+            .power
+            .special_power_type()
+            .is_some_and(|power| logic.is_special_power_ready_for(obj.id, &power));
+        let hacker_disable_capable = template
+            .powers
+            .hacker_disable_building
+            .as_ref()
+            .is_some_and(|metadata| metadata.is_hacker_command());
+        let hacker_disable_ready = template.powers.hacker_disable_building.is_some()
+            && logic.is_hacker_disable_building_ready(obj.id);
+        let authors_hijacked =
+            template.authors_behavior_module("ConvertToHijackedVehicleCrateCollide");
+        Self {
+            captured,
+            capturable: template.capture.capturable,
+            immune_to_capture: template.capture.immune_to_capture,
+            capture_garrisonable: template.transport.garrison_contain_max.is_some(),
+            authors_hijacked_vehicle_crate_collide: authors_hijacked,
+            capture_power: template.capture.power,
+            capture_power_ready,
+            hacker_disable_building_capable: hacker_disable_capable,
+            hacker_disable_building_ready: hacker_disable_ready,
+            reject_unmanned: obj.is_kind_of(KindOf::RejectUnmanned),
+            hijacked: obj.status.hijacked,
+        }
+    }
+}
+
+impl RenderPowerPlant {
+    fn observe(logic: &GameLogic, obj: &Object) -> Self {
+        let power_plant_rods = logic
+            .host_objects()
+            .power_plant_rods(obj.id)
+            .unwrap_or_default();
+        Self {
+            provided: obj.work.production.power_provided,
+            consumed: obj.work.production.power_consumed,
+            overcharge_enabled: obj.work.production.overcharge_enabled,
+            can_toggle_overcharge: obj.get_template().supports_overcharge(),
+            rods_extended: power_plant_rods.extended,
+            rods_done_frame: power_plant_rods.done_frame,
+        }
+    }
+}
+
+impl RenderSupply {
+    fn observe(obj: &Object) -> Self {
+        let template = obj.get_template();
+        let authored_carried_boxes = template
+            .docking
+            .supply_truck_metadata
+            .map(|_| obj.carried_supply_boxes());
+        Self {
+            stored_supplies: obj.work.stored_resources.supplies,
+            authored_warehouse_boxes: obj.warehouse_boxes(),
+            authored_carried_boxes,
+            drawable_supply_boxes: obj.work.supply.drawable_boxes,
+            drawable_supply_max_boxes: obj.work.supply.drawable_max_boxes,
+            dock_kind: template.docking.dock_kind,
+        }
+    }
+}
+
+impl RenderSelection {
+    fn observe(logic: &GameLogic, obj: &Object) -> Self {
+        let (is_crate, is_salvage_crate) = logic.presentation_crate_flags(obj);
+        Self {
+            unattackable: obj.is_kind_of(KindOf::Unattackable),
+            is_force_attackable: obj.is_kind_of(KindOf::ForceAttackable),
+            is_crate,
+            is_salvage_crate,
+            is_faction_structure: obj.is_faction_structure(),
+            flash_remaining: obj.display.appearance.selection_flash.remaining,
+            flash_color: obj.display.appearance.selection_flash.color,
+            idle_worker_removed: obj.status.death.idle_worker_removed,
+            unselectable: obj.status.unselectable,
+            selectable: obj.core.selectable,
+            always_selectable: obj.is_kind_of(KindOf::AlwaysSelectable),
+        }
+    }
+}
+
+impl RenderExperience {
+    fn observe(logic: &GameLogic, obj: &Object, ground_height: f32) -> Self {
+        Self {
+            veterancy: PresentationVeterancy::from_host(obj.veterancy.experience.level),
+            pilot_promotion_source_owner: logic.pilot_promotion_source_owner(obj),
+            pilot_promotion_target_owner: logic.pilot_promotion_target_owner(obj, ground_height),
+            points: obj.veterancy.experience.current.max(0.0),
+        }
+    }
+}
+
+impl RenderBounds {
+    fn observe(obj: &Object, is_structure: bool) -> (Self, Vec3) {
+        let geom = obj.geometry_info();
+        let (health_box_position, health_box_z_offset) = obj.health_box_anchor();
+        let pick_box_half_extents = (is_structure
+            && geom.authored
+            && matches!(geom.geom_type, crate::game_logic::HostGeometryType::Box)
+            && geom.major_radius > 0.
+            && geom.minor_radius > 0.)
+            .then_some([geom.major_radius, geom.minor_radius]);
+        let max_height_above_position = if geom.authored {
+            geom.max_height_above_position()
+        } else {
+            0.0
+        };
+        let health_box_width = obj.get_health_box_dimensions().1;
+        (
+            Self {
+                selection_radius: obj.display.selection_radius.max(5.0),
+                pick_box_half_extents,
+                health_box_width,
+                health_box_z_offset,
+                max_height_above_position,
+            },
+            health_box_position,
+        )
+    }
+}
+
+impl RenderVision {
+    fn observe(input: &ObjectInput<'_>) -> Self {
+        let obj = input.obj;
+        Self {
+            safe_occlusion_frame: obj.display.appearance.safe_occlusion_frame,
+            fow_visibility: input.fow_visibility,
+            drawable_shroud: input.drawable_shroud,
+            radar_active: obj.sensors.vision.radar_extension.is_active(),
+            radar_extend_complete: obj.sensors.vision.radar_extension.is_complete(),
+            battle_plan_sight_scalar_applied: obj
+                .armament
+                .upgrades
+                .battle_plan_sight_scalar_applied,
+            vision_spied_mask: obj.sensors.concealment.vision_spies.mask(),
+            vision_range: obj.sensors.vision.vision_range,
+            shroud_clearing_range: obj.sensors.vision.shroud_clearing_range,
+        }
+    }
+}
+
 impl RenderDisables {
     fn observe(obj: &Object) -> Self {
         let flags = &obj.status.disabled;
@@ -1140,14 +1325,7 @@ impl<'a> Projection<'a> {
             is_infantry,
             draw_identity,
         } = row;
-        let ObjectInput {
-            obj,
-            fow_visibility,
-            drawable_shroud,
-            ground_height,
-            ground_height_from_terrain,
-            ..
-        } = input;
+        let obj = input.obj;
         let is_structure = obj.is_kind_of(KindOf::Structure);
         let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
         let is_aircraft = obj.is_kind_of(KindOf::Aircraft);
@@ -1156,15 +1334,9 @@ impl<'a> Projection<'a> {
         // One ordinary lookup serves the snapshot. Keep its reset mask and
         // the existing per-field fallbacks for linked teardown objects.
         let canonical = logic.host_object(obj.id);
-        let power_plant_rods = logic
-            .host_objects()
-            .power_plant_rods(obj.id)
-            .unwrap_or_default();
         let body = canonical.unwrap_or(obj);
         let is_beacon = canonical.is_some_and(|actor| self.is_beacon(actor));
         let auth_health = body.active_body_ledger.health.current;
-        let auth_dest = canonical.and_then(|object| object.movement.target_position);
-        let auth_target = canonical.and_then(|object| object.targeting.target);
         let passengers = Passengers::observe(logic, obj, canonical, local_player_id);
         let containment = passengers.container;
         let redirected_capacity =
@@ -1197,8 +1369,6 @@ impl<'a> Projection<'a> {
 
         let ready_power = ready_superweapon(logic, obj);
         let building_data = obj.work.building_data.as_ref();
-        let (is_crate, is_salvage_crate) = logic.presentation_crate_flags(obj);
-        let (bomb_type, bomb_timer_seconds) = freeze_sticky_bomb_overlay(obj, logic_frame);
         let name = obj.identity.template_name.as_str();
         let facts = self
             .templates
@@ -1207,13 +1377,11 @@ impl<'a> Projection<'a> {
         let braced = obj.holds_weapon_pose(logic_frame);
         let is_alive = obj.is_alive();
         let command_set_override_ref = obj.orders.command_set_override.as_deref().unwrap_or("");
-        let command_set_name_ref = if !command_set_override_ref.is_empty() {
-            command_set_override_ref
-        } else {
+        let command_set_name_ref = if command_set_override_ref.is_empty() {
             facts.command_set_name()
+        } else {
+            command_set_override_ref
         };
-        let geom = obj.geometry_info();
-        let (health_box_position, health_box_z_offset) = obj.health_box_anchor();
         let computed_position = visual_position(
             obj,
             body.get_position(),
@@ -1260,17 +1428,6 @@ impl<'a> Projection<'a> {
             && is_alive;
         let computed_building_type =
             building_data.map(|b| PresentationBuildingType::from_host(b.building_type));
-        let pick_box_half_extents = (is_structure
-            && geom.authored
-            && matches!(geom.geom_type, crate::game_logic::HostGeometryType::Box)
-            && geom.major_radius > 0.
-            && geom.minor_radius > 0.)
-            .then_some([geom.major_radius, geom.minor_radius]);
-        let max_height_above_position = if geom.authored {
-            geom.max_height_above_position()
-        } else {
-            0.0
-        };
         let explicit_opacity = if enhanced && obj.life.slow_death.is_some() && is_infantry {
             obj.display.appearance.drawable_explicit_opacity * obj.sinking_body_opacity(logic_frame)
         } else {
@@ -1278,8 +1435,15 @@ impl<'a> Projection<'a> {
         };
         let model_key_ref = draw_models.first().map(|model| model.model_key.as_str());
         let spawn_children = canonical.and_then(|owner| freeze_spawn_children(logic, owner));
-        let production_empty = building_data.is_none_or(|b| b.production_queue.is_empty());
-        let rider_change_empty = !containment.supports_authored_rider_change_normal_enter();
+        let production_queue: Vec<_> = building_data
+            .map(|building| building.production_queue.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .map(PresentationProductionItem::from_host_item)
+            .collect();
+        #[cfg(gpui_menu_native)]
+        let production_empty = production_queue.is_empty();
+        let riders = self.rider_change_rosters.allowed_templates(logic, containment);
         let damage_fx = obj
             .life.death_effects
             .pending_transition_damage_fx
@@ -1292,7 +1456,6 @@ impl<'a> Projection<'a> {
             .and_then(|b| b.last_fx.as_deref());
         let death_fx = obj.life.death_effects.pending_death_fx.as_deref();
         let decal_opacity = obj.presentation_terrain_decal_opacity();
-        let guard_target = obj.active_guard_target();
         let show_healing = obj.should_show_healing_icon(logic_frame);
         let healing_icon_type = if is_structure {
             1
@@ -1301,20 +1464,6 @@ impl<'a> Projection<'a> {
         } else {
             0
         };
-        let captured = obj.has_captured_model_condition() || obj.is_private_captured();
-        let guard_position = obj.active_guard_position();
-        let authored_carried_boxes = template
-            .docking.supply_truck_metadata
-            .map(|_| obj.carried_supply_boxes());
-        let capture_power_ready = template
-            .capture.power
-            .special_power_type()
-            .is_some_and(|power| logic.is_special_power_ready_for(obj.id, &power));
-        let hacker_disable_capable = template
-            .powers.hacker_disable_building
-            .as_ref()
-            .is_some_and(|metadata| metadata.is_hacker_command());
-        let hacker_disable_ready = logic.is_hacker_disable_building_ready(obj.id);
         let ready_sp_name = ready_power.map(|module| module.special_power_template.as_str());
         let ready_sp_id = ready_power.map(|module| module.special_power_template_id);
         let defector_flash = obj
@@ -1322,10 +1471,7 @@ impl<'a> Projection<'a> {
             .defection_helper
             .as_ref()
             .is_some_and(|d| d.flash_this_frame || d.final_white_flash);
-        let pilot_source_owner = logic.pilot_promotion_source_owner(obj);
-        let pilot_target_owner = logic.pilot_promotion_target_owner(obj, ground_height);
         let moving = live_draw_source::moving_for_draw(obj, logic_frame, braced);
-        let hacking = logic.economy.income.hacker_income.is_hacking(obj.id);
         let effectively_stealthed = obj.is_effectively_stealthed();
         let can_disguise_as_team = freeze_direct_can_disguise_as_team(obj);
         let friendly_stealth_opacity = freeze_friendly_stealth_opacity(obj);
@@ -1344,20 +1490,27 @@ impl<'a> Projection<'a> {
         };
         let sp_cooldown = obj.abilities.powers.special_power_cooldown.max(0.0);
         let overlord_bunker_capacity = redirected_capacity.unwrap_or(usize::MAX);
-        let contain_kind = containment.thing().template.transport.contain_module.kind;
+        let contain_module = &containment.thing().template.transport.contain_module;
+        let contain_kind = contain_module.kind;
         let contain_module_present = contain_kind != crate::game_logic::ContainModuleKind::None;
         let contain_admission = containment.normal_enter_admission();
         let is_mobile = obj.is_mobile();
         let last_damage_source_host = obj.condition.damage.last_damage_source.map(|id| id.0).unwrap_or(0);
         let camo_heat_vision_opacity = obj.pending_second_material_pass().unwrap_or(0.0);
-        #[cfg(feature = "game_client")]
-        let authors_hijacked =
-            template.authors_behavior_module("ConvertToHijackedVehicleCrateCollide");
-        let health_box_width = obj.get_health_box_dimensions().1;
 
         let motion = RenderMotion::observe(obj, world_velocity, computed_local_lean, moving, enhanced);
         let weapon = RenderWeapon::observe(obj, canonical, logic, self.weapon_ready_time_seconds, braced);
         let disables = RenderDisables::observe(obj);
+
+        let orders = RenderOrders::observe(logic, obj, canonical);
+        let explosives = RenderExplosives::observe(obj, logic_frame);
+        let capture = RenderCapture::observe(logic, obj);
+        let power = RenderPowerPlant::observe(logic, obj);
+        let supply = RenderSupply::observe(obj);
+        let selection = RenderSelection::observe(logic, obj);
+        let experience = RenderExperience::observe(logic, obj, input.ground_height);
+        let (bounds, health_box_position) = RenderBounds::observe(obj, is_structure);
+        let vision = RenderVision::observe(&input);
 
         // Test the most frequently changing data first. Keep list comparisons
         // last so a moving unit never scans its previous path for reuse.
@@ -1382,6 +1535,15 @@ impl<'a> Projection<'a> {
             motion: motion,
             weapon: weapon,
             disables: disables,
+            orders: orders,
+            explosives: explosives,
+            capture: capture,
+            power: power,
+            supply: supply,
+            selection: selection,
+            experience: experience,
+            bounds: bounds,
+            vision: vision,
             @components
             visual: RenderVisual {
                 receiving_draw_models: template.receiving_draw_models()
@@ -1422,15 +1584,7 @@ impl<'a> Projection<'a> {
             },
             production: RenderProduction {
                 building_type: computed_building_type,
-                queue: building_data
-                    .map(|b| {
-                        b.production_queue
-                            .iter()
-                            .map(PresentationProductionItem::from_host_item)
-                            .collect()
-                    })
-                    .unwrap_or_default()
-                    => production_empty && old.production.queue.is_empty(),
+                queue: production_queue,
                 producer_id: obj.work.producer_id,
                 #[cfg(gpui_menu_native)]
                 can_repeat_production: !production_empty
@@ -1445,9 +1599,8 @@ impl<'a> Projection<'a> {
                 can_produce: can_produce,
             },
             transport: RenderTransport {
-                rider_change_allowed_templates: self.rider_change_rosters
-                    .allowed_templates(logic, containment)
-                    => rider_change_empty && old.transport.rider_change_allowed_templates.is_empty(),
+                rider_change_allowed_templates: riders.to_owned()
+                    => old.transport.rider_change_allowed_templates == riders,
                 is_humvee_transport: obj.transit.passengers.is_humvee_transport,
                 is_listening_outpost_transport: obj.transit.passengers.is_listening_outpost_transport,
                 is_troop_crawler_transport: obj.transit.passengers.is_troop_crawler_transport,
@@ -1462,49 +1615,11 @@ impl<'a> Projection<'a> {
                 contain_module_present: contain_module_present,
                 contain_module_kind: contain_kind,
                 contain_admission: contain_admission,
-                contain_allow_allies_inside: containment
-                    .thing()
-                    .template
-                    .transport.contain_module
-                    .allow_allies_inside,
-                contain_allow_enemies_inside: containment
-                    .thing()
-                    .template
-                    .transport.contain_module
-                    .allow_enemies_inside,
-                contain_allow_neutral_inside: containment
-                    .thing()
-                    .template
-                    .transport.contain_module
-                    .allow_neutral_inside,
+                contain_allow_allies_inside: contain_module.allow_allies_inside,
+                contain_allow_enemies_inside: contain_module.allow_enemies_inside,
+                contain_allow_neutral_inside: contain_module.allow_neutral_inside,
                 transport_slot_count: obj.transport_slot_count(),
                 passengers_allowed_to_fire: containment.transit.passengers.passengers_allowed_to_fire,
-            },
-            orders: RenderOrders {
-                is_surrendered: obj.orders.is_surrendered,
-                is_deployed: obj.status.deployed,
-                hacking_packing_or_unpacking: hacking,
-                repulsor: obj.status.repulsor,
-                is_panicking: obj.orders.is_panicking,
-                move_destination: auth_dest,
-                target_location: obj.targeting.target_location,
-                guard_target: guard_target,
-                using_ability: obj.status.using_ability,
-                airborne_target: obj.status.airborne_target,
-                ai_state_ordinal: obj.ai_state().to_ordinal(),
-                attack_target: auth_target,
-                guard_position: guard_position,
-                force_attack: obj.targeting.force_attack,
-                ai_attitude: obj.orders.ai_attitude,
-                guard_radius: obj.orders.guard_radius,
-            },
-            explosives: RenderExplosives {
-                remote_charge_planter: obj.remote_charge_planter(),
-                is_carbomb: obj.status.is_carbomb,
-                bomb_type: bomb_type,
-                bomb_timer_seconds: bomb_timer_seconds,
-                demo_suicided_detonating: obj.life.demise.demo_suicided_detonating,
-                has_mine: obj.effects.mine_data.is_some(),
             },
             indicators: RenderIndicators {
                 beacon_caption: beacon_caption.map(str::to_owned)
@@ -1522,25 +1637,12 @@ impl<'a> Projection<'a> {
                 cheer_timer: obj.display.appearance.cheer_timer,
                 show_health_bar: obj.display.appearance.show_health_bar,
             },
-            capture: RenderCapture {
-                captured: captured,
-                capturable: template.capture.capturable,
-                immune_to_capture: template.capture.immune_to_capture,
-                capture_garrisonable: template.transport.garrison_contain_max.is_some(),
-                authors_hijacked_vehicle_crate_collide: authors_hijacked,
-                capture_power: template.capture.power,
-                capture_power_ready: capture_power_ready,
-                hacker_disable_building_capable: hacker_disable_capable,
-                hacker_disable_building_ready: hacker_disable_ready,
-                reject_unmanned: obj.is_kind_of(KindOf::RejectUnmanned),
-                hijacked: obj.status.hijacked,
-            },
             terrain: RenderTerrainContact {
                 over_water: obj.motion.surface.over_water,
                 cell_is_cliff: obj.motion.surface.cell_is_cliff,
                 cell_is_underwater: obj.motion.surface.cell_is_underwater,
-                ground_height: ground_height,
-                ground_height_from_terrain: ground_height_from_terrain,
+                ground_height: input.ground_height,
+                ground_height_from_terrain: input.ground_height_from_terrain,
                 #[cfg(feature = "game_client")]
                 surface_contact: computed_surface_contact,
             },
@@ -1556,22 +1658,6 @@ impl<'a> Projection<'a> {
                 contained_by: obj.transit.contained_by,
                 combat_cycle_rider: obj.transit.passengers.combat_cycle_rider,
             },
-            power: RenderPowerPlant {
-                provided: obj.work.production.power_provided,
-                consumed: obj.work.production.power_consumed,
-                overcharge_enabled: obj.work.production.overcharge_enabled,
-                can_toggle_overcharge: template.supports_overcharge(),
-                rods_extended: power_plant_rods.extended,
-                rods_done_frame: power_plant_rods.done_frame,
-            },
-            supply: RenderSupply {
-                stored_supplies: obj.work.stored_resources.supplies,
-                authored_warehouse_boxes: obj.warehouse_boxes(),
-                authored_carried_boxes: authored_carried_boxes,
-                drawable_supply_boxes: obj.work.supply.drawable_boxes,
-                drawable_supply_max_boxes: obj.work.supply.drawable_max_boxes,
-                dock_kind: template.docking.dock_kind,
-            },
             special_power: RenderSpecialPower {
                 ready_template_name: ready_sp_name.map(str::to_owned)
                     => old.special_power.ready_template_name.as_deref() == ready_sp_name,
@@ -1579,33 +1665,10 @@ impl<'a> Projection<'a> {
                 override_destination: obj.abilities.special_powers.override_destination,
                 ready: obj.abilities.powers.special_power_ready,
                 module_states: special_power_module_states
-                    => std::sync::Arc::ptr_eq(&old.special_power.module_states, &special_power_module_states),
+                    => std::sync::Arc::ptr_eq(&old.special_power.module_states, &special_power_module_states)
+                        || old.special_power.module_states == special_power_module_states,
                 cooldown: sp_cooldown,
                 cooldown_remaining: obj.abilities.powers.special_power_cooldown_remaining.max(0.0),
-            },
-            selection: RenderSelection {
-                unattackable: obj.is_kind_of(KindOf::Unattackable),
-                is_force_attackable: obj.is_kind_of(KindOf::ForceAttackable),
-                is_crate: is_crate,
-                is_salvage_crate: is_salvage_crate,
-                is_faction_structure: obj.is_faction_structure(),
-                flash_remaining: obj.display.appearance.selection_flash.remaining,
-                flash_color: obj.display.appearance.selection_flash.color,
-                idle_worker_removed: obj.status.death.idle_worker_removed,
-                unselectable: obj.status.unselectable,
-                selectable: obj.core.selectable,
-                always_selectable: obj.is_kind_of(KindOf::AlwaysSelectable),
-            },
-            vision: RenderVision {
-                safe_occlusion_frame: obj.display.appearance.safe_occlusion_frame,
-                fow_visibility: fow_visibility,
-                drawable_shroud: drawable_shroud,
-                radar_active: obj.sensors.vision.radar_extension.is_active(),
-                radar_extend_complete: obj.sensors.vision.radar_extension.is_complete(),
-                battle_plan_sight_scalar_applied: obj.armament.upgrades.battle_plan_sight_scalar_applied,
-                vision_spied_mask: obj.sensors.concealment.vision_spies.mask(),
-                vision_range: obj.sensors.vision.vision_range,
-                shroud_clearing_range: obj.sensors.vision.shroud_clearing_range,
             },
             damage: RenderDamage {
                 body_damage_state: body_ord,
@@ -1650,12 +1713,6 @@ impl<'a> Projection<'a> {
                 command_set_name: command_set_name_ref.to_owned()
                     => old.commands.command_set_name.as_str() == command_set_name_ref,
             },
-            experience: RenderExperience {
-                veterancy: PresentationVeterancy::from_host(obj.veterancy.experience.level),
-                pilot_promotion_source_owner: pilot_source_owner,
-                pilot_promotion_target_owner: pilot_target_owner,
-                points: obj.veterancy.experience.current.max(0.0),
-            },
             stealth: RenderStealth {
                 undetected_defector: obj.is_undetected_defector(),
                 masked: obj.status.masked,
@@ -1677,13 +1734,6 @@ impl<'a> Projection<'a> {
                 innate_stealth: obj.sensors.concealment.innate_stealth,
                 camo_friendly_opacity: obj.display.appearance.camo_friendly_opacity,
                 is_detector: obj.sensors.detector.enabled,
-            },
-            bounds: RenderBounds {
-                selection_radius: obj.display.selection_radius.max(5.0),
-                pick_box_half_extents: pick_box_half_extents,
-                health_box_width: health_box_width,
-                health_box_z_offset: health_box_z_offset,
-                max_height_above_position: max_height_above_position,
             },
             @lists
             kind_of: lists.kinds(obj)
