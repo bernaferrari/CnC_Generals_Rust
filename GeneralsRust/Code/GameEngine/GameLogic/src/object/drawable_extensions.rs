@@ -180,10 +180,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
                 return;
             }
             drawable.decal.kind = decal_type;
-            drawable
-                .get_draw_modules_with_interface(ModuleInterfaceType::DRAW)
-                .first()
-                .cloned()
+            drawable.first_draw_entry().cloned()
         };
         let Some(first) = first else {
             return;
@@ -276,7 +273,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
         wobble_rate: Real,
     ) {
         if let Ok(guard) = self.read() {
-            for module_handle in guard.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
+            for module_handle in guard.draw_entries() {
                 module_handle.with_module(|module| {
                     with_rope_draw_interface_mut(module, |rope| {
                         rope.init_rope_parms(
@@ -295,7 +292,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
 
     fn set_rope_cur_len(&self, length: Real) {
         if let Ok(guard) = self.read() {
-            for module_handle in guard.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
+            for module_handle in guard.draw_entries() {
                 module_handle.with_module(|module| {
                     with_rope_draw_interface_mut(module, |rope| {
                         rope.set_rope_cur_len(length);
@@ -307,7 +304,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
 
     fn set_rope_speed(&self, cur_speed: Real, max_speed: Real, accel: Real) {
         if let Ok(guard) = self.read() {
-            for module_handle in guard.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
+            for module_handle in guard.draw_entries() {
                 module_handle.with_module(|module| {
                     with_rope_draw_interface_mut(module, |rope| {
                         rope.set_rope_speed(cur_speed, max_speed, accel);
@@ -319,8 +316,8 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
 
     fn update_bones_for_client_particle_systems(&self) -> bool {
         if let Ok(guard) = self.read() {
-            for module_handle in guard.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-                let owner = DrawableRenderOwner::new(&guard, &module_handle.entry);
+            for module_handle in guard.draw_entries() {
+                let owner = DrawableRenderOwner::new(&guard, module_handle);
                 let updated = module_handle.with_module(|module| {
                     let mut result = false;
                     with_draw_module_mut(module, |draw| {
@@ -339,7 +336,7 @@ impl DrawableArcExt for Arc<RwLock<Drawable>> {
 
     fn get_laser_template_width(&self) -> Option<Real> {
         let guard = self.read().ok()?;
-        for module_handle in guard.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
+        for module_handle in guard.draw_entries() {
             let width = module_handle.with_module(|module| {
                 let mut width = None;
                 with_draw_module_mut(module, |draw| {
@@ -471,7 +468,7 @@ impl Drawable {
         let mut turret_pitch_pos = Coord3D::origin();
 
         // Iterate through all draw modules and find one that can provide the launch offset
-        for module_handle in self.modules() {
+        for module_handle in &self.modules {
             let plan = module_handle.with_module(|module| {
                 let mut plan = None;
                 with_object_draw_interface_mut(module, |draw| {

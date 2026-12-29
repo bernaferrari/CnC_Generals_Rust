@@ -16,21 +16,13 @@ impl Drawable {
         }
         self.decal.kind = decal_type;
         // C++ Drawable::setTerrainDecal: only the first draw module gets a decal.
-        if let Some(first) = self
-            .get_draw_modules_with_interface(ModuleInterfaceType::DRAW)
-            .first()
-            .cloned()
-        {
+        if let Some(first) = self.first_draw_entry() {
             first.with_module(|module| set_decal_on_draw_module(module, decal_type));
         }
     }
 
     pub fn set_terrain_decal_size(&mut self, x: Real, y: Real) {
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| draw.set_terrain_decal_size(x, y))
-            });
-        }
+        self.for_each_draw_module_mut(|draw| draw.set_terrain_decal_size(x, y));
     }
 
     pub fn set_terrain_decal_fade_target(&mut self, target: Real, rate: Real) {
@@ -62,11 +54,7 @@ impl Drawable {
         } else {
             self.clear_drawable_status(0x00000002);
         }
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| draw.set_shadows_enabled(enabled))
-            });
-        }
+        self.for_each_draw_module_mut(|draw| draw.set_shadows_enabled(enabled));
     }
 
     /// C++ parity: `Drawable::releaseShadows()` — Options screen resource free.
@@ -74,10 +62,7 @@ impl Drawable {
     /// Fail-closed residual: notifies draw modules only; does not clear status bits
     /// and does not free GPU meshes that were never allocated.
     pub fn release_shadows(&mut self) {
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle
-                .with_module(|module| with_draw_module_mut(module, |draw| draw.release_shadows()));
-        }
+        self.for_each_draw_module_mut(|draw| draw.release_shadows());
     }
 
     /// C++ parity: `Drawable::allocateShadows()` — Options screen resource create.
@@ -85,21 +70,14 @@ impl Drawable {
     /// Fail-closed residual: notifies draw modules only; does not set status bits
     /// and does not allocate full shadow mesh GPU resources.
     pub fn allocate_shadows(&mut self) {
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle
-                .with_module(|module| with_draw_module_mut(module, |draw| draw.allocate_shadows()));
-        }
+        self.for_each_draw_module_mut(|draw| draw.allocate_shadows());
     }
 
     pub fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         if self.visibility.fully_obscured_by_shroud != fully_obscured {
-            for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-                module_handle.with_module(|module| {
-                    with_draw_module_mut(module, |draw| {
-                        draw.set_fully_obscured_by_shroud(fully_obscured)
-                    })
-                });
-            }
+            self.for_each_draw_module_mut(|draw| {
+                draw.set_fully_obscured_by_shroud(fully_obscured)
+            });
             self.visibility.fully_obscured_by_shroud = fully_obscured;
         }
     }
@@ -403,12 +381,8 @@ impl Drawable {
     /// Clear pending drawable dependency state before an explicit draw.
     /// Matches C++ Drawable::notifyDrawableDependencyCleared used by W3DOverlordTankDraw.
     pub fn notify_drawable_dependency_cleared(&mut self) {
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle.with_module(|module| {
-                with_object_draw_interface_mut(module, |draw| {
-                    draw.notify_draw_module_dependency_cleared();
-                })
-            });
+        for entry in self.draw_entries() {
+            entry.with_object_draw_interface(|draw| draw.notify_draw_module_dependency_cleared());
         }
     }
 
@@ -425,11 +399,7 @@ impl Drawable {
         if hidden {
             self.set_selected(false);
         }
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| draw.set_hidden(hidden));
-            });
-        }
+        self.for_each_draw_module_mut(|draw| draw.set_hidden(hidden));
     }
 
     /// Set a specific model condition state flag

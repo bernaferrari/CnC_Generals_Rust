@@ -125,23 +125,9 @@ impl Drawable {
     pub(super) fn propagate_model_condition_state_to_draw_modules(&mut self) {
         let conditions = self.material.model_conditions;
         let facts = self.model_draw_context();
-        Self::dispatch_model_condition_state(
-            self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW),
-            conditions,
-            &facts,
-        );
-    }
-
-    pub(super) fn dispatch_model_condition_state(
-        modules: Vec<DrawableModuleHandle>,
-        conditions: ModelConditionFlags,
-        facts: &ModelDrawContext,
-    ) {
-        for module_handle in modules {
-            module_handle.with_module(|module| {
-                with_object_draw_interface_mut(module, |draw| {
-                    draw.replace_model_condition_state_with_context(&conditions, facts);
-                });
+        for entry in self.draw_entries() {
+            entry.with_object_draw_interface(|draw| {
+                draw.replace_model_condition_state_with_context(&conditions, &facts);
             });
         }
     }
@@ -256,7 +242,7 @@ impl Drawable {
             let mut draw = drawable.write().expect("bound Drawable poisoned");
             draw.install_object_association(binding.owner_id, object);
             (
-                draw.get_draw_modules_with_interface(ModuleInterfaceType::DRAW),
+                draw.draw_modules(),
                 draw.model_draw_context(),
                 draw.visual_owner.clone(),
             )
@@ -304,7 +290,7 @@ impl Drawable {
         // object association has been installed.  Rebinding owner IDs here is
         // essential: the normal GameClient allocation path constructs with
         // INVALID_ID and the factory path may construct before this callback.
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
+        for module_handle in self.draw_entries() {
             module_handle.with_module(|module| {
                 with_draw_module_mut(module, |draw| {
                     draw.bind_owner_id(self.object_id);
@@ -390,7 +376,7 @@ impl Drawable {
     ) -> i32 {
         let mut count = 0;
         let mut remaining = positions.len().min(transforms.len());
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
+        for module_handle in self.draw_entries() {
             if remaining == 0 {
                 break;
             }
@@ -421,7 +407,7 @@ impl Drawable {
     ///
     /// Reference: C++ Drawable.h:469 - setAnimationLoopDuration
     pub fn set_animation_loop_duration(&mut self, num_frames: u32) {
-        for module_handle in self.modules() {
+        for module_handle in &self.modules {
             module_handle.with_module(|module| {
                 with_draw_module_mut(module, |draw| {
                     draw.set_animation_loop_duration(num_frames);
@@ -438,7 +424,7 @@ impl Drawable {
     ///
     /// Reference: C++ Drawable.h:475 - setAnimationCompletionTime
     pub fn set_animation_completion_time(&mut self, num_frames: u32) {
-        for module_handle in self.modules() {
+        for module_handle in &self.modules {
             module_handle.with_module(|module| {
                 with_draw_module_mut(module, |draw| {
                     draw.set_animation_completion_time(num_frames);
@@ -453,7 +439,7 @@ impl Drawable {
     ///
     /// Reference: C++ Drawable.h:478 - setAnimationFrame
     pub fn set_animation_frame(&mut self, frame: i32) {
-        for module_handle in self.modules() {
+        for module_handle in &self.modules {
             module_handle.with_module(|module| {
                 with_draw_module_mut(module, |draw| {
                     draw.set_animation_frame(frame);
@@ -465,7 +451,7 @@ impl Drawable {
     /// Show or hide a named sub-object on the drawable.
     /// Mirrors C++ Drawable::showSubObject.
     pub fn show_sub_object(&mut self, name: &str, show: bool) {
-        for module_handle in self.modules() {
+        for module_handle in &self.modules {
             module_handle.with_module(|module| {
                 with_draw_module_mut(module, |draw| {
                     draw.show_sub_object(name, show);
@@ -491,11 +477,9 @@ impl Drawable {
         }
         self.update_conditional_model();
         self.propagate_model_condition_state_to_draw_modules();
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle.with_module(|module| {
-                with_object_draw_interface_mut(module, |draw| {
-                    draw.update_supply_status(max_supply, current_supply);
-                });
+        for entry in self.draw_entries() {
+            entry.with_object_draw_interface(|draw| {
+                draw.update_supply_status(max_supply, current_supply);
             });
         }
     }
@@ -514,11 +498,7 @@ impl Drawable {
     ) -> bool {
         let slot_index = weapon_slot as usize;
         let mut bone_name = None;
-        for entry in self
-            .modules
-            .iter()
-            .filter(|entry| (entry.mask().0 & ModuleInterfaceType::DRAW.0) != 0)
-        {
+        for entry in self.draw_entries() {
             entry.with_module(|module| {
                 with_draw_module_mut(module, |draw| {
                     if bone_name.is_some() {
@@ -532,11 +512,7 @@ impl Drawable {
             .as_deref()
             .and_then(|name| self.get_bone_transform(name));
         let mut handled = false;
-        for entry in self
-            .modules
-            .iter()
-            .filter(|entry| (entry.mask().0 & ModuleInterfaceType::DRAW.0) != 0)
-        {
+        for entry in self.draw_entries() {
             entry.with_module(|module| {
                 with_object_draw_interface_mut(module, |draw| {
                     if draw.handle_weapon_fire_fx(
@@ -560,7 +536,7 @@ impl Drawable {
     /// Apply pending sub-object visibility changes.
     /// Mirrors C++ Drawable::updateSubObjects.
     pub fn update_sub_objects(&mut self) {
-        for module_handle in self.modules() {
+        for module_handle in &self.modules {
             module_handle.with_module(|module| {
                 with_draw_module_mut(module, |draw| {
                     draw.update_sub_objects();

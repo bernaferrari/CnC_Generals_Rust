@@ -283,6 +283,17 @@ impl DrawModuleEntry {
         let mut guard = self.module.lock().expect("draw module lock poisoned");
         func(guard.as_mut())
     }
+
+    fn with_object_draw_interface<R>(
+        &self,
+        func: impl FnOnce(&mut dyn ObjectDrawInterface) -> R,
+    ) -> Option<R> {
+        self.with_module(|module| {
+            crate::object::draw::as_draw_module_mut(module)?
+                .get_object_draw_interface_mut()
+                .map(func)
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -604,16 +615,7 @@ impl DrawableModuleHandle {
     where
         F: FnOnce(&mut dyn ObjectDrawInterface) -> R,
     {
-        self.entry.with_module(|module| {
-            let mut result = None;
-            let mut func = Some(func);
-            with_object_draw_interface_mut(module, |draw| {
-                if let Some(func) = func.take() {
-                    result = Some(func(draw));
-                }
-            });
-            result
-        })
+        self.entry.with_object_draw_interface(func)
     }
 
     pub fn module_name_key(&self) -> NameKeyType {

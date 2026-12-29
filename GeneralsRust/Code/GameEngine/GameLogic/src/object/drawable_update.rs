@@ -20,11 +20,7 @@ impl Drawable {
 
         // Update terrain decal opacity fade, only when a draw module exists.
         if self.decal.kind != TerrainDecalType::None {
-            if let Some(first) = self
-                .get_draw_modules_with_interface(ModuleInterfaceType::DRAW)
-                .first()
-                .cloned()
-            {
+            if let Some(first) = self.first_draw_entry().cloned() {
                 if self.decal.opacity_fade_rate != 0.0 {
                     first.with_module(|module| {
                         with_draw_module_mut(module, |draw| {
@@ -104,16 +100,12 @@ impl Drawable {
     ) -> usize {
         self.expiration_date = input.expiration_date;
         let mut applied = 0usize;
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| {
-                    if let Some(tdi) = draw.get_tracer_draw_interface_mut() {
-                        tdi.set_tracer_input(input);
-                        applied += 1;
-                    }
-                });
-            });
-        }
+        self.for_each_draw_module_mut(|draw| {
+            if let Some(tdi) = draw.get_tracer_draw_interface_mut() {
+                tdi.set_tracer_input(input);
+                applied += 1;
+            }
+        });
         applied
     }
 
@@ -145,24 +137,16 @@ impl Drawable {
         old_pos: &Coord3D,
         old_angle: Real,
     ) {
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| {
-                    draw.react_to_transform_change(old_mtx, old_pos, old_angle);
-                });
-            });
-        }
+        self.for_each_draw_module_mut(|draw| {
+            draw.react_to_transform_change(old_mtx, old_pos, old_angle);
+        });
     }
 
     /// Notify draw modules that geometry changed.
     ///
     /// Mirrors C++ `Drawable::reactToGeometryChange`.
     pub fn react_to_geometry_change(&mut self) {
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| draw.react_to_geometry_change());
-            });
-        }
+        self.for_each_draw_module_mut(|draw| draw.react_to_geometry_change());
     }
 
     /// Play animation

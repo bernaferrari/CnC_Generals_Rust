@@ -54,12 +54,7 @@ impl crate::drawable::Drawable for Drawable {
         // caller supplies one; host present path applies the exact calc.
         transform_mtx = drawable_physics_visual::apply_if_gated(transform_mtx);
         let logic_drawable_id = self.drawable_id;
-        for (runtime_draw_ordinal, entry) in self
-            .modules
-            .iter()
-            .filter(|entry| entry.mask().0 & ModuleInterfaceType::DRAW.0 != 0)
-            .enumerate()
-        {
+        for (runtime_draw_ordinal, entry) in self.draw_entries().enumerate() {
             if let Some(client) = TheGameClient::get() {
                 client.begin_active_object_model_draw(
                     self.object_id,
@@ -119,11 +114,7 @@ impl Drawable {
         // CPP W3DLaserDraw.cpp:228-249 queries this Drawable's CLIENT_UPDATE
         // bucket by LaserUpdate name, never the object registry or DRAW bucket.
         let laser_update_key = NameKeyGenerator::name_to_key("LaserUpdate");
-        for entry in self
-            .modules
-            .iter()
-            .filter(|entry| entry.mask().0 & ModuleInterfaceType::CLIENT_UPDATE.0 != 0)
-        {
+        for entry in self.entries_with_interface(ModuleInterfaceType::CLIENT_UPDATE) {
             // Never reacquire the canonical DRAW mutex, including malformed
             // modules advertising both interfaces. CPP queries a sibling.
             if std::ptr::eq(entry.as_ref(), current_draw) {

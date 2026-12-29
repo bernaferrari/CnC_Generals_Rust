@@ -137,7 +137,7 @@ impl Drawable {
 
     /// C++ `Drawable::getDrawModules()` — DRAW-interface modules (possibly empty).
     pub fn draw_modules(&self) -> Vec<DrawableModuleHandle> {
-        self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW)
+        self.modules_with_interface(ModuleInterfaceType::DRAW)
     }
 
     /// C++ `Drawable::getBarrelCount`. Walks draw modules; at least 1.
@@ -147,16 +147,11 @@ impl Drawable {
             crate::weapon::WeaponSlotType::Secondary => 1,
             crate::weapon::WeaponSlotType::Tertiary => 2,
         };
-        let mut count = 0;
-        for module in self.draw_modules() {
-            if let Some(n) = module.with_object_draw_interface(|draw| draw.get_barrel_count(index))
-            {
-                if n > count {
-                    count = n;
-                }
-            }
-        }
-        count.max(1)
+        self.draw_entries()
+            .filter_map(|entry| entry.with_object_draw_interface(|draw| draw.get_barrel_count(index)))
+            .max()
+            .unwrap_or(1)
+            .max(1)
     }
 
     /// Bind the visual world at drawable creation, before weapon callbacks can
@@ -180,10 +175,8 @@ impl Drawable {
     where
         F: FnMut(&mut dyn DrawModule),
     {
-        for module_handle in self.draw_modules() {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| func(draw));
-            });
+        for entry in self.draw_entries() {
+            entry.with_module(|module| with_draw_module_mut(module, &mut func));
         }
     }
 
@@ -318,23 +311,34 @@ impl Drawable {
         self.tint.status.is_set(status_bits)
     }
 
+    // Borrow entries for synchronous visits. Only snapshot handles when the
+    // caller needs them to outlive the drawable borrow, e.g. binding callbacks.
+    pub(super) fn entries_with_interface(
+        &self,
+        interface: ModuleInterfaceType,
+    ) -> impl Iterator<Item = &Arc<DrawModuleEntry>> {
+        self.modules
+            .iter()
+            .filter(move |entry| entry.mask().0 & interface.0 != 0)
+    }
+
+    pub(super) fn draw_entries(&self) -> impl Iterator<Item = &Arc<DrawModuleEntry>> {
+        self.entries_with_interface(ModuleInterfaceType::DRAW)
+    }
+
+    pub(super) fn first_draw_entry(&self) -> Option<&Arc<DrawModuleEntry>> {
+        self.draw_entries().next()
+    }
+
     /// Return draw modules that advertise the requested interface.
     pub fn modules_with_interface(
         &self,
         interface: ModuleInterfaceType,
     ) -> Vec<DrawableModuleHandle> {
-        self.modules
-            .iter()
-            .filter(|entry| (entry.mask().0 & interface.0) != 0)
-            .map(|entry| DrawableModuleHandle::new(Arc::clone(entry)))
+        self.entries_with_interface(interface)
+            .cloned()
+            .map(DrawableModuleHandle::new)
             .collect()
-    }
-
-    pub(super) fn get_draw_modules_with_interface(
-        &self,
-        interface: ModuleInterfaceType,
-    ) -> Vec<DrawableModuleHandle> {
-        self.modules_with_interface(interface)
     }
 
     /// Retrieve all registered drawable modules.
