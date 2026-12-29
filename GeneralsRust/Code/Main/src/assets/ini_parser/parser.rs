@@ -99,9 +99,7 @@ impl IniParser {
     }
 
     pub(crate) fn merge_definitions(&mut self, other: HashMap<String, ObjectDefinition>) {
-        for (name, definition) in other {
-            self.definitions.insert(name, definition);
-        }
+        self.definitions.extend(other);
     }
 
     pub(crate) fn into_definitions(self) -> HashMap<String, ObjectDefinition> {
@@ -168,38 +166,29 @@ impl IniParser {
     ) -> Result<usize> {
         debug!("Parsing INI file: {}", filename);
 
-        let mut current_object: Option<ObjectDefinition> = None;
+        let mut current = None;
         let mut blocks = ObjectBlocks::default();
-
-        let mut object_count = 0;
+        let mut count = 0;
+        let mut finish = |object: Option<ObjectDefinition>| {
+            if let Some(row) = object {
+                self.definitions.insert(row.name.clone(), row);
+                count += 1;
+            }
+        };
         for (index, line) in lines.iter().enumerate() {
-            let trimmed = line.trim();
-            let trimmed = Self::strip_inline_comment(trimmed).trim();
-
-            // Skip empty lines and comments
+            let trimmed = Self::strip_inline_comment(line.trim()).trim();
             if trimmed.is_empty()
-                || trimmed.starts_with(';')
+                || trimmed.starts_with([';', '#'])
                 || trimmed.starts_with("//")
-                || trimmed.starts_with('#')
+                || (trimmed.starts_with('[') && trimmed.ends_with(']'))
             {
                 continue;
             }
-
-            // Section headers like [ObjectList] are ignored
-            if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                continue;
-            }
-
-            // Object definition header: Object/ChildObject/ObjectReskin
-            if let Some((class_name, parent_name)) = Self::parse_object_header(trimmed) {
-                // Save previous object if any
-                if let Some(obj) = current_object.take() {
-                    self.definitions.insert(obj.name.clone(), obj);
-                    object_count += 1;
-                }
-
-                let mut object = ObjectDefinition::new(class_name);
-                object.parent_name = parent_name;
+            if let Some((name, parent)) = Self::parse_object_header(trimmed) {
+                finish(current.take());
+                trace!("Found object: {}", name);
+                let mut object = ObjectDefinition::new(name.to_owned());
+                object.parent_name = parent.map(str::to_owned);
                 let properties = first_body.take().unwrap_or_else(|| {
                     game_engine::common::thing::thing_template::ObjectIniFields::capture_body(
                         lines,
@@ -215,46 +204,27 @@ impl IniParser {
                     line_number_base + index + 1,
                     create_overrides,
                 );
-                current_object = Some(object);
+                current = Some(object);
                 blocks = ObjectBlocks::default();
-
-                if let Some(obj) = current_object.as_ref() {
-                    trace!("Found object: {}", obj.name);
-                }
-                continue;
-            }
-
-            // End of object definition
-            if trimmed.eq_ignore_ascii_case("End") {
-                if current_object.is_some()
+            } else if trimmed.eq_ignore_ascii_case("End") {
+                if current.is_some()
                     && blocks.weapon.index.is_none()
                     && blocks.armor.index.is_none()
                     && !blocks.prerequisites
                     && Self::is_object_terminator(lines, index + 1)
                 {
-                    if let Some(obj) = current_object.take() {
-                        self.definitions.insert(obj.name.clone(), obj);
-                        object_count += 1;
-                    }
+                    finish(current.take());
                     blocks = ObjectBlocks::default();
                 } else {
                     blocks.end_nested();
                 }
-                continue;
-            }
-            if let Some(obj) = &mut current_object {
+            } else if let Some(obj) = &mut current {
                 Self::parse_object_line(obj, &mut blocks, trimmed, filename, create_overrides)?;
             }
         }
-
-        // Don't forget the last object if file doesn't end with "End"
-        if let Some(obj) = current_object.take() {
-            self.definitions.insert(obj.name.clone(), obj);
-            object_count += 1;
-        }
-
-        debug!("Parsed {} objects from {}", object_count, filename);
-        Ok(object_count)
+        finish(current);
+        debug!("Parsed {} objects from {}", count, filename);
+        Ok(count)
     }
 
     fn parse_object_line(
@@ -907,20 +877,14 @@ impl IniParser {
         Some(((msec * 30.0) / 1000.0).ceil() as u32)
     }
 
-    fn parse_object_header(line: &str) -> Option<(String, Option<String>)> {
+    fn parse_object_header(line: &str) -> Option<(&str, Option<&str>)> {
         if line.contains('=') {
             return None;
         }
-
         let mut tokens = line.split_whitespace();
-        let head = tokens.next()?;
-        match head {
-            "Object" => tokens.next().map(|name| (name.to_string(), None)),
-            "ChildObject" | "ObjectReskin" => {
-                let name = tokens.next()?.to_string();
-                let parent_name = tokens.next().map(|s| s.to_string());
-                Some((name, parent_name))
-            }
+        match tokens.next()? {
+            "Object" => Some((tokens.next()?, None)),
+            "ChildObject" | "ObjectReskin" => Some((tokens.next()?, tokens.next())),
             _ => None,
         }
     }

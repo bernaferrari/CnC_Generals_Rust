@@ -1,151 +1,87 @@
 use super::WW3DAssetManager;
 use crate::assets::ini_parser::ObjectDefinition;
 use log::warn;
-use std::collections::{HashMap, HashSet};
+#[cfg(not(target_arch = "wasm32"))]
+use rayon::prelude::*;
+use std::collections::{BTreeMap, HashMap};
+
+fn inheritance_source<'a>(row: &'a ObjectDefinition, default: Option<&'a str>) -> Option<&'a str> {
+    row.parent_name.as_deref().or_else(|| {
+        default.filter(|_| !WW3DAssetManager::is_default_thing_template_name(&row.name))
+    })
+}
 
 impl WW3DAssetManager {
-    /// Parallel inheritance resolution.  Resolution is a pure deterministic
-    /// function of each object name given the fixed raw table — memoization
-    /// is a recompute cache, never an input — so per-worker memos reproduce
-    /// the serial recursion exactly while chains resolve concurrently.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn resolve_inherited_definitions_parallel(
-        raw_definitions: &HashMap<String, ObjectDefinition>,
-        default_template_name: &Option<String>,
+    /// Plan one parent-first pass. Walking explicit chains avoids recursion for
+    /// deeply nested mod content. Roots are sorted so even a malformed cycle
+    /// has a stable starting point, independent of worker scheduling.
+    pub(super) fn resolve_definitions(
+        raw: HashMap<String, ObjectDefinition>,
     ) -> HashMap<String, ObjectDefinition> {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        let mut names: Vec<&String> = raw_definitions.keys().collect();
-        names.sort();
-        let cursor = AtomicUsize::new(0);
-        let worker_count = std::thread::available_parallelism()
-            .map(|count| count.get())
-            .unwrap_or(4)
-            .min(8);
-        let default_ref = default_template_name.as_deref();
-
-        let results: Vec<Vec<(String, ObjectDefinition)>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..worker_count)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut memo: HashMap<String, ObjectDefinition> = HashMap::new();
-                        loop {
-                            let index = cursor.fetch_add(1, Ordering::Relaxed);
-                            let Some(&name) = names.get(index) else {
-                                break;
-                            };
-                            let mut stack = HashSet::new();
-                            if let Some(definition) = Self::resolve_inherited_definition_with_default(
-                                name,
-                                raw_definitions,
-                                &mut memo,
-                                &mut stack,
-                                default_ref,
-                            ) {
-                                // The memo doubles as the worker output exactly
-                                // like the serial shared map — no extra clone.
-                                memo.insert(name.clone(), definition);
-                            }
-                        }
-                        memo.into_iter().collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|handle| handle.join().expect("inheritance resolution worker panicked"))
-                .collect()
-        });
-
-        let mut resolved = HashMap::with_capacity(raw_definitions.len());
-        for worker in results {
-            for (name, definition) in worker {
-                resolved.insert(name, definition);
+        let mut resolved = HashMap::with_capacity(raw.len());
+        let mut depth: HashMap<String, usize> = HashMap::with_capacity(raw.len());
+        let mut pending: BTreeMap<_, _> = raw.into_iter().collect();
+        let default = pending
+            .keys()
+            .find(|name| Self::is_default_thing_template_name(name))
+            .cloned();
+        let mut levels: Vec<Vec<_>> = Vec::new();
+        let mut chain = Vec::new();
+        while let Some(root) = pending.pop_first() {
+            chain.push(root);
+            let mut level = 0;
+            while let Some((_, row)) = chain.last() {
+                let Some(parent) = inheritance_source(row, default.as_deref()) else {
+                    break;
+                };
+                if let Some(entry) = pending.remove_entry(parent) {
+                    chain.push(entry);
+                } else {
+                    if let Some(parent_depth) = depth.get(parent) {
+                        level = parent_depth + 1;
+                    } else if let Some((name, seed)) = chain.iter().find(|(name, _)| name == parent)
+                    {
+                        // Match the recursive loader's fallback at a repeated name.
+                        warn!("Detected cyclic object inheritance while resolving '{name}'");
+                        resolved.insert(name.clone(), seed.clone());
+                    }
+                    break;
+                }
             }
+            while let Some((name, row)) = chain.pop() {
+                if levels.len() == level {
+                    levels.push(Vec::new());
+                }
+                depth.insert(name.clone(), level);
+                levels[level].push((name, row));
+                level += 1;
+            }
+        }
+
+        // Independent siblings borrow the completed parents. Only a named
+        // parent becomes a full copy, as the merge mutates that template.
+        for rows in levels {
+            #[cfg(not(target_arch = "wasm32"))]
+            let rows = rows.into_par_iter();
+            #[cfg(target_arch = "wasm32")]
+            let rows = rows.into_iter();
+            let merged = rows
+                .map(|(name, row)| {
+                    let parent = inheritance_source(&row, default.as_deref())
+                        .and_then(|key| resolved.get(key));
+                    let result = match parent {
+                        Some(parent) if row.parent_name.is_some() => {
+                            Self::merge_definition_inheritance(parent.clone(), row)
+                        }
+                        Some(template) => Self::merge_default_thing_template(template, row),
+                        None => row,
+                    };
+                    (name, result)
+                })
+                .collect::<Vec<_>>();
+            resolved.extend(merged);
         }
         resolved
-    }
-
-    /// wasm stays on the serial recursive walk; the memo is shared exactly
-    /// like the legacy loop because there is only one thread.
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn resolve_inherited_definitions_parallel(
-        raw_definitions: &HashMap<String, ObjectDefinition>,
-        default_template_name: &Option<String>,
-    ) -> HashMap<String, ObjectDefinition> {
-        let mut resolved_definitions = HashMap::with_capacity(raw_definitions.len());
-        for name in raw_definitions.keys() {
-            let mut stack = HashSet::new();
-            if let Some(definition) = Self::resolve_inherited_definition_with_default(
-                name,
-                raw_definitions,
-                &mut resolved_definitions,
-                &mut stack,
-                default_template_name.as_deref(),
-            ) {
-                resolved_definitions.insert(name.clone(), definition);
-            }
-        }
-        resolved_definitions
-    }
-
-    pub(super) fn resolve_inherited_definition_with_default(
-        name: &str,
-        raw_definitions: &HashMap<String, ObjectDefinition>,
-        resolved_definitions: &mut HashMap<String, ObjectDefinition>,
-        stack: &mut HashSet<String>,
-        default_template_name: Option<&str>,
-    ) -> Option<ObjectDefinition> {
-        if let Some(existing) = resolved_definitions.get(name) {
-            return Some(existing.clone());
-        }
-
-        let raw = raw_definitions.get(name)?.clone();
-        if !stack.insert(name.to_string()) {
-            warn!(
-                "Detected cyclic object inheritance while resolving '{}'",
-                name
-            );
-            return Some(raw);
-        }
-
-        let resolved = if let Some(parent_name) = raw.parent_name.as_deref() {
-            if let Some(parent) = Self::resolve_inherited_definition_with_default(
-                parent_name,
-                raw_definitions,
-                resolved_definitions,
-                stack,
-                default_template_name,
-            ) {
-                Self::merge_definition_inheritance(parent, raw)
-            } else {
-                raw
-            }
-        } else if !Self::is_default_thing_template_name(name) {
-            // C++ ThingFactory::newTemplate copies DefaultThingTemplate
-            // into every new object before parse. ChildObject/ObjectReskin
-            // already inherit that copy through their named parent.
-            if let Some(default_name) = default_template_name {
-                if let Some(default) = Self::resolve_inherited_definition_with_default(
-                    default_name,
-                    raw_definitions,
-                    resolved_definitions,
-                    stack,
-                    default_template_name,
-                ) {
-                    Self::merge_default_thing_template(default, raw)
-                } else {
-                    raw
-                }
-            } else {
-                raw
-            }
-        } else {
-            raw
-        };
-
-        stack.remove(name);
-        Some(resolved)
     }
 
     pub(crate) fn merge_definition_inheritance(
@@ -222,9 +158,9 @@ impl WW3DAssetManager {
                         .as_deref()
                         .is_some_and(|parent_tag| parent_tag.eq_ignore_ascii_case(child_tag))
                 }) {
-                    parent.copied_default_behavior_modules.retain(|copied| {
-                        !copied.module_tag.eq_ignore_ascii_case(child_tag)
-                    });
+                    parent
+                        .copied_default_behavior_modules
+                        .retain(|copied| !copied.module_tag.eq_ignore_ascii_case(child_tag));
                     parent.behavior_modules[index] = child_module;
                     continue;
                 }
@@ -323,11 +259,11 @@ impl WW3DAssetManager {
     /// the default Draw and its model remain the effective source definition,
     /// matching the copied template before any Object-local fields are parsed.
     pub(crate) fn merge_default_thing_template(
-        default: ObjectDefinition,
+        default: &ObjectDefinition,
         mut child: ObjectDefinition,
     ) -> ObjectDefinition {
         child.source_declarations =
-            ObjectDefinition::inherited_source_declarations(&default, &child);
+            ObjectDefinition::inherited_source_declarations(default, &child);
         child.resolve_client_modules(&default.client_modules, default.client_module_parse_context);
         if child.source_declarations.is_some() {
             child.draw_modules = Self::resolved_draw_module_bodies(
@@ -387,24 +323,25 @@ impl WW3DAssetManager {
             child.copied_default_behavior_modules = surviving_copied;
         }
 
-        child.attributes = Self::overlay_ini_attributes(default.attributes, child.attributes);
+        child.attributes =
+            Self::overlay_ini_attributes(default.attributes.clone(), child.attributes);
 
         if child.weapon_sets.is_empty() {
-            child.weapon_sets = default.weapon_sets;
+            child.weapon_sets = default.weapon_sets.clone();
             if child.primary_weapon.is_none() {
-                child.primary_weapon = default.primary_weapon;
+                child.primary_weapon = default.primary_weapon.clone();
             }
             if child.secondary_weapon.is_none() {
-                child.secondary_weapon = default.secondary_weapon;
+                child.secondary_weapon = default.secondary_weapon.clone();
             }
             if child.tertiary_weapon.is_none() {
-                child.tertiary_weapon = default.tertiary_weapon;
+                child.tertiary_weapon = default.tertiary_weapon.clone();
             }
         }
         if child.armor_sets.is_empty() {
-            child.armor_sets = default.armor_sets;
+            child.armor_sets = default.armor_sets.clone();
             if child.armor_type.is_none() {
-                child.armor_type = default.armor_type;
+                child.armor_type = default.armor_type.clone();
             }
         }
         if child.hit_points.is_none() {
@@ -415,7 +352,7 @@ impl WW3DAssetManager {
             child.scale_was_specified = default.scale_was_specified;
         }
         if child.owner.is_none() {
-            child.owner = default.owner;
+            child.owner = default.owner.clone();
         }
         if child.subdual_damage_cap.is_none() {
             child.subdual_damage_cap = default.subdual_damage_cap;
@@ -427,7 +364,7 @@ impl WW3DAssetManager {
             child.subdual_heal_amount = default.subdual_heal_amount;
         }
         if child.locomotor_sets.is_empty() {
-            child.locomotor_sets = default.locomotor_sets;
+            child.locomotor_sets = default.locomotor_sets.clone();
         }
         child
     }

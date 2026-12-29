@@ -4,7 +4,6 @@ use super::ini_parallel::{
     OBJECT_INI_INTRA_FILE_PARALLEL_MIN_BYTES, object_ini_work_units,
     scan_object_ini_block_extents,
 };
-use std::collections::HashSet;
 
 #[test]
 fn test_asset_manager_creation() {
@@ -353,27 +352,9 @@ End
     parser
         .parse_ini_content(source, "default_thing_template.ini")
         .expect("parse default + objects");
-    let raw: HashMap<String, ObjectDefinition> = parser
-        .get_all_definitions()
-        .iter()
-        .map(|(name, definition)| (name.clone(), definition.clone()))
-        .collect();
-    let default_name = raw
-        .keys()
-        .find(|key| WW3DAssetManager::is_default_thing_template_name(key))
-        .cloned();
-    let mut resolved = HashMap::new();
-    let mut stack = HashSet::new();
-    let mut resolve = |name| {
-        WW3DAssetManager::resolve_inherited_definition_with_default(
-            name,
-            &raw,
-            &mut resolved,
-            &mut stack,
-            default_name.as_deref(),
-        )
-        .unwrap_or_else(|| panic!("missing {name}"))
-    };
+    let mut resolved = WW3DAssetManager::resolve_definitions(parser.into_definitions());
+    let mut resolve =
+        |name: &str| resolved.remove(name).unwrap_or_else(|| panic!("missing {name}"));
     let bare = resolve("BareUnit");
     let unauthored = resolve("UnauthoredUnit");
     let non_die = resolve("NonDieUnit");
@@ -471,23 +452,9 @@ End
 "#;
     let mut parser = IniParser::new();
     parser.parse_ini_content(source, "default-behavior-policy.ini").unwrap();
-    let raw: HashMap<String, ObjectDefinition> = parser
-        .get_all_definitions()
-        .iter()
-        .map(|(name, definition)| (name.clone(), definition.clone()))
-        .collect();
-    let mut resolved = HashMap::new();
-    let mut stack = HashSet::new();
-    let mut resolve = |name| {
-        WW3DAssetManager::resolve_inherited_definition_with_default(
-            name,
-            &raw,
-            &mut resolved,
-            &mut stack,
-            Some("DefaultThingTemplate"),
-        )
-        .unwrap_or_else(|| panic!("missing {name}"))
-    };
+    let mut resolved = WW3DAssetManager::resolve_definitions(parser.into_definitions());
+    let mut resolve =
+        |name: &str| resolved.remove(name).unwrap_or_else(|| panic!("missing {name}"));
     fn classes(definition: &ObjectDefinition) -> Vec<&str> {
         definition
             .behavior_modules
@@ -817,4 +784,43 @@ fn retail_faction_building_parallel_parse_matches_serial_when_available() {
     assert!(errors.is_empty(), "parallel retail errors: {errors:?}");
     assert_eq!(parallel_count, serial_count);
     assert_eq!(parallel_parser.into_definitions(), serial_definitions);
+}
+
+#[test]
+fn catalog_resolves_forward_references_and_does_not_default_missing_parents() {
+    let mut parser = IniParser::new();
+    parser.parse_ini_content(
+        "ChildObject A Middle\nEnd\nChildObject B Middle\nEnd\nChildObject Middle Z\nEnd\nObject Z\nScale = 4\nEnd\nChildObject Lost Absent\nEnd\nObject DefaultThingTemplate\nScale = 2\nEnd",
+        "forward.ini",
+    ).unwrap();
+    let raw_scale = parser.get_definition("Lost").unwrap().scale;
+    let rows = WW3DAssetManager::resolve_definitions(parser.into_definitions());
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows["Lost"].scale, raw_scale);
+    for name in ["A", "B", "Middle", "Z"] {
+        assert_eq!(rows[name].scale, 4.0);
+    }
+    let a = rows["A"].source_declarations.as_ref().unwrap();
+    let b = rows["B"].source_declarations.as_ref().unwrap();
+    assert_eq!(
+        a.iter().map(|src| src.name.as_str()).collect::<Vec<_>>(),
+        ["DefaultThingTemplate", "Z", "Middle", "A"]
+    );
+    assert!(Arc::ptr_eq(&a[2], &b[2]));
+}
+
+#[test]
+fn cyclic_inheritance_uses_a_stable_raw_fallback() {
+    let mut parser = IniParser::new();
+    parser
+        .parse_ini_content(
+            "ChildObject B A\nScale = 5\nEnd\nChildObject A B\nEnd\nChildObject C C\nEnd",
+            "cycle.ini",
+        )
+        .unwrap();
+    let rows = WW3DAssetManager::resolve_definitions(parser.into_definitions());
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows["A"].scale, 5.0);
+    assert_eq!(rows["B"].scale, 5.0);
+    assert_eq!(rows["C"].name, "C");
 }

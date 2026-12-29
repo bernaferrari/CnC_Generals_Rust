@@ -226,7 +226,7 @@ impl ReceivingObjectDefinitions {
         } else if let Some(previous) = self.get(&child.name) {
             WW3DAssetManager::merge_definition_inheritance((**previous).clone(), child)
         } else if let Some(default) = self.get("DefaultThingTemplate") {
-            WW3DAssetManager::merge_default_thing_template((**default).clone(), child)
+            WW3DAssetManager::merge_default_thing_template(default, child)
         } else {
             child
         };

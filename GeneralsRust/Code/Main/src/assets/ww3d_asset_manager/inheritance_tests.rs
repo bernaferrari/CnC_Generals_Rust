@@ -128,10 +128,7 @@ mod client_module_inheritance_tests {
         let mut parser = IniParser::new();
         parser.parse_ini_content("Object DefaultThingTemplate\nKindOf = VEHICLE\nOverrideableByLikeKind\nDraw = W3DTruckDraw Kept\nEnd\nEnd\nClientUpdate = SwayClientUpdate DefaultUpdate\nMaxAngle = 2\nEnd\nEnd\nObject PlainClient\nKindOf = +STRUCTURE\nDraw = W3DModelDraw New\nEnd\nEnd", "default-client.ini").unwrap();
         let effective = WW3DAssetManager::merge_default_thing_template(
-            parser
-                .get_definition("DefaultThingTemplate")
-                .unwrap()
-                .clone(),
+            parser.get_definition("DefaultThingTemplate").unwrap(),
             parser.get_definition("PlainClient").unwrap().clone(),
         );
         assert_eq!(
@@ -240,10 +237,7 @@ mod captured_source_lineage_tests {
     fn resolved_source_keeps_default_parent_child_and_override_as_separate_operations() {
         let mut parser = IniParser::new();
         parser.parse_ini_content("Object DefaultThingTemplate\nBody = InactiveBody DefaultBody\nEnd\nEnd\nObject Parent\nDraw = W3DModelDraw ParentDraw\nEnd\nEnd\nChildObject Child Parent\nClientUpdate = SwayClientUpdate ChildUpdate\nEnd\nEnd", "lineage.ini").unwrap();
-        let default = parser
-            .get_definition("DefaultThingTemplate")
-            .unwrap()
-            .clone();
+        let default = parser.get_definition("DefaultThingTemplate").unwrap();
         let parent = WW3DAssetManager::merge_default_thing_template(
             default,
             parser.get_definition("Parent").unwrap().clone(),

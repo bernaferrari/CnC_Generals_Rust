@@ -10,8 +10,10 @@
 
 use crate::assets::archive::ArchiveFileSystem;
 use crate::assets::ini_parser::{
-    AuthoredConditionModelSelection, AuthoredDrawModel, IniParser, ObjectDefinition,
+    AuthoredConditionModelSelection, AuthoredDrawModel, ObjectDefinition,
 };
+#[cfg(test)]
+use crate::assets::ini_parser::IniParser;
 use anyhow::Result;
 use log::{debug, info, warn};
 use std::collections::HashMap;
@@ -34,9 +36,6 @@ pub struct WW3DAssetManager {
     /// Resolved object definitions and their lookups (shared read-only).
     catalog: Arc<ObjectCatalog>,
 
-    /// INI parser instance (its raw definitions are dropped after loading)
-    ini_parser: IniParser,
-
     /// Whether INI files have been loaded
     initialized: bool,
 }
@@ -46,7 +45,6 @@ impl WW3DAssetManager {
     pub fn new() -> Self {
         Self {
             catalog: Arc::new(ObjectCatalog::default()),
-            ini_parser: IniParser::new(),
             initialized: false,
         }
     }
@@ -114,6 +112,7 @@ impl WW3DAssetManager {
         let parse_elapsed = parse_start.elapsed().as_secs_f64() * 1000.0;
         info!("⏱️ bootstage ww3d.object_parse completed in {parse_elapsed:.2}ms");
         let merge_start = Instant::now();
+        let mut raw = HashMap::new();
         let mut total_objects_loaded = 0;
         let mut failed_files = 0usize;
         for (local_parser, chunk_loaded, errors) in chunk_results {
@@ -122,8 +121,7 @@ impl WW3DAssetManager {
                 warn!("⚠️ Failed to parse {}", error);
             }
             total_objects_loaded += chunk_loaded;
-            self.ini_parser
-                .merge_definitions(local_parser.into_definitions());
+            raw.extend(local_parser.into_definitions());
         }
         let files_processed = sources.len().saturating_sub(failed_files);
         drop(sources);
@@ -133,29 +131,7 @@ impl WW3DAssetManager {
         );
         let inheritance_start = Instant::now();
 
-        // Resolve inheritance from the parser's raw definitions, then drop
-        // the parser's copy: only the resolved catalogue is ever read.
-        let raw_definitions: HashMap<String, ObjectDefinition> = std::mem::replace(
-            &mut self.ini_parser,
-            IniParser::new(),
-        )
-        .get_all_definitions()
-        .iter()
-        .map(|(name, def)| (name.clone(), def.clone()))
-        .collect();
-        // Inheritance resolution is a pure deterministic function of each
-        // object's name given the fixed raw table: memoization is only a
-        // recompute cache, never an input.  That makes resolution safe to
-        // parallelize with per-worker memos, exactly preserving the serial
-        // recursion's output.  The default-template lookup is hoisted out of
-        // the per-object path (it was a linear scan per object before).
-        let default_template_name = raw_definitions
-            .keys()
-            .find(|key| Self::is_default_thing_template_name(key))
-            .cloned();
-        let mut resolved_definitions =
-            Self::resolve_inherited_definitions_parallel(&raw_definitions, &default_template_name);
-        drop(raw_definitions);
+        let resolved_definitions = Self::resolve_definitions(raw);
         info!(
             "⏱️ bootstage ww3d.inheritance_resolve completed in {:.2}ms",
             inheritance_start.elapsed().as_secs_f64() * 1000.0
