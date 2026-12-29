@@ -1,24 +1,21 @@
 //! One game instance on its own thread: boot, scenario, frame loop, tile copy.
 
+use super::super::run_loop::HEADLESS_LOGIC_INTERVAL;
 use super::super::runtime::RuntimeHostBridge;
 use super::super::types::register_real_game_client_bootstrap;
 use super::super::{CnCGameEngine, GameState, StartupLoadState};
 use super::scenario::InstanceScenario;
+use crate::lock_or_recover;
+use crate::parallel_harness::{HARNESS_THREAD_STACK, panic_message};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
-
-use crate::lock_or_recover;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use winit::window::Window;
 
-/// One C++ logic frame (LOGICFRAMES_PER_SECOND = 30).
-const LOGIC_FRAME: Duration = Duration::from_nanos(33_333_333);
 const STARTUP_POLL_INTERVAL: Duration = Duration::from_millis(5);
-/// Debug-depth recursion through map load and AI; matches the harness.
-const INSTANCE_THREAD_STACK: usize = 64 * 1024 * 1024;
 
 /// Lifecycle of one instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,7 +137,11 @@ impl InstanceStatus {
             line.push_str(&format!(" error={reason}"));
         }
         if self.verdict.is_decided() {
-            line.push_str(&format!(" verdict={} {}", self.verdict.name(), self.verdict.detail()));
+            line.push_str(&format!(
+                " verdict={} {}",
+                self.verdict.name(),
+                self.verdict.detail()
+            ));
         }
         line
     }
@@ -152,7 +153,7 @@ pub struct BootGate {
     released: parking_lot::Condvar,
 }
 
-pub struct BootPermit<'a>(&'a BootGate);
+struct BootPermit<'a>(&'a BootGate);
 
 impl BootGate {
     pub fn new(permits: usize) -> Self {
@@ -172,7 +173,8 @@ impl BootGate {
                 *free -= 1;
                 return Some(BootPermit(self));
             }
-            self.released.wait_for(&mut free, Duration::from_millis(100));
+            self.released
+                .wait_for(&mut free, Duration::from_millis(100));
         }
     }
 }
@@ -235,6 +237,13 @@ struct Shared {
 }
 
 impl Shared {
+    fn new(index: usize, scenario: &InstanceScenario) -> Self {
+        Self {
+            status: parking_lot::Mutex::new(InstanceStatus::new(index, scenario)),
+            stop: AtomicBool::new(false),
+        }
+    }
+
     fn update(&self, f: impl FnOnce(&mut InstanceStatus)) {
         f(&mut self.status.lock());
     }
@@ -255,16 +264,13 @@ impl InstanceHandle {
     pub fn spawn(spawn: InstanceSpawn) -> std::io::Result<Self> {
         let index = spawn.index;
         let scenario = spawn.scenario.clone();
-        let shared = Arc::new(Shared {
-            status: parking_lot::Mutex::new(InstanceStatus::new(index, &scenario)),
-            stop: AtomicBool::new(false),
-        });
+        let shared = Arc::new(Shared::new(index, &scenario));
         let thread_shared = Arc::clone(&shared);
         let exit_cell = spawn.bridge.as_ref().map(|b| Arc::clone(&b.exit));
         let (boot_admitted, boot_admission) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name(format!("generals-instance-{index}"))
-            .stack_size(INSTANCE_THREAD_STACK)
+            .stack_size(HARNESS_THREAD_STACK)
             .spawn(move || {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     run_instance(spawn, &thread_shared, boot_admitted)
@@ -272,20 +278,15 @@ impl InstanceHandle {
                 let phase = match outcome {
                     Ok(Ok(())) => InstancePhase::Finished,
                     Ok(Err(reason)) => InstancePhase::Failed(reason),
-                    Err(payload) => InstancePhase::Failed(format!(
-                        "panic: {}",
-                        payload
-                            .downcast_ref::<String>()
-                            .cloned()
-                            .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()))
-                            .unwrap_or_else(|| "<non-string panic>".into())
-                    )),
+                    Err(payload) => {
+                        InstancePhase::Failed(format!("panic: {}", panic_message(&*payload)))
+                    }
                 };
                 if let InstancePhase::Failed(reason) = &phase {
                     log::error!("instance {index} failed: {reason}");
                 }
                 if let Some(cell) = exit_cell {
-                    let code: i64 = if matches!(phase, InstancePhase::Finished) { 0 } else { 1 };
+                    let code = i64::from(!matches!(phase, InstancePhase::Finished));
                     cell.store(code, Ordering::Release);
                 }
                 thread_shared.update(|s| s.phase = phase);
@@ -321,7 +322,11 @@ impl InstanceHandle {
                     } else {
                         Verdict::Fail("instance stopped before its boot slot was available".into())
                     };
-                    log::info!("instance {index} verdict: {} {}", verdict.name(), verdict.detail());
+                    log::info!(
+                        "instance {index} verdict: {} {}",
+                        verdict.name(),
+                        verdict.detail()
+                    );
                     shared.update(|s| s.verdict = verdict);
                 })?,
         );
@@ -454,7 +459,7 @@ fn run_instance(
     let mut engine = Box::new(engine);
 
     // One logic frame per host update; the update cadence sets the sim rate.
-    engine.clock.fixed_logic_step = Some(LOGIC_FRAME);
+    engine.clock.fixed_logic_step = Some(HEADLESS_LOGIC_INTERVAL);
     let result = drive_instance(&mut engine, &spawn, shared, boot_started, permit, bridge);
     drop(engine);
     if let Err(error) = services.shutdown() {
@@ -498,17 +503,20 @@ fn drive_instance(
     });
     log::info!("instance {} booted in {boot_secs:.1}s", spawn.index);
 
+    run_frames(engine, spawn, shared, bridge)
+}
+
+fn run_frames(
+    engine: &mut CnCGameEngine,
+    spawn: &InstanceSpawn,
+    shared: &Shared,
+    mut bridge: Option<RuntimeHostBridge>,
+) -> Result<(), String> {
     let assets = retail_assets_dir();
     let mut commands_sent = false;
     let mut last_drive_frame_start = None;
     let mut next_present = Instant::now();
-    let mut rendered: u64 = 0;
-    let mut window_started = Instant::now();
-    let mut window_logic_start = engine.presentation_or_boot_logic_frame();
-    let mut window_presents = 0u32;
-    let mut window_frames = 0u32;
-    let mut window_cost = Duration::ZERO;
-    let mut window_cpu = Duration::ZERO;
+    let mut window = FrameWindow::new(engine.presentation_or_boot_logic_frame());
 
     while !shared.stop.load(Ordering::Relaxed) {
         let tick_started = Instant::now();
@@ -520,22 +528,12 @@ fn drive_instance(
                 log::info!("instance {}: {command}", spawn.index);
                 engine.apply_runtime_host_command(command)?;
             }
-            shared.update(|s| s.commands = commands.clone());
-            window_logic_start = engine.presentation_or_boot_logic_frame();
+            shared.update(|s| s.commands = commands);
+            window.logic_start = engine.presentation_or_boot_logic_frame();
         }
 
-        // Runtime-host bridge, as the run loop serves it: apply queued
-        // commands and publish status after each one.
         if let Some(bridge) = bridge.as_mut() {
-            for command in bridge.drain_commands() {
-                log::info!("instance {}: runtime_host {command}", spawn.index);
-                engine.apply_runtime_host_command(&command)?;
-                let snapshot = engine.runtime_host_status_snapshot();
-                bridge.publish_status(&snapshot);
-            }
-            if engine.take_runtime_host_pending_capture() {
-                bridge.force_capture_request(&engine.render.ww3d);
-            }
+            bridge.process_commands(engine)?;
         }
         if engine.is_state_change_pending(GameState::Exiting) {
             break;
@@ -546,60 +544,85 @@ fn drive_instance(
         let present_due = Instant::now() >= next_present;
         engine.set_next_frame_unseen(!present_due);
         engine.drive_frame_update(&mut last_drive_frame_start)?;
-        let now = Instant::now();
-        if present_due && engine.should_present_w3d_frame() {
-            next_present = now + spawn.present_interval;
+        let presented = present_due && engine.should_present_w3d_frame();
+        if presented {
+            next_present = Instant::now() + spawn.present_interval;
             engine.render().map_err(|e| format!("render: {e:#}"))?;
             copy_frame_to_tile(engine, &spawn.gpu, &spawn.tile);
-            rendered += 1;
-            window_presents += 1;
         }
         if let Some(bridge) = bridge.as_mut() {
             let snapshot = engine.runtime_host_status_snapshot();
             bridge.publish_runtime(&engine.render.ww3d, &snapshot);
         }
-        window_frames += 1;
-        window_cost += tick_started.elapsed();
-        window_cpu += thread_cpu_time().saturating_sub(tick_cpu_started);
         if engine.is_quitting() {
             break;
         }
 
-        let elapsed = window_started.elapsed();
+        let cost = tick_started.elapsed();
+        let cpu = thread_cpu_time().saturating_sub(tick_cpu_started);
+        window.record(presented, cost, cpu);
+        let elapsed = window.started.elapsed();
         if elapsed >= Duration::from_secs(1) {
             let logic = engine.presentation_or_boot_logic_frame();
-            let secs = elapsed.as_secs_f32();
             let state = format!("{:?}", engine.get_state());
-            let sim = logic.saturating_sub(window_logic_start) as f32 / secs;
-            let fps = window_presents as f32 / secs;
-            let cost = window_cost.as_secs_f32() * 1000.0 / window_frames.max(1) as f32;
-            let cpu = window_cpu.as_secs_f32() * 1000.0 / window_frames.max(1) as f32;
-            shared.update(|s| {
-                s.state = state;
-                s.logic_frame = logic;
-                s.rendered_frames = rendered;
-                s.render_fps = fps;
-                s.sim_rate = sim;
-                s.frame_ms = cost;
-                s.cpu_ms = cpu;
+            shared.update(|status| {
+                status.state = state;
+                window.publish(status, elapsed, logic);
             });
-            window_started = Instant::now();
-            window_logic_start = logic;
-            window_presents = 0;
-            window_frames = 0;
-            window_cost = Duration::ZERO;
-            window_cpu = Duration::ZERO;
+            window = FrameWindow::new(logic);
         }
 
-        // Host cadence: one update per interval (MultiInstanceOptions::update_hz).
-        let spent = tick_started.elapsed();
+        // Keep pacing outside the measured update and render work.
         if let Some(interval) = spawn.update_interval {
+            let spent = tick_started.elapsed();
             if spent < interval {
                 std::thread::sleep(interval - spent);
             }
         }
     }
     Ok(())
+}
+
+/// Update costs include frames skipped by the compositor. Only successful
+/// renders contribute to the presentation rate and lifetime count.
+struct FrameWindow {
+    started: Instant,
+    logic_start: u32,
+    updates: u32,
+    presents: u32,
+    cost: Duration,
+    cpu: Duration,
+}
+
+impl FrameWindow {
+    fn new(logic_start: u32) -> Self {
+        Self {
+            started: Instant::now(),
+            logic_start,
+            updates: 0,
+            presents: 0,
+            cost: Duration::ZERO,
+            cpu: Duration::ZERO,
+        }
+    }
+
+    fn record(&mut self, presented: bool, cost: Duration, cpu: Duration) {
+        self.updates += 1;
+        self.presents += u32::from(presented);
+        self.cost += cost;
+        self.cpu += cpu;
+    }
+
+    fn publish(self, status: &mut InstanceStatus, elapsed: Duration, logic: u32) {
+        let secs = elapsed.as_secs_f32();
+        let mean_ms = |total: Duration| total.as_secs_f32() * 1000.0 / self.updates as f32;
+        status.logic_frame = logic;
+        status.rendered_frames += u64::from(self.presents);
+        status.render_fps = self.presents as f32 / secs;
+        status.sim_rate = logic.saturating_sub(self.logic_start) as f32 / secs;
+        status.frame_ms = mean_ms(self.cost);
+        status.cpu_ms = mean_ms(self.cpu);
+    }
 }
 
 /// CPU time consumed so far by the calling thread.
@@ -609,7 +632,12 @@ fn thread_cpu_time() -> Duration {
         use rustix::time::{ClockId, DynamicClockId, clock_gettime_dynamic};
 
         clock_gettime_dynamic(DynamicClockId::Known(ClockId::ThreadCPUTime))
-            .map(|ts| Duration::new(ts.tv_sec.max(0) as u64, ts.tv_nsec.clamp(0, 999_999_999) as u32))
+            .map(|ts| {
+                Duration::new(
+                    ts.tv_sec.max(0) as u64,
+                    ts.tv_nsec.clamp(0, 999_999_999) as u32,
+                )
+            })
             .unwrap_or_default()
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -648,16 +676,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn frame_windows_count_all_updates_but_only_add_rendered_frames_once() {
+        let mut status = InstanceStatus::new(0, &InstanceScenario::Shell);
+        let mut first = FrameWindow::new(90);
+        first.record(true, Duration::from_millis(8), Duration::from_millis(4));
+        first.record(false, Duration::from_millis(4), Duration::from_millis(2));
+        first.publish(&mut status, Duration::from_secs(2), 150);
+        assert_eq!(status.rendered_frames, 1);
+        assert_eq!(status.render_fps, 0.5);
+        assert_eq!(status.sim_rate, 30.0);
+        assert_eq!(status.frame_ms, 6.0);
+        assert_eq!(status.cpu_ms, 3.0);
+
+        // A new match can reset the logic clock between two reports.
+        let mut second = FrameWindow::new(status.logic_frame);
+        second.record(true, Duration::from_millis(2), Duration::ZERO);
+        second.publish(&mut status, Duration::from_secs(1), 5);
+        assert_eq!(status.rendered_frames, 2);
+        assert_eq!(status.render_fps, 1.0);
+        assert_eq!(status.logic_frame, 5);
+        assert_eq!(status.sim_rate, 0.0);
+        assert_eq!(status.frame_ms, 2.0);
+        assert_eq!(status.cpu_ms, 0.0);
+    }
+
+    #[test]
     fn attached_gate_waits_for_its_receiving_boot_slot() {
         let (admit, boot_admission) = mpsc::channel();
         let (gate_entered, observe_gate) = mpsc::channel();
         let scenario = InstanceScenario::Shell;
         let mut instance = InstanceHandle {
             index: 0,
-            shared: Arc::new(Shared {
-                status: parking_lot::Mutex::new(InstanceStatus::new(0, &scenario)),
-                stop: AtomicBool::new(false),
-            }),
+            shared: Arc::new(Shared::new(0, &scenario)),
             scenario,
             thread: None,
             boot_admission: Some(boot_admission),
@@ -675,7 +725,10 @@ mod tests {
             Err(mpsc::RecvTimeoutError::Timeout)
         );
         admit.send(()).unwrap();
-        assert_eq!(instance.join().verdict, Verdict::Pass("attached gate ran".into()));
+        assert_eq!(
+            instance.join().verdict,
+            Verdict::Pass("attached gate ran".into())
+        );
         assert_eq!(observe_gate.try_recv(), Ok(()));
     }
 }

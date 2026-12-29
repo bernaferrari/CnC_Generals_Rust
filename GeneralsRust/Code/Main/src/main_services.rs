@@ -43,7 +43,6 @@ pub struct MainServices {
     pub low_vertex_color_warnings: AtomicUsize,
     pub explicit_vertex_color_debugs: AtomicUsize,
     pub disabled_color_mask_warnings: AtomicUsize,
-    pub drive_frame_count: AtomicU32,
     pub command_line_args: Mutex<Option<CommandLineArgs>>,
     pub debug_system: Mutex<Option<Arc<DebugSystem>>>,
     #[cfg(test)]
@@ -83,7 +82,6 @@ impl MainServices {
             low_vertex_color_warnings: AtomicUsize::new(0),
             explicit_vertex_color_debugs: AtomicUsize::new(0),
             disabled_color_mask_warnings: AtomicUsize::new(0),
-            drive_frame_count: AtomicU32::new(0),
             command_line_args: Mutex::new(None),
             debug_system: Mutex::new(None),
             #[cfg(test)]

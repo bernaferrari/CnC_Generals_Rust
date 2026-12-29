@@ -1,6 +1,8 @@
 //! Control, diagnostics and frame capture for the optional runtime host.
 
-use super::InteractivePlayabilityEvidence;
+mod backdrop;
+
+use super::{CnCGameEngine, InteractivePlayabilityEvidence};
 use crate::command_line::CommandLineArgs;
 use crate::platform::MonotonicInstant as Instant;
 use log::{info, warn};
@@ -483,14 +485,49 @@ impl RuntimeHostSnapshot {
     }
 }
 
+impl CnCGameEngine {
+    pub(super) fn frame_status_snapshot(
+        &mut self,
+        update_ms: f32,
+        render_ms: f32,
+        present_period: Option<Duration>,
+    ) -> RuntimeHostSnapshot {
+        let started = Instant::now();
+        let mut snapshot = self.runtime_host_status_snapshot();
+        snapshot.status_build_ms = started.elapsed().as_secs_f32() * 1000.0;
+        snapshot.host_update_ms = update_ms;
+        snapshot.host_render_ms = render_ms;
+        snapshot.present_period_ms = present_period.map(|p| p.as_secs_f32() * 1000.0);
+        snapshot
+    }
+}
+
 impl RuntimeHostBridge {
+    /// Acknowledge each command before applying the next one, even if the
+    /// next command fails. GPUI handles its own quickload acknowledgements.
+    pub(super) fn process_commands(&mut self, engine: &mut CnCGameEngine) -> Result<(), String> {
+        for command in self.drain_commands() {
+            engine.apply_runtime_host_command(&command)?;
+            info!("runtime_host command applied: {command}");
+            self.publish_status(&engine.runtime_host_status_snapshot());
+        }
+        self.flush_capture(engine);
+        Ok(())
+    }
+
+    pub(super) fn flush_capture(&mut self, engine: &mut CnCGameEngine) {
+        if engine.take_runtime_host_pending_capture() {
+            self.force_capture_request(&engine.render.ww3d);
+        }
+    }
+
     pub(super) const CAPTURE_REQUEST_INTERVAL_LOADING: Duration = Duration::from_millis(120);
     // Diagnostic host only — C++ W3D never PNG-encodes the backbuffer each frame.
     // 500ms keeps smoke/GPUI frames fresh without dominating present_ms.
     pub(super) const CAPTURE_REQUEST_INTERVAL_INTERACTIVE: Duration = Duration::from_millis(500);
     pub(super) const CAPTURE_REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 
-    pub(super) fn force_capture_request(&mut self, ww3d: &ww3d_engine::SharedEngine) {
+    fn force_capture_request(&mut self, ww3d: &ww3d_engine::SharedEngine) {
         ww3d.lock().make_screenshot(&self.capture_path);
         self.capture = CaptureRequest::Pending(Instant::now());
     }
@@ -807,7 +844,7 @@ impl RuntimeHostBridge {
 
         let (bytes, luma) = self
             .fallback
-            .get_or_insert_with(Self::load_fallback_frame_png);
+            .get_or_insert_with(backdrop::load);
         if let Err(err) = fs::write(&self.frame_path, bytes.as_slice()) {
             warn!(
                 "Failed writing GPUI runtime fallback frame {:?}: {err}",
@@ -857,92 +894,6 @@ impl RuntimeHostBridge {
         signature == [137, 80, 78, 71, 13, 10, 26, 10]
     }
 
-    fn load_fallback_frame_png() -> (Vec<u8>, f32) {
-        use game_engine::common::system::file::FileAccess;
-        let language = crate::assets::manager::AssetManager::runtime_language();
-        let candidates = [
-            format!("Data/{language}/Art/Textures/loadpageuserinterface.tga"),
-            format!("Data/{language}/Art/Textures/TitleScreenuserinterface.tga"),
-            "Art/Textures/loadpageuserinterface.tga".into(),
-            "Art/Textures/TitleScreenuserinterface.tga".into(),
-            "MapsZH/Maps/ShellMapMD/ShellMapMD.tga".into(),
-        ];
-
-        // Mounted files retain priority over all loose-file candidates.
-        let mounted = game_engine::common::system::file_system::get_file_system();
-        for from_archive in [true, false] {
-            for path in &candidates {
-                let bytes = if from_archive {
-                    mounted.lock().ok().and_then(|mut fs| {
-                        fs.open_file(path, FileAccess::READ.combine(FileAccess::BINARY))?
-                            .read_entire_and_close()
-                            .ok()
-                    })
-                } else {
-                    fs::read(path).ok()
-                };
-                if let Some((png, luma)) = bytes.as_deref().and_then(Self::backdrop_png) {
-                    return (png, luma);
-                }
-            }
-        }
-        Self::build_procedural_fallback_png()
-    }
-
-    fn backdrop_png(bytes: &[u8]) -> Option<(Vec<u8>, f32)> {
-        // TGA has no reliable magic prefix for image::load_from_memory.
-        let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Tga).ok()?;
-        let rgba = image.into_rgba8();
-        if rgba.is_empty() {
-            return None;
-        }
-        let luma = rgba
-            .pixels()
-            .map(|pixel| {
-                0.2126 * pixel[0] as f32 + 0.7152 * pixel[1] as f32 + 0.0722 * pixel[2] as f32
-            })
-            .sum::<f32>()
-            / (rgba.len() / 4) as f32;
-        let mut png = Vec::new();
-        rgba.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .ok()?;
-        Some((png, luma))
-    }
-
-    fn build_procedural_fallback_png() -> (Vec<u8>, f32) {
-        let width = 1280u32;
-        let height = 720u32;
-        let mut rgba = image::RgbaImage::new(width, height);
-        for y in 0..height {
-            let v = y as f32 / (height.saturating_sub(1).max(1)) as f32;
-            for x in 0..width {
-                let u = x as f32 / (width.saturating_sub(1).max(1)) as f32;
-                let r = (22.0 + 26.0 * (1.0 - v) + 12.0 * u).clamp(0.0, 255.0) as u8;
-                let g = (34.0 + 38.0 * (1.0 - v)).clamp(0.0, 255.0) as u8;
-                let b = (48.0 + 58.0 * v).clamp(0.0, 255.0) as u8;
-                rgba.put_pixel(x, y, image::Rgba([r, g, b, 255]));
-            }
-        }
-
-        let mut png_bytes = Vec::new();
-        let mut cursor = std::io::Cursor::new(&mut png_bytes);
-        if image::DynamicImage::ImageRgba8(rgba)
-            .write_to(&mut cursor, image::ImageFormat::Png)
-            .is_ok()
-        {
-            return (png_bytes, 96.0);
-        }
-        // Minimal opaque PNG if the in-memory encoder rejects the fallback.
-        (
-            vec![
-                137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0,
-                1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 96,
-                96, 96, 248, 15, 0, 1, 4, 1, 0, 95, 161, 122, 86, 0, 0, 0, 0, 73, 69, 78, 68, 174,
-                66, 96, 130,
-            ],
-            0.0,
-        )
-    }
 }
 
 #[cfg(test)]
@@ -1009,18 +960,4 @@ mod clicker_aim_status_tests {
             "empty gadget list must omit gadget_hit keys: {status}"
         );
     }
-}
-
-#[test]
-fn presentation_regression_runtime_backdrop_decodes_tga_without_a_magic_header() {
-    let mut tga = vec![0u8; 18];
-    tga[2] = 2;
-    tga[12] = 1;
-    tga[14] = 1;
-    tga[16] = 24;
-    tga.extend([0, 0, 255]);
-    let (png, luma) = RuntimeHostBridge::backdrop_png(&tga).expect("one red TGA pixel");
-    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
-    assert!((luma - 54.213).abs() < 0.01);
-    assert!(RuntimeHostBridge::backdrop_png(&tga[..17]).is_none());
 }

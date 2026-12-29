@@ -335,9 +335,7 @@ impl GeneralsGpuiHostView {
                     probe.append_status(report.as_ref());
                 }
             }
-            if engine.take_runtime_host_pending_capture() {
-                bridge.force_capture_request(&engine.render.ww3d);
-            }
+            bridge.flush_capture(engine);
         }
 
         CommandDispatch::Update { collecting }

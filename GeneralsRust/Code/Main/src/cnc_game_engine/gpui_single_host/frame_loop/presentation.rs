@@ -48,19 +48,13 @@ impl GeneralsGpuiHostView {
                     && !self.menu_visible
                     && engine.transition.current_state == crate::cnc_game_engine::GameState::InGame,
             );
-            if let Err(err) = engine.render() {
-                warn!("Engine render failed: {err:#}");
-                match err.downcast_ref::<ww3d_gpu::GpuError>() {
-                    Some(ww3d_gpu::GpuError::SurfaceLost) => {
-                        engine.resize_with_surface(target.window, Some(target.surface));
-                    }
-                    Some(ww3d_gpu::GpuError::OutOfMemory) => {
-                        return Break(Failed(format!("{err:#}")));
-                    }
-                    _ => {}
-                }
-            } else {
-                presented = true;
+            presented = match engine.render_window_frame(|engine| {
+                engine.resize_with_surface(target.window, Some(target.surface));
+            }) {
+                Ok(presented) => presented,
+                Err(error) => return Break(Failed(error)),
+            };
+            if presented {
                 self.inspector.observe(engine);
                 let present_ms = engine.render.render_pipeline.debug_last_present_ms();
                 if present_ms.is_finite() && present_ms > 0.0 {
@@ -92,16 +86,11 @@ impl GeneralsGpuiHostView {
             {
                 bridge.note_windowed_gpu_frame(output);
             }
-            let status_start = Instant::now();
-            let mut snapshot = engine.runtime_host_status_snapshot();
-            snapshot.status_build_ms = status_start.elapsed().as_secs_f32() * 1000.;
-            snapshot.host_update_ms = update_ms;
-            snapshot.host_render_ms = render_ms;
-            snapshot.present_period_ms = engine
-                .clock
-                .render_limit
-                .period()
-                .map(|p| p.as_secs_f32() * 1000.);
+            let mut snapshot = engine.frame_status_snapshot(
+                update_ms,
+                render_ms,
+                engine.clock.render_limit.period(),
+            );
             if let Some(probe) = self.crowd_probe.as_mut() {
                 if !probe.active
                     && let Some((trigger_frame, _)) = probe.auto_trigger.as_ref()
