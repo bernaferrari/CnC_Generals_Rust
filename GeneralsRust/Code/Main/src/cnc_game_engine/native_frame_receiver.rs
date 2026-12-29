@@ -27,9 +27,10 @@ impl DrawTerrain {
     }
 }
 
-/// Host view frozen when the simulation takes ownership of the scene.
+/// The renderer advances a private view. Only a live draw writes its changes
+/// back to the session. Audio, scripted motion and event queues stay in the world.
 #[derive(Debug, Clone)]
-pub(in crate::cnc_game_engine) struct DrawViewSnapshot {
+pub(super) struct DrawView {
     pub camera: crate::presentation_frame::camera::SessionCamera,
     pub target: Vec3,
     pub impulse: Vec3,
@@ -37,48 +38,26 @@ pub(in crate::cnc_game_engine) struct DrawViewSnapshot {
     pub client_random: game_engine::common::random_value::RandomState,
 }
 
-impl DrawViewSnapshot {
-    pub(in crate::cnc_game_engine) fn from_session_view(
+impl DrawView {
+    pub(super) fn from_session_view(source: &crate::presentation_frame::SessionView) -> Self {
+        Self::with_camera(source, source.camera.clone())
+    }
+
+    pub(super) fn take(source: &mut crate::presentation_frame::SessionView) -> Self {
+        let camera = std::mem::take(&mut source.camera);
+        Self::with_camera(source, camera)
+    }
+
+    fn with_camera(
         source: &crate::presentation_frame::SessionView,
+        camera: crate::presentation_frame::camera::SessionCamera,
     ) -> Self {
         Self {
-            camera: source.camera.clone(),
+            camera,
             target: source.target,
             impulse: source.impulse.offset,
             filter: source.filter.clone(),
             client_random: source.client_random.clone(),
-        }
-    }
-}
-
-/// The renderer owns exactly the view registers it may advance. The
-/// simulation retains audio, scripted motion and all event queues.
-pub(super) struct DrawView {
-    camera: crate::presentation_frame::camera::SessionCamera,
-    target: Vec3,
-    impulse: Vec3,
-    filter: game_client::display::view_filter::ViewFilterState,
-    client_random: game_engine::common::random_value::RandomState,
-}
-
-impl DrawView {
-    pub(super) fn take(source: &mut crate::presentation_frame::SessionView) -> Self {
-        Self {
-            camera: std::mem::take(&mut source.camera),
-            target: source.target,
-            impulse: source.impulse.offset,
-            filter: source.filter.clone(),
-            client_random: source.client_random.clone(),
-        }
-    }
-
-    pub(super) fn from_snapshot(snapshot: DrawViewSnapshot) -> Self {
-        Self {
-            camera: snapshot.camera,
-            target: snapshot.target,
-            impulse: snapshot.impulse,
-            filter: snapshot.filter,
-            client_random: snapshot.client_random,
         }
     }
 
@@ -87,16 +66,6 @@ impl DrawView {
         target.target = self.target;
         target.filter = self.filter;
         target.client_random = self.client_random;
-    }
-
-    pub(super) fn into_snapshot(self) -> DrawViewSnapshot {
-        DrawViewSnapshot {
-            camera: self.camera,
-            target: self.target,
-            impulse: self.impulse,
-            filter: self.filter,
-            client_random: self.client_random,
-        }
     }
 }
 

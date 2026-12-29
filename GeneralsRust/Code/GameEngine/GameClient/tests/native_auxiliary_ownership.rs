@@ -47,8 +47,7 @@ fn create(client: &mut GameClient, model: &str, scale: f32) -> NativeAuxiliaryRe
     let (mut factory, plan) = content(model);
     let mut phases = Vec::new();
     let receipt = client
-        .split_render_bridge_drawables_and_ui_renderer()
-        .1.unwrap()
+        .borrow_native_drawable_owner()
         .create_auxiliary_drawable(
             plan,
             &mut factory,
@@ -102,8 +101,7 @@ fn equal_native_ids_keep_actual_modules_pose_and_retirement_in_the_receiving_own
     assert_eq!(installed_module_tag(&first, &first_receipt), "ArrowA");
     assert_eq!(installed_module_tag(&peer, &peer_receipt), "ArrowB");
     {
-        let (_, owner, ..) = first.split_render_bridge_drawables_and_ui_renderer();
-        let mut owner = owner.unwrap();
+        let mut owner = first.borrow_native_drawable_owner();
         let mut transforms = Vec::new();
         owner
             .position_auxiliary_drawable(&first_receipt, [3.0, 5.0, 7.0], Some(0.7), |event| {
@@ -141,14 +139,12 @@ fn equal_native_ids_keep_actual_modules_pose_and_retirement_in_the_receiving_own
         );
         assert!(owner.auxiliary_is_live(&first_receipt));
     }
-    peer.split_render_bridge_drawables_and_ui_renderer()
-        .1.unwrap()
+    peer.borrow_native_drawable_owner()
         .retire_auxiliary_drawable(&peer_receipt, |_| Ok(()))
         .unwrap();
     drop(peer);
     assert_eq!(installed_module_tag(&first, &first_receipt), "ArrowA");
-    let (_, owner, ..) = first.split_render_bridge_drawables_and_ui_renderer();
-    let mut owner = owner.unwrap();
+    let mut owner = first.borrow_native_drawable_owner();
     assert!(
         matches!(&owner.native_draw_candidates().unwrap()[0], NativeDrawCandidate::Aux(receipt) if receipt == &first_receipt)
     );
@@ -176,8 +172,7 @@ fn rust_save_excludes_only_exact_claimed_auxiliary_receipts() {
             .capture_archive_with_owned_auxiliaries(&[foreign])
             .is_err()
     );
-    let (_, owner, ..) = first.split_render_bridge_drawables_and_ui_renderer();
-    let owner = owner.unwrap();
+    let owner = first.borrow_native_drawable_owner();
     assert!(owner.auxiliary_is_live(&claimed));
     assert!(owner.auxiliary_is_live(&retained));
 }
@@ -191,8 +186,7 @@ fn failed_actual_constructor_unlinks_only_its_receiving_node_before_resuming_pan
     let (mut factory, plan) = content("FailingArrow");
     let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         first
-            .split_render_bridge_drawables_and_ui_renderer()
-            .1.unwrap()
+            .borrow_native_drawable_owner()
             .create_auxiliary_drawable(
                 plan,
                 &mut factory,
@@ -221,15 +215,13 @@ fn failed_actual_constructor_unlinks_only_its_receiving_node_before_resuming_pan
     assert!(failed.is_err());
     assert!(
         first
-            .split_render_bridge_drawables_and_ui_renderer()
-            .1.unwrap()
+            .borrow_native_drawable_owner()
             .native_draw_candidates()
             .unwrap()
             .is_empty()
     );
     assert!(
-        peer.split_render_bridge_drawables_and_ui_renderer()
-            .1.unwrap()
+        peer.borrow_native_drawable_owner()
             .auxiliary_is_live(&peer_receipt)
     );
 }

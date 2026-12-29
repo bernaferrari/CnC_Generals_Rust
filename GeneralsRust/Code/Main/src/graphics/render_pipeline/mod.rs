@@ -666,13 +666,8 @@ pub(super) fn apply_frozen_direct_scene_decisions_to_render_items(
     });
 }
 
-/// Final camera after the synchronous filter postRender continuation.
-#[derive(Clone, Copy, Debug)]
-pub struct FilterCameraMatrices {
-    pub view: Mat4,
-    pub projection: Mat4,
-    pub position: Vec3,
-}
+mod frame_input;
+pub use frame_input::*;
 
 mod filter_scene;
 #[cfg(feature = "game_client")]
@@ -994,11 +989,6 @@ mod pipeline_debug;
 mod pipeline_drawable_state;
 mod stride_fallback;
 mod pipeline_execute;
-pub use pipeline_execute::{ModelLoading, RenderFrame};
-#[cfg(feature = "game_client")]
-pub use pipeline_execute::ClientFrame;
-#[cfg(not(feature = "game_client"))]
-pub use pipeline_execute::SceneCallbacks;
 mod pipeline_lifecycle;
 mod pipeline_minimap;
 mod pipeline_prewarm;

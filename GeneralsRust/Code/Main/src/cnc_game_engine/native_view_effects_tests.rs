@@ -488,23 +488,7 @@ End
         };
         pipeline.execute(
             &mut graphics,
-            crate::graphics::render_pipeline::RenderFrame {
-                view: &Mat4::IDENTITY,
-                projection: &Mat4::IDENTITY,
-                eye: Vec3::ZERO,
-                delta_seconds: 0.,
-                model_loading: crate::graphics::render_pipeline::ModelLoading::Deferred(0),
-                skip_world_scene: false,
-                client: crate::graphics::render_pipeline::ClientFrame {
-                    bridge: &mut bridge,
-                    receiver: &mut receiver,
-                    radius_items: vec![],
-                    particles: None,
-                    snow: &snow,
-                    filter_scroll: Vec2::ZERO,
-                    logic_frame: clock,
-                },
-            },
+            crate::graphics::render_pipeline::RenderFrame::for_test(&mut bridge, &mut receiver, &snow, clock),
             None,
         ).unwrap();
         receiver.view.finish(&mut world.view.session_view);

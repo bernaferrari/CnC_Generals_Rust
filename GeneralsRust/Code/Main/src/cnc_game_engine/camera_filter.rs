@@ -514,7 +514,7 @@ mod tests {
         session.camera.native_filter_previous_target = origin;
         session.camera.native_filter_scroll = glam::Vec2::ZERO;
         session.target = origin + Vec3::X;
-        let mut draw = super::super::native_frame_receiver::DrawViewSnapshot::from_session_view(
+        let mut draw = super::super::native_frame_receiver::DrawView::from_session_view(
             &session,
         );
         session.target = origin - Vec3::X;

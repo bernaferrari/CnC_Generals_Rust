@@ -840,45 +840,57 @@ impl NativeDisplayOverlay<'_> {
     }
 }
 
+/// Disjoint borrows of one client for a single native render pass.
+pub struct NativeFrameParts<'a> {
+    pub bridge: &'a mut crate::render_bridge::RenderBridge,
+    pub drawables: Option<NativeDrawableOwner<'a>>,
+    pub ui: Option<NativeUiParts<'a>>,
+}
+
+pub struct NativeUiParts<'a> {
+    pub renderer: &'a mut crate::gui::UIRenderer,
+    pub windows: &'a crate::gui::window_manager::WindowManagerOwner,
+    pub ime: &'a crate::gui::ime_manager::ImeManager,
+    pub in_game: Option<&'a mut crate::core::subsystems::InGameUISubsystem>,
+    pub mouse: Option<&'a mut crate::input::Mouse>,
+    pub overlay: NativeDisplayOverlay<'a>,
+    pub display: crate::display::display_fx::DisplayDrawFacts,
+    pub hints: Vec<crate::gui::command_hints::CommandHint>,
+    pub frame: u32,
+}
+
 impl GameClient {
-    pub fn split_render_bridge_drawables_and_ui_renderer(
-        &mut self,
-    ) -> (
-        &mut crate::render_bridge::RenderBridge,
-        Option<NativeDrawableOwner<'_>>,
-        Option<&mut crate::gui::UIRenderer>,
-        &crate::gui::window_manager::WindowManagerOwner,
-        &crate::gui::ime_manager::ImeManager,
-        Option<&mut crate::core::subsystems::InGameUISubsystem>,
-        Option<&mut crate::input::Mouse>,
-        NativeDisplayOverlay<'_>,
-    ) {
+    pub fn borrow_native_frame(&mut self) -> NativeFrameParts<'_> {
+        let display = self.script_display_receiver().fx().draw_facts();
         let fade = self.letterbox_overlay_fade();
-        let caption = self
-            .captions
-            .cinematic_text
-            .as_deref()
+        let caption = self.captions.cinematic_text.as_deref()
             .filter(|_| self.captions.cinematic_overlay_frames > 0)
             .map(|text| (text, self.captions.cinematic_overlay_font.as_deref()));
-        (
-            &mut self.render.render_bridge,
-            self.drawables.available().then(|| {
+        let ui = self.ui.ui_renderer.as_mut().map(|renderer| NativeUiParts {
+            renderer,
+            windows: &self.ui.window_manager_owner,
+            ime: &self.ui.ime,
+            in_game: self.subsystem_manager.in_game_ui.as_mut(),
+            mouse: self.subsystem_manager.input_mouse.as_mut(),
+            display,
+            hints: self.effects.command_hints.snapshot(self.frame),
+            frame: self.frame,
+            overlay: NativeDisplayOverlay {
+                fx: self.scripts.display.fx_mut(),
+                fade,
+                caption,
+            },
+        });
+        NativeFrameParts {
+            bridge: &mut self.render.render_bridge,
+            drawables: self.drawables.available().then(|| {
                 self.drawables.borrow_native_with_audio(
                     self.audio.native_audio_device.as_ref(),
                     Some(&self.audio.native_audio_instance),
                 )
             }),
-            self.ui.ui_renderer.as_mut(),
-            &self.ui.window_manager_owner,
-            &self.ui.ime,
-            self.subsystem_manager.in_game_ui.as_mut(),
-            self.subsystem_manager.input_mouse.as_mut(),
-            NativeDisplayOverlay {
-                fx: self.scripts.display.fx_mut(),
-                fade,
-                caption,
-            },
-        )
+            ui,
+        }
     }
 }
 

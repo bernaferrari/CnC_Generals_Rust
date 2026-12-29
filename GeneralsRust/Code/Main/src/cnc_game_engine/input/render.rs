@@ -119,30 +119,8 @@ impl CnCGameEngine {
 
         self.refresh_render_hud()?;
 
-        // Execute the main game render pipeline using the WW3D frame.
-        // Prefer presentation freeze residual when a frame is installed.
-        let time_frozen = self.presentation_or_boot_time_frozen();
-        // Prefer presentation visual speed residual when a frame is installed.
-        let visual_speed = self.presentation_or_boot_visual_speed();
-        let render_time_delta = if time_frozen {
-            0.0
-        } else {
-            self.clock.render_limit.draw_delta().map(|dt| dt.as_secs_f32())
-                .or_else(|| self.clock.last_frame_timing.map(|t| t.delta_seconds()))
-                .unwrap_or(0.0) * visual_speed.max(0.0)
-        };
-        let startup_frame = self.shell_start_frame();
-        let current_startup_logic_frame = self.current_startup_logic_frame();
-        let deferred_startup_model_load_budget = Self::startup_deferred_model_load_budget(
-            self.transition.current_state,
-            startup_frame,
-            current_startup_logic_frame,
-        );
-        use crate::graphics::render_pipeline::ModelLoading;
-        let model_loading = match deferred_startup_model_load_budget {
-            0 => ModelLoading::Synchronous,
-            budget => ModelLoading::Deferred(budget),
-        };
+        let render_time_delta = self.visual_delta_seconds();
+        let model_loading = self.frame_model_loading();
         let skip_world_scene = self.should_skip_world_scene_for_shell_menu();
         #[cfg(gpui_menu_native)]
         let capture_shell_backdrop = if self.transition.current_state == GameState::Menu
@@ -171,7 +149,7 @@ impl CnCGameEngine {
         #[cfg(not(feature = "game_client"))]
         let decoupled_meta: Option<Arc<super::tick_meta::PublishedTickMeta>> = None;
         #[cfg(feature = "game_client")]
-        let mut decoupled_view = self.game_logic.displayed().map(|display| display.view.clone());
+        let decoupled_view = self.game_logic.displayed().map(|display| display.view.clone());
         #[cfg(feature = "game_client")]
         if self.game_logic.is_simulating() {
             anyhow::ensure!(
@@ -214,225 +192,25 @@ impl CnCGameEngine {
         );
         self.stage_scene_inputs();
         self.stage_selection_overlay(camera, skip_world_scene, use_shadow_decals, occluded_luminance);
-        // C++ only refreshes Drawable::m_shroudClearFrame after the current
-        // W3D view accepted a direct RenderObj and it produced real source
-        // geometry. RenderPipeline exposes that frozen candidate ledger before
-        // forward submission, but remains independent of GameClient/live
-        // logic. Resolve its full binding keys here at the Main boundary.
-        let presentation_logic_frame = self
-            .last_presentation_frame
-            .as_ref()
-            .map_or(0, |presentation| presentation.frame.0);
+        let camera_position = camera.camera_position;
         #[cfg(feature = "game_client")]
-        let filter_scroll = {
-            let (camera, target) = if let Some(view) = decoupled_view.as_mut() {
-                (&mut view.camera, view.target)
-            } else {
-                let view = &mut self.game_logic.view.session_view;
-                (&mut view.camera, view.target)
-            };
-            super::camera_filter::update_filter_scroll(camera, target)
-        };
-        #[cfg(feature = "game_client")]
-        let native_radius_items = self.collect_draw_radius_items();
-        #[cfg(feature = "game_client")]
-        let display = self.scene_options();
-        #[cfg(feature = "game_client")]
-        let reduced_surface_motion = self.modern_setting("ModernMotion", 0) != 0;
-        #[cfg(feature = "game_client")]
-        let camera = DrawCamera {
-            projection_matrix: self.prepare_scene_projection(
-                camera, interpolation_alpha, display, reduced_surface_motion,
-            ),
-            ..camera
-        };
-        let DrawCamera { camera_position, view_matrix, projection_matrix, .. } = camera;
-        #[cfg(feature = "game_client")]
-        let prepared_particles = self.prepare_draw_particles(
+        self.draw_native_frame(NativeDraw {
             camera,
             timing,
-            decoupled_meta.as_deref(),
-            display.particles,
-            reduced_surface_motion,
-        );
-        #[cfg(feature = "game_client")]
-        let (render_result, feedback) = {
-            let world_bounds = self.presentation_world_bounds();
-            // The frame supplies the camera attachment's identity. Only the
-            // matching client binding is eligible to supply a current pose.
-            let slave_source = self.last_presentation_frame.as_deref()
-                .and_then(|frame| frame.scene.camera_attachment.as_ref())
-                .map(|source| source.as_ref().map_err(|reason| anyhow::Error::msg(*reason)))
-                .transpose()?;
-            let slave_binding_key = slave_source.filter(|_| !self.game_logic.is_simulating()).and_then(|source| {
-                self.control.game_client
-                    .presentation_direct_drawable_state(
-                        self.render.host_direct_visual_world_epoch,
-                        source.identity.object_id(),
-                    )
-                    .map(|state| state.binding_key)
-            });
-            let snow = self.control.game_client.snow_render_state();
-            let receiving_power = self.receiving_power_observation();
-            #[cfg(not(target_arch = "wasm32"))]
-            let capture_preview = self.saves.save_capture.prepare(
-                self.render.host_direct_visual_world_epoch,
-                self.transition.current_state == GameState::InGame && !skip_world_scene,
-                self.pause.quit_menu_host_active,
-            );
-            #[cfg(not(target_arch = "wasm32"))]
-            let viewport = self.render.render_pipeline.tactical_viewport();
-            let text_scale = self.battlefield_text_scale();
-            let caption_scale = match self.modern_setting("ModernCaptions", 0) {
-                1 => Some(1.),
-                2 => Some(1.35),
-                _ => None,
-            };
-            let (render_pipeline, graphics_system, game_client) = (
-                &mut self.render.render_pipeline,
-                &mut self.render.graphics_system,
-                &mut self.control.game_client,
-            );
-            let display_facts = game_client.script_display_receiver().fx().draw_facts();
-            let command_hints = game_client.command_hint_snapshot();
-            let client_frame = game_client.get_frame();
-            let (
-                render_bridge,
-                scene_drawables,
-                ui_renderer,
-                window_owner,
-                ime,
-                receiving_ui,
-                mouse,
-                display_overlay,
-            ) = game_client.split_render_bridge_drawables_and_ui_renderer();
+            model_loading,
+            skip_world_scene,
+            use_shadow_decals,
+            decoupled_meta: decoupled_meta.as_deref(),
+            decoupled_view,
             #[cfg(gpui_menu_native)]
-            let menu_projected = capture_shell_backdrop.is_some()
-                || self.application.gpui_menu.as_ref().is_some_and(|menu| menu.renders_in_process_overlay());
-            let filming = self.host.golden_capture.as_ref().and_then(|g| g.movie.as_ref()).is_some_and(|m| m.rolling());
-            let mut ui_draw = ui_renderer.filter(|_| !filming).map(|renderer| {
-                renderer.set_construction_text_scale(text_scale);
-                let draw = crate::graphics::ui_render_pass::NativeUiDraw::new(
-                    renderer,
-                    window_owner,
-                    display_facts,
-                    mouse,
-                    ime,
-                )
-                .with_display_overlay(display_overlay, self.application.is_windowed, caption_scale)
-                .with_command_hints(command_hints, client_frame)
-                .with_receiving_power_observation(receiving_power)
-                .with_receiving_ui(receiving_ui);
-                #[cfg(gpui_menu_native)]
-                let draw = match self.application.gpui_menu.as_mut() {
-                    Some(host) if host.hud_enabled && !menu_projected => draw.with_gpui_surface(
-                        &mut host.surface, &host.hud.delegated,
-                    ),
-                    _ => draw,
-                };
-                draw
-            });
-            let mut ui_overlay =
-                |frame: &mut ww3d_engine::RenderFrame,
-                 radar: Option<&crate::graphics::ui_radar::NativeRadarFrame>| {
-                    // Record the tactical scene before the control bar or WND overlays.
-                    #[cfg(not(target_arch = "wasm32"))]
-                    if capture_preview {
-                        let rect = viewport.attachment_rect(frame.size());
-                        self.saves.save_capture.record(frame, rect);
-                    }
-                    // The GPUI shell presents this scene underneath its own
-                    // controls. Skip duplicate WND menu buttons when GPUI is
-                    // rendering the active menu overlay (or capturing a frame).
-                    #[cfg(gpui_menu_native)]
-                    if menu_projected {
-                        return Ok(());
-                    }
-                    if let Some(ui) = ui_draw.as_mut() {
-                        ui.flush(frame, radar)
-                    } else {
-                        Ok(())
-                    }
-                };
-            let terrain_owner = decoupled_meta
-                .as_deref()
-                .map(|meta| &meta.terrain_logic)
-                .unwrap_or_else(|| self.game_logic.services.world_services.terrain());
-            let terrain = super::native_frame_receiver::DrawTerrain::capture(terrain_owner);
-            let using_decoupled_view = decoupled_view.is_some();
-            let draw_view = match decoupled_view.take() {
-                Some(snapshot) => super::native_frame_receiver::DrawView::from_snapshot(snapshot),
-                None => super::native_frame_receiver::DrawView::take(&mut self.game_logic.view.session_view),
-            };
-            let mut receiver = super::native_frame_receiver::NativeFrameReceiver {
-                ground: self.effects.world_environment.ground(),
-                view: draw_view,
-                terrain,
-                shroud: self.last_presentation_frame.as_deref().map(|frame| frame.fow_grid()),
-                feedback: Default::default(),
-                drawables: scene_drawables,
-                look_at_modes: &mut self.camera.look_at_modes,
-                world_bounds,
-                slave_source,
-                slave_binding_key,
-                host_epoch: self.render.host_direct_visual_world_epoch,
-                logic_frame: presentation_logic_frame,
-                use_shadow_decals,
-            };
-            let result = render_pipeline.execute(
-                graphics_system,
-                crate::graphics::render_pipeline::RenderFrame {
-                    view: &view_matrix,
-                    projection: &projection_matrix,
-                    eye: camera_position,
-                    delta_seconds: render_time_delta,
-                    model_loading,
-                    skip_world_scene,
-                    client: crate::graphics::render_pipeline::ClientFrame {
-                        bridge: render_bridge,
-                        receiver: &mut receiver,
-                        radius_items: native_radius_items,
-                        particles: prepared_particles,
-                        snow: &snow,
-                        filter_scroll,
-                        logic_frame: presentation_logic_frame,
-                    },
-                },
-                Some(&mut ui_overlay),
-            );
-            let feedback = receiver.feedback;
-            if !using_decoupled_view {
-                receiver.view.finish(&mut self.game_logic.view.session_view);
-            } else {
-                let _ = receiver.view.into_snapshot();
-            }
-            (result, feedback)
-        };
-        #[cfg(feature = "game_client")]
-        {
-            // Consume exactly once, even if a later GPU pass failed after the draw advanced.
-            self.apply_native_frame_feedback(feedback);
-            render_result?;
-            // An occluded Metal window can produce GPU color without a
-            // surface present. Track the two independently, once per step.
-            if !skip_world_scene && let Some(output) = self.render.render_pipeline.last_window_frame_output()
-                && let Some(worker) = self.simulation.sim_worker.as_mut()
-                && let Some(frame) = self.last_presentation_frame.as_ref()
-            {
-                let epoch = frame.poses.host_physics_visuals.world_epoch;
-                let visible = output == ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput::Surface;
-                worker.record_rendered_step(epoch, draw_tick, visible);
-                if draw_tick != frame.frame.0 {
-                    worker.record_motion_draw(epoch, draw_tick, self.render.render_pipeline.moved_retained_items());
-                }
-            }
-        }
+            capture_shell_backdrop: capture_shell_backdrop.is_some(),
+        })?;
         #[cfg(not(feature = "game_client"))]
-        self.render_pipeline.execute(
-            &mut self.graphics_system,
+        self.render.render_pipeline.execute(
+            &mut self.render.graphics_system,
             crate::graphics::render_pipeline::RenderFrame {
-                view: &view_matrix,
-                projection: &projection_matrix,
+                view: &camera.view_matrix,
+                projection: &camera.projection_matrix,
                 eye: camera_position,
                 delta_seconds: render_time_delta,
                 model_loading,
@@ -484,6 +262,27 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         self.flush_display_capture();
         Ok(())
+    }
+
+    fn visual_delta_seconds(&self) -> f32 {
+        if self.presentation_or_boot_time_frozen() {
+            return 0.0;
+        }
+        self.clock.render_limit.draw_delta().map(|dt| dt.as_secs_f32())
+            .or_else(|| self.clock.last_frame_timing.map(|t| t.delta_seconds()))
+            .unwrap_or(0.0) * self.presentation_or_boot_visual_speed().max(0.0)
+    }
+
+    fn frame_model_loading(&self) -> crate::graphics::render_pipeline::ModelLoading {
+        use crate::graphics::render_pipeline::ModelLoading;
+        match Self::startup_deferred_model_load_budget(
+            self.transition.current_state,
+            self.shell_start_frame(),
+            self.current_startup_logic_frame(),
+        ) {
+            0 => ModelLoading::Synchronous,
+            budget => ModelLoading::Deferred(budget),
+        }
     }
 
     fn stage_scene_inputs(&mut self) {
@@ -701,7 +500,7 @@ impl CnCGameEngine {
     fn prepare_draw_camera(
         &mut self,
         timing: DrawTiming,
-        #[cfg(feature = "game_client")] decoupled_view: Option<&super::native_frame_receiver::DrawViewSnapshot>,
+        #[cfg(feature = "game_client")] decoupled_view: Option<&super::native_frame_receiver::DrawView>,
         #[cfg(feature = "game_client")] decoupled_meta: Option<&super::tick_meta::PublishedTickMeta>,
     ) -> DrawCamera {
         let DrawTiming { draw_tick, interpolation_alpha, .. } = timing;
@@ -1273,3 +1072,6 @@ impl CnCGameEngine {
         }
     }
 }
+
+#[cfg(feature = "game_client")]
+include!("native_draw.rs");

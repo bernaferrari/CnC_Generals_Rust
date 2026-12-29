@@ -10,53 +10,6 @@
 use super::*;
 use crate::graphics::laser_segment_upload::LaserSegmentUpload;
 
-/// The model loader either completes synchronously or spends a frame-local
-/// budget. A zero deferred budget permits drawing resident models only.
-#[derive(Clone, Copy, Debug)]
-pub enum ModelLoading {
-    Synchronous,
-    Deferred(usize),
-}
-
-/// Per-frame inputs. The immutable scene snapshot is already on the pipeline.
-/// Neither the graphics device nor the UI callback is retained after execution.
-pub struct RenderFrame<'a> {
-    pub view: &'a Mat4,
-    pub projection: &'a Mat4,
-    pub eye: Vec3,
-    pub delta_seconds: f32,
-    pub model_loading: ModelLoading,
-    pub skip_world_scene: bool,
-    #[cfg(feature = "game_client")]
-    pub client: ClientFrame<'a>,
-    #[cfg(not(feature = "game_client"))]
-    pub callbacks: SceneCallbacks<'a>,
-}
-
-#[cfg(feature = "game_client")]
-pub struct ClientFrame<'a> {
-    pub bridge: &'a mut game_client::render_bridge::RenderBridge,
-    pub receiver: &'a mut dyn NativeFrameRenderReceiver,
-    pub radius_items: Vec<game_client::effects::decals::DecalRenderItem>,
-    pub particles: Option<NativeParticleFrame>,
-    pub snow: &'a game_client::snow::SnowRenderState,
-    pub filter_scroll: glam::Vec2,
-    pub logic_frame: u32,
-}
-
-/// Host callbacks run synchronously against the same frozen presentation frame.
-#[cfg(not(feature = "game_client"))]
-#[derive(Default)]
-pub struct SceneCallbacks<'a> {
-    pub resolve_scene: Option<&'a mut dyn FnMut(
-        &[FrozenDirectDrawableSceneCandidate],
-    ) -> Vec<FrozenDirectDrawableSceneDecision>>,
-    pub complete_physics: Option<&'a mut dyn FnMut(
-        &mut crate::presentation_frame::UnitRenderInput,
-        &crate::presentation_frame::PresentationFrame,
-    ) -> std::result::Result<Option<Mat4>, String>>,
-}
-
 impl RenderPipeline {
     pub fn execute(
         &mut self,

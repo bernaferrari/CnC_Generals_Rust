@@ -35,31 +35,57 @@ pub(crate) struct NativeUiDraw<'a> {
 }
 #[cfg(feature = "game_client")]
 impl<'a> NativeUiDraw<'a> {
-    pub(crate) fn new(
-        renderer: &'a mut UIRenderer,
-        windows: &'a WindowManagerOwner,
-        display: DisplayDrawFacts,
-        mouse: Option<&'a mut game_client::input::Mouse>,
-        ime: &'a game_client::gui::ime_manager::ImeManager,
-    ) -> Self {
-        Self {
+    pub(crate) fn for_load_screen(
+        services: game_client::gui::load_screen::LoadScreenDrawServices<'a>,
+        logical_size: Option<(u32, u32)>,
+    ) -> Result<Self, String> {
+        let renderer = services.renderer
+            .ok_or_else(|| "native load screen has no receiving UI renderer".to_owned())?;
+        if let Some((width, height)) = logical_size {
+            renderer.set_screen_size(width, height);
+        }
+        Ok(Self {
             #[cfg(gpui_menu_native)]
             surface: None,
             renderer,
-            windows,
-            display,
-            mouse,
-            ime,
+            windows: services.windows,
+            display: services.display.fx().draw_facts(),
+            mouse: services.mouse,
+            ime: services.ime,
             hints: Vec::new(),
-            client_frame: 0,
-            loading: false,
+            client_frame: services.client_frame,
+            loading: true,
             display_overlay: None,
             ui: None,
-            // Every NativeUiDraw belongs to Main. Loading screens have no
-            // player rather than a license to inspect the Core singleton.
             receiving_power: None,
+        })
+    }
+
+    pub(crate) fn for_scene(
+        parts: game_client::core::game_client::NativeUiParts<'a>,
+        windowed: bool,
+        text_scale: f32,
+        caption_scale: Option<f32>,
+        receiving_power: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
+    ) -> Self {
+        parts.renderer.set_construction_text_scale(text_scale);
+        Self {
+            #[cfg(gpui_menu_native)]
+            surface: None,
+            renderer: parts.renderer,
+            windows: parts.windows,
+            display: parts.display,
+            mouse: parts.mouse,
+            ime: parts.ime,
+            hints: parts.hints,
+            client_frame: parts.frame,
+            loading: false,
+            display_overlay: Some((parts.overlay, windowed, caption_scale)),
+            ui: parts.in_game,
+            receiving_power,
         }
     }
+
     #[cfg(gpui_menu_native)]
     pub(crate) fn with_gpui_surface(
         mut self,
@@ -67,45 +93,6 @@ impl<'a> NativeUiDraw<'a> {
         ids: &'a [i32],
     ) -> Self {
         self.surface = Some((surface, ids));
-        self
-    }
-    pub(crate) fn with_display_overlay(
-        mut self,
-        overlay: NativeDisplayOverlay<'a>,
-        windowed: bool,
-        caption_scale: Option<f32>,
-    ) -> Self {
-        self.display_overlay = Some((overlay, windowed, caption_scale));
-        self
-    }
-    pub(crate) fn with_receiving_ui(
-        mut self,
-        ui: Option<&'a mut game_client::core::subsystems::InGameUISubsystem>,
-    ) -> Self {
-        self.ui = ui;
-        self
-    }
-    /// Supply player Energy from the exact Main world owning this native UI
-    /// draw. `None` means the hosted world currently has no observer target
-    /// or local player.
-    pub(crate) fn with_receiving_power_observation(
-        mut self,
-        observation: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
-    ) -> Self {
-        self.receiving_power = observation;
-        self
-    }
-    pub(crate) fn for_load_screen(mut self) -> Self {
-        self.loading = true;
-        self
-    }
-    pub(crate) fn with_command_hints(
-        mut self,
-        hints: Vec<game_client::gui::command_hints::CommandHint>,
-        client_frame: u32,
-    ) -> Self {
-        self.hints = hints;
-        self.client_frame = client_frame;
         self
     }
     pub(crate) fn flush(

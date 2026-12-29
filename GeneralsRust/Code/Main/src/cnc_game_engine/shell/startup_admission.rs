@@ -71,17 +71,7 @@ impl CnCGameEngine {
                     .borrow_native_draw_services_and_load_surface();
                 let mut present =
                     |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
-                        let renderer = services
-                            .renderer
-                            .ok_or_else(|| "startup loading UI renderer unavailable".to_owned())?;
-                        let mut draw = crate::graphics::ui_render_pass::NativeUiDraw::new(
-                            renderer,
-                            services.windows,
-                            services.display.fx().draw_facts(),
-                            services.mouse,
-                            services.ime,
-                        )
-                        .for_load_screen();
+                        let mut draw = crate::graphics::ui_render_pass::NativeUiDraw::for_load_screen(services, None)?;
                         surface.present(&mut |frame, radar| draw.flush(frame, radar))
                     };
                 let mut pump =

@@ -136,17 +136,7 @@ impl CnCGameEngine {
                     }
                     menu.show_map_loading(game_window, services.windows, kind);
                 }
-                let renderer = services
-                    .renderer
-                    .ok_or_else(|| "native load screen has no receiving UI renderer".to_owned())?;
-                let mut draw = crate::graphics::ui_render_pass::NativeUiDraw::new(
-                    renderer,
-                    services.windows,
-                    services.display.fx().draw_facts(),
-                    services.mouse,
-                    services.ime,
-                )
-                .for_load_screen();
+                let mut draw = crate::graphics::ui_render_pass::NativeUiDraw::for_load_screen(services, None)?;
                 load_surface.present(&mut |frame, radar| draw.flush(frame, radar))
             };
         #[cfg(feature = "game_client")]

@@ -9,7 +9,7 @@ use std::sync::{Arc, Weak};
 pub(super) struct DisplayedMatch {
     epoch: u64,
     owner: Weak<gamelogic::system::engine_stores::WorldServices>,
-    pub(super) view: super::native_frame_receiver::DrawViewSnapshot,
+    pub(super) view: super::native_frame_receiver::DrawView,
     pub(super) power: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
     pub(super) status: Option<super::dispatch::RuntimeWorldStatus>,
     pub(super) input_enabled: bool,
@@ -93,7 +93,7 @@ impl MatchOwner {
         let display = DisplayedMatch {
             epoch,
             owner: Arc::downgrade(&world.services.world_services),
-            view: super::native_frame_receiver::DrawViewSnapshot::from_session_view(
+            view: super::native_frame_receiver::DrawView::from_session_view(
                 &world.view.session_view,
             ),
             power,

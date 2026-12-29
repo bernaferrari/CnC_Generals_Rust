@@ -383,21 +383,12 @@ impl CnCGameEngine {
             if gpui_presents {
                 return Ok(());
             }
-            let renderer = services
-                .renderer
-                .ok_or_else(|| "native load screen has no receiving UI renderer".to_owned())?;
-            renderer.set_screen_size(logical_size.0, logical_size.1);
-            let mut draw = crate::graphics::ui_render_pass::NativeUiDraw::new(
-                renderer,
-                services.windows,
-                services.display.fx().draw_facts(),
-                services.mouse,
-                services.ime,
-            )
-            .for_load_screen();
+            #[cfg(gpui_menu_native)]
+            let windows = services.windows;
+            let mut draw = crate::graphics::ui_render_pass::NativeUiDraw::for_load_screen(services, Some(logical_size))?;
             #[cfg(gpui_menu_native)]
             if let Some(video) = self.application.gpui_menu.as_mut().and_then(|host| {
-                host.loading_video_surface(self.startup.active_load_screen, services.windows)
+                host.loading_video_surface(self.startup.active_load_screen, windows)
             }) {
                 draw = draw.with_gpui_surface(video, &[]);
             }
