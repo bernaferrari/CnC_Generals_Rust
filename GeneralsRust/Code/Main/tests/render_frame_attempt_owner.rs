@@ -113,20 +113,23 @@ fn execute(
     world.with_own_services(|| {
         pipeline.execute(
             graphics,
-            &mut bridge,
-            &Mat4::IDENTITY,
-            &Mat4::IDENTITY,
-            Vec3::ZERO,
-            0.0,
-            false,
-            0,
-            false,
-            receiver,
-            Vec::new(),
-            None,
-            &snow,
-            Vec2::ZERO,
-            0,
+            generals_main::graphics::render_pipeline::RenderFrame {
+                view: &Mat4::IDENTITY,
+                projection: &Mat4::IDENTITY,
+                eye: Vec3::ZERO,
+                delta_seconds: 0.0,
+                model_loading: generals_main::graphics::render_pipeline::ModelLoading::Deferred(0),
+                skip_world_scene: false,
+                client: generals_main::graphics::render_pipeline::ClientFrame {
+                    bridge: &mut bridge,
+                    receiver,
+                    radius_items: Vec::new(),
+                    particles: None,
+                    snow: &snow,
+                    filter_scroll: Vec2::ZERO,
+                    logic_frame: 0,
+                },
+            },
             None,
         )
     })

@@ -342,20 +342,23 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
             pipeline
                 .execute(
                     &mut graphics,
-                    &mut bridge,
-                    &Mat4::IDENTITY,
-                    &Mat4::IDENTITY,
-                    Vec3::ZERO,
-                    0.0,
-                    false,
-                    0,
-                    false,
-                    &mut receiver,
-                    Vec::new(),
-                    None,
-                    &snow,
-                    Vec2::ZERO,
-                    frame,
+                    crate::graphics::render_pipeline::RenderFrame {
+                        view: &Mat4::IDENTITY,
+                        projection: &Mat4::IDENTITY,
+                        eye: Vec3::ZERO,
+                        delta_seconds: 0.0,
+                        model_loading: crate::graphics::render_pipeline::ModelLoading::Deferred(0),
+                        skip_world_scene: false,
+                        client: crate::graphics::render_pipeline::ClientFrame {
+                            bridge: &mut bridge,
+                            receiver: &mut receiver,
+                            radius_items: Vec::new(),
+                            particles: None,
+                            snow: &snow,
+                            filter_scroll: Vec2::ZERO,
+                            logic_frame: frame,
+                        },
+                    },
                     None,
                 )
                 .unwrap();

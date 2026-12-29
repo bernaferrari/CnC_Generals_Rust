@@ -994,6 +994,11 @@ mod pipeline_debug;
 mod pipeline_drawable_state;
 mod stride_fallback;
 mod pipeline_execute;
+pub use pipeline_execute::{ModelLoading, RenderFrame};
+#[cfg(feature = "game_client")]
+pub use pipeline_execute::ClientFrame;
+#[cfg(not(feature = "game_client"))]
+pub use pipeline_execute::SceneCallbacks;
 mod pipeline_lifecycle;
 mod pipeline_minimap;
 mod pipeline_prewarm;

@@ -718,20 +718,23 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
         pipeline
             .execute(
                 &mut graphics,
-                &mut bridge,
-                &view,
-                &projection,
-                eye,
-                0.,
-                false,
-                0,
-                false,
-                &mut receiver,
-                vec![],
-                None,
-                &snow,
-                Vec2::ZERO,
-                0,
+                crate::graphics::render_pipeline::RenderFrame {
+                    view: &view,
+                    projection: &projection,
+                    eye,
+                    delta_seconds: 0.,
+                    model_loading: crate::graphics::render_pipeline::ModelLoading::Deferred(0),
+                    skip_world_scene: false,
+                    client: crate::graphics::render_pipeline::ClientFrame {
+                        bridge: &mut bridge,
+                        receiver: &mut receiver,
+                        radius_items: vec![],
+                        particles: None,
+                        snow: &snow,
+                        filter_scroll: Vec2::ZERO,
+                        logic_frame: 0,
+                    },
+                },
                 None,
             )
             .unwrap();

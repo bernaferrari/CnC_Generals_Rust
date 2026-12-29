@@ -487,8 +487,25 @@ End
             use_shadow_decals: true,
         };
         pipeline.execute(
-            &mut graphics, &mut bridge, &Mat4::IDENTITY, &Mat4::IDENTITY, Vec3::ZERO,
-            0., false, 0, false, &mut receiver, vec![], None, &snow, Vec2::ZERO, clock, None,
+            &mut graphics,
+            crate::graphics::render_pipeline::RenderFrame {
+                view: &Mat4::IDENTITY,
+                projection: &Mat4::IDENTITY,
+                eye: Vec3::ZERO,
+                delta_seconds: 0.,
+                model_loading: crate::graphics::render_pipeline::ModelLoading::Deferred(0),
+                skip_world_scene: false,
+                client: crate::graphics::render_pipeline::ClientFrame {
+                    bridge: &mut bridge,
+                    receiver: &mut receiver,
+                    radius_items: vec![],
+                    particles: None,
+                    snow: &snow,
+                    filter_scroll: Vec2::ZERO,
+                    logic_frame: clock,
+                },
+            },
+            None,
         ).unwrap();
         receiver.view.finish(&mut world.view.session_view);
         let active_systems: Vec<_> = receiver.drawables.as_mut().unwrap().particle_systems().draw_particle_systems()

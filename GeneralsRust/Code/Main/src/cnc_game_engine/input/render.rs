@@ -138,7 +138,11 @@ impl CnCGameEngine {
             startup_frame,
             current_startup_logic_frame,
         );
-        let allow_sync_model_loads = deferred_startup_model_load_budget == 0;
+        use crate::graphics::render_pipeline::ModelLoading;
+        let model_loading = match deferred_startup_model_load_budget {
+            0 => ModelLoading::Synchronous,
+            budget => ModelLoading::Deferred(budget),
+        };
         let skip_world_scene = self.should_skip_world_scene_for_shell_menu();
         #[cfg(gpui_menu_native)]
         let capture_shell_backdrop = if self.transition.current_state == GameState::Menu
@@ -377,20 +381,23 @@ impl CnCGameEngine {
             };
             let result = render_pipeline.execute(
                 graphics_system,
-                render_bridge,
-                &view_matrix,
-                &projection_matrix,
-                camera_position,
-                render_time_delta,
-                allow_sync_model_loads,
-                deferred_startup_model_load_budget,
-                skip_world_scene,
-                &mut receiver,
-                native_radius_items,
-                prepared_particles,
-                &snow,
-                filter_scroll,
-                presentation_logic_frame,
+                crate::graphics::render_pipeline::RenderFrame {
+                    view: &view_matrix,
+                    projection: &projection_matrix,
+                    eye: camera_position,
+                    delta_seconds: render_time_delta,
+                    model_loading,
+                    skip_world_scene,
+                    client: crate::graphics::render_pipeline::ClientFrame {
+                        bridge: render_bridge,
+                        receiver: &mut receiver,
+                        radius_items: native_radius_items,
+                        particles: prepared_particles,
+                        snow: &snow,
+                        filter_scroll,
+                        logic_frame: presentation_logic_frame,
+                    },
+                },
                 Some(&mut ui_overlay),
             );
             let feedback = receiver.feedback;
@@ -423,15 +430,15 @@ impl CnCGameEngine {
         #[cfg(not(feature = "game_client"))]
         self.render_pipeline.execute(
             &mut self.graphics_system,
-            &view_matrix,
-            &projection_matrix,
-            camera_position,
-            render_time_delta,
-            allow_sync_model_loads,
-            deferred_startup_model_load_budget,
-            skip_world_scene,
-            None,
-            None,
+            crate::graphics::render_pipeline::RenderFrame {
+                view: &view_matrix,
+                projection: &projection_matrix,
+                eye: camera_position,
+                delta_seconds: render_time_delta,
+                model_loading,
+                skip_world_scene,
+                callbacks: Default::default(),
+            },
             None,
         )?;
         self.commit_scene_feedback();

@@ -10,81 +10,66 @@
 use super::*;
 use crate::graphics::laser_segment_upload::LaserSegmentUpload;
 
+/// The model loader either completes synchronously or spends a frame-local
+/// budget. A zero deferred budget permits drawing resident models only.
+#[derive(Clone, Copy, Debug)]
+pub enum ModelLoading {
+    Synchronous,
+    Deferred(usize),
+}
+
+/// Per-frame inputs. The immutable scene snapshot is already on the pipeline.
+/// Neither the graphics device nor the UI callback is retained after execution.
+pub struct RenderFrame<'a> {
+    pub view: &'a Mat4,
+    pub projection: &'a Mat4,
+    pub eye: Vec3,
+    pub delta_seconds: f32,
+    pub model_loading: ModelLoading,
+    pub skip_world_scene: bool,
+    #[cfg(feature = "game_client")]
+    pub client: ClientFrame<'a>,
+    #[cfg(not(feature = "game_client"))]
+    pub callbacks: SceneCallbacks<'a>,
+}
+
+#[cfg(feature = "game_client")]
+pub struct ClientFrame<'a> {
+    pub bridge: &'a mut game_client::render_bridge::RenderBridge,
+    pub receiver: &'a mut dyn NativeFrameRenderReceiver,
+    pub radius_items: Vec<game_client::effects::decals::DecalRenderItem>,
+    pub particles: Option<NativeParticleFrame>,
+    pub snow: &'a game_client::snow::SnowRenderState,
+    pub filter_scroll: glam::Vec2,
+    pub logic_frame: u32,
+}
+
+/// Host callbacks run synchronously against the same frozen presentation frame.
+#[cfg(not(feature = "game_client"))]
+#[derive(Default)]
+pub struct SceneCallbacks<'a> {
+    pub resolve_scene: Option<&'a mut dyn FnMut(
+        &[FrozenDirectDrawableSceneCandidate],
+    ) -> Vec<FrozenDirectDrawableSceneDecision>>,
+    pub complete_physics: Option<&'a mut dyn FnMut(
+        &mut crate::presentation_frame::UnitRenderInput,
+        &crate::presentation_frame::PresentationFrame,
+    ) -> std::result::Result<Option<Mat4>, String>>,
+}
+
 impl RenderPipeline {
     pub fn execute(
         &mut self,
         graphics_system: &mut GraphicsSystem,
-        #[cfg(feature = "game_client")]
-        render_bridge: &mut game_client::render_bridge::RenderBridge,
-        // Immutable presentation boundary: world collect reads only
-        // `self.presentation_frame` (engine always seeds a frame before execute).
-        view_matrix: &Mat4,
-        projection_matrix: &Mat4,
-        camera_position: Vec3,
-        time: f32,
-        allow_sync_model_loads: bool,
-        deferred_startup_model_load_budget: usize,
-        skip_world_scene: bool,
-        // Called synchronously after frozen collection and before sort/forward.
-        // Main owns this callback and may resolve candidates against
-        // GameClient; RenderPipeline itself remains free of GameClient/live
-        // logic access. It returns Main-owned, full-keyed decisions that are
-        // revalidated against this exact frozen sidecar before item mutation.
-        #[cfg(not(feature = "game_client"))] mut direct_scene_decision_resolver: Option<
-            &mut dyn FnMut(
-                &[FrozenDirectDrawableSceneCandidate],
-            ) -> Vec<FrozenDirectDrawableSceneDecision>,
-        >,
-        #[cfg(feature = "game_client")] native_receiver: &mut dyn NativeFrameRenderReceiver,
-        #[cfg(feature = "game_client")] native_radius_items: Vec<
-            game_client::effects::decals::DecalRenderItem,
-        >,
-        #[cfg(feature = "game_client")] prepared_particles: Option<NativeParticleFrame>,
-        #[cfg(feature = "game_client")] snow: &game_client::snow::SnowRenderState,
-        #[cfg(feature = "game_client")] filter_scroll: glam::Vec2,
-        #[cfg(feature = "game_client")] filter_logic_frame: u32,
+        frame: RenderFrame<'_>,
         ui_overlay: Option<&mut crate::graphics::ui_render_pass::NativeUiOverlay<'_>>,
-        #[cfg(not(feature = "game_client"))] complete_physics_visual: Option<
-            &mut dyn FnMut(
-                &mut crate::presentation_frame::UnitRenderInput,
-                &crate::presentation_frame::PresentationFrame,
-            ) -> std::result::Result<Option<Mat4>, String>,
-        >,
     ) -> Result<()> {
         if self.forward_pass.renderer.has_active_frame() {
             return Err(anyhow::anyhow!(
                 "render pipeline already owns an active frame"
             ));
         }
-        let result = self.execute_inner(
-            graphics_system,
-            #[cfg(feature = "game_client")]
-            render_bridge,
-            view_matrix,
-            projection_matrix,
-            camera_position,
-            time,
-            allow_sync_model_loads,
-            deferred_startup_model_load_budget,
-            skip_world_scene,
-            #[cfg(not(feature = "game_client"))]
-            direct_scene_decision_resolver,
-            #[cfg(feature = "game_client")]
-            native_receiver,
-            #[cfg(feature = "game_client")]
-            native_radius_items,
-            #[cfg(feature = "game_client")]
-            prepared_particles,
-            #[cfg(feature = "game_client")]
-            snow,
-            #[cfg(feature = "game_client")]
-            filter_scroll,
-            #[cfg(feature = "game_client")]
-            filter_logic_frame,
-            ui_overlay,
-            #[cfg(not(feature = "game_client"))]
-            complete_physics_visual,
-        );
+        let result = self.execute_inner(graphics_system, frame, ui_overlay);
         if result.is_err() {
             self.forward_pass.discard_unsubmitted_frame_work();
         }
@@ -94,43 +79,33 @@ impl RenderPipeline {
     fn execute_inner(
         &mut self,
         graphics_system: &mut GraphicsSystem,
-        #[cfg(feature = "game_client")]
-        render_bridge: &mut game_client::render_bridge::RenderBridge,
-        // Immutable presentation boundary: world collect reads only
-        // `self.presentation_frame` (engine always seeds a frame before execute).
-        view_matrix: &Mat4,
-        projection_matrix: &Mat4,
-        camera_position: Vec3,
-        time: f32,
-        allow_sync_model_loads: bool,
-        deferred_startup_model_load_budget: usize,
-        skip_world_scene: bool,
-        // Called synchronously after frozen collection and before sort/forward.
-        // Main owns this callback and may resolve candidates against
-        // GameClient; RenderPipeline itself remains free of GameClient/live
-        // logic access. It returns Main-owned, full-keyed decisions that are
-        // revalidated against this exact frozen sidecar before item mutation.
-        #[cfg(not(feature = "game_client"))] mut direct_scene_decision_resolver: Option<
-            &mut dyn FnMut(
-                &[FrozenDirectDrawableSceneCandidate],
-            ) -> Vec<FrozenDirectDrawableSceneDecision>,
-        >,
-        #[cfg(feature = "game_client")] native_receiver: &mut dyn NativeFrameRenderReceiver,
-        #[cfg(feature = "game_client")] native_radius_items: Vec<
-            game_client::effects::decals::DecalRenderItem,
-        >,
-        #[cfg(feature = "game_client")] prepared_particles: Option<NativeParticleFrame>,
-        #[cfg(feature = "game_client")] snow: &game_client::snow::SnowRenderState,
-        #[cfg(feature = "game_client")] filter_scroll: glam::Vec2,
-        #[cfg(feature = "game_client")] filter_logic_frame: u32,
+        frame: RenderFrame<'_>,
         ui_overlay: Option<&mut crate::graphics::ui_render_pass::NativeUiOverlay<'_>>,
-        #[cfg(not(feature = "game_client"))] complete_physics_visual: Option<
-            &mut dyn FnMut(
-                &mut crate::presentation_frame::UnitRenderInput,
-                &crate::presentation_frame::PresentationFrame,
-            ) -> std::result::Result<Option<Mat4>, String>,
-        >,
     ) -> Result<()> {
+        let RenderFrame {
+            view: view_matrix,
+            projection: projection_matrix,
+            eye: camera_position,
+            delta_seconds: time,
+            model_loading,
+            skip_world_scene,
+            #[cfg(feature = "game_client")]
+            client: ClientFrame {
+                bridge: render_bridge,
+                receiver: native_receiver,
+                radius_items: native_radius_items,
+                particles: mut prepared_particles,
+                snow,
+                filter_scroll,
+                logic_frame: filter_logic_frame,
+            },
+            #[cfg(not(feature = "game_client"))]
+            callbacks: SceneCallbacks {
+                resolve_scene: mut direct_scene_decision_resolver,
+                complete_physics: complete_physics_visual,
+            },
+        } = frame;
+        let allow_sync_model_loads = matches!(model_loading, ModelLoading::Synchronous);
         #[cfg(feature = "game_client")]
         let native_terrain_clear_color = self.terrain_clear_color();
 
@@ -147,8 +122,6 @@ impl RenderPipeline {
         }
         // Both receivers see the same temporary lights. The presentation
         // frame stays immutable and the mirror never emits a second pulse.
-        #[cfg(feature = "game_client")]
-        let mut prepared_particles = prepared_particles;
         #[cfg(feature = "game_client")]
         let effect_tick = self.presentation_frame.as_ref().map_or(0, |frame| {
             self.retained_step(frame.frame.0).map_or(frame.frame.0, |s| s.0)
@@ -301,16 +274,11 @@ impl RenderPipeline {
             }
 
             // Shell/menu startup needs to make visible progress without stalling first paint.
-            let mut deferred_model_load_budget = if allow_sync_model_loads {
-                usize::MAX
-            } else {
-                deferred_startup_model_load_budget
-            };
-            let initial_deferred_model_load_budget = if allow_sync_model_loads {
-                0
-            } else {
-                deferred_model_load_budget
-            };
+            let (mut deferred_model_load_budget, initial_deferred_model_load_budget) =
+                match model_loading {
+                    ModelLoading::Synchronous => (usize::MAX, 0),
+                    ModelLoading::Deferred(budget) => (budget, budget),
+                };
             if !allow_sync_model_loads {
                 // Preserve geometry progress while allowing a few companion
                 // clips for resident ShellMap models through the same budget.
