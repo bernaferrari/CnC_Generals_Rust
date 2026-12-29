@@ -39,7 +39,55 @@ def baseline(directory):
         print(f"Warning: no Git baseline in {directory}: {error}", file=sys.stderr)
 
 
-def split(paths):
+def make_blind(snapshot):
+    """Build a starter-only practice checkout before its first Git commit."""
+    def replace(path, content):
+        (snapshot / path).write_text(content, encoding="utf-8")
+
+    # Keep module resolution working under rustfmt, but fail explicitly if
+    # someone asks for a reference policy that was withheld.
+    for name in ("baselines", "hybrid"):
+        replace(f"src/{name}.rs", 'compile_error!("Reference solvers are withheld in a blind checkout.");\n')
+    shutil.rmtree(snapshot / "src/hybrid")
+    replace("src/scenarios/tactics.rs", """use super::*;
+pub const NAMES: &[&str] = &[];
+
+pub(super) fn build_tactics(_: &str, _: &mut generated::Layout) -> Option<Scene> {
+    None
+}
+""")
+    replace("src/scenarios/field.rs", """use super::*;
+pub const NAMES: &[&str] = &[];
+#[cfg(test)]
+pub(super) const ROSTER: &[(usize, usize)] = &[];
+
+pub(super) fn build_field(_: &str, _: &mut generated::Layout) -> Option<Scene> {
+    None
+}
+""")
+    for path in ["scripts/publish.py", "scripts/test_publish.py", "scripts/landing.html"]:
+        (snapshot / path).unlink()
+    replace("README.md", """# Traffic Challenge practice checkout
+
+Edit only src/solver.rs and its submodules. The organizer evaluates additional
+course families with the same observation and command interface. The local
+standard suite covers 23 practice courses. Scores are local diagnostics.
+The organizer uses a separate clean judge. Read AGENTS.md and PROTOCOL.md.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo test --release --features judge --locked
+python3 scripts/bench.py build runs/entry.wasm
+python3 scripts/bench.py judge runs/entry.wasm --suite quick
+cargo run --release --locked -- gate --replay gate.replay.html
+```
+
+Alternative reference policies and release packaging are withheld. Use
+the default solver features. Submit only runs/entry.wasm.
+""")
+
+
+def split(paths, *, blind=False):
     if len({p.resolve() for p in paths}) != len(paths):
         raise ValueError("use distinct checkout paths")
     # Preflight the entire request before creating the first checkout.
@@ -57,6 +105,10 @@ def split(paths):
             if name == "tests" and not (ROOT / name).exists():
                 continue
             copy_source(ROOT / name, snapshot / name)
+        if blind:
+            make_blind(snapshot)
+        elif (ROOT / "PILOT.md").is_file():
+            copy_source(ROOT / "PILOT.md", snapshot / "PILOT.md")
         for path in paths:
             shutil.copytree(snapshot, path)
             baseline(path)

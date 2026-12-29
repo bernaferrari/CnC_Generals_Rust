@@ -10,16 +10,29 @@ pub mod judge;
 #[cfg(any(target_arch = "wasm32", feature = "judge"))]
 mod wire;
 
-pub const RELEASE: &str = "traffic-0.3";
+pub const RELEASE: &str = "traffic-0.4";
 #[cfg(any(feature = "flow", feature = "direct", feature = "hybrid"))]
 pub mod baselines;
 pub mod evaluation;
+mod ground;
 #[cfg(feature = "hybrid")]
 pub mod hybrid;
 pub mod physics;
 pub mod replay;
 pub mod scenarios;
 pub mod solver;
+pub use ground::{Ground, Limits};
+
+/// Keep at least this many members in range for an uninterrupted interval.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Capture {
+    pub center: Vec2,
+    pub radius: f32,
+    pub group: u16,
+    pub quorum: u16,
+    pub hold_ticks: u32,
+    pub closes: u32,
+}
 
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1.0 / HZ as f32;
@@ -88,6 +101,8 @@ impl Agent {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Command {
+    /// Back a tracked vehicle toward the desired world velocity.
+    pub reverse: bool,
     /// Desired velocity in world units per second. Zero requests a stop.
     pub velocity: Vec2,
 }
@@ -138,6 +153,9 @@ impl Dynamics {
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
 pub struct Objective {
+    pub capture: Option<Capture>,
+    /// This formation follows its orders under referee control.
+    pub independent: Option<u16>,
     pub priority: Option<u16>,
     pub escort: Option<(u16, u16, f32)>,
     pub deadline: Option<u32>,
@@ -153,6 +171,7 @@ pub struct Grid {
     pub height: usize,
     pub cell: f32,
     pub blocked: Vec<bool>,
+    pub ground: Vec<Ground>,
 }
 
 impl Grid {
@@ -166,6 +185,7 @@ impl Grid {
             objective: Objective::default(),
             revision: 0,
             blocked: vec![false; width * height],
+            ground: vec![Ground::Firm; width * height],
         }
     }
 
@@ -228,8 +248,12 @@ impl Scene {
         // Reversing the full array reflects both axes at once.
         if reflect_y {
             grid.blocked.reverse();
+            grid.ground.reverse();
         }
         if reflect_x != reflect_y {
+            for row in grid.ground.chunks_mut(grid.width) {
+                row.reverse();
+            }
             for row in grid.blocked.chunks_mut(grid.width) {
                 row.reverse();
             }
@@ -241,6 +265,9 @@ impl Scene {
                 if reflect_y { extent.y - p.y } else { p.y },
             )
         };
+        if let Some(c) = &mut self.rules.capture {
+            c.center = reflect(c.center);
+        }
         for a in &mut self.agents {
             a.pos = reflect(a.pos);
             a.goal = a.goal.map(reflect);
@@ -256,12 +283,16 @@ impl Scene {
         if seed & 4 != 0 {
             let mut transposed = Grid::new(grid.height, grid.width, grid.cell);
             for (i, &blocked) in grid.blocked.iter().enumerate() {
+                transposed.ground[(i % grid.width) * grid.height + i / grid.width] = grid.ground[i];
                 if blocked {
                     transposed.block(i / grid.width, i % grid.width);
                 }
             }
             *grid = transposed;
             let swap = |p: Vec2| Vec2::new(p.y, p.x);
+            if let Some(c) = &mut self.rules.capture {
+                c.center = swap(c.center);
+            }
             for a in &mut self.agents {
                 a.pos = swap(a.pos);
                 a.goal = a.goal.map(swap);
@@ -283,6 +314,8 @@ impl Scene {
         }
         self.grid.dynamics = Dynamics::sample(seed);
         self.grid.objective = Objective {
+            capture: self.rules.capture,
+            independent: self.rules.independent,
             priority: self.rules.priority,
             escort: self.rules.escort,
             deadline: self.rules.deadline,

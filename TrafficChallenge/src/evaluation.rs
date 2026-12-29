@@ -8,6 +8,8 @@ use glam::Vec2;
 use serde::Serialize;
 use std::{collections::BTreeMap, time::Instant};
 mod diagnostics;
+mod mission;
+pub use mission::FieldResult;
 mod schedule;
 mod scoring;
 mod track;
@@ -28,7 +30,9 @@ pub struct Formation {
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Outcome {
+    pub field: FieldResult,
     pub formations: Vec<Formation>,
+    pub safe_arrivals: f32,
     pub worst_formation: f32,
     pub ordered: usize,
     pub parked: usize,
@@ -37,6 +41,7 @@ pub struct Outcome {
     pub settled_20s: usize,
     pub last_arrival_s: Option<f32>,
     pub jam_s_per_unit: f32,
+    pub unproductive_s_per_unit: f32,
     pub detour: f32,
     pub turn_deg_per_unit: f32,
     pub overlap_pair_s: f32,
@@ -84,6 +89,10 @@ pub struct Resources {
 
 #[derive(Serialize, Debug)]
 pub struct Report {
+    pub objective: crate::Objective,
+    // These conditions are known to the referee after play, never to the guest in advance.
+    pub redirected: bool,
+    pub exposure_zone: bool,
     pub resources: Resources,
     pub benchmark: &'static str,
     pub scene: &'static str,
@@ -132,6 +141,7 @@ pub fn try_run(
         return Err("a scene needs actors and a full settling interval".into());
     }
     let mut world = Schedule::new(scene);
+    let mut mission = mission::Mission::default();
     let mut diagnostics = Diagnostics::default();
     let mut physics = Physics::default();
     let mut tracks: Vec<_> = scene.agents.iter().map(Track::new).collect();
@@ -153,8 +163,13 @@ pub fn try_run(
             }
             c.velocity = c.velocity.clamp_length_max(world.grid.speed(a.kind));
         }
-        world.enforce_releases(scene, &mut commands);
-        contacts.residual = physics.step(&world.grid, &mut world.agents, &commands);
+        world.apply_authority(scene, &mut commands);
+        contacts.residual = physics.step_with_barriers(
+            &world.grid,
+            world.barriers.as_ref(),
+            &mut world.agents,
+            &commands,
+        );
         let tick_ms = before.elapsed().as_secs_f64() * 1e3;
         ticks.push(tick_ms);
         contacts.correction_distance += physics.correction_distance();
@@ -164,15 +179,30 @@ pub fn try_run(
                 return Err(format!("non-finite pose at tick {tick}, actor {id}"));
             }
             contacts.wall_ticks += usize::from(hits_wall(&world.grid, a));
-            tracks[id].sample(tick + 1, &scene.agents[id], a, &world.grid);
+            tracks[id].pushed += physics.pushes()[id];
+            let moving = scene.rules.orders.iter().any(|leg| {
+                leg.group == a.group && leg.from != leg.to && (leg.start..leg.end).contains(&tick)
+            });
+            tracks[id].sample(tick + 1, &scene.agents[id], a, &world.grid, moving);
         }
+        mission.observe(tick + 1, scene, &world.agents);
         diagnostics.sample(tick + 1, &world.agents, &tracks);
         if let Some((guards, leaders, radius)) = scene.rules.escort {
-            for guard in world.agents.iter().filter(|a| a.group == guards) {
-                contacts.escort_samples += 1;
-                contacts.near_escort += u64::from(world.agents.iter().any(|l| {
-                    l.group == leaders && l.pos.distance_squared(guard.pos) <= radius * radius
-                }));
+            let done = |group| {
+                world
+                    .agents
+                    .iter()
+                    .zip(&tracks)
+                    .filter(|(a, _)| a.group == group)
+                    .all(|(_, t)| t.still >= HOLD)
+            };
+            if !done(leaders) {
+                for guard in world.agents.iter().filter(|a| a.group == guards) {
+                    contacts.escort_samples += 1;
+                    contacts.near_escort += u64::from(world.agents.iter().any(|l| {
+                        l.group == leaders && l.pos.distance_squared(guard.pos) <= radius * radius
+                    }));
+                }
             }
         }
         if let Some(out) = replay.as_deref_mut() {
@@ -199,13 +229,22 @@ pub fn try_run(
         }
     }
     Ok(Report {
+        objective: scene.grid.objective,
+        redirected: scene.redirect.is_some(),
+        exposure_zone: scene.grid.ground.contains(&crate::Ground::Exposed),
         benchmark: crate::RELEASE,
         resources: Resources::default(),
         order: 0,
         scene: scene.name,
         seed,
         ticks: scene.ticks,
-        outcome: scoring::summarize(scene, &tracks, contacts, diagnostics.finish(scene.ticks)),
+        outcome: scoring::summarize(
+            scene,
+            &tracks,
+            contacts,
+            diagnostics.finish(scene.ticks),
+            mission.result(scene, &tracks),
+        ),
         planner: Cost::new(planner),
         tick: Cost::new(ticks),
     })

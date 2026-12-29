@@ -193,17 +193,25 @@ pub fn hits_wall(grid: &Grid, a: &Agent) -> bool {
 
 fn drive(grid: &Grid, a: &mut Agent, cmd: Command) -> Hull {
     let mut hull = Hull::of(grid, a);
+    let limits = grid.limits(a.kind, a.pos);
+    let reverse = cmd.reverse && a.kind == Kind::Tank;
+    let max_speed = if reverse {
+        limits.speed * 0.6
+    } else {
+        limits.speed
+    };
     let wish = if cmd.velocity.is_finite() {
-        cmd.velocity.clamp_length_max(grid.speed(a.kind))
+        cmd.velocity.clamp_length_max(max_speed)
     } else {
         Vec2::ZERO
     };
     if wish != Vec2::ZERO {
-        let limit = grid.turn_rate(a.kind) * DT;
+        let limit = limits.turn_rate * DT;
+        let facing = if reverse { -wish } else { wish };
         let turn = hull
             .axis
-            .perp_dot(wish)
-            .atan2(hull.axis.dot(wish))
+            .perp_dot(facing)
+            .atan2(hull.axis.dot(facing))
             .clamp(-limit, limit);
         if turn.abs() > 1e-6 && (hull.disc || hull.can_turn(grid, a.pos, a.heading, turn, 3)) {
             let yaw = a.heading + turn;
@@ -221,12 +229,18 @@ fn drive(grid: &Grid, a: &mut Agent, cmd: Command) -> Hull {
             }
         }
     }
-    let dv = grid.accel(a.kind) * DT;
+    let dv = limits.acceleration * DT;
     let velocity = if hull.disc {
         a.velocity + (wish - a.velocity).clamp_length_max(dv)
     } else {
-        let speed = a.velocity.dot(hull.axis).max(0.);
-        let target = wish.dot(hull.axis).max(0.);
+        // Signed speed preserves braking distance across changes of gear.
+        let speed = a.velocity.dot(hull.axis);
+        let along = wish.dot(hull.axis);
+        let target = if reverse {
+            along.min(0.)
+        } else {
+            along.max(0.)
+        };
         hull.axis * (speed + (target - speed).clamp(-dv, dv))
     };
     let step = hull.travel(grid, a.pos, velocity * DT);
@@ -258,6 +272,7 @@ pub struct Physics {
     diameter: f32,
     corrections: Vec<Vec2>,
     correction_distance: f64,
+    pushes: Vec<f32>,
 }
 
 impl Physics {
@@ -267,13 +282,34 @@ impl Physics {
         self.correction_distance
     }
 
+    pub fn pushes(&self) -> &[f32] {
+        &self.pushes
+    }
+
     pub fn step(&mut self, grid: &Grid, agents: &mut [Agent], commands: &[Command]) -> usize {
+        self.step_with_barriers(grid, None, agents, commands)
+    }
+
+    pub(crate) fn step_with_barriers(
+        &mut self,
+        grid: &Grid,
+        barriers: Option<&Grid>,
+        agents: &mut [Agent],
+        commands: &[Command],
+    ) -> usize {
         assert_eq!(agents.len(), commands.len());
+        let terrain = |a: &Agent| {
+            barriers
+                .filter(|closed| !hits_wall(closed, a))
+                .unwrap_or(grid)
+        };
         self.correction_distance = 0.;
+        self.pushes.resize(agents.len(), 0.);
+        self.pushes.fill(0.);
         self.hulls.clear();
         self.diameter = 2. * grid.half(Kind::Infantry).x;
         for (a, &cmd) in agents.iter_mut().zip(commands) {
-            let hull = drive(grid, a, cmd);
+            let hull = drive(terrain(a), a, cmd);
             if !hull.disc {
                 self.diameter = self.diameter.max(2. * hull.half.length());
             }
@@ -286,10 +322,16 @@ impl Physics {
             if self.pairs(grid, agents, true) == 0 {
                 return 0;
             }
-            for ((a, hull), &push) in agents.iter_mut().zip(&self.hulls).zip(&self.corrections) {
+            for (id, ((a, hull), &push)) in agents
+                .iter_mut()
+                .zip(&self.hulls)
+                .zip(&self.corrections)
+                .enumerate()
+            {
                 if push != Vec2::ZERO {
-                    let step = hull.travel(grid, a.pos, push.clamp_length_max(2.));
+                    let step = hull.travel(terrain(a), a.pos, push.clamp_length_max(2.));
                     self.correction_distance += f64::from(step.length());
+                    self.pushes[id] += step.length();
                     a.pos += step;
                 }
             }
@@ -416,6 +458,7 @@ mod tests {
             &grid,
             &mut tank,
             Command {
+                reverse: false,
                 velocity: Vec2::new(-47.993507, 0.78951806),
             },
         );
@@ -462,6 +505,7 @@ mod tests {
         let mut physics = Physics::default();
         let mut agents = [agent(Kind::Tank, 500., 500.)];
         let turn = Command {
+            reverse: false,
             velocity: Vec2::Y * 400.,
         };
         physics.step(&grid, &mut agents, &[turn]);
@@ -488,6 +532,7 @@ mod tests {
             pair[0].goal = Some(Vec2::new(300., 100.));
             let cmd = [
                 Command {
+                    reverse: false,
                     velocity: Vec2::X * 60.,
                 },
                 Command::default(),

@@ -25,9 +25,18 @@ function paintTerrain(pane) {
   const ctx=canvas.getContext("2d");
   ctx.fillStyle="#21332e";
   ctx.fillRect(0,0,canvas.width,canvas.height);
+  grid.ground.forEach((ground,i)=>{
+    if (!groundInk[ground]) return;
+    ctx.fillStyle=groundInk[ground];
+    ctx.fillRect((i%grid.width)*density,Math.floor(i/grid.width)*density,density,density);
+  });
   ctx.fillStyle="#34453e";
   for (let i=0; i<canvas.width; i+=5*density) ctx.fillRect(i,0,1,canvas.height);
   for (let i=0; i<canvas.height; i+=5*density) ctx.fillRect(0,i,canvas.width,1);
+  ctx.fillStyle="#de9c49";
+  for (const i of pane.closing) {
+    ctx.fillRect((i%grid.width)*density,Math.floor(i/grid.width)*density,density,density);
+  }
   ctx.fillStyle="#748179";
   pane.blocked.forEach((b,i) => {
     if (b) ctx.fillRect((i%grid.width)*density,Math.floor(i/grid.width)*density,density,density);
@@ -56,7 +65,9 @@ function heatSamples(pane, layer) {
         const [,,tolerance,speed]=actors[id];
         if (!goal || Math.hypot(goal[0]-x, goal[1]-y) <= tolerance) continue;
         // 10% of the speed limit, with positions quantized in tenths.
-        if (Math.hypot(poses[k]-prev.poses[k],poses[k+1]-prev.poses[k+1])>=dt*speed) continue;
+        const local=grid.ground[Math.floor(y/grid.cell)*grid.width+Math.floor(x/grid.cell)];
+        const pace=local==="Mud" ? {Infantry:.85,Car:.38,Tank:.68}[agents[id].kind] : 1;
+        if (Math.hypot(poses[k]-prev.poses[k],poses[k+1]-prev.poses[k+1])>=dt*speed*pace) continue;
       }
       const pixel=Math.floor(y/grid.cell)*grid.width+Math.floor(x/grid.cell);
       values[pixel]+=dt;
@@ -121,6 +132,16 @@ function drawMap(pane) {
   ctx.imageSmoothingEnabled=false;
   ctx.drawImage(pane.terrain,0,0,width,height);
   if (pane.heat) ctx.drawImage(pane.heat,0,0,width,height);
+  const zone=scene.rules.capture;
+  if (zone && tick<=zone.closes) {
+    ctx.beginPath();
+    ctx.arc(...zone.center,zone.radius,0,Math.PI*2);
+    ctx.fillStyle="#d9ed7f30";
+    ctx.fill();
+    ctx.strokeStyle="#d9ed7f";
+    ctx.lineWidth=unit*2;
+    ctx.stroke();
+  }
   const members=visible();
   const tails=el("trails").checked && frame>0;
   const posts=el("posts").checked;
@@ -194,15 +215,26 @@ function inspect(pane) {
   const o=pane.out;
   const group=o.formations.find(f=>f.group===filter);
   if (filter!==null) {
-    text(box, group ? "G"+filter+" · "+group.settled+" / "+group.ordered+" settled" : "G"+filter+" · Parked");
+    text(box, filter===scene.rules.independent ? "Neutral column · referee controlled" : group ? "G"+filter+" · "+group.settled+" / "+group.ordered+" settled" : "G"+filter+" · Parked");
   } else {
     text(box,"Weakest group "+(100*o.worst_formation).toFixed(1)+"%");
   }
+  const field=o.field;
+  if (field.order_credits.length) {
+    const credits=field.order_credits.map(x=>(100*x).toFixed(0)+"%");
+    text(box,"Leg credit "+credits.join(" · "));
+  }
+  if (scene.rules.capture) text(box,field.capture_at_s==null ?
+    "Longest hold "+field.capture_hold_s.toFixed(1)+" s" : "Secured at "+field.capture_at_s.toFixed(1)+" s");
+  if (scene.redirect) text(box,(field.first_order_fraction*100).toFixed(1)+"% initial response");
+  if (field.independent) text(box,field.independent_settled+" / "+field.independent+" neutral arrivals");
+  if (field.exposure_s_per_unit) text(box,field.exposure_s_per_unit.toFixed(1)+" s exposed per unit");
   if (scene.rules?.shuttle) text(box,format(o.jobs_completed)+" jobs · "+o.jobs_per_minute.toFixed(1)+"/min");
   if (scene.rules?.deadline) text(box,(100*o.on_time_fraction).toFixed(1)+"% on time");
   if (scene.rules?.priority!=null) text(box,(100*o.priority_fraction).toFixed(1)+"% priority credit");
   if (scene.rules?.escort) text(box,(100*o.escort_fraction).toFixed(1)+"% in escort range");
-  text(box,o.jam_s_per_unit.toFixed(1)+" s jam per unit");
+  text(box,o.jam_s_per_unit.toFixed(1)+" s stopped per unit");
+  text(box,o.unproductive_s_per_unit.toFixed(1)+" s without progress per unit");
   text(box,Math.round(o.turn_deg_per_unit)+"° per unit");
   if (pane.data.report.resources?.peak_memory_bytes) {
     text(box,(pane.data.report.resources.peak_memory_bytes/1048576).toFixed(1)+" MiB peak");

@@ -25,7 +25,19 @@ pub struct Replay {
     orders: Vec<(u32, usize, Option<Vec2>)>,
     blocked: Vec<bool>,
     revision: u32,
-    tiles: Vec<(u32, Vec<usize>)>,
+    tiles: Vec<TerrainUpdate>,
+}
+
+// Revision tick, solid cell toggles and all currently draining cells.
+#[derive(Serialize, PartialEq, Debug)]
+struct TerrainUpdate(u32, Vec<usize>, Vec<usize>);
+
+fn draining(grid: &Grid) -> Vec<usize> {
+    grid.ground
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &g)| (g == crate::Ground::Draining).then_some(i))
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -54,6 +66,10 @@ impl Replay {
         ]);
         if tick == 1 {
             self.blocked.clone_from(&grid.blocked);
+            let closing = draining(grid);
+            if !closing.is_empty() {
+                self.tiles.push(TerrainUpdate(0, vec![], closing));
+            }
             self.goals.extend(agents.iter().map(|a| a.goal));
             self.orders
                 .extend(agents.iter().enumerate().map(|(id, a)| (0, id, a.goal)));
@@ -74,7 +90,8 @@ impl Replay {
                     .enumerate()
                     .filter_map(|(i, (old, new))| (old != new).then_some(i))
                     .collect();
-                self.tiles.push((tick, changed));
+                self.tiles
+                    .push(TerrainUpdate(tick, changed, draining(grid)));
                 self.blocked.clone_from(&grid.blocked);
             }
         }
@@ -98,7 +115,7 @@ impl Replay {
 
     pub fn save(mut self, path: &Path, scene: &Scene, report: &Report) -> io::Result<()> {
         // Reconstruct tick-zero terrain by undoing the recorded toggles.
-        for (_, changed) in &self.tiles {
+        for TerrainUpdate(_, changed, _) in &self.tiles {
             for &i in changed {
                 self.blocked[i] = !self.blocked[i];
             }
@@ -111,7 +128,7 @@ impl Replay {
             .filter_map(|(i, (a, b))| (a != b).then_some(i))
             .collect();
         if !initial.is_empty() {
-            self.tiles.insert(0, (0, initial));
+            self.tiles.insert(0, TerrainUpdate(0, initial, vec![]));
         }
         self.orders
             .retain(|&(tick, id, goal)| tick != 0 || scene.agents[id].goal != goal);
@@ -127,12 +144,12 @@ impl Replay {
             frames: Vec<Frame>,
             measurements: Vec<[u32; 3]>,
             orders: Vec<(u32, usize, Option<Vec2>)>,
-            tiles: Vec<(u32, Vec<usize>)>,
+            tiles: Vec<TerrainUpdate>,
             // Hull axes, arrival tolerance and speed limit, in world units.
             actors: Vec<[f32; 4]>,
         }
         let data = Data {
-            version: 1,
+            version: 2,
             seed: report.seed.to_string(),
             order: report.order.to_string(),
             hz: HZ,
@@ -190,16 +207,24 @@ mod tests {
         };
         capture(1, &scene);
         scene.agents[0].goal = None;
+        scene.grid.ground[5] = crate::Ground::Draining;
         scene.grid.blocked[3] = !scene.grid.blocked[3];
         scene.grid.revision += 1;
         capture(2, &scene);
         capture(3, &scene);
+        scene.grid.ground[5] = crate::Ground::Firm;
         scene.grid.blocked[3] = !scene.grid.blocked[3];
         scene.grid.revision += 1;
         capture(4, &scene);
         assert_eq!(replay.measurements, vec![[1234, 910, 7]; 4]);
         assert_eq!(replay.orders.last(), Some(&(2, 0, None)));
-        assert_eq!(replay.tiles, vec![(2, vec![3]), (4, vec![3])]);
+        assert_eq!(
+            replay.tiles,
+            vec![
+                TerrainUpdate(2, vec![3], vec![5]),
+                TerrainUpdate(4, vec![3], vec![])
+            ]
+        );
         assert_eq!(replay.frames.len(), 2);
         assert_eq!(replay.frames[0].tick, 3);
         assert_eq!(replay.frames[1].tick, 4);

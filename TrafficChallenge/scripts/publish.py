@@ -10,13 +10,15 @@ import zipfile
 import bench
 from report import ICON, write_html
 
-ARCHIVE = "TrafficChallenge-0.3.zip"
+ARCHIVE = "TrafficChallenge-0.4.zip"
 STANDARD = ("open gate through intersection warehouse chicane bypass merge evacuation "
             "redirect thousand legion dispatch collapse manhattan emergency reversal "
-            "escort gridlock parking rush construction deadline").split()
+            "escort gridlock parking rush construction deadline "
+            "airdrop withdrawal relief causeway crossfire civilian motorpool").split()
 EXTREME = [f"stress-{n}" for n in (100, 1000, 5000, 10000, 25000, 50000, 100000)]
 PUBLIC = {
     "reference": ("all", STANDARD, [0, 137], [0, 1], {"starter", "direct", "flow", "hybrid"}),
+    "orders": ("tactics", ["screen", "waypoints", "scatter", "peel", "hull-down"], [0], [0], {"starter", "hybrid"}),
     "scaling": ("extreme", EXTREME, [0], [0], {"direct", "hybrid"}),
 }
 SAMPLE = ("parking", 137, 0)
@@ -38,7 +40,7 @@ def check_public(data, name):
 def check_archive(path):
     """Reject work trees and packs accidentally bundled with the source."""
     roots = {"src", "tests", "scripts", "isolation"}
-    files = {"Cargo.toml", "Cargo.lock", "AGENTS.md", "README.md", "PROTOCOL.md",
+    files = {"Cargo.toml", "Cargo.lock", "AGENTS.md", "README.md", "PROTOCOL.md", "PILOT.md",
              ".gitignore", "LICENSE", "LICENSE.md"}
     with zipfile.ZipFile(path) as archive:
         names = [PurePosixPath(i.filename) for i in archive.infolist() if not i.is_dir()]
@@ -61,15 +63,15 @@ def check_archive(path):
             raise ValueError("damaged archive")
 
 
-def replay(path, entry):
+def replay(path, entry, sample=SAMPLE):
     source = path.read_text(encoding="utf-8")
     data = json.loads(source.partition(MARKER)[2].partition("</script>")[0])
     report = data["report"]
     expected = next(row["result"] for row in entry["cases"]
-                    if tuple(row["result"][key] for key in ("scene", "seed", "order")) == SAMPLE)
-    if ((data["scene"]["name"], data["seed"], data["order"]) != ("parking", "137", "0")
+                    if tuple(row["result"][key] for key in ("scene", "seed", "order")) == sample)
+    if ((data["scene"]["name"], data["seed"], data["order"]) != tuple(map(str, sample))
             or any(report[k] != expected[k] for k in ("benchmark", "scene", "seed", "order", "outcome"))):
-        raise ValueError(f"{path.name} does not match its public parking case")
+        raise ValueError(f"{path.name} does not match its public reference case")
     return data
 
 
@@ -130,9 +132,19 @@ def publish(runs, destination, archive):
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         site = Path(tmp) / "site"
         site.mkdir()
+        judge = None
+        modules = {}
         for name in PUBLIC:
             data = bench.load_report(runs / f"{name}.json")
             entries[name] = check_public(data, name)
+            if judge is None:
+                judge = data["judge_sha256"]
+            if judge != data["judge_sha256"]:
+                raise ValueError("public reports must use the same judge binary")
+            for entry in entries[name].values():
+                digest = modules.setdefault(entry["name"], entry["sha256"])
+                if entry["sha256"] != digest:
+                    raise ValueError(f"different builds for {entry['name']}")
             bench.save(site / f"{name}.json", data)
             (site / f"{name}.json").chmod(0o644)
             write_html(data, site / f"{name}.html")
@@ -143,6 +155,11 @@ def publish(runs, destination, archive):
             (site / filename).write_text(player(samples[name]), encoding="utf-8")
         if samples["starter"]["scene"] != samples["hybrid"]["scene"]:
             raise ValueError("replays must share the same initial scene")
+        for name, report, seed in (("screen", "orders", 0), ("scatter", "orders", 0),
+                                   ("airdrop", "reference", 137), ("crossfire", "reference", 137)):
+            filename = f"{name}.replay.html"
+            data = replay(runs / filename, entries[report]["starter"], (name, seed, 0))
+            (site / filename).write_text(player(data), encoding="utf-8")
         page = landing(entries["reference"], entries["scaling"], samples, blob)
         (site / "index.html").write_text(page, encoding="utf-8")
         (site / ARCHIVE).write_bytes(blob)

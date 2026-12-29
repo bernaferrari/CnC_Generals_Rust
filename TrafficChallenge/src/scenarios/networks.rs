@@ -55,9 +55,25 @@ impl Layout {
                 }
             }
         }
+        // A continuous ring road used to let every convoy skip the city.
+        // Extend the middle blocks out to the edge on all four approaches.
+        for i in 0..144 {
+            if !(24..118).contains(&i) {
+                for j in 64..74 {
+                    s.grid.block(i, j);
+                    s.grid.block(j, i);
+                }
+            }
+        }
         let center = Vec2::splat(720.);
-        for axis in [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y] {
+        let mut junctions = [410., 610., 810., 1010.];
+        junctions.rotate_left(self.pick(4));
+        for (axis, street) in [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y]
+            .into_iter()
+            .zip(junctions)
+        {
             let offset = axis * 590. + axis.perp() * (240. + self.pick(14) as f32 * 10.);
+            let first = s.agents.len();
             deploy(
                 &mut s,
                 Kind::Car,
@@ -67,6 +83,11 @@ impl Layout {
                 center - offset,
                 Some(center + offset),
             );
+            for (actor, x) in s.agents[first..].iter_mut().step_by(4).zip(junctions) {
+                let post = vec2(x, street);
+                actor.goal = Some(post);
+                actor.heading = (post - actor.pos).to_angle();
+            }
         }
         s
     }
@@ -181,6 +202,36 @@ pub(super) fn stress(name: &'static str, count: usize) -> Scene {
         center - 50. * Vec2::X,
         Some(center + 50. * Vec2::X),
     );
+    s
+}
+
+/// An adversarial counterpart to the uniform scaling sweep. Ten ranks of
+/// paired assembly areas exchange sides through staggered sections of fence.
+pub(super) fn surge(mut layout: Layout) -> Scene {
+    let mut s = course("surge", 310, 230, 16);
+    for row in 0..10 {
+        let y = 115. + 220. * row as f32;
+        for pair in 0..5 {
+            let wall = 35 + 60 * pair;
+            let offset = layout.pick(8);
+            for dy in 0..6 {
+                s.grid.block(wall, row * 22 + 5 + offset + dy);
+            }
+            for sign in [1., -1.] {
+                let mid = wall as f32 * 10. + 5.;
+                let shift = sign * 150.;
+                deploy(
+                    &mut s,
+                    Kind::Infantry,
+                    500,
+                    25,
+                    9.,
+                    vec2(mid - shift, y),
+                    Some(vec2(mid + shift, y)),
+                );
+            }
+        }
+    }
     s
 }
 

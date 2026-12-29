@@ -104,7 +104,7 @@ impl Session {
         let create = instance.get_typed_func::<(u32, u32, u32, f32), u32>(&mut store, "create")?;
         let buffer = instance.get_typed_func::<u32, u32>(&mut store, "buffer")?;
         let terrain = instance.get_typed_func::<u32, ()>(&mut store, "terrain")?;
-        let plan = instance.get_typed_func::<(u32, u32), ()>(&mut store, "plan")?;
+        let plan = instance.get_typed_func::<(u32, u32), ()>(&mut store, "plan_v3")?;
         let memory = instance
             .get_memory(&mut store, "memory")
             .ok_or_else(|| wasmtime::Error::msg("missing memory"))?;
@@ -184,7 +184,12 @@ impl Session {
             .zip(reply.as_chunks::<{ wire::COMMAND }>().0.iter())
         {
             cmd.velocity.x = f32::from_le_bytes(bytes[..4].try_into().unwrap());
-            cmd.velocity.y = f32::from_le_bytes(bytes[4..].try_into().unwrap());
+            cmd.velocity.y = f32::from_le_bytes(bytes[4..8].try_into().unwrap());
+            cmd.reverse = match u32::from_le_bytes(bytes[8..].try_into().unwrap()) {
+                0 => false,
+                1 => true,
+                _ => return Err(format!("invalid reverse flag at tick {tick}")),
+            };
         }
         Ok(())
     }
@@ -202,7 +207,7 @@ mod tests {
           (func (export "create") (param i32 i32 i32 f32) (result i32) i32.const 1)
           (func (export "buffer") (param i32) (result i32) i32.const {offset})
           (func (export "terrain") (param i32))
-          (func (export "plan") (param i32 i32) {body})
+          (func (export "plan_v3") (param i32 i32) i32.const 0 i32.const 0 i32.const 240 memory.fill {body})
         )"#
         ))
         .unwrap();
@@ -232,11 +237,11 @@ mod tests {
                 global.get $revision i32.const 1 i32.add global.set $revision
                 i32.const {size} i32.load global.get $revision i32.ne if unreachable end
                 i32.const 0 i32.load8_u global.get $revision i32.const 1 i32.and i32.ne if unreachable end)
-            (func (export "plan") (param i32) (param $t i32)
+            (func (export "plan_v3") (param i32) (param $t i32)
                 local.get $t i32.const 3 i32.ge_u
                 local.get $t i32.const 8 i32.ge_u
                 i32.add global.get $revision i32.ne if unreachable end
-                i32.const 0 i32.const 0 i32.const 160 memory.fill)
+                i32.const 0 i32.const 0 i32.const 240 memory.fill)
         )"#)).unwrap();
         let judge = Judge::compile(&bytes).unwrap();
         let first = judge.run(&scene, 137, None).unwrap();
@@ -265,6 +270,11 @@ mod tests {
                 .contains("non-finite command")
         );
         assert!(run("unreachable", 1, 0).unwrap_err().contains("tick 0"));
+        assert!(
+            run("i32.const 8 i32.const 2 i32.store", 1, 0)
+                .unwrap_err()
+                .contains("reverse flag")
+        );
         assert!(run("", 1, 0).is_ok());
     }
 

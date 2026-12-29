@@ -2,7 +2,7 @@ use std::{env, path::PathBuf, process::ExitCode};
 use traffic_challenge::{evaluation, replay::Replay, scenarios, solver::Solver};
 
 const USAGE: &str =
-    "traffic-challenge [all|quick|extreme|SCENE] [--seed N] [--json] [--replay FILE.html]
+    "traffic-challenge [all|quick|field|tactics|extreme|SCENE] [--seed N] [--json] [--replay FILE.html]
   --list [SUITE]  Show the available courses
   --seed N        Vary layout, orientation and actor IDs (default 0)
   --order N       Permute actors independently of layout (default 0)
@@ -10,10 +10,10 @@ const USAGE: &str =
   --json          Emit an array of reports, even for a single course
   --replay FILE   Save a self-contained replay of a single course";
 
-fn suite(name: &str) -> Option<&'static [&'static str]> {
+fn suite(name: &str) -> Option<Vec<&'static str>> {
     match name {
-        "all" | "standard" => Some(scenarios::NAMES),
-        "quick" => Some(&[
+        "all" | "standard" => Some(scenarios::all().collect()),
+        "quick" => Some(vec![
             "open",
             "gate",
             "intersection",
@@ -21,7 +21,7 @@ fn suite(name: &str) -> Option<&'static [&'static str]> {
             "collapse",
             "warehouse",
         ]),
-        "extreme" => Some(&[
+        "extreme" => Some(vec![
             "stress-100",
             "stress-1000",
             "stress-5000",
@@ -30,7 +30,9 @@ fn suite(name: &str) -> Option<&'static [&'static str]> {
             "stress-50000",
             "stress-100000",
         ]),
-        "extras" => Some(scenarios::EXTRA_NAMES),
+        "tactics" => Some(scenarios::TACTICS.to_vec()),
+        "field" => Some(scenarios::FIELD.to_vec()),
+        "extras" => Some(scenarios::EXTRA_NAMES.to_vec()),
         _ => None,
     }
 }
@@ -94,7 +96,7 @@ fn execute() -> Result<(), String> {
         }
         names
     } else {
-        std::slice::from_ref(&name)
+        vec![name]
     };
     if !json {
         println!(
@@ -113,7 +115,7 @@ fn execute() -> Result<(), String> {
         );
     }
     let mut reports = Vec::new();
-    for &name in names {
+    for name in names {
         let scene = scenarios::build_ordered(name, seed, order)
             .ok_or_else(|| format!("unknown course {name}. Try --list"))?;
 

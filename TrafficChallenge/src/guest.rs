@@ -42,7 +42,7 @@ pub unsafe extern "C" fn terrain(handle: usize) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn plan(handle: usize, tick: u32) {
+pub unsafe extern "C" fn plan_v3(handle: usize, tick: u32) {
     // SAFETY: see the instance contract above.
     let state = unsafe { &mut *(handle as *mut Guest) };
     state.agents.clear();
@@ -67,6 +67,7 @@ pub unsafe extern "C" fn plan(handle: usize, tick: u32) {
         .zip(&state.commands)
     {
         chunk[..4].copy_from_slice(&c.velocity.x.to_le_bytes());
-        chunk[4..].copy_from_slice(&c.velocity.y.to_le_bytes());
+        chunk[4..8].copy_from_slice(&c.velocity.y.to_le_bytes());
+        chunk[8..].copy_from_slice(&u32::from(c.reverse).to_le_bytes());
     }
 }

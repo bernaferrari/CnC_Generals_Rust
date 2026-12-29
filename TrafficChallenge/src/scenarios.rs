@@ -5,10 +5,14 @@ use glam::{Vec2, vec2};
 use std::ops::Range;
 
 mod events;
+mod field;
 mod generated;
+pub use field::NAMES as FIELD;
 mod networks;
 mod operations;
-pub use events::{Rules, TerrainChange};
+mod tactics;
+pub use events::{OrderLeg, Rules, TerrainChange};
+pub use tactics::NAMES as TACTICS;
 
 pub const NAMES: &[&str] = &[
     "open",
@@ -36,8 +40,13 @@ pub const NAMES: &[&str] = &[
     "deadline",
 ];
 
+pub fn all() -> impl Iterator<Item = &'static str> {
+    NAMES.iter().chain(FIELD).copied()
+}
+
 pub const EXTRA_NAMES: &[&str] = &[
     "marathon",
+    "surge",
     "stress",
     "stress-100",
     "stress-1000",
@@ -80,10 +89,13 @@ pub fn build_ordered(name: &str, seed: u64, order: u64) -> Option<Scene> {
         "rush" => layout.rush(),
         "construction" => layout.construction(),
         "deadline" => layout.deadline(crate::Dynamics::sample(seed)),
+        "surge" => networks::surge(layout),
         "stress" => networks::stress("stress", 10_000),
         "through" => through(),
         "thousand" => crossing("thousand", 1, layout),
         "legion" => crossing("legion", 2, layout),
+        _ if TACTICS.contains(&name) => tactics::build_tactics(name, &mut layout)?,
+        _ if FIELD.contains(&name) => field::build_field(name, &mut layout)?,
         _ => {
             let label = *EXTRA_NAMES.iter().find(|&&key| key == name)?;
             networks::stress(label, label.strip_prefix("stress-")?.parse().ok()?)
@@ -284,18 +296,21 @@ mod tests {
     #[test]
     fn courses_have_stable_rosters_and_room_to_reach_every_goal() {
         assert!(build("unknown", 0).is_none());
-        assert_eq!(NAMES.len(), 23);
-        for (&name, count) in NAMES.iter().zip([
+        let counts = [
             20, 24, 57, 36, 89, 16, 72, 50, 432, 25, 1000, 2000, 48, 30, 64, 61, 36, 19, 24, 24,
             180, 40, 240,
-        ]) {
+        ];
+        assert_eq!(NAMES.len(), counts.len());
+        assert_eq!(FIELD.len(), field::ROSTER.len());
+        let practice = NAMES
+            .iter()
+            .zip(counts)
+            .map(|(&name, count)| (count, if name == "through" { 25 } else { 0 }));
+        for (name, (count, parked)) in all().zip(practice.chain(field::ROSTER.iter().copied())) {
             let s = build(name, 0).unwrap();
             assert_eq!(s.name, name);
             assert_eq!(s.agents.len(), count);
-            assert_eq!(
-                s.agents.iter().filter(|a| a.goal.is_none()).count(),
-                if name == "through" { 25 } else { 0 }
-            );
+            assert_eq!(s.agents.iter().filter(|a| a.goal.is_none()).count(), parked);
             for a in &s.agents {
                 let Some(goal) = a.goal else { continue };
                 let trip = goal + s.redirect.map_or(Vec2::ZERO, |r| r.initial_offset) - a.pos;

@@ -3,8 +3,44 @@
 use super::*;
 use serde::Serialize;
 
+/// Offsets from each unit's eventual post. Equal endpoints are a point order.
+/// Different endpoints track a moving position at the simulation rate.
+#[derive(Clone, Debug, Serialize)]
+pub struct OrderLeg {
+    pub group: u16,
+    pub start: u32,
+    pub end: u32,
+    pub from: Vec2,
+    pub to: Vec2,
+}
+
+impl OrderLeg {
+    pub fn offset(&self, tick: u32) -> Vec2 {
+        // Avoid microscopic changes to constant posts. Any change restarts
+        // the settling clock and can invalidate an entrant's route cache.
+        if self.from == self.to {
+            return self.from;
+        }
+        self.from.lerp(
+            self.to,
+            (tick - self.start) as f32 / (self.end - self.start) as f32,
+        )
+    }
+
+    pub fn sampled(&self, tick: u32) -> bool {
+        if self.from == self.to {
+            tick + 2 * HZ >= self.end
+        } else {
+            tick >= self.start + HZ
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Rules {
+    pub orders: Vec<OrderLeg>,
+    pub capture: Option<crate::Capture>,
+    pub independent: Option<u16>,
     /// After settling, each mover returns to its original bay and repeats.
     pub shuttle: bool,
     pub changes: Vec<TerrainChange>,
@@ -27,6 +63,19 @@ impl Rules {
     /// A change addresses row-major cells. Reflection happens before the
     /// transpose, so the new row stride may differ from the original width.
     pub(super) fn transform(&mut self, grid: &Grid, seed: u64) {
+        for order in &mut self.orders {
+            for p in [&mut order.from, &mut order.to] {
+                if seed & 1 != 0 {
+                    p.x = -p.x;
+                }
+                if seed & 2 != 0 {
+                    p.y = -p.y;
+                }
+                if seed & 4 != 0 {
+                    *p = vec2(p.y, p.x);
+                }
+            }
+        }
         for event in &mut self.changes {
             for index in &mut event.cells {
                 let mut x = *index % grid.width;
@@ -122,7 +171,7 @@ mod tests {
 
     #[test]
     fn new_goals_and_late_releases_leave_room_for_travel() {
-        for &name in NAMES {
+        for name in all() {
             let scene = build(name, 137).unwrap();
             let deadline = scene.rules.deadline.unwrap_or(scene.ticks);
             assert!(deadline <= scene.ticks);

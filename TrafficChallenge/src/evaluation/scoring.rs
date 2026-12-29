@@ -10,8 +10,11 @@ pub(super) fn summarize(
     tracks: &[Track],
     contacts: Contacts,
     incidents: Vec<Incident>,
+    field: FieldResult,
 ) -> Outcome {
     let mut groups = BTreeMap::new();
+    let mut safe = 0.;
+    let mut unproductive = 0.;
     let (mut ordered, mut settled, mut settled_20s, mut last) = (0, 0, 0, 0);
     let (mut jam, mut turn, mut direct, mut travel, mut drift) = (0., 0., 0., 0., 0.);
     let (mut parked_away, mut progress, mut delayed) = (0, 0., 0.);
@@ -19,6 +22,9 @@ pub(super) fn summarize(
     let (mut urgent, mut urgent_credit, mut on_time) = (0, 0., 0);
     let duration = scene.ticks as f32 * DT;
     for (start, t) in scene.agents.iter().zip(tracks) {
+        if Some(start.group) == scene.rules.independent {
+            continue;
+        }
         let Some(goal) = start.goal else {
             drift += t.max_drift;
             parked_away += usize::from(t.last.distance(start.pos) > start.tolerance());
@@ -31,6 +37,7 @@ pub(super) fn summarize(
         });
         group.ordered += 1;
         ordered += 1;
+        unproductive += t.unproductive_ticks as f32 * DT;
         jam += t.stalled_ticks as f32 * DT;
         longest += t.longest_stall as f32 * DT;
         turn += t.turn.to_degrees();
@@ -49,7 +56,19 @@ pub(super) fn summarize(
         } else {
             1
         };
-        direct += distance * legs as f32;
+        // A commanded switchback is necessary travel, not a detour.
+        let mut previous = start.pos;
+        let mut required = 0.;
+        for leg in scene
+            .rules
+            .orders
+            .iter()
+            .filter(|leg| leg.group == start.group)
+        {
+            required += previous.distance(goal + leg.from) + leg.from.distance(leg.to);
+            previous = goal + leg.to;
+        }
+        direct += distance.max(required + previous.distance(goal)) * legs as f32;
         travel += t.travel;
         let completed = if scene.rules.shuttle {
             t.jobs > 0
@@ -68,6 +87,10 @@ pub(super) fn summarize(
         let priority = scene.rules.priority == Some(start.group);
         urgent += usize::from(priority);
         if completed {
+            // A pedestrian pushed twenty units has moved four diameters.
+            // Credit each arrival separately so a convoy cannot hide a victim.
+            let length = 2. * scene.grid.half(start.kind).x;
+            safe += 1. / (1. + t.pushed / (4. * length));
             group.settled += 1;
             settled += 1;
             let arrived = if scene.rules.shuttle {
@@ -86,9 +109,10 @@ pub(super) fn summarize(
             }
         }
     }
-    let parked = tracks.len() - ordered;
+    let parked = tracks.len() - ordered - field.independent;
     let n = ordered.max(1) as f32;
     let jam_s_per_unit = jam / n;
+    let unproductive_s_per_unit = unproductive / n;
     let recovery_s = longest / n;
     let jerk_per_unit = jerk / n;
     let turn_deg_per_unit = turn / n;
@@ -101,7 +125,9 @@ pub(super) fn summarize(
         .map(|g| g.settled as f32 / g.ordered as f32);
     let worst_formation = rates.clone().reduce(f32::min).unwrap_or(0.);
     let mean_formation = rates.sum::<f32>() / formations.len().max(1) as f32;
-    let mut completion = 0.50 * settled as f32 / n
+    let safe_arrivals = safe / n;
+    let mut completion = 0.10 * settled as f32 / n
+        + 0.40 * safe_arrivals
         + 0.20 * mean_formation
         + 0.20 * worst_formation
         + 0.10 * progress / n;
@@ -124,13 +150,16 @@ pub(super) fn summarize(
     } else {
         1.
     };
-    completion *= (0.65 + 0.35 * priority_fraction)
+    // Smoothly reduce credit when a whole formation is sacrificed.
+    completion *= 0.72 + 0.28 * (worst_formation / 0.25).min(1.);
+    completion *= field.credit()
+        * (0.65 + 0.35 * priority_fraction)
         * (0.70 + 0.30 * escort_fraction)
         * (0.5 + 0.5 * on_time_fraction);
     let correction_per_unit = contacts.correction_distance as f32 / n;
     let penalty = 0.12 * delayed / n
-        + 0.08 * severity(jam_s_per_unit, 4.)
-        + 0.04 * severity(recovery_s, 3.)
+        + 0.08 * severity(unproductive_s_per_unit, 4.)
+        + 0.04 * severity((recovery_s - 2.).max(0.), 3.)
         + 0.05 * severity((detour - 1.).max(0.), 0.5)
         + 0.06 * severity(turn_deg_per_unit, 540.)
         + 0.04 * severity(jerk_per_unit, 900.)
@@ -145,6 +174,8 @@ pub(super) fn summarize(
         0.
     };
     Outcome {
+        field,
+        safe_arrivals,
         formations,
         worst_formation,
         ordered,
@@ -154,6 +185,7 @@ pub(super) fn summarize(
         settled_20s,
         last_arrival_s: (ordered == settled).then_some(last as f32 * DT),
         jam_s_per_unit,
+        unproductive_s_per_unit,
         recovery_s,
         jerk_per_unit,
         turn_deg_per_unit,

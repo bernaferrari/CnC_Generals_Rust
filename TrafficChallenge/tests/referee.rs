@@ -36,13 +36,14 @@ fn idle_planner_cannot_win_and_non_finite_commands_are_rejected() {
     assert!(invalid.unwrap_err().contains("tick 0, actor 0"));
 }
 
+fn drive(tick: u32, _: &Grid, _: &[Agent], out: &mut [Command]) {
+    if tick < 94 {
+        out[0].velocity = Vec2::X * 48.;
+    }
+}
+
 #[test]
 fn a_pass_through_or_a_late_departure_is_not_an_arrival() {
-    fn drive(tick: u32, _: &Grid, _: &[Agent], out: &mut [Command]) {
-        if tick < 94 {
-            out[0].velocity = Vec2::X * 48.;
-        }
-    }
     let s = straight();
     let arrived = evaluation::run(&s, 0, drive, None).unwrap().outcome;
     assert_eq!(arrived.settled, 1);
@@ -80,7 +81,7 @@ fn bystanders_do_not_inflate_the_arrival_count() {
 
 #[test]
 fn starts_and_reserved_posts_fit_every_layout_and_orientation() {
-    for &name in scenarios::NAMES {
+    for name in scenarios::all().chain(scenarios::TACTICS.iter().copied()) {
         for seed in 0..24 {
             let mut s = scenarios::build(name, seed).unwrap();
             for phase in ["start", "post"] {
@@ -109,8 +110,7 @@ fn starts_and_reserved_posts_fit_every_layout_and_orientation() {
 #[test]
 fn serving_both_formations_beats_stranding_one_at_equal_throughput() {
     let mut s = straight();
-    s.grid.height = 60;
-    s.grid.blocked.resize(s.grid.width * s.grid.height, false);
+    s.grid = Grid::new(60, 60, 10.);
     for i in 1..4 {
         let mut a = s.agents[0];
         a.group = (i / 2) as u16;
@@ -169,10 +169,10 @@ fn new_orders_are_visible_on_the_exact_tick_and_final_posts_determine_credit() {
 
 #[test]
 fn permutation_changes_only_actor_order() {
-    for name in scenarios::NAMES {
+    for name in scenarios::all().chain(scenarios::TACTICS.iter().copied()) {
         let mut a = scenarios::build_ordered(name, 137, 0).unwrap();
         let mut b = scenarios::build_ordered(name, 137, 1).unwrap();
-        assert_ne!(a.agents[0].pos, b.agents[0].pos);
+        assert!(a.agents.iter().zip(&b.agents).any(|(a, b)| a.pos != b.pos));
         let key = |a: &Agent| (a.group, a.pos.x.to_bits(), a.pos.y.to_bits());
         a.agents.sort_by_key(key);
         b.agents.sort_by_key(key);
@@ -188,7 +188,10 @@ fn permutation_changes_only_actor_order() {
 #[test]
 fn terrain_connects_every_start_and_destination_with_clearance() {
     use std::collections::VecDeque;
-    for &name in scenarios::NAMES.iter().chain(&["stress"]) {
+    for name in scenarios::all()
+        .chain(scenarios::TACTICS.iter().copied())
+        .chain(["stress"])
+    {
         for seed in (0..32u64).map(|i| i.wrapping_mul(0x9e3779b97f4a7c15)) {
             let s = scenarios::build(name, seed).unwrap();
             let g = &s.grid;
@@ -235,11 +238,12 @@ fn occupied_tile_closes_only_after_the_whole_hull_clears_it() {
             assert_eq!(g.blocked[tile], g.blocked[tile + 6]);
             if g.blocked[tile] {
                 closed.get_or_insert(tick);
-                assert_eq!(g.revision, 1);
+                assert_eq!(g.revision, 2);
                 assert!(a[0].pos.x >= 186.);
             } else {
                 assert!(closed.is_none());
-                assert_eq!(g.revision, 0);
+                assert_eq!(g.ground[tile], traffic_challenge::Ground::Draining);
+                assert_eq!(g.revision, 1);
             }
             c[0].velocity = Vec2::X * 48.;
         },
@@ -448,4 +452,146 @@ fn escort_credit_uses_the_whole_trip() {
     assert_eq!(together.escort_fraction, 1.);
     assert!(late.escort_fraction < 0.8);
     assert!(late.score < together.score);
+}
+
+#[test]
+fn draining_bridge_admits_no_new_traffic_while_the_first_column_leaves() {
+    let mut s = straight();
+    s.grid = Grid::new(90, 30, 10.);
+    s.agents[0].pos.x = 290.;
+    let mut arriving = s.agents[0];
+    arriving.pos.x = 200.;
+    s.agents.push(arriving);
+    let tile = 15 * s.grid.width + 25;
+    s.rules.changes.push(scenarios::TerrainChange {
+        tick: 0,
+        cells: (tile..tile + 16).collect(),
+        blocked: true,
+    });
+    let mut closed = false;
+    let r = evaluation::run(
+        &s,
+        0,
+        |_, g, a, c| {
+            for cmd in c {
+                cmd.velocity = Vec2::X * 48.;
+            }
+            assert!(a[1].pos.x <= 234.001);
+            closed |= g.blocked[tile];
+        },
+        None,
+    )
+    .unwrap();
+    assert!(closed);
+    assert_eq!(r.outcome.wall_ticks, 0);
+}
+
+#[test]
+fn a_neutral_column_ignores_commands_and_cannot_pad_the_score() {
+    let mut scene = straight();
+    scene.rules.independent = Some(1);
+    scene.agents.push(Agent {
+        pos: Vec2::new(100., 50.),
+        goal: Some(Vec2::new(250., 50.)),
+        group: 1,
+        ..scene.agents[0]
+    });
+    let evaluate = |velocity| {
+        evaluation::run(&scene, 0, |_, _, _, out| out[1].velocity = velocity, None)
+            .unwrap()
+            .outcome
+    };
+    let stopped = evaluate(Vec2::ZERO);
+    assert_eq!(stopped, evaluate(Vec2::NEG_X * 90.));
+    assert_eq!(stopped.ordered, 1);
+    assert_eq!(stopped.field.independent_settled, 1);
+    assert_eq!(stopped.score, 0.);
+}
+
+#[test]
+fn terrain_reduces_traction_and_exposure_reduces_credit() {
+    use traffic_challenge::Ground;
+    let mut s = straight();
+    let p = s.agents[0].pos;
+    let normal = s.grid.limits(Kind::Car, p);
+    let score = evaluation::run(&s, 0, drive, None).unwrap().outcome.score;
+    s.grid.ground.fill(Ground::Mud);
+    let mud = s.grid.limits(Kind::Car, p);
+    assert!(mud.acceleration < normal.acceleration && mud.turn_rate < normal.turn_rate);
+    let relative = |kind| s.grid.limits(kind, p).speed / s.grid.speed(kind);
+    assert!(relative(Kind::Car) < relative(Kind::Tank));
+    assert!(relative(Kind::Tank) < relative(Kind::Infantry));
+    s.grid.ground.fill(Ground::Exposed);
+    let exposed = evaluation::run(&s, 0, drive, None).unwrap().outcome;
+    assert_eq!(exposed.field.safe_fraction, 0.);
+    assert!((exposed.score - score * 0.45).abs() < 0.001);
+}
+
+#[test]
+fn reversing_tracks_brake_before_changing_direction_and_keep_their_heading() {
+    let scene = straight();
+    let mut tank = scene.agents[0];
+    tank.velocity = Vec2::X * 30.;
+    let mut model = traffic_challenge::physics::Physics::default();
+    let cmd = Command {
+        reverse: true,
+        velocity: Vec2::NEG_X * 80.,
+    };
+    for tick in 0..2 * HZ {
+        let speed = tank.velocity.x;
+        model.step(&scene.grid, std::slice::from_mut(&mut tank), &[cmd]);
+        assert!((tank.velocity.x - speed).abs() < scene.grid.accel(Kind::Tank) / HZ as f32 + 0.001);
+        assert_eq!(tank.heading, 0.);
+        if tick == 0 {
+            assert!(tank.velocity.x > 0.);
+        }
+    }
+    assert!((tank.velocity.x + scene.grid.speed(Kind::Tank) * 0.6).abs() < 0.001);
+}
+
+#[test]
+fn new_orders_apply_only_to_their_group_and_every_intermediate_leg_matters() {
+    let mut s = straight();
+    let mut second = s.agents[0];
+    second.group = 1;
+    second.pos.y = 50.;
+    second.goal = Some(Vec2::new(250., 50.));
+    s.agents.push(second);
+    let offset = Vec2::NEG_X * 150.;
+    let fixed = scenarios::OrderLeg {
+        group: 0,
+        start: 0,
+        end: 3 * HZ,
+        from: offset,
+        to: offset,
+    };
+    let moving = scenarios::OrderLeg {
+        group: 0,
+        start: 3 * HZ,
+        end: 6 * HZ,
+        from: offset,
+        to: Vec2::ZERO,
+    };
+    s.rules.orders = vec![fixed, moving];
+    let report = evaluation::run(
+        &s,
+        0,
+        |tick, _, agents, _| {
+            assert_eq!(agents[1].goal, second.goal);
+            let x = agents[0].goal.unwrap().x;
+            if tick <= 3 * HZ {
+                assert_eq!(x, 100.);
+            } else if tick < 6 * HZ {
+                assert!(x > 100. && x < 250.);
+            } else {
+                assert_eq!(x, 250.);
+            }
+        },
+        None,
+    )
+    .unwrap();
+    let credits = &report.outcome.field.order_credits;
+    assert_eq!(credits.len(), 2);
+    assert_eq!(credits[0], 1.);
+    assert!(credits[1] < 0.2);
 }

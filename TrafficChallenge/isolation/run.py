@@ -13,7 +13,7 @@ import tempfile
 import time
 
 MIB = 1024 * 1024
-IMAGE = "traffic-judge:0.3"
+IMAGE = "traffic-judge:0.4"
 
 
 def stage(source, destination, limit):

@@ -131,6 +131,8 @@ function bookmark(label,tick,pane=null,{point=null,group=null,metric=null}={}) {
 function refreshBookmarks() {
   el("marks").replaceChildren();
   for (const pane of panes) {
+    const secured=pane.out.field.capture_at_s;
+    if (secured!=null) bookmark("Drop secured",Math.round(secured*hz),pane,{point:scene.rules.capture.center});
     const events=pane.out.incidents||[];
     const first=events.reduce((a,b)=>!a||b.started_at_seconds<a.started_at_seconds?b:a,null);
     const largest=events.reduce((a,b)=>!a||b.affected_units*b.duration_seconds>a.affected_units*a.duration_seconds?b:a,null);
@@ -148,6 +150,10 @@ function refreshBookmarks() {
     if (weakest && weakest.settled<weakest.ordered) {
       bookmark("Weakest G"+weakest.group+" · "+weakest.settled+"/"+weakest.ordered,ticks,pane,{group:weakest.group});
     }
+  }
+  for (const order of scene.rules.orders) {
+    const label=order.from.every((v,i)=>v===order.to[i]) ? "Waypoint" : "Moving post";
+    bookmark(label+" G"+order.group,order.start+1,null,{group:order.group});
   }
   if (scene.redirect) bookmark("New orders",scene.redirect.tick+1);
   for (const [g,t] of scene.rules?.releases??[]) bookmark("Release G"+g,t+1);
@@ -221,6 +227,12 @@ for (const group of [...groups.keys()].sort((a,b)=>a-b)) {
   const name=describeGroup(group);
   el("formation").add(new Option(name,group));
   text(el("legend"),"● "+name,agents[groups.get(group)[0]].goal?color(group):"#a5b1ad");
+}
+if (grid.ground.includes("Mud")) text(el("legend"),"■ Mud · reduced speed and grip","#dfa77e");
+if (grid.ground.includes("Exposed")) text(el("legend"),"■ Exposed · take a flank to avoid fire","#ff9ca4");
+if (scene.rules.capture) {
+  const z=scene.rules.capture;
+  text(el("legend"),"◯ Hold with "+z.quorum+" units for "+seconds(z.hold_ticks)+" by "+seconds(z.closes),"#d9ed7f");
 }
 el("formation").onchange=e=>chooseGroup(e.target.value==="all"?null:Number(e.target.value));
 window.onkeydown=e=>{

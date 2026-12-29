@@ -55,3 +55,28 @@ class Publication(unittest.TestCase):
             with self.assertRaises(OSError):
                 publish.publish(root, root / "site", root / "missing.zip")
             self.assertFalse((root / "site").exists())
+
+
+class PracticeCheckout(unittest.TestCase):
+    def test_first_commit_contains_only_the_practice_workload(self):
+        import arena
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            practice = Path(tmp) / "practice"
+            arena.split([practice], blind=True)
+            files = subprocess.check_output(
+                ["git", "-C", str(practice), "ls-tree", "-r", "--name-only", "HEAD"],
+                text=True).splitlines()
+            for private in ("PILOT.md", "scripts/publish.py", "scripts/test_publish.py",
+                            "scripts/landing.html"):
+                self.assertNotIn(private, files)
+            self.assertFalse(any(name.startswith(("src/hybrid/", "runs/")) for name in files))
+            for name in ("baselines", "hybrid"):
+                self.assertTrue((practice / f"src/{name}.rs").read_text().startswith("compile_error!"))
+            for name in ("field", "tactics"):
+                path = f"src/scenarios/{name}.rs"
+                self.assertIn(path, files)
+                self.assertIn("= &[]", (practice / path).read_text())
+            self.assertEqual((practice / "src/solver.rs").read_bytes(),
+                             (bench.ROOT / "src/solver.rs").read_bytes())

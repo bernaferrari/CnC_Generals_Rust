@@ -6,6 +6,7 @@ pub(super) struct Schedule {
     pub grid: Grid,
     pub agents: Vec<Agent>,
     pending: Vec<Vec<usize>>,
+    pub barriers: Option<Grid>,
 }
 
 impl Schedule {
@@ -28,6 +29,7 @@ impl Schedule {
             grid: scene.grid.clone(),
             agents,
             pending: Vec::new(),
+            barriers: None,
         }
     }
 
@@ -46,11 +48,29 @@ impl Schedule {
                 }
             }
         }
+        // A completed leg releases its group to the final posts. A new
+        // order starting at this same tick then takes precedence.
+        for leg in &scene.rules.orders {
+            if tick < leg.start || tick > leg.end {
+                continue;
+            }
+            let offset = leg.offset(tick);
+            for (a, original) in self.agents.iter_mut().zip(&scene.agents) {
+                if a.group == leg.group {
+                    a.goal = if tick == leg.end {
+                        original.goal
+                    } else {
+                        original.goal.map(|p| p + offset)
+                    };
+                }
+            }
+        }
         let mut changed = false;
         for e in &scene.rules.changes {
             if e.tick != tick {
                 continue;
             }
+            changed = true;
             if e.blocked {
                 self.pending.push(e.cells.clone());
             } else {
@@ -59,7 +79,7 @@ impl Schedule {
                     zone.retain(|i| !e.cells.contains(i));
                 }
                 for &i in &e.cells {
-                    changed |= self.grid.blocked[i];
+                    self.grid.ground[i] = scene.grid.ground[i];
                     self.grid.blocked[i] = false;
                 }
             }
@@ -76,24 +96,43 @@ impl Schedule {
             if self.agents.iter().any(|a| hits_wall(g, a)) {
                 for &i in zone.iter() {
                     g.blocked[i] = false;
+                    g.ground[i] = crate::Ground::Draining;
                 }
                 true
             } else {
+                for &i in zone.iter() {
+                    g.ground[i] = scene.grid.ground[i];
+                }
                 changed = true;
                 false
             }
         });
         if changed {
             self.grid.revision += 1;
+            // The blocked view prevents new entrants. A vehicle already
+            // touching the work zone retains its exit until fully clear.
+            self.barriers = (!self.pending.is_empty()).then(|| {
+                let mut grid = self.grid.clone();
+                for &i in self.pending.iter().flatten() {
+                    grid.blocked[i] = true;
+                }
+                grid
+            });
         }
     }
 
-    pub fn enforce_releases(&self, scene: &Scene, commands: &mut [Command]) {
-        if scene.rules.releases.is_empty() {
+    pub fn apply_authority(&self, scene: &Scene, commands: &mut [Command]) {
+        if scene.rules.releases.is_empty() && scene.rules.independent.is_none() {
             return;
         }
         for ((a, original), c) in self.agents.iter().zip(&scene.agents).zip(commands) {
-            if a.goal.is_none() && original.goal.is_some() {
+            if scene.rules.independent == Some(a.group) {
+                // Neutral columns have the same braking and contact model as
+                // player units. Their prescribed route is independent of us.
+                let delta = a.goal.unwrap_or(a.pos) - a.pos;
+                c.reverse = false;
+                c.velocity = delta.normalize_or_zero() * (delta.length() * 1.8).min(34.);
+            } else if a.goal.is_none() && original.goal.is_some() {
                 *c = Command::default();
             }
         }

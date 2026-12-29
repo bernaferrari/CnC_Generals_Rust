@@ -146,10 +146,16 @@ def first_incident(result):
 
 def mission_details(courses):
     goals = (("priority_fraction", "Priority"), ("escort_fraction", "Escort"),
-             ("on_time_fraction", "On time"))
+             ("on_time_fraction", "On time"), ("capture_fraction", "Best hold"),
+             ("first_order_fraction", "Initial order progress"), ("order_credit", "Formation orders"))
     rows = [[escape(name), label, f'{course[key]:.1%}']
-            for name, course in courses.items() for key, label in goals if course[key] < 1]
-    return ('<p>Objectives below full credit</p>' + table(["Course", "Objective", "Credit"], rows)
+            for name, course in courses.items() for key, label in goals if course[key] is not None]
+    for name, course in courses.items():
+        if course["independent"]:
+            rows.append([escape(name), "Neutral arrivals", f'{course["independent_settled"]}/{course["independent"]}'])
+        if course["exposure_s_per_unit"] is not None:
+            rows.append([escape(name), "Exposure per unit", f'{course["exposure_s_per_unit"]:.2f} s'])
+    return ('<p>Mission details</p>' + table(["Course", "Objective", "Credit"], rows)
             if rows else "")
 
 
@@ -158,14 +164,15 @@ def details(e):
     rows = []
     for name, c in e["courses"].items():
         rows.append([escape(name), f'{c["score"]:.2f}', f'{c["settled"]:,}/{c["ordered"]:,}',
-                     f'{c["mean_worst_formation"]:.1%}', f'{c["jam_s_per_unit"]:.1f}',
+                     f'{c["mean_worst_formation"]:.1%}', f'{c["safe_arrivals"]:.1%}',
+                     f'{c["unproductive_s_per_unit"]:.1f}', f'{c["jam_s_per_unit"]:.1f}',
                      f'{c["turn_deg_per_unit"]:.0f}°', f'{c["jerk_per_unit"]:.1f}',
-                     f'{c["recovery_s"]:.2f}', f'{c["correction_per_unit"]:.1f}', c["final_overlaps"], f'{c["jobs_per_minute"]:.1f}',
+                     f'{c["recovery_s"]:.2f}', f'{c["correction_per_unit"]:.1f}', c["final_overlaps"], display(c["jobs_per_minute"], ".1f"),
                      f'{c["worst_p95_ms"]:.3f}'])
     out = [f'<details><summary>{escape(e["name"])}<span class="muted">'
            f'{s["final_overlaps"]:,} final overlaps · {s["wall_ticks"]:,} wall ticks · '
            f'{s["jobs_completed"]:,} completed jobs</span></summary><div class="inset">',
-           table(["Course", "Score", "Settled", "Weakest", "Jam s", "Turn", "Jerk", "Longest jam s", "Push / unit",
+           table(["Course", "Score", "Settled", "Weakest", "Push-adjusted", "No progress s", "Jam s", "Turn", "Jerk", "Longest jam s", "Push / unit",
                   "Overlaps", "Jobs/min", "p95 ms"], rows), mission_details(e["courses"])]
     if "cpu_seconds" in s:
         out.append(f'<p>Total judge CPU time across all repeats including compilation '

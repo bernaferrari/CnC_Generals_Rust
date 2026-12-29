@@ -19,7 +19,7 @@ from leaderboard import rank, summarize
 from report import write_html
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "traffic-0.3"
+VERSION = "traffic-0.4"
 TARGET = "wasm32-unknown-unknown"
 MAX_BYTES = 4 * 1024 * 1024
 
@@ -191,12 +191,12 @@ def course_names(binary, scene):
 
     def names(suite):
         return subprocess.check_output([binary, "--list", suite], text=True, timeout=20).splitlines()
-    if scene in ("all", "quick", "extreme"):
+    if scene in ("all", "quick", "field", "tactics", "extreme"):
         selected = names(scene)
         if not selected or len(set(selected)) != len(selected):
             raise ValueError("invalid course manifest")
         return selected
-    if scene not in (names("all") + names("extras") + names("extreme")):
+    if scene not in (names("all") + names("tactics") + names("extras") + names("extreme")):
         raise ValueError("unknown scene")
     return [scene]
 
@@ -273,6 +273,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="action")
     copies = commands.add_parser("split", help="create new independent contestant checkouts")
+    copies.add_argument("--blind", action="store_true", help="withhold field courses and alternative reference implementations")
     copies.add_argument("paths", nargs="+", type=Path)
     emit = commands.add_parser("build", help="compile your local trusted checkout")
     emit.add_argument("out", type=Path)
@@ -289,7 +290,7 @@ def main():
     judge.add_argument("--pack", type=Path)
     judge.add_argument("--repeat", type=int, default=1)
     judge.add_argument("--scene", "--suite", default="all",
-                       help="quick, all (standard), extreme or individual course name")
+                       help="quick, field, tactics, all (standard), extreme or individual course name")
     judge.add_argument("--binary", type=Path, help="use a trusted prebuilt judge without Cargo")
     judge.add_argument("--fixed-binary", action="store_true",
                        help="use --binary in place on a read-only filesystem")
@@ -298,7 +299,7 @@ def main():
     judge.add_argument("--out", type=Path, default=Path("runs/results.json"))
     args = parser.parse_args()
     if args.action == "split":
-        split(args.paths)
+        split(args.paths, blind=args.blind)
     elif args.action == "build":
         if args.out.suffix != ".wasm":
             parser.error("choose a .wasm filename")
@@ -321,7 +322,7 @@ def main():
         print(f"Pack SHA-256  {digest(args.out.read_bytes())}")
     else:
         if args.timeout is None:
-            args.timeout = 600 if args.scene in ("extreme", "marathon") else 120
+            args.timeout = 600 if args.scene in ("extreme", "marathon", "surge") else 120
         return compare(args)
     return 0
 

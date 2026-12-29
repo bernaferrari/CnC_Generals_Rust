@@ -35,6 +35,24 @@ def med(row, stage, metric):
 def summarize(rows):
     """Equally weighted courses × seeds × permutations. Repeats only affect cost."""
     outcomes = [r["result"]["outcome"] for r in rows]
+
+    def objective_mean(flag, key):
+        active = []
+        for row in rows:
+            result = row["result"]
+            value = result.get("objective", {}).get(flag)
+            # Group zero is an active priority. Only the shuttle flag is boolean.
+            if value is not None and value is not False:
+                active.append(result["outcome"][key])
+        return mean(active) if active else None
+    field = [o["field"] for o in outcomes if "field" in o]
+
+    def field_mean(key, applies):
+        active = [r["result"]["outcome"]["field"][key] for r in rows
+                  if applies(r["result"])]
+        return mean(active) if active else None
+
+    orders = [mean(f["order_credits"]) for f in field if f.get("order_credits")]
     p95 = max(med(r, "tick", "p95_ms") for r in rows)
     peak = max(med(r, "tick", "peak_ms") for r in rows)
     walls = sum(o["wall_ticks"] for o in outcomes)
@@ -77,9 +95,17 @@ def summarize(rows):
         "jobs_completed": sum(o.get("jobs_completed", 0) for o in outcomes),
         **{k: mean(o.get(k, 0) for o in outcomes)
            for k in ("jam_s_per_unit", "turn_deg_per_unit", "jerk_per_unit",
-                     "recovery_s", "jobs_per_minute", "correction_per_unit")},
-        **{k: mean(o.get(k, 1) for o in outcomes)
-           for k in ("priority_fraction", "escort_fraction", "on_time_fraction")},
+                     "recovery_s", "unproductive_s_per_unit", "safe_arrivals", "correction_per_unit")},
+        "independent": sum(f["independent"] for f in field),
+        "independent_settled": sum(f["independent_settled"] for f in field),
+        "order_credit": mean(orders) if orders else None,
+        "capture_fraction": field_mean("capture_fraction", lambda r: r.get("objective", {}).get("capture") is not None),
+        "first_order_fraction": field_mean("first_order_fraction", lambda r: r.get("redirected")),
+        "exposure_s_per_unit": field_mean("exposure_s_per_unit", lambda r: r.get("exposure_zone")),
+        "jobs_per_minute": objective_mean("shuttle", "jobs_per_minute"),
+        "priority_fraction": objective_mean("priority", "priority_fraction"),
+        "escort_fraction": objective_mean("escort", "escort_fraction"),
+        "on_time_fraction": objective_mean("deadline", "on_time_fraction"),
     }
 
 

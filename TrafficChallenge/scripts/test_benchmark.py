@@ -235,3 +235,32 @@ class Ranking(unittest.TestCase):
         bench.rank(report, "missing")
         bench.rank(report, report["reference"])
         self.assertIsNone(candidate["paired"])
+
+class ActiveObjectives(unittest.TestCase):
+    def test_inactive_tasks_never_supply_perfect_credit_or_zero_throughput(self):
+        rows = [sample() for _ in range(24)]
+        for row in rows:
+            row["result"].update(objective=dict(priority=None, shuttle=False, deadline=None))
+            row["result"]["outcome"].update(priority_fraction=1, on_time_fraction=1, jobs_per_minute=0)
+        self.assertIsNone(bench.summarize(rows)["on_time_fraction"])
+        rows[1]["result"]["objective"]["priority"] = 0
+        rows[1]["result"]["outcome"]["priority_fraction"] = .4
+        rows[2]["result"]["objective"]["deadline"] = 750
+        rows[2]["result"]["outcome"]["on_time_fraction"] = .18
+        rows[3]["result"]["objective"]["shuttle"] = True
+        rows[3]["result"]["outcome"]["jobs_per_minute"] = 85
+        for i, row in enumerate(rows):
+            row["result"].update(redirected=i == 4, exposure_zone=i == 5)
+            row["result"]["outcome"]["field"] = dict(
+                independent=0, independent_settled=0,
+                first_order_fraction=.6 if i == 4 else 1,
+                exposure_s_per_unit=2 if i == 5 else 0,
+                order_credits=[.25,.75] if i == 6 else [])
+
+        total = bench.summarize(rows)
+        self.assertEqual(total["priority_fraction"], .4)
+        self.assertEqual(total["on_time_fraction"], .18)
+        self.assertEqual(total["jobs_per_minute"], 85)
+        self.assertEqual(total["first_order_fraction"], .6)
+        self.assertEqual(total["exposure_s_per_unit"], 2)
+        self.assertEqual(total["order_credit"], .5)

@@ -5,6 +5,7 @@ raw.textContent = "";
 raw.remove();
 const {scene, hz, actors} = recording;
 const {agents, grid, ticks} = scene;
+const groundInk={Mud:"#7e563b",Exposed:"#7a353b"};
 const width = grid.width * grid.cell, height = grid.height * grid.cell;
 const count = agents.length;
 const format = n => n.toLocaleString("en-US");
@@ -29,7 +30,7 @@ const visible = () => filter === null ? ids : groups.get(filter);
 function describeGroup(group) {
   const members = groups.get(group);
   const kinds = [...new Set(members.map(id => agents[id].kind))].join(" + ");
-  return "G" + group + " · " + kinds + " × " + format(members.length);
+  return "G" + group + " · " + kinds + " × " + format(members.length) + (group===scene.rules.independent ? " · Neutral" : "");
 }
 
 function text(parent, label, ink, tag="span") {
@@ -64,9 +65,12 @@ function readComparison(source) {
   const point = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
   const o = data.report.outcome;
   if (!o || ![o.ordered,o.settled,o.score,data.report.tick?.p95_ms,o.worst_formation,
+        o.field?.independent,o.field?.independent_settled,o.field?.first_order_fraction,
+        o.field?.capture_hold_s,o.field?.exposure_s_per_unit,o.unproductive_s_per_unit,
         o.jam_s_per_unit,o.turn_deg_per_unit,o.jobs_completed,o.jobs_per_minute,
         o.on_time_fraction,o.escort_fraction,o.priority_fraction,
         data.report.resources?.peak_memory_bytes,data.report.resources?.peak_tick_fuel].every(Number.isFinite)
+      || (o.field.capture_at_s!=null && (!scene.rules.capture || !Number.isFinite(o.field.capture_at_s)))
       || !valid(o.formations, f => groups.has(f.group) && [f.ordered,f.settled].every(Number.isFinite))
       || !valid(o.incidents, e => typeof e.event === "string" && groups.has(e.formation) &&
           [e.started_at_seconds,e.affected_units,e.duration_seconds].every(Number.isFinite) && point(e.location))
@@ -77,8 +81,8 @@ function readComparison(source) {
       || !valid(data.measurements, row => row.length === 3 && valid(row, x => Number.isInteger(x) && x >= 0 && x < 2**32))
       || !valid(data.orders, ([t,id,p],i) => validTick(t) && (!i || data.orders[i-1][0]<=t)
           && validId(id) && (p === null || point(p)))
-      || !valid(data.tiles, ([t,list],i) => validTick(t) && (!i || data.tiles[i-1][0]<=t)
-          && valid(list, j => Number.isInteger(j) && j>=0 && j<grid.blocked.length))) {
+      || !valid(data.tiles, ([t,list,closing],i) => validTick(t) && (!i || data.tiles[i-1][0]<=t)
+          && [list,closing].every(cells => valid(cells, j => Number.isInteger(j) && j>=0 && j<grid.blocked.length)))) {
     throw Error("Incomplete or incompatible replay data.");
   }
   return data;
@@ -124,11 +128,14 @@ function syncState(pane, tick) {
   let changed = false;
   if (pane.tileIndex < 0 || (pane.tileIndex && tiles[pane.tileIndex-1][0] > tick)) {
     pane.blocked = grid.blocked.slice();
+    pane.closing = [];
     pane.tileIndex = 0;
     changed = true;
   }
   while (pane.tileIndex < tiles.length && tiles[pane.tileIndex][0] <= tick) {
-    for (const i of tiles[pane.tileIndex++][1]) pane.blocked[i] = !pane.blocked[i];
+    const [,toggles,closing] = tiles[pane.tileIndex++];
+    pane.closing = closing;
+    for (const i of toggles) pane.blocked[i] = !pane.blocked[i];
     changed = true;
   }
   if (changed) paintTerrain(pane);

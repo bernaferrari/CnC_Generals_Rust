@@ -1,9 +1,9 @@
-//! ABI 2 uses little-endian 32-bit words, never a Rust struct layout.
+//! ABI 3 uses little-endian 32-bit words, never a Rust struct layout.
 use crate::{Agent, Kind};
 #[cfg(any(target_arch = "wasm32", test))]
 use glam::Vec2;
 pub const RECORD: usize = 40;
-pub const COMMAND: usize = 8;
+pub const COMMAND: usize = 12;
 
 #[cfg(any(feature = "judge", test))]
 pub fn encode(a: &Agent, bytes: &mut [u8]) {
@@ -61,12 +61,13 @@ fn all_fields_round_trip() {
     }
 }
 
-pub const METADATA: usize = 12 * 4;
+pub const METADATA: usize = 20 * 4;
 #[cfg(any(feature = "judge", test))]
 pub fn terrain(grid: &crate::Grid) -> Vec<u8> {
     let d = grid.dynamics;
     let o = grid.objective;
     let group = |v: Option<u16>| v.map_or(u32::MAX, u32::from);
+    let cap = o.capture;
     let words = [
         grid.revision,
         d.size.to_bits(),
@@ -80,9 +81,22 @@ pub fn terrain(grid: &crate::Grid) -> Vec<u8> {
         o.escort.map_or(0., |v| v.2).to_bits(),
         o.deadline.unwrap_or(u32::MAX),
         u32::from(o.shuttle),
+        group(o.independent),
+        group(cap.map(|c| c.group)),
+        cap.map_or(0., |c| c.center.x).to_bits(),
+        cap.map_or(0., |c| c.center.y).to_bits(),
+        cap.map_or(0., |c| c.radius).to_bits(),
+        cap.map_or(0, |c| u32::from(c.quorum)),
+        cap.map_or(0, |c| c.hold_ticks),
+        cap.map_or(0, |c| c.closes),
     ];
     let mut bytes = Vec::with_capacity(grid.blocked.len() + METADATA);
-    bytes.extend(grid.blocked.iter().map(|&b| u8::from(b)));
+    bytes.extend(
+        grid.blocked
+            .iter()
+            .zip(&grid.ground)
+            .map(|(&b, &g)| if b { 1 } else { g as u8 }),
+    );
     bytes.extend(words.into_iter().flat_map(u32::to_le_bytes));
     bytes
 }
@@ -90,8 +104,14 @@ pub fn terrain(grid: &crate::Grid) -> Vec<u8> {
 #[cfg(any(target_arch = "wasm32", test))]
 pub fn read_terrain(grid: &mut crate::Grid, bytes: &[u8]) {
     let (tiles, meta) = bytes.split_at(grid.blocked.len());
-    for (tile, &value) in grid.blocked.iter_mut().zip(tiles) {
-        *tile = value != 0;
+    for (i, &value) in tiles.iter().enumerate() {
+        grid.blocked[i] = value == 1;
+        grid.ground[i] = match value {
+            2 => crate::Ground::Mud,
+            3 => crate::Ground::Exposed,
+            4 => crate::Ground::Draining,
+            _ => crate::Ground::Firm,
+        };
     }
     let word = |i: usize| u32::from_le_bytes(meta[4 * i..4 * i + 4].try_into().unwrap());
     let f = |i| f32::from_bits(word(i));
@@ -104,6 +124,15 @@ pub fn read_terrain(grid: &mut crate::Grid, bytes: &[u8]) {
         grip: f(5),
     };
     grid.objective = crate::Objective {
+        independent: u16::try_from(word(12)).ok(),
+        capture: u16::try_from(word(13)).ok().map(|group| crate::Capture {
+            group,
+            center: Vec2::new(f(14), f(15)),
+            radius: f(16),
+            quorum: word(17) as u16,
+            hold_ticks: word(18),
+            closes: word(19),
+        }),
         priority: u16::try_from(word(6)).ok(),
         escort: u16::try_from(word(7))
             .ok()
@@ -116,7 +145,7 @@ pub fn read_terrain(grid: &mut crate::Grid, bytes: &[u8]) {
 
 #[test]
 fn terrain_metadata_round_trip() {
-    for name in ["deadline", "escort", "emergency", "dispatch", "collapse"] {
+    for name in crate::scenarios::all() {
         let mut grid = crate::scenarios::build(name, 123).unwrap().grid;
         grid.revision = 7;
         let mut copy = crate::Grid::new(grid.width, grid.height, grid.cell);
@@ -127,5 +156,6 @@ fn terrain_metadata_round_trip() {
         assert_eq!(copy.objective, grid.objective);
         assert_eq!(copy.revision, grid.revision);
         assert_eq!(copy.blocked, grid.blocked);
+        assert_eq!(copy.ground, grid.ground);
     }
 }
