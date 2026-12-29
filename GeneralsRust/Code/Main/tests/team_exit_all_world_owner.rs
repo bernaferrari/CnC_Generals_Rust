@@ -1,3 +1,6 @@
+#[path = "common/player_slots.rs"]
+mod player_slots;
+
 use game_engine::common::dict::Dict;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::DataChunkOutput;
@@ -46,6 +49,7 @@ fn world(
     map: &std::path::Path,
 ) -> (
     GameLogic,
+    u32,
     generals_main::game_logic::ObjectId,
     generals_main::game_logic::ObjectId,
 ) {
@@ -58,12 +62,14 @@ fn world(
         .unwrap();
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(map.to_str().unwrap()));
-    world.add_player(Player::new(1, Team::USA, "Owner", true).with_script_identity("Owner"));
+    let [owner] = player_slots::free_player_ids(&world);
+    world.add_player(Player::new(owner, Team::USA, "Owner", true).with_script_identity("Owner"));
+    assert!(world.select_local_player(Some(owner)));
     let carrier = world
-        .create_object_for_player("TeamExitCarrier", 1, glam::Vec3::new(50.0, 0.0, 50.0))
+        .create_object_for_player("TeamExitCarrier", owner, glam::Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     let passenger = world
-        .create_object_for_player("TeamExitPassenger", 1, glam::Vec3::new(50.0, 0.0, 50.0))
+        .create_object_for_player("TeamExitPassenger", owner, glam::Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     assert!(world.unit_command_order_enter(passenger, carrier));
     for _ in 0..120 {
@@ -81,7 +87,7 @@ fn world(
         .host_object_mut(carrier)
         .unwrap()
         .set_formation(73, glam::Vec2::new(9.0, -4.0));
-    (world, carrier, passenger)
+    (world, owner, carrier, passenger)
 }
 
 fn exit_all_script() -> ScriptEngine {
@@ -116,8 +122,8 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
     let second_root = tempfile::tempdir().unwrap();
     let first_map = map_file(first_root.path());
     let second_map = map_file(second_root.path());
-    let (mut first, first_carrier, first_passenger) = world(&first_map);
-    let (mut second, second_carrier, second_passenger) = world(&second_map);
+    let (mut first, _, first_carrier, first_passenger) = world(&first_map);
+    let (second, _, second_carrier, second_passenger) = world(&second_map);
     assert_eq!(
         (first_carrier, first_passenger),
         (second_carrier, second_passenger)
@@ -220,13 +226,13 @@ fn live_team_exit_all_routes_airborne_transport_through_receiving_world() {
     let second_root = tempfile::tempdir().unwrap();
     let first_map = map_file(first_root.path());
     let second_map = map_file(second_root.path());
-    let (mut first, _, _) = world(&first_map);
-    let (mut second, _, _) = world(&second_map);
+    let (mut first, first_owner, _, _) = world(&first_map);
+    let (mut second, second_owner, _, _) = world(&second_map);
     let first_aircraft = first
-        .create_object_for_player("TeamExitAircraft", 1, glam::Vec3::new(50.0, 40.0, 50.0))
+        .create_object_for_player("TeamExitAircraft", first_owner, glam::Vec3::new(50.0, 40.0, 50.0))
         .unwrap();
     let second_aircraft = second
-        .create_object_for_player("TeamExitAircraft", 1, glam::Vec3::new(50.0, 40.0, 50.0))
+        .create_object_for_player("TeamExitAircraft", second_owner, glam::Vec3::new(50.0, 40.0, 50.0))
         .unwrap();
     assert_eq!(first_aircraft, second_aircraft);
     first

@@ -1,3 +1,6 @@
+#[path = "common/player_slots.rs"]
+mod player_slots;
+
 use game_engine::common::dict::Dict;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::DataChunkOutput;
@@ -6,7 +9,7 @@ use generals_sim::scripting::program::{
     ScriptActionType, ScriptList,
 };
 use gamelogic::scripting::engine::ScriptEngine;
-use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
+use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
 
 fn map_file(root: &std::path::Path, destination: [f32; 3]) -> std::path::PathBuf {
     map_file_sized(root, destination, 41)
@@ -41,23 +44,39 @@ fn map_file_sized(root: &std::path::Path, destination: [f32; 3], size: i32) -> s
     path
 }
 
-fn world(map: &std::path::Path) -> (GameLogic, generals_main::game_logic::ObjectId) {
+fn ground_world() -> GameLogic {
     let mut world = GameLogic::new();
     let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
     locomotors.apply_source("Locomotor GroupGround\n Surfaces = GROUND\n Speed = 20\n Acceleration = 60\n TurnRate = 120\n Appearance = TWO_LEGS\nEnd\n").unwrap();
     world.admit_locomotor_definitions(locomotors).unwrap();
+    world
+}
+
+fn load_owned_map(world: &mut GameLogic, map: &std::path::Path) {
+    world.start_new_game(GameMode::SinglePlayer).unwrap();
+    assert!(world.load_map(map.to_str().unwrap()));
+    let [owner] = player_slots::free_player_ids(world);
+    world.add_player(Player::new(owner, Team::USA, "Owner", true).with_script_identity("Owner"));
+    assert!(world.select_local_player(Some(owner)));
+}
+
+fn spawn_unit(world: &mut GameLogic, template: &str, x: f32) -> ObjectId {
+    let owner = world.local_player_id().unwrap();
+    world
+        .create_object_for_player(template, owner, glam::Vec3::new(x, 0.0, 100.0))
+        .unwrap()
+}
+
+fn world(map: &std::path::Path) -> (GameLogic, ObjectId) {
+    let mut world = ground_world();
     world
         .admit_object_ini_sources([(
             "TeamMove.ini".into(),
             "Object OwnedTeamMoveUnit\n KindOf = SELECTABLE INFANTRY\n Locomotor = SET_NORMAL GroupGround\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface Brain\n End\nEnd\n".into(),
         )])
         .unwrap();
-    world.start_new_game(GameMode::SinglePlayer).unwrap();
-    assert!(world.load_map(map.to_str().unwrap()));
-    world.add_player(Player::new(1, Team::USA, "Owner", true).with_script_identity("Owner"));
-    let unit = world
-        .create_object_for_player("OwnedTeamMoveUnit", 1, glam::Vec3::new(100.0, 0.0, 100.0))
-        .unwrap();
+    load_owned_map(&mut world, map);
+    let unit = spawn_unit(&mut world, "OwnedTeamMoveUnit", 100.0);
     (world, unit)
 }
 
@@ -68,23 +87,16 @@ fn contact_attack_uses_reachable_nearby_position_in_its_own_world() {
     use glam::Vec3;
     use std::time::UNIX_EPOCH;
 
-    fn contact_world(map: &std::path::Path) -> (GameLogic, generals_main::game_logic::ObjectId) {
-        let mut game = GameLogic::new();
-        let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
-        locomotors.apply_source("Locomotor GroupGround\n Surfaces = GROUND\n Speed = 20\n Acceleration = 60\n TurnRate = 120\n Appearance = TWO_LEGS\nEnd\n").unwrap();
-        game.admit_locomotor_definitions(locomotors).unwrap();
+    fn contact_world(map: &std::path::Path) -> (GameLogic, ObjectId) {
+        let mut game = ground_world();
         game.admit_object_ini_sources([("Contact.ini".into(), "Object ContactUnit\n KindOf = SELECTABLE INFANTRY\n Locomotor = SET_NORMAL GroupGround\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface Brain\n End\n WeaponSet\n Conditions = NONE\n Weapon = PRIMARY ContactFixtureWeapon\n End\nEnd\n".into())]).unwrap();
         let mut weapon = generals_sim::weapon::WeaponDefinition::new("ContactFixtureWeapon".into());
         weapon.primary_damage = 10.0;
         weapon.attack_range = 5.0;
         game.admit_receiving_weapon_snapshot(vec![("ContactFixtureWeapon".into(), weapon)])
             .unwrap();
-        game.start_new_game(GameMode::SinglePlayer).unwrap();
-        assert!(game.load_map(map.to_str().unwrap()));
-        game.add_player(Player::new(1, Team::USA, "Owner", true).with_script_identity("Owner"));
-        let id = game
-            .create_object_for_player("ContactUnit", 1, Vec3::new(100.0, 0.0, 100.0))
-            .unwrap();
+        load_owned_map(&mut game, map);
+        let id = spawn_unit(&mut game, "ContactUnit", 100.0);
         (game, id)
     }
     let root = tempfile::tempdir().unwrap();
@@ -102,13 +114,14 @@ fn contact_attack_uses_reachable_nearby_position_in_its_own_world() {
     }
     let destination = Vec3::new(205.0, 0.0, 205.0);
     for game in [&mut blocked, &mut peer, &mut sealed] {
-        CommandExecutor::new(game, 1)
+        let player_id = game.local_player_id().unwrap();
+        CommandExecutor::new(game, player_id)
             .execute_command(GameCommand {
                 command_type: CommandType::AttackPosition {
                     location: Some(destination),
                     max_shots: 3,
                 },
-                player_id: 1,
+                player_id,
                 command_id: 1,
                 timestamp: UNIX_EPOCH,
                 selected_units: vec![attacker],
@@ -217,9 +230,7 @@ fn live_team_move_preserves_a_formed_multi_unit_roster_and_speed() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path(), [260.0, 0.0, 300.0]);
     let (mut world, first) = world(&map);
-    let second = world
-        .create_object_for_player("OwnedTeamMoveUnit", 1, glam::Vec3::new(115.0, 0.0, 100.0))
-        .unwrap();
+    let second = spawn_unit(&mut world, "OwnedTeamMoveUnit", 115.0);
     for (id, speed, offset) in [(first, 10.0, -20.0), (second, 20.0, 20.0)] {
         let unit = world.host_object_mut(id).unwrap();
         unit.movement.max_speed = speed;
@@ -316,9 +327,7 @@ fn live_team_move_uses_snapped_spine_endpoint_when_formation_trim_is_empty() {
     let click = [212.3, 0.0, 151.7];
     let map = map_file(root.path(), click);
     let (mut world, first) = world(&map);
-    let second = world
-        .create_object_for_player("OwnedTeamMoveUnit", 1, glam::Vec3::new(115.0, 0.0, 100.0))
-        .unwrap();
+    let second = spawn_unit(&mut world, "OwnedTeamMoveUnit", 115.0);
     for (id, offset) in [(first, -20.0), (second, 20.0)] {
         world
             .host_object_mut(id)
@@ -359,12 +368,8 @@ fn live_formed_team_move_queues_a_shared_spine_in_receiving_world() {
     let map = map_file_sized(root.path(), [1000.0, 0.0, 1200.0], 161);
     let (mut peer, peer_first) = world(&map);
     let (mut world, first) = world(&map);
-    let second = world
-        .create_object_for_player("OwnedTeamMoveUnit", 1, glam::Vec3::new(115.0, 0.0, 100.0))
-        .unwrap();
-    let peer_second = peer
-        .create_object_for_player("OwnedTeamMoveUnit", 1, glam::Vec3::new(115.0, 0.0, 100.0))
-        .unwrap();
+    let second = spawn_unit(&mut world, "OwnedTeamMoveUnit", 115.0);
+    let peer_second = spawn_unit(&mut peer, "OwnedTeamMoveUnit", 115.0);
     assert_eq!((first, second), (peer_first, peer_second));
     for (id, offset) in [(first, -20.0), (second, 20.0)] {
         world

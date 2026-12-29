@@ -593,6 +593,9 @@ fn guard_acquires_by_exact_team_identity_in_each_world() {
                 Relationship::Enemies
             },
         );
+        // This map has no AI guard-range modifier. Give the order a search
+        // radius so both same-named teams are eligible for acquisition.
+        assert!(world.unit_command_set_guard_radius(guard, 120.0));
         assert!(world.unit_command_guard_position(guard, Vec3::new(10.0, 0.0, 30.0)));
         sibling
     }
