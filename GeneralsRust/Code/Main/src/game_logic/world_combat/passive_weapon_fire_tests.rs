@@ -1,6 +1,7 @@
 //! Real receiving-world passive discharge and delayed-damage controls.
 //! Fixtures admit Object/Weapon definitions before factory creation, including
 //! AIUpdateInterface state ownership and the selected slot's immutable weapon row.
+use crate::game_logic::object::{PassiveShot, ShotCommit, ShotContext, ShotVictim};
 use crate::game_logic::{AIState, GameLogic, ObjectId, Player, Team};
 use game_engine::common::game_common::Relationship;
 use glam::Vec3;
@@ -440,6 +441,43 @@ fn normal_encoded_save_restores_selected_passive_slot_and_delayed_damage_once() 
     assert_eq!(health(&game), hp);
 }
 
+fn prepare_secondary(
+    source: &mut crate::game_logic::Object,
+    sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
+    attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
+    solo_set: &generals_sim::weapon::WeaponBonusSet,
+    random: &game_engine::common::random_value::SessionRandom,
+    current_time: f32,
+    logic_frame: u32,
+) -> Option<(u8, crate::game_logic::combat::PendingProjectile)> {
+    source.prepare_passive_shot(
+        PassiveShot {
+            slot: 1,
+            origin: MUZZLE,
+            damage_bonus: 1.0,
+            pre_attack_bonus: 1.0,
+            rates: [1.0; 3],
+            allow_held: false,
+        },
+        ShotVictim::Object(TARGET),
+        false,
+        ShotContext {
+            current_time,
+            logic_frame,
+            sound_events,
+            attack_events,
+            content: None,
+            audio: &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+            effects: &mut Default::default(),
+            commit: ShotCommit::AfterDelivery {
+                solo_set,
+                random,
+                projectile_team_id: None,
+            },
+        },
+    )
+}
+
 #[test]
 fn deferred_ammo_commit_matches_cpp_private_fire_order() {
     // C++ Weapon.cpp2611–2669: fireWeaponTemplate runs before ammo/timer commit.
@@ -457,29 +495,7 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
     let mut attacks = AttackEvents::default();
     let solo = WeaponBonusSet::new();
     let random = SessionRandom::default();
-    let rates = [1.0f32; 3];
-    let (slot, shot) = source
-        .prepare_passive_weapon_shot_with_operation_and_solo_set(
-            1,
-            TARGET,
-            0.0,
-            false,
-            7,
-            MUZZLE,
-            &mut sound,
-            &mut attacks,
-            None,
-            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
-            7,
-            &mut Default::default(),
-            &solo,
-            1.0,
-            1.0,
-            rates,
-            &random,
-            None,
-            false,
-        )
+    let (slot, shot) = prepare_secondary(source, &mut sound, &mut attacks, &solo, &random, 0.0, 7)
         .expect("prepared deferred shot");
     assert_eq!(slot, 1);
     assert_eq!(shot.attack_range, 500.0, "unmodified authored maximum is stamped");
@@ -511,11 +527,9 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
     assert!(source.armament.firing.pending_weapon_fire_commit.is_none());
 
     // The same physical slot is replaced after a second shot is prepared.
-    let (_, pending) = source.prepare_passive_weapon_shot_with_operation_and_solo_set(
-        1, TARGET, 30.0, false, 900, MUZZLE, &mut sound, &mut attacks,
-        None, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()), 900,
-        &mut Default::default(), &solo, 1.0, 1.0, rates, &random, None, false,
-    ).expect("second prepared shot");
+    let (_, pending) =
+        prepare_secondary(source, &mut sound, &mut attacks, &solo, &random, 30.0, 900)
+            .expect("second prepared shot");
     assert_eq!(pending.target_id, Some(TARGET));
     assert!(source.replace_weapon_set_slot(1, Some(crate::game_logic::Weapon {
         ammo: Some(4),

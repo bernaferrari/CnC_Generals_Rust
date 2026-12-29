@@ -95,6 +95,7 @@ pub use generals_sim::pathfinding::{
 pub const PATHFIND_CELL_SIZE_F_RESIDUAL: f32 = 10.0;
 
 mod attack;
+pub(crate) use attack::{PassiveShot, ShotCommit, ShotContext, ShotVictim};
 mod barrels;
 mod bonuses;
 mod construct;

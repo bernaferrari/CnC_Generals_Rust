@@ -15,6 +15,7 @@
 //! No unit, template or weapon name selects behavior here: everything comes
 //! from the receiving session's WeaponTemplate selected for the slot. This is
 //! the same shot operation passive weapons use, so every attacker shares one authored delivery path.
+use crate::game_logic::object::{PassiveShot, ShotVictim};
 use super::*;
 
 impl GameLogic {
@@ -40,33 +41,28 @@ impl GameLogic {
         }) else {
             return Ok(false);
         };
-        let prepared = {
-            let Some(attacker) = self.objects.get_mut(&attacker_id) else {
-                return Ok(false);
-            };
-            attacker.prepare_passive_position_shot_with_operation_and_solo_set(
-                slot,
-                target_location,
-                now,
-                false,
-                self.timing.frame,
-                origin,
-                &mut self.weapons.combat_system.fire_sound_loop_events,
-                &mut self.events.attack_events,
-                self.rules.combat_rules.weapon_definitions
-                    .as_ref()
-                    .map(|_| &self.rules.combat_rules.projectile_definitions),
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.timing.frame,
-                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                &self.rules.combat_rules.solo_weapon_bonus_set,
-                bonus.0,
-                bonus.3,
-                rates,
-                &self.timing.logic_random,
-                projectile_team_id,
-            )
+        let shot = PassiveShot {
+            slot,
+            origin,
+            damage_bonus: bonus.0,
+            pre_attack_bonus: bonus.3,
+            rates,
+            allow_held: false,
         };
+        let prepared = self.with_shot_context(
+            attacker_id,
+            now,
+            projectile_team_id,
+            effects,
+            |attacker, context| {
+                attacker.prepare_passive_shot(
+                    shot,
+                    ShotVictim::Position(target_location),
+                    false,
+                    context,
+                )
+            },
+        );
         let Some((fired_slot, shot)) = prepared else {
             return Ok(false);
         };

@@ -1,4 +1,5 @@
 //! C++ contained passengers fire their current weapon without leaving AI_BUSY.
+use crate::game_logic::object::{PassiveShot, ShotCommit, ShotContext, ShotVictim};
 use super::super::*;
 
 impl GameLogic {
@@ -66,35 +67,63 @@ impl GameLogic {
             .and_then(|player_id| self.host_default_team_id(player_id));
         let bonuses = self.receiving_weapon_bonus_fields_for_slot(shooter, slot);
         let rates = self.receiving_weapon_rates_of_fire(shooter);
-        let Some(shooter) = self.objects.get_mut(&source) else {
-            return Ok(false);
-        };
-        let Some((slot, shot)) = shooter.prepare_passive_weapon_shot_with_operation_and_solo_set(
+        let shot = PassiveShot {
             slot,
-            target,
-            self.timing.frame as f32 * LOGIC_FRAME_TIMESTEP,
-            infantry,
-            self.timing.frame,
             origin,
-            &mut self.weapons.combat_system.fire_sound_loop_events,
-            &mut self.events.attack_events,
-            self.rules.combat_rules.weapon_definitions
-                .as_ref()
-                .map(|_| &self.rules.combat_rules.projectile_definitions),
-            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.timing.frame,
-            &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-            &self.rules.combat_rules.solo_weapon_bonus_set,
-            bonuses.0,
-            bonuses.3,
+            damage_bonus: bonuses.0,
+            pre_attack_bonus: bonuses.3,
             rates,
-            &self.timing.logic_random,
-            projectile_team_id,
             allow_held,
-        ) else {
+        };
+        let prepared = self.with_shot_context(
+            source,
+            self.timing.frame as f32 * LOGIC_FRAME_TIMESTEP,
+            projectile_team_id,
+            presentation_effects,
+            |shooter, context| {
+                shooter.prepare_passive_shot(shot, ShotVictim::Object(target), infantry, context)
+            },
+        );
+        let Some((slot, shot)) = prepared else {
             return Ok(false);
         };
         self.deliver_and_commit_prepared_shot(source, slot, shot, presentation_effects, false)?;
         Ok(true)
+    }
+
+    /// Borrow the shooter and the world's event sinks together. The borrows end
+    /// before delivery so effects can mutate the world and even replace the weapon.
+    pub(in crate::game_logic) fn with_shot_context<T>(
+        &mut self,
+        source: ObjectId,
+        current_time: f32,
+        projectile_team_id: Option<u32>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        prepare: impl FnOnce(&mut Object, ShotContext<'_, '_, '_>) -> Option<T>,
+    ) -> Option<T> {
+        let shooter = self.objects.get_mut(&source)?;
+        let combat = &self.rules.combat_rules;
+        let context = ShotContext {
+            current_time,
+            logic_frame: self.timing.frame,
+            sound_events: &mut self.weapons.combat_system.fire_sound_loop_events,
+            attack_events: &mut self.events.attack_events,
+            content: combat
+                .weapon_definitions
+                .as_ref()
+                .map(|_| &combat.projectile_definitions),
+            audio: &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            effects: &mut effects.reborrow_for_world(
+                &mut self.partition_manager,
+                &self.host_trigger_world,
+                &self.team_factory,
+            ),
+            commit: ShotCommit::AfterDelivery {
+                solo_set: &combat.solo_weapon_bonus_set,
+                random: &self.timing.logic_random,
+                projectile_team_id,
+            },
+        };
+        prepare(shooter, context)
     }
 }

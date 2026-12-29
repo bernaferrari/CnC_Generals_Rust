@@ -357,7 +357,6 @@ impl GameLogic {
                 );
             }
             u.set_status_attacking(true);
-            {}
         }
         let Some((rates, bonuses)) = self.objects.get(&unit_id).map(|unit| {
             let bonuses = std::array::from_fn(|slot| {
@@ -368,32 +367,23 @@ impl GameLogic {
             return Ok(AttackFireResult::Failure);
         };
         let enhanced = self.rules.motion_rules.enhanced();
-        let prepared = {
-            let Some(u) = self.objects.get_mut(&unit_id) else {
-                return Ok(AttackFireResult::Failure);
-            };
-            let drives_on = enhanced && u.fires_in_passing();
-            u.prepare_autonomous_weapon_shot_with_operation_and_solo_set(
-                victim_id,
-                current_time,
-                victim_infantry,
-                self.timing.frame,
-                &mut self.weapons.combat_system.fire_sound_loop_events,
-                &mut self.events.attack_events,
-                self.rules.combat_rules.weapon_definitions
-                    .as_ref()
-                    .map(|_| &self.rules.combat_rules.projectile_definitions),
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.timing.frame,
-                &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                &self.rules.combat_rules.solo_weapon_bonus_set,
-                rates,
-                bonuses,
-                &self.timing.logic_random,
-                projectile_team_id,
-                drives_on,
-            )
-        };
+        let prepared = self.with_shot_context(
+            unit_id,
+            current_time,
+            projectile_team_id,
+            presentation_effects,
+            |unit, context| {
+                let drives_on = enhanced && unit.fires_in_passing();
+                unit.prepare_autonomous_shot(
+                    victim_id,
+                    victim_infantry,
+                    rates,
+                    bonuses,
+                    drives_on,
+                    context,
+                )
+            },
+        );
 
         if let Some((slot, shot)) = prepared {
             self.deliver_and_commit_authored_shot(unit_id, slot, shot, presentation_effects)?;

@@ -25,6 +25,37 @@ pub(crate) enum ShotVictim {
     Position(Vec3),
 }
 
+/// A world-owned shot commits ammunition only after its delivery effects.
+/// Immediate operations have no borrowed bonus table or world RNG.
+pub(crate) enum ShotCommit<'a> {
+    Immediate,
+    AfterDelivery {
+        solo_set: &'a generals_sim::weapon::WeaponBonusSet,
+        random: &'a game_engine::common::random_value::SessionRandom,
+        projectile_team_id: Option<u32>,
+    },
+}
+
+pub(crate) struct ShotContext<'a, 'audio, 'fx> {
+    pub current_time: f32,
+    pub logic_frame: u32,
+    pub sound_events: &'a mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
+    pub attack_events: &'a mut crate::game_logic::host_attack_log::AttackEvents,
+    pub content: Option<&'a crate::game_logic::projectile_definitions::ProjectileDefinitions>,
+    pub audio: &'a mut crate::game_logic::ObjectAudio<'audio>,
+    pub effects: &'a mut crate::game_logic::ScriptPresentationEffects<'fx>,
+    pub commit: ShotCommit<'a>,
+}
+
+pub(crate) struct PassiveShot {
+    pub slot: u8,
+    pub origin: Vec3,
+    pub damage_bonus: f32,
+    pub pre_attack_bonus: f32,
+    pub rates: [f32; 3],
+    pub allow_held: bool,
+}
+
 impl ShotVictim {
     pub(crate) fn object(self) -> Option<ObjectId> {
         match self {
@@ -356,166 +387,67 @@ impl Object {
                 allow_held: false,
             },
             ShotVictim::Object(target_id),
-            current_time,
             target_is_infantry,
-            logic_frame,
-            sound_events,
-            attack_events,
-            content,
-            audio,
             0,
-            &mut Default::default(),
-            None,
-            None,
-            None,
-            false, // defer_post_fire_commit
+            ShotContext {
+                current_time,
+                logic_frame,
+                sound_events,
+                attack_events,
+                content,
+                audio,
+                effects: &mut Default::default(),
+                commit: ShotCommit::Immediate,
+            },
         )
     }
 
-    /// Passive/contained-unit discharge using the receiving GameLogic's
-    /// admitted SOLO set. The common shot operation retains its read order.
-    pub(crate) fn prepare_passive_weapon_shot_with_operation_and_solo_set(
+    /// Fire an occupied weapon slot at an object or a ground position.
+    pub(crate) fn prepare_passive_shot(
         &mut self,
-        slot: u8,
-        target_id: ObjectId,
-        current_time: f32,
+        shot: PassiveShot,
+        victim: ShotVictim,
         target_is_infantry: bool,
-        logic_frame: u32,
-        muzzle_origin: Vec3,
-        sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
-        attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
-        content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-        damage_bonus: f32,
-        pre_attack_bonus: f32,
-        owned_rof: [f32; 3],
-        random: &game_engine::common::random_value::SessionRandom,
-        projectile_team_id: Option<u32>,
-        allow_held: bool,
+        context: ShotContext<'_, '_, '_>,
     ) -> Option<(u8, super::combat::PendingProjectile)> {
         self.prepare_weapon_shot_with_operation(
             WeaponShotRoute::Passive {
-                slot,
-                origin: muzzle_origin,
-                damage_bonus: Some(damage_bonus),
-                pre_attack_bonus: Some(pre_attack_bonus),
-                owned_rof: Some(owned_rof),
-                allow_held,
+                slot: shot.slot,
+                origin: shot.origin,
+                damage_bonus: Some(shot.damage_bonus),
+                pre_attack_bonus: Some(shot.pre_attack_bonus),
+                owned_rof: Some(shot.rates),
+                allow_held: shot.allow_held,
             },
-            ShotVictim::Object(target_id),
-            current_time,
+            victim,
             target_is_infantry,
-            logic_frame,
-            sound_events,
-            attack_events,
-            content,
-            audio,
-            operation_frame,
-            operation_effects,
-            Some(solo_set),
-            Some(random),
-            projectile_team_id,
-            true, // defer_post_fire_commit
+            context.logic_frame,
+            context,
         )
     }
 
-    /// Same shot operation fired at a ground position (C++
-    /// `Weapon::fireWeapon(source, pos)`): no victim identity, pre-attack or
-    /// AI target is recorded by the operation itself.
-    pub(crate) fn prepare_passive_position_shot_with_operation_and_solo_set(
-        &mut self,
-        slot: u8,
-        target_position: Vec3,
-        current_time: f32,
-        target_is_infantry: bool,
-        logic_frame: u32,
-        muzzle_origin: Vec3,
-        sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
-        attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
-        content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-        damage_bonus: f32,
-        pre_attack_bonus: f32,
-        owned_rof: [f32; 3],
-        random: &game_engine::common::random_value::SessionRandom,
-        projectile_team_id: Option<u32>,
-    ) -> Option<(u8, super::combat::PendingProjectile)> {
-        self.prepare_weapon_shot_with_operation(
-            WeaponShotRoute::Passive {
-                slot,
-                origin: muzzle_origin,
-                damage_bonus: Some(damage_bonus),
-                pre_attack_bonus: Some(pre_attack_bonus),
-                owned_rof: Some(owned_rof),
-                allow_held: false,
-            },
-            ShotVictim::Position(target_position),
-            current_time,
-            target_is_infantry,
-            logic_frame,
-            sound_events,
-            attack_events,
-            content,
-            audio,
-            operation_frame,
-            operation_effects,
-            Some(solo_set),
-            Some(random),
-            projectile_team_id,
-            true, // defer_post_fire_commit
-        )
-    }
-
-    /// Autonomous AttackStateMachine shot using its receiving GameLogic owner's
-    /// immutable SOLO WeaponBonusSet. The borrow is observed at every existing
-    /// bonus read point in the unchanged shot operation order.
-    pub(crate) fn prepare_autonomous_weapon_shot_with_operation_and_solo_set(
+    pub(crate) fn prepare_autonomous_shot(
         &mut self,
         target: ObjectId,
-        time: f32,
         infantry: bool,
-        frame: u32,
-        sound: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
-        attacks: &mut crate::game_logic::host_attack_log::AttackEvents,
-        content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-        owned_rof: [f32; 3],
-        owned_bonuses: [(f32, f32, f32, f32, f32); 3],
-        random: &game_engine::common::random_value::SessionRandom,
-        projectile_team_id: Option<u32>,
+        rates: [f32; 3],
+        bonuses: [(f32, f32, f32, f32, f32); 3],
         drives_on: bool,
+        context: ShotContext<'_, '_, '_>,
     ) -> Option<(u8, super::combat::PendingProjectile)> {
         self.prepare_weapon_shot_with_operation(
             WeaponShotRoute::Autonomous {
                 drives_on,
-                owned_rof: Some(owned_rof),
-                owned_bonuses: Some(owned_bonuses),
+                owned_rof: Some(rates),
+                owned_bonuses: Some(bonuses),
             },
             ShotVictim::Object(target),
-            time,
             infantry,
-            frame,
-            sound,
-            attacks,
-            content,
-            audio,
-            operation_frame,
-            operation_effects,
-            Some(solo_set),
-            Some(random),
-            projectile_team_id,
-            true, // defer_post_fire_commit
+            context.logic_frame,
+            context,
         )
     }
+
     fn prepare_weapon_shot(
         &mut self,
         route: WeaponShotRoute,
@@ -531,19 +463,18 @@ impl Object {
         self.prepare_weapon_shot_with_operation(
             route,
             ShotVictim::Object(target_id),
-            current_time,
             target_is_infantry,
             logic_frame,
-            sound_events,
-            attack_events,
-            content,
-            audio,
-            logic_frame,
-            &mut Default::default(),
-            None,
-            None,
-            None,
-            false, // defer_post_fire_commit
+            ShotContext {
+                current_time,
+                logic_frame,
+                sound_events,
+                attack_events,
+                content,
+                audio,
+                effects: &mut Default::default(),
+                commit: ShotCommit::Immediate,
+            },
         )
     }
 
@@ -551,20 +482,20 @@ impl Object {
         &mut self,
         route: WeaponShotRoute,
         victim: ShotVictim,
-        current_time: f32,
         target_is_infantry: bool,
-        logic_frame: u32,
-        sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
-        attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
-        content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
         operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
-        random: Option<&game_engine::common::random_value::SessionRandom>,
-        projectile_team_id: Option<u32>,
-        defer_post_fire_commit: bool,
+        context: ShotContext<'_, '_, '_>,
     ) -> Option<(u8, super::combat::PendingProjectile)> {
+        let ShotContext {
+            current_time, logic_frame, sound_events, attack_events, content, audio,
+            effects: operation_effects, commit,
+        } = context;
+        let (solo_set, random, projectile_team_id, defer_post_fire_commit) = match commit {
+            ShotCommit::Immediate => (None, None, None, false),
+            ShotCommit::AfterDelivery { solo_set, random, projectile_team_id } => {
+                (Some(solo_set), Some(random), projectile_team_id, true)
+            }
+        };
         let autonomous = matches!(route, WeaponShotRoute::Autonomous { .. });
         // Fired in passing by a hull under orders: it does not turn to attack.
         let takes_up_attack = matches!(route, WeaponShotRoute::Autonomous { drives_on: false, .. });
