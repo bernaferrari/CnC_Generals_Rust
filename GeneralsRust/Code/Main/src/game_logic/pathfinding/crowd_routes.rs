@@ -53,15 +53,17 @@ impl Traveller {
     }
 
     /// Cost of standing here: danger, squeezes, and scraping along walls.
-    fn toll(self, grid: &PathfindingGrid, at: GridPos) -> u32 {
-        let mut toll = grid.hazard_cost(at, PathfindLayerEnum::Ground, self.foot).max(0) as u32;
+    fn toll(self, grid: &PathfindingGrid, at: GridPos, near_wall: bool) -> u32 {
+        let mut toll = grid
+            .hazard_cost(at, PathfindLayerEnum::Ground, self.foot)
+            .max(0) as u32;
         if grid.is_pinched(at) {
             toll += 24;
         }
         if let Some(&inside) = grid.parked.get(&at) {
             toll += match (inside, self.foot) { (true, true) => 15, (true, false) => 30, (false, true) => 4, (false, false) => 8 };
         }
-        if NEIGHBOR_STEPS[..4].iter().any(|&(x, y)| !self.passes(grid, GridPos::new(at.x + x, at.y + y))) {
+        if near_wall {
             toll += 5;
         }
         toll
@@ -92,17 +94,42 @@ impl Traveller {
         open
     }
 
-    /// Straight there, if nothing on the way is worth going around.
-    fn straight(self, grid: &PathfindingGrid, start: GridPos, goal: GridPos) -> Option<Vec<GridPos>> {
-        if !self.open(grid, start, goal, false) { return None; }
-        let mut cells = vec![start];
-        generals_sim::pathfinding::visit_cell_line((start.x, start.y), (goal.x, goal.y), |_, c| {
+    /// Emit cells only once the probe succeeds. A blocked line needs no
+    /// temporary allocation, and the probe may inspect a shoulder past the goal.
+    fn append_line(from: GridPos, goal: GridPos, cells: &mut Vec<GridPos>) {
+        generals_sim::pathfinding::visit_cell_line((from.x, from.y), (goal.x, goal.y), |_, c| {
             let next = GridPos::new(c.0, c.1);
-            if next != start { cells.push(next); }
+            if next != from {
+                cells.push(next);
+            }
             next != goal
         });
+    }
+
+    fn straight(
+        self,
+        grid: &PathfindingGrid,
+        start: GridPos,
+        goal: GridPos,
+    ) -> Option<Vec<GridPos>> {
+        if !self.open(grid, start, goal, false) {
+            return None;
+        }
+        let mut cells = vec![start];
+        Self::append_line(start, goal, &mut cells);
         (cells.last() == Some(&goal)).then_some(cells)
     }
+}
+
+// Allocate costs only for reached parts of the grid. The eight possible
+// directions leave room for a settled flag without narrowing the u32 cost.
+const PAGE: usize = 256;
+const SETTLED: u8 = 1 << 7;
+
+#[derive(Debug)]
+struct RoutePage {
+    cost: [u32; PAGE],
+    toward: [u8; PAGE],
 }
 
 /// A search growing outward from where the crowd is going.
@@ -113,9 +140,7 @@ struct Shared {
     wide: bool,
     terrain: u64,
     born: u64,
-    cost: Vec<u32>,
-    settled: Vec<bool>,
-    toward: Vec<u8>,
+    pages: Vec<Option<Box<RoutePage>>>,
     edge: BinaryHeap<Reverse<(u32, u32)>>,
 }
 
@@ -126,19 +151,52 @@ impl Shared {
 
     fn new(grid: &PathfindingGrid, centre: GridPos, by: Traveller, born: u64) -> Self {
         let cells = grid.width as usize * grid.height as usize;
-        let mut cost = vec![FAR; cells];
-        let start = Self::index(grid, centre);
-        cost[start] = 0;
-        Self {
+        let mut pages = Vec::new();
+        pages.resize_with(cells.div_ceil(PAGE), || None);
+        let mut search = Self {
             centre,
             by,
             wide: by.wide(grid),
             terrain: grid.terrain_gen,
             born,
-            cost,
-            settled: vec![false; cells],
-            toward: vec![0; cells],
-            edge: BinaryHeap::from([Reverse((0, start as u32))]),
+            pages,
+            edge: BinaryHeap::new(),
+        };
+        search.relax(Self::index(grid, centre), 0, 0);
+        search
+    }
+
+    #[inline]
+    fn cost(&self, i: usize) -> u32 {
+        self.pages[i / PAGE]
+            .as_ref()
+            .map_or(FAR, |page| page.cost[i % PAGE])
+    }
+
+    #[inline]
+    fn settled_direction(&self, i: usize) -> Option<usize> {
+        let state = self.pages[i / PAGE].as_ref()?.toward[i % PAGE];
+        (state & SETTLED != 0).then_some((state & !SETTLED) as usize)
+    }
+
+    #[inline]
+    fn page_mut(&mut self, i: usize) -> &mut RoutePage {
+        self.pages[i / PAGE].get_or_insert_with(|| {
+            Box::new(RoutePage {
+                cost: [FAR; PAGE],
+                toward: [0; PAGE],
+            })
+        })
+    }
+
+    #[inline]
+    fn relax(&mut self, i: usize, cost: u32, direction: u8) {
+        let page = self.page_mut(i);
+        let offset = i % PAGE;
+        if cost < page.cost[offset] {
+            page.cost[offset] = cost;
+            page.toward[offset] = direction;
+            self.edge.push(Reverse((cost, i as u32)));
         }
     }
 
@@ -147,41 +205,55 @@ impl Shared {
             return self.by.passes(grid, at);
         }
         // A reached cell already passed this search's terrain and width test.
-        grid.is_valid_pos(at) && (self.cost[Self::index(grid, at)] != FAR || self.by.fits(grid, at))
+        grid.is_valid_pos(at) && (self.cost(Self::index(grid, at)) != FAR || self.by.fits(grid, at))
     }
 
     /// Grow until `start` is reached. Returns the number of cells looked at.
     fn grow(&mut self, grid: &PathfindingGrid, start: usize) -> usize {
+        if self.settled_direction(start).is_some() {
+            return 0;
+        }
         let mut looked = 0;
-        while !self.settled[start] {
-            let Some(Reverse((cost, cell))) = self.edge.pop() else { break };
+        while let Some(Reverse((cost, cell))) = self.edge.pop() {
             let i = cell as usize;
-            if self.settled[i] {
+            let state = &mut self.page_mut(i).toward[i % PAGE];
+            if *state & SETTLED != 0 {
                 continue;
             }
-            self.settled[i] = true;
+            *state |= SETTLED;
             looked += 1;
             let at = GridPos::new(cell as i32 % grid.width, cell as i32 / grid.width);
-            let toll = self.by.toll(grid, at);
-            for (n, &(dx, dy)) in NEIGHBOR_STEPS.iter().enumerate() {
-                let from = GridPos::new(at.x + dx, at.y + dy);
-                if !self.admits(grid, from) {
+            // NEIGHBOR_STEPS visits the cardinal cells before the diagonals.
+            // A narrow traveller uses the same four checks for the wall toll.
+            // Wide vehicles pay it only for terrain, not for a tight shoulder.
+            let adjacent = |n: usize| {
+                let (dx, dy) = NEIGHBOR_STEPS[n];
+                GridPos::new(at.x + dx, at.y + dy)
+            };
+            let shoulders: [bool; 4] = std::array::from_fn(|n| self.admits(grid, adjacent(n)));
+            let near_wall = if self.wide {
+                (0..4).any(|n| !self.by.passes(grid, adjacent(n)))
+            } else {
+                shoulders.contains(&false)
+            };
+            let toll = self.by.toll(grid, at, near_wall);
+            for n in 0..NEIGHBOR_STEPS.len() {
+                let from = adjacent(n);
+                let allowed = if n < 4 {
+                    shoulders[n]
+                } else {
+                    // The last diagonal joins shoulder 3 back to 0.
+                    shoulders[n - 4] && shoulders[(n - 3) % 4] && self.admits(grid, from)
+                };
+                if !allowed {
                     continue;
                 }
-                let slant = dx != 0 && dy != 0;
-                if slant
-                    && (!self.admits(grid, GridPos::new(at.x + dx, at.y))
-                        || !self.admits(grid, GridPos::new(at.x, at.y + dy)))
-                {
-                    continue;
-                }
-                let j = Self::index(grid, from);
-                let next = cost + toll + if slant { 14 } else { 10 };
-                if next < self.cost[j] {
-                    self.cost[j] = next;
-                    self.toward[j] = n as u8;
-                    self.edge.push(Reverse((next, j as u32)));
-                }
+                let next = cost + toll + if n >= 4 { 14 } else { 10 };
+                self.relax(Self::index(grid, from), next, n as u8);
+            }
+            // Keep the frontier complete for the next member of the crowd.
+            if i == start {
+                break;
             }
         }
         looked
@@ -193,23 +265,15 @@ impl Shared {
         let mut cells = vec![at];
         loop {
             let left = (at.x - goal.x).abs().max((at.y - goal.y).abs());
-            if left <= REACH + 4
-                && self.by.open(grid, at, goal, left <= 4 || at == self.centre)
-            {
-                generals_sim::pathfinding::visit_cell_line((at.x, at.y), (goal.x, goal.y), |_, c| {
-                    let next = GridPos::new(c.0, c.1);
-                    if next != at {
-                        cells.push(next);
-                    }
-                    next != goal
-                });
+            if left <= REACH + 4 && self.by.open(grid, at, goal, left <= 4 || at == self.centre) {
+                Traveller::append_line(at, goal, &mut cells);
                 return (cells.last() == Some(&goal)).then_some(cells);
             }
             let i = Self::index(grid, at);
-            if at == self.centre || !self.settled[i] {
+            if at == self.centre {
                 return None;
             }
-            let (dx, dy) = NEIGHBOR_STEPS[self.toward[i] as usize];
+            let (dx, dy) = NEIGHBOR_STEPS[self.settled_direction(i)?];
             at = GridPos::new(at.x - dx, at.y - dy);
             cells.push(at);
         }
@@ -272,39 +336,45 @@ impl CrowdRoutes {
         }
         self.shared
             .retain(|s| s.terrain == grid.terrain_gen && now.wrapping_sub(s.born) < FRESH);
-        let found = self.shared.iter().position(|s| {
-            s.by == by && s.wide == by.wide(grid) && near(s.centre, goal)
-        });
-        let which = match found {
-            Some(i) => i,
-            None => {
-                self.asked.retain(|a| now.wrapping_sub(a.2) < TOGETHER && a.3 != unit);
-                self.asked.push_back((goal, by, now, unit));
-                if self.asked.len() > 256 {
-                    self.asked.pop_front();
-                }
-                let crowd = self.asked.iter().filter(|a| a.1 == by && near(a.0, goal)).count();
-                if crowd < CROWD {
-                    return (None, 0);
-                }
-                // Whoever sees his place needs no search at all.
-                if let Some(cells) = by.straight(grid, start, goal) { return (Some(cells), 0); }
-                if self.shared.len() == KEPT {
-                    self.shared.remove(0);
-                }
-                self.shared.push(Shared::new(grid, goal, by, now));
-                self.shared.len() - 1
+        let found = self
+            .shared
+            .iter()
+            .position(|s| s.by == by && s.wide == by.wide(grid) && near(s.centre, goal));
+        if found.is_none() {
+            self.asked
+                .retain(|a| now.wrapping_sub(a.2) < TOGETHER && a.3 != unit);
+            self.asked.push_back((goal, by, now, unit));
+            if self.asked.len() > 256 {
+                self.asked.pop_front();
             }
-        };
-        if let Some(cells) = by.straight(grid, start, goal) { return (Some(cells), 0); }
+            if self
+                .asked
+                .iter()
+                .filter(|a| a.1 == by && near(a.0, goal))
+                .nth(CROWD - 1)
+                .is_none()
+            {
+                return (None, 0);
+            }
+        }
+        if let Some(cells) = by.straight(grid, start, goal) {
+            return (Some(cells), 0);
+        }
+        let which = found.unwrap_or_else(|| {
+            if self.shared.len() == KEPT {
+                self.shared.remove(0);
+            }
+            self.shared.push(Shared::new(grid, goal, by, now));
+            self.shared.len() - 1
+        });
         let shared = &mut self.shared[which];
-        let looked = shared.grow(grid, Shared::index(grid, start));
         let i = Shared::index(grid, start);
+        let looked = shared.grow(grid, i);
         // A long way round on the ground may mean a bridge is the real road.
         let (dx, dy) = ((start.x - goal.x).unsigned_abs(), (start.y - goal.y).unsigned_abs());
         let straight = 10 * dx.max(dy) + 4 * dx.min(dy);
-        if !shared.settled[i]
-            || (!grid.bridge_layers.is_empty() && shared.cost[i] > straight + straight / 3 + 100)
+        if shared.settled_direction(i).is_none()
+            || (!grid.bridge_layers.is_empty() && shared.cost(i) > straight + straight / 3 + 100)
         {
             return (None, looked);
         }
@@ -356,6 +426,46 @@ mod tests {
         foot: false,
         ..FOOT
     };
+
+    #[test]
+    fn local_search_crosses_pages_and_keeps_an_unfinished_frontier() {
+        // One page per row. The four equidistant neighbors settle in index
+        // order, so the cell on the next row is the fifth one examined.
+        let grid = PathfindingGrid::new(PAGE as f32 * 10., 640., 10.);
+        let centre = GridPos::new(128, 32);
+        let mut shared = Shared::new(&grid, centre, FOOT, 0);
+        let near = Shared::index(&grid, GridPos::new(128, 33));
+        let far = Shared::index(&grid, GridPos::new(128, 34));
+        assert_eq!(shared.grow(&grid, near), 5);
+        assert_eq!(shared.pages.iter().flatten().count(), 5);
+        assert_eq!(shared.cost(near), 10);
+        assert_eq!(shared.cost(far), 20);
+        assert_eq!(shared.settled_direction(far), None);
+        assert_eq!(shared.grow(&grid, near), 0);
+        assert!(shared.grow(&grid, far) > 0);
+        assert_eq!(
+            NEIGHBOR_STEPS[shared.settled_direction(far).unwrap()],
+            (0, 1)
+        );
+        assert_eq!(shared.cost(0), FAR);
+    }
+
+    #[test]
+    fn every_diagonal_requires_both_open_shoulders() {
+        let centre = GridPos::new(4, 4);
+        for &(dx, dy) in &NEIGHBOR_STEPS[4..] {
+            for (block_x, block_y) in [(dx, 0), (0, dy)] {
+                let mut grid = PathfindingGrid::new(90., 90., 10.);
+                let blocked = GridPos::new(centre.x + block_x, centre.y + block_y);
+                grid.set_cell_type(blocked, PathfindCellType::Impassable);
+                let mut shared = Shared::new(&grid, centre, FOOT, 0);
+                let diagonal = GridPos::new(centre.x + dx, centre.y + dy);
+                assert_eq!(shared.grow(&grid, Shared::index(&grid, centre)), 1);
+                assert_eq!(shared.cost(Shared::index(&grid, diagonal)), FAR);
+                assert_eq!(shared.cost(Shared::index(&grid, blocked)), FAR);
+            }
+        }
+    }
 
     #[test]
     fn enhanced_tanks_share_a_wide_detour_but_walkers_and_classic_keep_the_gap() {
