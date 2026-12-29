@@ -14,9 +14,7 @@ mod turret_target;
 const TURRET_REL_THRESH_RAD: f32 = 0.035;
 /// C++ TurretAI::updateTurretAI ENABLE_SWEEP_FRAME_COUNT.
 const ENABLE_SWEEP_FRAME_COUNT: u32 = 3;
-use crate::game_logic::object::turret_runtime::{
-    HostTurretExtra, HostTurretTargetKind, seed_host_turret_extra,
-};
+use crate::game_logic::object::turret_runtime::{HostTurretTargetKind, seed_host_turret_extra};
 
 fn host_template_is_bridge(name: &str) -> bool {
     let n = name.to_ascii_lowercase();

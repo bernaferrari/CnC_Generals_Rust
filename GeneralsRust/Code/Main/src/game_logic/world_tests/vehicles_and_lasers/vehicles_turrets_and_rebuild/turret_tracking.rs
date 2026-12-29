@@ -312,6 +312,18 @@ fn set_turret_target_object_enters_aim() {
     logic.set_turret_target_object(aid, None, false);
     assert!(logic.objects[&aid].turrets.turret_ai.turret_target_id.is_none());
     assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_substate, TurretSubState::Hold);
+
+    // A target lost between command admission and execution takes the same
+    // hold transition, including its timer and runtime bookkeeping.
+    logic.timing.frame = 41;
+    logic.set_turret_target_position(aid, Some(glam::Vec3::X));
+    logic.set_turret_target_object(aid, Some(ObjectId(9999)), true);
+    let turret = &logic.objects[&aid].turrets;
+    assert_eq!(turret.turret_ai.turret_substate, TurretSubState::Hold);
+    assert_eq!(turret.turret_ai.turret_hold_until_frame, 41 + turret.turret_ai.turret_recenter_frames.max(1));
+    assert!(!turret.turret_ai.turret_force_attacking);
+    assert!(turret.turret_runtime.target_pos.is_none());
+    assert!(turret.turret_runtime.victim_team.is_none());
 }
 
 #[test]

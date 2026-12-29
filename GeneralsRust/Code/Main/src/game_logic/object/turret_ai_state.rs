@@ -1,9 +1,6 @@
 //! C++ `TurretAI` pose / state-machine.
 //!
-//! Formerly inline on `Object`; extracted so the AltTurret slot can own a
-//! second copy later. Primary-only for now: `Object` holds
-//! exactly one `TurretAiState`. Field names and serde attributes are kept
-//! verbatim so bincode saves stay byte-identical.
+//! The primary and alternate turret each retain their own pose and timers.
 
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +73,18 @@ pub struct TurretAiState {
 }
 
 impl TurretAiState {
+    pub(in crate::game_logic) fn enter_hold(&mut self, frame: u32) {
+        self.turret_substate = TurretSubState::Hold;
+        self.turret_holding = true;
+        self.turret_hold_until_frame = frame.saturating_add(self.turret_recenter_frames.max(1));
+    }
+
+    pub(in crate::game_logic) fn finish_idle_scan(&mut self, frame: u32) {
+        self.enter_hold(frame);
+        self.turret_idle_scanning = false;
+        self.turret_idle_scan_index = self.turret_idle_scan_index.saturating_add(1);
+    }
+
     /// Seed a fresh TurretAI pose/SM from a spawn spec (primary or AltTurret).
     pub(crate) fn from_spawn(turret: &super::TurretSpawnSpec) -> Self {
         Self {
