@@ -36,73 +36,40 @@ impl Default for W3DLoader {
     }
 }
 
-/// Strip directory + extension from a W3D model request (keeps original casing).
-pub(super) fn w3d_model_basename(model_name: &str) -> &str {
-    model_name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(model_name)
-        .trim()
-        .trim_end_matches(".w3d")
-        .trim_end_matches(".W3D")
-}
+pub(super) use crate::assets::mesh_asset_resolve::canonical_model_key_str as w3d_model_basename;
+use crate::assets::mesh_asset_resolve::{remapped_model_key, retail_basename};
 
-/// Archive path candidates for `W3DLoader::load_model`.
-///
-/// Retail ZH BIG archives store mixed-case paths such as
-/// `Art/W3D/ABBtCmdHQ.W3D`. Linux extract trees are case-sensitive, so
-/// both `art/w3d/*.w3d` and `Art/W3D/*.W3D` (plus remapped / retail
-/// basenames) must be tried. BIG lookup is already case-insensitive;
-/// variants exist so a case-sensitive overlay / extract tree still hits.
+/// Preserve exact casing for local overlays. Probe the requested filename,
+/// then retail spelling, then the lowercase model alias. BIG folds case.
 pub fn w3d_archive_path_variants(model_name: &str) -> Vec<String> {
-    use crate::assets::mesh_asset_resolve::{
-        remap_model_key_alias, retail_w3d_basename_for_key, w3d_filename_variants,
-    };
-
     let base = w3d_model_basename(model_name);
-    let remapped = remap_model_key_alias(base);
-    let retail = retail_w3d_basename_for_key(base);
-
-    let mut stems = Vec::new();
-    let mut push_stem = |stem: &str| {
-        if stem.is_empty() {
-            return;
-        }
-        if !stems.iter().any(|existing: &String| existing == stem) {
-            stems.push(stem.to_string());
-        }
-    };
-    // Requested basename first (preserves the original two load_model paths).
-    push_stem(base);
-    // Retail archive casing (AIRanger_S, ABBtCmdHQ, AvHummer, …).
-    push_stem(&retail);
-    // Remapped alias (AmericaCommandCenter → abbtcmdhq).
-    push_stem(&remapped);
-
+    let remapped = remapped_model_key(base);
+    let retail = retail_basename(remapped);
     let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut push_path = |path: String| {
-        if seen.insert(path.clone()) {
+    let mut push = |path| {
+        if !out.contains(&path) {
             out.push(path);
         }
     };
+    let stems = [base, retail, remapped];
+    for (index, stem) in stems.into_iter().enumerate() {
+        if stem.is_empty() || stems[..index].contains(&stem) {
+            continue;
+        }
+        push(format!("art/w3d/{stem}.w3d"));
+        push(format!("{stem}.w3d"));
+        push(format!("Art/W3D/{stem}.w3d"));
+        push(format!("Art/W3D/{stem}.W3D"));
+        push(format!("art/w3d/{stem}.W3D"));
 
-    for stem in &stems {
-        // Existing load_model candidates, then retail BIG / extract mixed-case.
-        push_path(format!("art/w3d/{stem}.w3d"));
-        push_path(format!("{stem}.w3d"));
-        push_path(format!("Art/W3D/{stem}.w3d"));
-        push_path(format!("Art/W3D/{stem}.W3D"));
-        push_path(format!("art/w3d/{stem}.W3D"));
-
-        // Extra filename casings from mesh residual tables.
-        for name in w3d_filename_variants(stem) {
-            push_path(format!("art/w3d/{name}"));
-            push_path(name.clone());
-            push_path(format!("Art/W3D/{name}"));
+        // Historically an alias also probes the bare uppercase-extension file
+        // before continuing with the retail filename's lowercase extension.
+        if !stem.eq_ignore_ascii_case(retail) {
+            push(format!("art/w3d/{retail}.W3D"));
+            push(format!("{retail}.W3D"));
+            push(format!("Art/W3D/{retail}.W3D"));
         }
     }
-
     out
 }
 
@@ -214,16 +181,12 @@ impl W3DLoader {
         if let Some(model) = lookup(name) {
             return Ok(model);
         }
-        // The archive probes multiple directories and spellings per alias.
-        // A portable key has no directories and is already case-insensitive.
-        let mut tried = std::collections::HashSet::from([name.to_ascii_lowercase()]);
-        for path in w3d_archive_path_variants(name) {
-            let key = w3d_model_basename(&path).to_ascii_lowercase();
-            if tried.insert(key.clone()) {
-                if let Some(model) = lookup(&key) {
-                    return Ok(model);
-                }
-            }
+        // Portable keys already fold case and have no directory component.
+        let alias = remapped_model_key(name);
+        if !alias.eq_ignore_ascii_case(name)
+            && let Some(model) = lookup(alias)
+        {
+            return Ok(model);
         }
         Err(anyhow!("Missing GLB model {name}"))
     }

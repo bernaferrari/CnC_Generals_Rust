@@ -1,29 +1,8 @@
-//! W3D mesh asset resolve residual (presentation model_key → W3DModel).
+//! Resolve authored model names and historical template aliases into W3D assets.
 //!
-//! Closes the highest-value mesh residual after PresentationFrame owns unit
-//! identity for the main mesh pass:
-//! 1. `model_key` / `ThingTemplate::get_model_name` → canonical W3D key
-//! 2. Common units (USA_Ranger / airanger_s) resolve a non-empty model name
-//! 3. Load real mesh bytes when assets are present; production records a miss
-//!    and skips an unresolved mesh
-//! 4. The fallback cube is an explicit debug/test-only diagnostic. Material /
-//!    animation / GPU retail parity is still incomplete; scale uses the
-//!    residual table (combat default 1.0).
-//!
-//! Wave 53 residual peels:
-//! - Expanded common unit model_key table (top ZH host units)
-//! - Placeholder last-keys ring buffer residual (capacity 32)
-//! - W3DZH/Art/W3D path search residual honesty constants
-//! - Mesh scale residual default 1.0 (ThingTemplate Scale not yet ported)
-//!
-//! Wave 75 residual peels:
-//! - Expanded common unit model_key table (air / hero / defense / ZH host units)
-//! - Retail archive basename residual map (airanger_s → AIRanger_S, etc.)
-//! - W3D search residual: W3DEnglishZH root + mixed-case archive filename variants
-//! - Mesh scale residual table for common ZH combat units (retail default 1.0)
-//!   plus known non-default CINE/weapon scales (honesty only)
-//!
-//! Production GPU upload remains `GraphicsSystem` / deferred load budget.
+//! Search resident models, loose files, then BIG archives. Missing meshes stay
+//! missing unless the caller explicitly opts into the diagnostic cube.
+//! GraphicsSystem owns GPU uploads and deferred loading.
 
 use crate::assets::models::{W3DLoader, W3DModel};
 use crate::game_logic::ThingTemplate;
@@ -311,7 +290,7 @@ pub fn remap_model_key_alias(model_key: &str) -> String {
     remapped_model_key(model_key).to_owned()
 }
 
-fn remapped_model_key(model_key: &str) -> &str {
+pub(super) fn remapped_model_key(model_key: &str) -> &str {
     // Per-object per-frame caller (shadow refresh, presentation build): fold
     // case on the stack instead of allocating twice per lookup.
     let key = canonical_model_key_str(model_key);
@@ -525,51 +504,29 @@ pub fn retail_w3d_basename_residuals() -> &'static [(&'static str, &'static str)
     ]
 }
 
-/// Resolve the preferred retail archive basename for a model key (case residual).
+/// The retail table restores spelling only. Object aliases are handled first.
 pub fn retail_w3d_basename_for_key(model_key: &str) -> String {
-    let key = remap_model_key_alias(model_key);
-    let lower = key.to_ascii_lowercase();
-    if let Some((_, retail)) = retail_w3d_basename_residuals()
+    retail_basename(remapped_model_key(model_key)).to_owned()
+}
+
+pub(super) fn retail_basename(key: &str) -> &str {
+    retail_w3d_basename_residuals()
         .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(&lower))
-    {
-        return (*retail).to_string();
-    }
-    key
+        .find(|(name, _)| name.eq_ignore_ascii_case(key))
+        .map_or(key, |&(_, retail)| retail)
 }
 
-/// Compatibility hook for presentation callers that used to retry a different
-/// W3D after a miss.
-///
-/// It intentionally has no entries.  Models such as `ABPWRPLANT_d06`,
-/// `ABBarracks_FA`, `PTDogwod01_S`, and `UBArFrcCmd` are debris, construction,
-/// snow, or faction-specific `ConditionState` assets—not substitutes for the
-/// pristine model requested by the original game.
-pub fn w3d_load_fallback_keys(_model_key: &str) -> &'static [&'static str] {
-    &[]
-}
-
-/// Archive / filesystem path stems to try for a model key (`art/w3d/{key}.w3d`, `{key}.w3d`).
+/// Case-insensitive archive keys for a resolved mesh. The W3D loader also
+/// probes exact case variants for case-sensitive overlays.
 pub fn w3d_archive_path_variants(model_key: &str) -> Vec<String> {
-    let remapped = remap_model_key_alias(model_key);
-    let retail = retail_w3d_basename_for_key(&remapped);
-    let stems = vec![remapped.clone(), retail];
-    let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for stem in stems {
-        if stem.is_empty() {
-            continue;
-        }
-        for name in w3d_filename_variants(&stem) {
-            for path in [format!("art/w3d/{name}"), name.clone()] {
-                let key = path.to_ascii_lowercase();
-                if seen.insert(key) {
-                    out.push(path);
-                }
-            }
-        }
+    let key = remapped_model_key(model_key);
+    if key.is_empty() {
+        return Vec::new();
     }
-    out
+    w3d_filename_variants(key)
+        .into_iter()
+        .flat_map(|name| [format!("art/w3d/{name}"), name])
+        .collect()
 }
 
 /// Honesty: retail basename residual map covers AIRanger_S + AvHummer + AVRaptorAG.
@@ -993,10 +950,7 @@ pub fn common_unit_model_keys() -> &'static [(&'static str, &'static str)] {
 
 /// True when a template name has a known non-empty model mapping.
 pub fn common_unit_has_model_key(template_name: &str) -> bool {
-    let lower = template_name.to_ascii_lowercase();
-    common_unit_model_keys()
-        .iter()
-        .any(|(name, key)| name.eq_ignore_ascii_case(&lower) && !key.is_empty())
+    expected_model_key_for_unit(template_name).is_some_and(|key| !key.is_empty())
 }
 
 /// Expected model key for a known unit template, if mapped.
@@ -1007,38 +961,15 @@ pub fn expected_model_key_for_unit(template_name: &str) -> Option<&'static str> 
         .map(|(_, key)| *key)
 }
 
-/// Build residual filename variants for a model key (case + retail archive peel).
+/// Case-insensitive readers only need one filename per distinct stem.
+/// Keep the requested spelling first, then the retail model for a template alias.
 pub fn w3d_filename_variants(model_key: &str) -> Vec<String> {
-    let key = canonical_model_key(model_key);
-    let lower = key.to_ascii_lowercase();
-    let retail = retail_w3d_basename_for_key(&key);
-    let title = format!(
-        "{}{}",
-        key.chars()
-            .next()
-            .map(|c| c.to_ascii_uppercase().to_string())
-            .unwrap_or_default(),
-        key.chars().skip(1).collect::<String>()
-    );
-    let mut names = vec![
-        format!("{key}.w3d"),
-        format!("{key}.W3D"),
-        format!("{lower}.w3d"),
-        format!("{lower}.W3D"),
-        format!("{}.W3D", key.to_ascii_uppercase()),
-        format!("{}.w3d", key.to_ascii_uppercase()),
-        // AIRanger_S / first-char-upper residual.
-        format!("{title}.W3D"),
-        format!("{title}.w3d"),
-        // Retail archive basename residual (AIRanger_S.W3D, AvHummer.W3D, …).
-        format!("{retail}.W3D"),
-        format!("{retail}.w3d"),
-        format!("{}.W3D", retail.to_ascii_lowercase()),
-        format!("{}.w3d", retail.to_ascii_lowercase()),
-    ];
-    // Dedup while preserving order.
-    let mut seen = std::collections::HashSet::new();
-    names.retain(|n| seen.insert(n.to_ascii_lowercase()));
+    let key = canonical_model_key_str(model_key);
+    let mut names = vec![format!("{key}.w3d")];
+    let remapped = remapped_model_key(key);
+    if !remapped.eq_ignore_ascii_case(key) {
+        names.push(format!("{}.W3D", retail_basename(remapped)));
+    }
     names
 }
 
@@ -1048,12 +979,12 @@ pub fn w3d_filename_variants(model_key: &str) -> Vec<String> {
 /// (W3DZH/Art/W3D, W3DEnglishZH, Art/W3D, tools samples) plus manifest-relative
 /// fallbacks. Wave 75: retail archive basename variants (AIRanger_S etc.).
 pub fn filesystem_w3d_candidates(model_key: &str) -> Vec<PathBuf> {
-    let key = remap_model_key_alias(model_key);
+    let key = remapped_model_key(model_key);
     if key.is_empty() || key == PLACEHOLDER_MODEL_KEY {
         return Vec::new();
     }
 
-    let file_names = w3d_filename_variants(&key);
+    let file_names = w3d_filename_variants(key);
 
     let resolver = super::resolver::LiveAssetResolver::new(super::resolver::default_asset_roots());
     resolver.candidates(&file_names)
@@ -1064,11 +995,11 @@ pub fn find_filesystem_w3d_with_resolver(
     model_key: &str,
     resolver: &mut super::resolver::LiveAssetResolver,
 ) -> Option<PathBuf> {
-    let key = remap_model_key_alias(model_key);
+    let key = remapped_model_key(model_key);
     if key.is_empty() || key == PLACEHOLDER_MODEL_KEY {
         return None;
     }
-    resolver.resolve_under_roots(&key.to_ascii_lowercase(), &w3d_filename_variants(&key))
+    resolver.resolve_under_roots_with(key, || w3d_filename_variants(key))
 }
 
 /// Neutral gray unit cube used when retail mesh bytes are missing.
@@ -1227,24 +1158,13 @@ pub fn try_load_w3d_from_filesystem(
     }
 }
 
-/// Collect the requested key, its canonical alias, and retail archive casing.
-fn mesh_load_key_candidates(model_key: &str) -> Vec<String> {
-    let remapped = remap_model_key_alias(model_key);
-    let mut keys = Vec::new();
-    let mut push = |k: String| {
-        if k.is_empty() {
-            return;
-        }
-        if !keys.iter().any(|e: &String| e.eq_ignore_ascii_case(&k)) {
-            keys.push(k);
-        }
-    };
-    push(remapped.clone());
-    push(retail_w3d_basename_for_key(&remapped));
-    if !model_key.eq_ignore_ascii_case(&remapped) {
-        push(model_key.to_string());
-    }
-    keys
+/// The manager folds case, so retail capitalization is never a second key.
+fn mesh_load_key_candidates(model_key: &str) -> impl Iterator<Item = &str> + Clone {
+    let remapped = remapped_model_key(model_key);
+    let original = (!model_key.eq_ignore_ascii_case(remapped)).then_some(model_key);
+    std::iter::once(remapped)
+        .chain(original)
+        .filter(|key| !key.is_empty())
 }
 
 /// Try the specified owner's AssetManager cache and loader.
@@ -1257,40 +1177,38 @@ pub fn try_load_w3d_from_asset_manager(
     manager: &mut crate::assets::AssetManager,
     model_key: &str,
 ) -> Option<W3DModel> {
-    let remapped = remap_model_key_alias(model_key);
-    let keys = mesh_load_key_candidates(model_key);
+    let remapped = remapped_model_key(model_key);
+    let cached = |name: &str| {
+        manager
+            .get_cached_model_ref(name)
+            .filter(|model| !model.meshes.is_empty())
+            .cloned()
+    };
     let mut mapped_keys = Vec::new();
+    let keys = mesh_load_key_candidates(model_key);
+    if let Some(model) = keys.clone().find_map(cached) {
+        return Some(model);
+    }
 
-    for key in &keys {
-        if let Some(model) = manager.get_cached_model(key) {
-            if !model.meshes.is_empty() {
+    // Object definitions are consulted in request order. Local files and
+    // archives then try these mapped keys before the original mesh keys.
+    for probe in std::iter::once(model_key).chain((model_key != remapped).then_some(remapped)) {
+        if let Some(mapped) = manager.get_model_for_object(probe) {
+            let key = remapped_model_key(&mapped);
+            if let Some(model) = cached(key) {
                 return Some(model);
             }
-        }
-    }
-
-    // Object-definition remap (template name → INI model).
-    for probe in [model_key, remapped.as_str()] {
-        if let Some(mapped) = manager.get_model_for_object(probe) {
-            let mapped_key = remap_model_key_alias(&mapped);
-            if let Some(model) = manager.get_cached_model(&mapped_key) {
-                if !model.meshes.is_empty() {
-                    return Some(model);
-                }
-            }
-            if !mapped_keys
-                .iter()
-                .any(|existing: &String| existing.eq_ignore_ascii_case(&mapped_key))
-            {
-                mapped_keys.push(mapped_key);
+            if !mapped_keys.iter().any(|k: &String| k.eq_ignore_ascii_case(key)) {
+                mapped_keys.push(key.to_owned());
             }
         }
     }
+    let keys = mapped_keys.iter().map(String::as_str).chain(keys);
 
     // C++ W3DFileSystem delegates to FileSystem, which opens local/extracted
     // files before the BIG archive fallback. Resolve every authored key's
     // local candidate before invoking the archive loader.
-    for key in mapped_keys.iter().chain(keys.iter()) {
+    for key in keys.clone() {
         if manager.w3d_model_known_missing(key) {
             continue;
         }
@@ -1312,7 +1230,7 @@ pub fn try_load_w3d_from_asset_manager(
 
     // Keep the normal AssetManager loader/cache and its existing archive path
     // variants for files not present in extracted roots.
-    for key in mapped_keys.iter().chain(keys.iter()) {
+    for key in keys {
         if let Ok(model) = manager.load_w3d_model(key) {
             if !model.meshes.is_empty() {
                 return Some(model);
@@ -1336,31 +1254,31 @@ pub fn resolve_mesh_for_model_key(
     model_key: &str,
     use_placeholder: bool,
 ) -> MeshResolveResult {
-    let key = remap_model_key_alias(model_key);
+    let key = remapped_model_key(model_key);
     if key.is_empty() {
-        return resolve_mesh_without_asset(&key, use_placeholder, &mut manager.mesh_resolve);
+        return resolve_mesh_without_asset(key, use_placeholder, &mut manager.mesh_resolve);
     }
 
     if key == PLACEHOLDER_MODEL_KEY {
         manager.mesh_resolve.placeholder += 1;
-        manager.mesh_resolve.note_placeholder_key(key.as_str());
+        manager.mesh_resolve.note_placeholder_key(key);
         return MeshResolveResult::Placeholder {
-            requested_key: key,
+            requested_key: key.to_owned(),
             model: create_placeholder_mesh_model(),
             reason: "explicit placeholder key".into(),
         };
     }
 
-    if let Some(model) = try_load_w3d_from_asset_manager(manager, &key) {
+    if let Some(model) = try_load_w3d_from_asset_manager(manager, key) {
         manager.mesh_resolve.loaded += 1;
         return MeshResolveResult::Loaded {
-            model_key: key,
+            model_key: key.to_owned(),
             model,
             source_path: None,
         };
     }
 
-    resolve_mesh_without_asset(&key, use_placeholder, &mut manager.mesh_resolve)
+    resolve_mesh_without_asset(key, use_placeholder, &mut manager.mesh_resolve)
 }
 
 /// Standalone resolver path used by asset tests that deliberately do not own
@@ -1372,28 +1290,28 @@ fn resolve_mesh_for_model_key_with_resolver(
     use_placeholder: bool,
     resolver: &mut super::resolver::LiveAssetResolver,
 ) -> MeshResolveResult {
-    let key = remap_model_key_alias(model_key);
+    let key = remapped_model_key(model_key);
     if key.is_empty() || key == PLACEHOLDER_MODEL_KEY {
         if key == PLACEHOLDER_MODEL_KEY {
             resolver.mesh_resolve.placeholder += 1;
-            resolver.mesh_resolve.note_placeholder_key(&key);
+            resolver.mesh_resolve.note_placeholder_key(key);
             return MeshResolveResult::Placeholder {
-                requested_key: key,
+                requested_key: key.to_owned(),
                 model: create_placeholder_mesh_model(),
                 reason: "explicit placeholder key".into(),
             };
         }
-        return resolve_mesh_without_asset(&key, use_placeholder, &mut resolver.mesh_resolve);
+        return resolve_mesh_without_asset(key, use_placeholder, &mut resolver.mesh_resolve);
     }
-    if let Some((model, path)) = try_load_w3d_from_filesystem(&key, resolver) {
+    if let Some((model, path)) = try_load_w3d_from_filesystem(key, resolver) {
         resolver.mesh_resolve.loaded += 1;
         return MeshResolveResult::Loaded {
-            model_key: key,
+            model_key: key.to_owned(),
             model,
             source_path: Some(path),
         };
     }
-    resolve_mesh_without_asset(&key, use_placeholder, &mut resolver.mesh_resolve)
+    resolve_mesh_without_asset(key, use_placeholder, &mut resolver.mesh_resolve)
 }
 
 fn resolve_mesh_without_asset(

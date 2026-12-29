@@ -45,19 +45,25 @@ impl LiveAssetResolver {
     /// Return the first existing candidate. Positive lookups are deliberately
     /// uncached; negative lookups retain the legacy per-key/session behavior.
     pub fn resolve_file(&mut self, key: &str, candidates: &[PathBuf]) -> Option<PathBuf> {
+        self.lookup(key, |_| candidates.iter().find_map(|path| resolve_regular_file(path)))
+    }
+
+    fn lookup(
+        &mut self,
+        key: &str,
+        probe: impl FnOnce(&Self) -> Option<PathBuf>,
+    ) -> Option<PathBuf> {
         let cache_key = key.to_ascii_lowercase();
         if self.missing_keys.contains(&cache_key) {
             return None;
         }
-        let found = candidates
-            .iter()
-            .find_map(|path| resolve_existing_path_case_insensitive(path).filter(|p| p.is_file()));
+        let found = probe(self);
         if found.is_none() {
-            self.missing_keys.insert(cache_key.clone());
             #[cfg(test)]
             {
-                *self.miss_probes.entry(cache_key).or_insert(0) += 1;
+                *self.miss_probes.entry(cache_key.clone()).or_insert(0) += 1;
             }
+            self.missing_keys.insert(cache_key);
         }
         found
     }
@@ -75,33 +81,41 @@ impl LiveAssetResolver {
             .unwrap_or(0)
     }
 
-    /// Build ordered candidate paths under these owned roots, including W3D's
-    /// legacy nested `Art/W3D` directory variants.
-    pub fn candidates(&self, names: &[String]) -> Vec<PathBuf> {
-        let mut candidates = Vec::new();
+    /// Direct files precede Art/W3D under each root. Match Windows casing
+    /// while retaining the first spelling when configured roots overlap.
+    fn candidate_paths<'a>(&'a self, names: &'a [String]) -> impl Iterator<Item = PathBuf> + 'a {
         let mut seen = HashSet::new();
-        for root in &self.roots {
-            for name in names {
-                let path = root.join(name);
-                if seen.insert(path.to_string_lossy().to_ascii_lowercase()) {
-                    candidates.push(path);
-                }
-            }
-            for subdir in ["Art/W3D", "art/w3d"] {
-                for name in names {
-                    let path = root.join(subdir).join(name);
-                    if seen.insert(path.to_string_lossy().to_ascii_lowercase()) {
-                        candidates.push(path);
-                    }
-                }
-            }
-        }
-        candidates
+        self.roots
+            .iter()
+            .flat_map(move |root| {
+                names
+                    .iter()
+                    .map(move |name| root.join(name))
+                    .chain(names.iter().map(move |name| root.join("Art/W3D").join(name)))
+            })
+            .filter(move |path| seen.insert(path.to_string_lossy().to_ascii_lowercase()))
+    }
+
+    pub fn candidates(&self, names: &[String]) -> Vec<PathBuf> {
+        self.candidate_paths(names).collect()
     }
 
     pub fn resolve_under_roots(&mut self, key: &str, names: &[String]) -> Option<PathBuf> {
-        let candidates = self.candidates(names);
-        self.resolve_file(key, &candidates)
+        self.resolve_under_roots_with(key, || names)
+    }
+
+    /// Build names only on a fresh lookup, and stop joining paths at the first hit.
+    pub(super) fn resolve_under_roots_with<N: AsRef<[String]>>(
+        &mut self,
+        key: &str,
+        names: impl FnOnce() -> N,
+    ) -> Option<PathBuf> {
+        self.lookup(key, |resolver| {
+            let names = names();
+            resolver
+                .candidate_paths(names.as_ref())
+                .find_map(|path| resolve_regular_file(&path))
+        })
     }
 
     /// Compatibility selection for readers that retain their own I/O error
@@ -148,6 +162,11 @@ pub(super) fn indexed_component(
     }
     guard.insert(key, index);
     found
+}
+
+fn resolve_regular_file(path: &Path) -> Option<PathBuf> {
+    let (resolved, metadata) = resolve_with_metadata(path)?;
+    metadata.is_file().then_some(resolved)
 }
 
 fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
@@ -257,6 +276,38 @@ mod tests {
         );
         assert_eq!(resolver_a.miss_probe_count("missing"), 1);
         assert_eq!(resolver_b.miss_probe_count("missing"), 0);
+    }
+
+    #[test]
+    fn cached_miss_skips_name_generation_until_roots_change() {
+        let root = tempdir().unwrap();
+        let mut resolver = LiveAssetResolver::new([root.path().to_owned()]);
+        let names = ["Unit.w3d".to_owned()];
+        assert_eq!(resolver.resolve_under_roots("UNIT", &names), None);
+        let file = root.path().join("Unit.w3d");
+        fs::write(&file, b"new asset").unwrap();
+        assert_eq!(
+            resolver.resolve_under_roots_with("unit", || -> Vec<String> {
+                panic!("cached misses must skip candidate generation")
+            }),
+            None
+        );
+        resolver.set_roots([root.path().to_owned()]);
+        assert_eq!(resolver.resolve_under_roots("unit", &names), Some(file));
+    }
+
+    #[test]
+    fn first_spelling_wins_across_direct_and_nested_paths() {
+        let root = PathBuf::from("assets");
+        let nested = root.join("Art/W3D");
+        let resolver = LiveAssetResolver::new([root.clone(), nested.clone()]);
+        assert_eq!(
+            resolver.candidates(&["Unit.w3d".into(), "UNIT.W3D".into(), "Other.W3D".into()]),
+            [root, nested.clone(), nested.join("Art/W3D")]
+                .into_iter()
+                .flat_map(|dir| [dir.join("Unit.w3d"), dir.join("Other.W3D")])
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

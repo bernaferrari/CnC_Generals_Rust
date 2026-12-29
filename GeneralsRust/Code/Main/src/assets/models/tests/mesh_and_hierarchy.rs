@@ -40,6 +40,31 @@ fn apply_material_stage_mappings_sets_texture_and_uv_source() {
 }
 
 #[test]
+fn archive_probe_order_keeps_the_requested_model_ahead_of_its_alias() {
+    assert_eq!(
+        w3d_archive_path_variants(r"Art\W3D\AmericaCommandCenter.W3D"),
+        [
+            "art/w3d/AmericaCommandCenter.w3d",
+            "AmericaCommandCenter.w3d",
+            "Art/W3D/AmericaCommandCenter.w3d",
+            "Art/W3D/AmericaCommandCenter.W3D",
+            "art/w3d/AmericaCommandCenter.W3D",
+            "art/w3d/ABBtCmdHQ.W3D",
+            "ABBtCmdHQ.W3D",
+            "Art/W3D/ABBtCmdHQ.W3D",
+            "art/w3d/ABBtCmdHQ.w3d",
+            "ABBtCmdHQ.w3d",
+            "Art/W3D/ABBtCmdHQ.w3d",
+            "art/w3d/abbtcmdhq.w3d",
+            "abbtcmdhq.w3d",
+            "Art/W3D/abbtcmdhq.w3d",
+            "Art/W3D/abbtcmdhq.W3D",
+            "art/w3d/abbtcmdhq.W3D",
+        ]
+    );
+}
+
+#[test]
 fn w3d_archive_path_variants_include_retail_art_w3d_casing() {
     for name in ["AmericaCommandCenter", "airanger_s"] {
         let paths = w3d_archive_path_variants(name);

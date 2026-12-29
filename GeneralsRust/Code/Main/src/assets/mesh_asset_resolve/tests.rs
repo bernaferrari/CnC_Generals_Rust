@@ -509,6 +509,22 @@ fn faction_building_templates_remap_to_non_empty_w3d_keys() {
 }
 
 #[test]
+fn case_folded_filenames_distinguish_aliases_from_retail_spelling() {
+    assert_eq!(w3d_filename_variants(r"Art\W3D\aVHuMMer.W3D"), ["aVHuMMer.w3d"]);
+    assert_eq!(
+        w3d_filename_variants("AmericaCommandCenter"),
+        ["AmericaCommandCenter.w3d", "ABBtCmdHQ.W3D"]
+    );
+    assert_eq!(
+        mesh_load_key_candidates("AmericaCommandCenter").collect::<Vec<_>>(),
+        ["abbtcmdhq", "AmericaCommandCenter"]
+    );
+    for (key, spelling) in retail_w3d_basename_residuals() {
+        assert!(key.eq_ignore_ascii_case(spelling), "{key} -> {spelling}");
+    }
+}
+
+#[test]
 fn remap_filesystem_candidates_include_art_w3d_and_w3d_variants() {
     let candidates = filesystem_w3d_candidates("AmericaCommandCenter");
     assert!(
@@ -567,12 +583,7 @@ fn pristine_models_never_cross_resolve_to_condition_or_faction_variants() {
     ];
     for (pristine, wrong_variant) in pairs {
         assert!(
-            w3d_load_fallback_keys(pristine).is_empty(),
-            "{pristine} must not have cross-state fallback keys"
-        );
-        assert!(
             !mesh_load_key_candidates(pristine)
-                .iter()
                 .any(|candidate| candidate.eq_ignore_ascii_case(wrong_variant)),
             "{pristine} must not resolve as distinct C++ state/faction asset {wrong_variant}"
         );
