@@ -121,25 +121,40 @@ pub fn try_sample_wander_in_place_offset<E>(
 
 impl super::UnitAiState {
     pub fn panic(&self) -> Option<&PanicRuntime> {
-        self.panic.as_ref()
+        self.panic.as_deref()
     }
 
     pub fn panic_mut(&mut self) -> Option<&mut PanicRuntime> {
-        self.panic.as_mut()
+        self.panic.as_deref_mut()
     }
 
     pub fn set_panic(&mut self, panic: Option<PanicRuntime>) {
-        self.panic = panic;
+        super::set_continuation(&mut self.panic, panic);
     }
 
     pub fn take_panic(&mut self) -> Option<PanicRuntime> {
-        self.panic.take()
+        self.panic.take().map(|state| *state)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panic_updates_reuse_storage_and_keep_the_saved_shape() {
+        let mut unit = super::super::UnitAiState::default();
+        let mut panic = PanicRuntime::new(4, Vec2::X, 5);
+        unit.set_panic(Some(panic));
+        let location = std::ptr::from_ref(unit.panic().unwrap());
+        panic.current_waypoint_id = 9;
+        unit.set_panic(Some(panic));
+        assert_eq!(std::ptr::from_ref(unit.panic().unwrap()), location);
+        let encoded = serde_json::to_value(&unit).unwrap();
+        assert_eq!(encoded["panic"], serde_json::to_value(panic).unwrap());
+        assert_eq!(unit.take_panic(), Some(panic));
+        assert!(unit.panic_mut().is_none());
+    }
 
     #[test]
     fn wander_in_place_distinguishes_zero_radius_from_missing_locomotor() {

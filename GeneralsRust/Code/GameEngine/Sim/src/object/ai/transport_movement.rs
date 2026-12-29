@@ -95,13 +95,10 @@ impl UnitAiState {
     }
 
     pub fn set_transport_movement(&mut self, movement: TransportMovement) {
-        if movement == TransportMovement::default() {
-            self.transport_movement = None;
-        } else if let Some(active) = &mut self.transport_movement {
-            **active = movement;
-        } else {
-            self.transport_movement = Some(Box::new(movement));
-        }
+        super::set_continuation(
+            &mut self.transport_movement,
+            (movement != TransportMovement::default()).then_some(movement),
+        );
     }
 
     pub fn update_transport_movement(&mut self, update: impl FnOnce(&mut TransportMovement)) {

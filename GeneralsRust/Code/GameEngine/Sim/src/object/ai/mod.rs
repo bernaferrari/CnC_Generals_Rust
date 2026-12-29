@@ -9,9 +9,9 @@ use glam::Vec3;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct UnitAiState {
-    machine: BaseAiContinuation,
+    machine: machine::Machine,
     #[serde(default)]
-    panic: Option<PanicRuntime>,
+    panic: Option<Box<PanicRuntime>>,
     #[serde(default)]
     transport_movement: Option<Box<TransportMovement>>,
     // The index is saved with its explicit FollowPath module. C++ does not
@@ -25,6 +25,15 @@ pub struct UnitAiState {
     follow_path_retries: u8,
 }
 
+/// Panic and transport orders are independent of the base machine. Both
+/// are written back every update while active, so reuse the same allocation.
+fn set_continuation<T>(slot: &mut Option<Box<T>>, next: Option<T>) {
+    match (slot.as_deref_mut(), next) {
+        (Some(active), Some(value)) => *active = value,
+        (_, value) => *slot = value.map(Box::new),
+    }
+}
+
 const fn initial_follow_path_retries() -> u8 {
     10
 }
@@ -32,7 +41,7 @@ const fn initial_follow_path_retries() -> u8 {
 impl Default for UnitAiState {
     fn default() -> Self {
         Self {
-            machine: BaseAiContinuation::default(),
+            machine: machine::Machine::Dormant { auto_acquire: true },
             panic: None,
             transport_movement: None,
             follow_path_index: None,
@@ -104,10 +113,12 @@ impl UnitAiState {
         self.machine.retaliate.anchor
     }
     pub fn set_guard_retaliate_victim(&mut self, victim: Option<ObjectId>) {
-        self.machine.retaliate.victim = victim;
+        self.machine
+            .set_optional(victim, |machine| &mut machine.retaliate.victim);
     }
     pub fn set_guard_retaliate_anchor(&mut self, anchor: Option<Vec3>) {
-        self.machine.retaliate.anchor = anchor;
+        self.machine
+            .set_optional(anchor, |machine| &mut machine.retaliate.anchor);
     }
 
     pub fn guard_chase_phase(&self) -> GuardChasePhase {
@@ -119,19 +130,23 @@ impl UnitAiState {
     }
 
     pub fn set_guard_chase_phase(&mut self, phase: GuardChasePhase) {
-        self.machine.guard.chase_phase = phase;
         if phase == GuardChasePhase::None {
-            self.machine.guard.chase_give_up_frame = None;
+            self.clear_guard_chase();
+        } else {
+            self.machine.edit().guard.chase_phase = phase;
         }
     }
 
     pub fn set_guard_chase_give_up_frame(&mut self, frame: Option<u32>) {
-        self.machine.guard.chase_give_up_frame = frame;
+        self.machine
+            .set_optional(frame, |machine| &mut machine.guard.chase_give_up_frame);
     }
 
     pub fn clear_guard_chase(&mut self) {
-        self.machine.guard.chase_phase = GuardChasePhase::None;
-        self.machine.guard.chase_give_up_frame = None;
+        if let Some(machine) = self.machine.started_mut() {
+            machine.guard.chase_phase = GuardChasePhase::None;
+            machine.guard.chase_give_up_frame = None;
+        }
     }
 
     pub fn guard_phase(&self) -> Option<GuardPhase> {
@@ -139,23 +154,26 @@ impl UnitAiState {
     }
 
     pub fn set_guard_phase(&mut self, phase: Option<GuardPhase>) {
-        self.machine.guard.phase = phase;
+        self.machine
+            .set_optional(phase, |machine| &mut machine.guard.phase);
     }
 
     /// Entry replaces the Return phase and its own scan deadline, while
     /// retaining the observed Idle anchor and this frame's update stamp.
     pub fn enter_guard_return(&mut self, goal: Vec3, deadline: u32) {
-        self.machine.guard.phase = Some(GuardPhase::Return { goal });
-        self.machine.guard.scan = Some(deadline);
+        let guard = &mut self.machine.edit().guard;
+        guard.phase = Some(GuardPhase::Return { goal });
+        guard.scan = Some(deadline);
     }
 
     /// Enter C++ AIGuardIdleState after movement exit. The caller performs the
     /// entry RNG draw before borrowing the object; this operation installs the
     /// resulting continuation together without resetting this frame's visit.
     pub fn enter_guard_idle(&mut self, deadline: u32, anchor: Option<Vec3>) {
-        self.machine.guard.phase = Some(GuardPhase::Idle);
-        self.machine.guard.scan = Some(deadline);
-        self.machine.guard.anchor = anchor;
+        let guard = &mut self.machine.edit().guard;
+        guard.phase = Some(GuardPhase::Idle);
+        guard.scan = Some(deadline);
+        guard.anchor = anchor;
     }
 
     pub fn guard_updated_frame(&self) -> Option<u32> {
@@ -163,19 +181,21 @@ impl UnitAiState {
     }
 
     pub fn set_guard_updated_frame(&mut self, frame: Option<u32>) {
-        self.machine.guard.updated_frame = frame;
+        self.machine
+            .set_optional(frame, |machine| &mut machine.guard.updated_frame);
     }
 
     pub fn begin_guard_update(&mut self, frame: u32) -> bool {
         if self.machine.guard.updated_frame == Some(frame) {
             return false;
         }
-        self.machine.guard.updated_frame = Some(frame);
+        self.machine.edit().guard.updated_frame = Some(frame);
         true
     }
 
     pub fn set_guard_anchor(&mut self, anchor: Option<Vec3>) {
-        self.machine.guard.anchor = anchor;
+        self.machine
+            .set_optional(anchor, |machine| &mut machine.guard.anchor);
     }
 
     pub fn wander(&self) -> Option<WanderState> {
@@ -197,11 +217,16 @@ impl UnitAiState {
     }
 
     pub fn set_wander(&mut self, state: Option<WanderState>) {
-        self.machine.wander = state;
+        self.machine
+            .set_optional(state, |machine| &mut machine.wander);
     }
 
     pub fn set_wander_timer(&mut self, timer: i32) {
-        match self.machine.wander.as_mut() {
+        match self
+            .machine
+            .started_mut()
+            .and_then(|state| state.wander.as_mut())
+        {
             Some(WanderState::InPlace(state)) => state.timer = timer,
             Some(WanderState::Path(state)) => state.timer = timer,
             None => {}
@@ -225,23 +250,28 @@ impl UnitAiState {
     }
 
     pub fn set_guard_scan_deadline(&mut self, deadline: Option<u32>) {
-        self.machine.guard.scan = deadline;
+        self.machine
+            .set_optional(deadline, |machine| &mut machine.guard.scan);
     }
 
     pub fn set_hunt_scan_deadline(&mut self, deadline: Option<u32>) {
-        self.machine.hunt_scan = deadline;
+        self.machine
+            .set_optional(deadline, |machine| &mut machine.hunt_scan);
     }
 
     pub fn set_quick_exit_deadline(&mut self, deadline: Option<u32>) {
-        self.machine.quick_exit = deadline;
+        self.machine
+            .set_optional(deadline, |machine| &mut machine.quick_exit);
     }
 
     pub fn clear_guard(&mut self) {
-        self.machine.guard = GuardRuntime::default();
+        if let Some(machine) = self.machine.started_mut() {
+            machine.guard = GuardRuntime::default();
+        }
     }
 
     pub fn clear_hunt(&mut self) {
-        self.machine.hunt_scan = None;
+        self.set_hunt_scan_deadline(None);
     }
 
     pub fn guard_scan_due(
@@ -255,28 +285,28 @@ impl UnitAiState {
             None => {
                 let next = now.wrapping_add(first_jitter(rate));
                 if now < next {
-                    self.machine.guard.scan = Some(next);
+                    self.machine.edit().guard.scan = Some(next);
                     return false;
                 }
             }
             Some(_) => {}
         }
-        self.machine.guard.scan = Some(now.wrapping_add(rate));
+        self.machine.edit().guard.scan = Some(now.wrapping_add(rate));
         true
     }
 
     pub fn hunt_scan_due(&mut self, now: u32, first_jitter: impl FnOnce(u32) -> u32) -> bool {
-        scan_due(&mut self.machine.hunt_scan, now, 30, first_jitter)
+        scan_due(&mut self.machine.edit().hunt_scan, now, 30, first_jitter)
     }
 
     /// C++ AIGuardIdleState::update tracks each ground axis independently.
     pub fn observe_guard_anchor(&mut self, anchor: Vec3) -> bool {
         let Some(previous) = self.machine.guard.anchor else {
-            self.machine.guard.anchor = Some(anchor);
+            self.machine.edit().guard.anchor = Some(anchor);
             return false;
         };
         if guard_anchor_moved(previous, anchor) {
-            self.machine.guard.anchor = Some(anchor);
+            self.machine.edit().guard.anchor = Some(anchor);
             return true;
         }
         false
@@ -319,6 +349,71 @@ pub fn guard_anchor_moved(previous: Vec3, current: Vec3) -> bool {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn untouched_ai_retains_both_template_policies_without_allocating() {
+        assert!(std::mem::size_of::<UnitAiState>() <= 56);
+        for acquire in [true, false] {
+            let mut unit = UnitAiState::with_auto_acquire(acquire);
+            let initial = unit.capture_machine();
+            assert_eq!(initial.auto_acquire_when_idle, acquire);
+            assert_eq!(initial.ai_state, AIState::Idle);
+            unit.set_auto_acquire(!acquire);
+            assert_eq!(unit.machine().auto_acquire_when_idle, !acquire);
+            unit.set_auto_acquire(acquire);
+            assert!(!unit.consume_idle_initialization());
+            assert!(unit.take_temporary_move().is_none());
+            assert!(unit.take_tighten_repath().is_none());
+            unit.enter_root(AIState::Idle);
+            unit.cancel_tighten_path_check();
+            unit.set_machine_goal_object(None);
+            unit.set_machine_goal_position(Vec3::ZERO);
+            unit.set_adjust_destinations(true);
+            unit.clear_guard();
+            unit.set_hunt_scan_deadline(None);
+            unit.set_quick_exit_deadline(None);
+            unit.set_guard_scan_deadline(None);
+            assert_eq!(unit.machine(), &initial);
+            let encoded = serde_json::to_value(&unit).unwrap();
+            assert_eq!(encoded["machine"], serde_json::to_value(&initial).unwrap());
+            let restored: UnitAiState = serde_json::from_value(encoded).unwrap();
+            assert_eq!(restored.machine(), &initial);
+            assert!(matches!(restored.machine, machine::Machine::Dormant { .. }));
+            assert!(matches!(unit.machine, machine::Machine::Dormant { .. }));
+        }
+    }
+
+    #[test]
+    fn machine_restore_preserves_active_state_and_releases_pristine_state() {
+        let mut unit = UnitAiState::with_auto_acquire(false);
+        let pristine = unit.capture_machine();
+        unit.enter_root(AIState::GuardingArea);
+        unit.enter_guard_idle(17, Some(Vec3::X));
+        assert!(unit.enter_child(AIState::Moving));
+        unit.set_machine_goal_position(Vec3::Y);
+        let mut copy = unit.clone();
+        copy.set_machine_goal_position(Vec3::Z);
+        assert_eq!(unit.machine().goals.position, Vec3::Y);
+        let saved = unit.capture_machine();
+        assert!(!saved.auto_acquire_when_idle);
+        let restored: UnitAiState =
+            serde_json::from_value(serde_json::to_value(&unit).unwrap()).unwrap();
+        assert_eq!(restored.machine(), &saved);
+        assert_eq!(restored.parent_state(), Some(AIState::GuardingArea));
+        let mut invalid = saved.clone();
+        invalid.goals.position = Vec3::NAN;
+        assert!(unit.restore_machine(invalid).is_err());
+        assert_eq!(unit.machine(), &saved);
+        unit.restore_machine(pristine.clone()).unwrap();
+        assert!(matches!(unit.machine, machine::Machine::Dormant { .. }));
+        let mut signed_zero = pristine;
+        signed_zero.goals.position.x = -0.0;
+        unit.restore_machine(signed_zero).unwrap();
+        assert_eq!(
+            unit.machine().goals.position.x.to_bits(),
+            (-0.0_f32).to_bits()
+        );
+    }
 
     #[test]
     fn guard_idle_entry_replaces_return_continuation_without_revisiting_frame() {
@@ -365,7 +460,6 @@ mod tests {
         assert_eq!(state.guard_scan_deadline(), Some(35));
         assert_eq!(state.hunt_scan_deadline(), Some(27));
     }
-
 }
 
 mod machine;
@@ -377,8 +471,8 @@ pub use states::{AIState, AttackSubState, GUARD_CHASE_PHASE_RETALIATE, GuardChas
 
 mod waypoint_motion;
 pub use waypoint_motion::{
-    PanicRuntime, repulsor_scan_interval, sample_wander_group_offset, sample_wander_in_place_offset,
-    step_repulsor_timer, try_sample_wander_in_place_offset,
+    PanicRuntime, repulsor_scan_interval, sample_wander_group_offset,
+    sample_wander_in_place_offset, step_repulsor_timer, try_sample_wander_in_place_offset,
 };
 
 mod transport_movement;

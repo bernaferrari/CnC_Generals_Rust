@@ -1,7 +1,7 @@
 //! Retained AI machine control. Current child and parent are distinct states;
 //! the effective state is a read-only view, never a second writable FSM.
-use generals_game_domain::math::PortableMath as _;
 use super::*;
+use generals_game_domain::math::PortableMath as _;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -44,6 +44,91 @@ pub struct TemporaryAiMove {
 struct ParentMachineContinuation {
     state: AIState,
     goals: AiMachineGoals,
+}
+
+/// Scenery and fresh units only need the template's acquisition policy.
+/// Reading or saving either policy observes the same continuation as a
+/// started machine, without reserving path, guard and combat state.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(from = "BaseAiContinuation")]
+pub(super) enum Machine {
+    Dormant { auto_acquire: bool },
+    Started(Box<BaseAiContinuation>),
+}
+
+impl Machine {
+    fn is_dormant(&self) -> bool {
+        matches!(self, Self::Dormant { .. })
+    }
+
+    pub(super) fn edit(&mut self) -> &mut BaseAiContinuation {
+        match self {
+            Self::Started(state) => state,
+            Self::Dormant { auto_acquire } => {
+                *self = Self::Started(Box::new(BaseAiContinuation::initial(*auto_acquire)));
+                self.edit()
+            }
+        }
+    }
+
+    pub(super) fn started_mut(&mut self) -> Option<&mut BaseAiContinuation> {
+        match self {
+            Self::Started(state) => Some(state),
+            Self::Dormant { .. } => None,
+        }
+    }
+
+    /// All optional machine fields start empty. Clearing an absent field
+    /// must not start an actor's machine, including during snapshot restore.
+    pub(super) fn set_optional<T>(
+        &mut self,
+        value: Option<T>,
+        field: impl FnOnce(&mut BaseAiContinuation) -> &mut Option<T>,
+    ) {
+        if value.is_some() || !self.is_dormant() {
+            *field(self.edit()) = value;
+        }
+    }
+}
+
+// No DerefMut: a writer must choose between starting a machine and
+// visiting an existing continuation.
+impl std::ops::Deref for Machine {
+    type Target = BaseAiContinuation;
+    fn deref(&self) -> &Self::Target {
+        const ACQUIRE: &BaseAiContinuation = &BaseAiContinuation::initial(true);
+        const PASSIVE: &BaseAiContinuation = &BaseAiContinuation::initial(false);
+        match self {
+            Self::Dormant { auto_acquire: true } => ACQUIRE,
+            Self::Dormant {
+                auto_acquire: false,
+            } => PASSIVE,
+            Self::Started(state) => state,
+        }
+    }
+}
+
+impl Serialize for Machine {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        BaseAiContinuation::serialize(self, serializer)
+    }
+}
+
+impl From<BaseAiContinuation> for Machine {
+    fn from(state: BaseAiContinuation) -> Self {
+        let initial = Self::Dormant {
+            auto_acquire: state.auto_acquire_when_idle,
+        };
+        // PartialEq treats signed zero as equal. Keep the exact saved bits.
+        if state == *initial
+            && state.wander_width.to_bits() == 0
+            && state.goals.position.to_array().map(f32::to_bits) == [0; 3]
+        {
+            initial
+        } else {
+            Self::Started(Box::new(state))
+        }
+    }
 }
 
 /// Detached snapshot of the live machine. The actor grants read-only
@@ -96,10 +181,15 @@ pub struct BaseAiContinuation {
 }
 impl Default for BaseAiContinuation {
     fn default() -> Self {
+        Self::initial(true)
+    }
+}
+impl BaseAiContinuation {
+    const fn initial(auto_acquire_when_idle: bool) -> Self {
         Self {
             ai_state: AIState::Idle,
             attack_substate: AttackSubState::AimAtTarget,
-            auto_acquire_when_idle: true,
+            auto_acquire_when_idle,
             approach_timestamp: 0,
             prev_victim_pos: None,
             attack_original_victim_pos: None,
@@ -112,14 +202,30 @@ impl Default for BaseAiContinuation {
             tighten_repath_available: None,
             wander_width: 0.0,
 
-            guard: Default::default(),
-            retaliate: Default::default(),
+            guard: GuardRuntime {
+                scan: None,
+                phase: None,
+                updated_frame: None,
+                anchor: None,
+                chase_phase: GuardChasePhase::None,
+                chase_give_up_frame: None,
+            },
+            retaliate: GuardRetaliateRuntime {
+                victim: None,
+                anchor: None,
+            },
             hunt_scan: None,
             quick_exit: None,
             wander: None,
             parent: None,
             locked: false,
-            goals: Default::default(),
+            goals: AiMachineGoals {
+                object: None,
+                position: Vec3::ZERO,
+                path: Vec::new(),
+                waypoint: None,
+                squad: None,
+            },
             normal_move_goal: None,
             temporary_move: None,
             guard_target_types: [GuardTargetType::None; 2],
@@ -251,7 +357,7 @@ pub struct FollowPathLeg {
 
 impl UnitAiState {
     pub fn start_follow_path(&mut self, goals: Vec<Vec3>) -> FollowPathLeg {
-        self.machine.goals.path = goals;
+        self.machine.edit().goals.path = goals;
         self.follow_path_index = Some(0);
         let Some(leg) = self.current_follow_path_leg() else {
             panic!("admitted nonempty FollowPath");
@@ -260,7 +366,7 @@ impl UnitAiState {
     }
 
     pub fn append_follow_path_goal(&mut self, point: Vec3) -> bool {
-        let path = &mut self.machine.goals.path;
+        let path = &mut self.machine.edit().goals.path;
         if path.last() == Some(&point) {
             return true;
         }
@@ -323,13 +429,13 @@ impl UnitAiState {
         &self.machine
     }
     pub fn capture_machine(&self) -> BaseAiContinuation {
-        self.machine.clone()
+        self.machine().clone()
     }
     pub fn restore_machine(&mut self, value: BaseAiContinuation) -> Result<(), String> {
         value.validate()?;
         self.follow_path_index = None;
         self.follow_path_retries = initial_follow_path_retries();
-        self.machine = value;
+        self.machine = value.into();
         Ok(())
     }
     pub fn linked_waypoint(&self) -> Option<u32> {
@@ -350,20 +456,24 @@ impl UnitAiState {
     }
     fn clear_follow_path(&mut self) {
         if self.follow_path_index.take().is_some() {
-            self.machine.goals.path.clear();
+            self.machine.edit().goals.path.clear();
         }
     }
     pub fn enter_root(&mut self, state: AIState) {
         self.clear_follow_path();
+        if state == AIState::Idle && self.machine.is_dormant() {
+            return;
+        }
+        let machine = self.machine.edit();
         if state != AIState::Moving {
-            self.machine.tighten_check_for_path = false;
-            self.machine.tighten_repath_available = None;
+            machine.tighten_check_for_path = false;
+            machine.tighten_repath_available = None;
         }
-        if self.machine.ai_state == AIState::Attacking && state != AIState::Attacking {
-            self.machine.attack_original_victim_pos = None;
+        if machine.ai_state == AIState::Attacking && state != AIState::Attacking {
+            machine.attack_original_victim_pos = None;
         }
-        self.machine.ai_state = state;
-        self.machine.parent = None;
+        machine.ai_state = state;
+        machine.parent = None;
     }
     pub fn can_enter_child(&self) -> bool {
         matches!(
@@ -379,67 +489,75 @@ impl UnitAiState {
         if !self.can_enter_child() {
             return false;
         }
-        if self.machine.ai_state == AIState::Attacking && state != AIState::Attacking {
-            self.machine.attack_original_victim_pos = None;
+        let machine = self.machine.edit();
+        if machine.ai_state == AIState::Attacking && state != AIState::Attacking {
+            machine.attack_original_victim_pos = None;
         }
-        if self.machine.parent.is_none() {
-            self.machine.parent = Some(Box::new(ParentMachineContinuation {
-                state: self.machine.ai_state,
-                goals: std::mem::take(&mut self.machine.goals),
+        if machine.parent.is_none() {
+            machine.parent = Some(Box::new(ParentMachineContinuation {
+                state: machine.ai_state,
+                goals: std::mem::take(&mut machine.goals),
             }));
         }
-        self.machine.ai_state = state;
+        machine.ai_state = state;
         true
     }
     pub fn machine_locked(&self) -> bool {
         self.machine.locked
     }
     pub fn lock_machine(&mut self) {
-        self.machine.locked = true;
+        self.machine.edit().locked = true;
     }
     pub fn mark_ai_dead(&mut self) {
-        self.machine.ai_dead = true;
+        self.machine.edit().ai_dead = true;
     }
     pub fn is_ai_dead(&self) -> bool {
         self.machine.ai_dead
     }
     pub fn clear_machine_after_exit(&mut self) {
         self.clear_follow_path();
-        self.machine.parent = None;
-        self.machine.ai_state = AIState::Uninitialized;
-        self.machine.goals = Default::default();
+        let machine = self.machine.edit();
+        machine.parent = None;
+        machine.ai_state = AIState::Uninitialized;
+        machine.goals = Default::default();
     }
     pub fn enter_idle(&mut self, frame: u32, initial_sleep_offset: u16) {
         self.enter_root(AIState::Idle);
-        self.machine.idle_entry_frame = frame;
-        self.machine.idle_initial_sleep_offset = initial_sleep_offset;
-        self.machine.idle_initialized = true;
+        self.record_idle_entry_body(frame, initial_sleep_offset);
     }
     pub fn set_machine_goal_object(&mut self, target: Option<(ObjectId, Vec3)>) {
         if self.machine.locked {
             return;
         }
-        self.machine.goals.object = target.map(|(id, _)| id);
-        if let Some((_, position)) = target {
-            self.machine.goals.position = position;
+        if let Some((id, position)) = target {
+            let goals = &mut self.machine.edit().goals;
+            goals.object = Some(id);
+            goals.position = position;
+        } else if let Some(machine) = self.machine.started_mut() {
+            machine.goals.object = None;
         }
     }
     pub fn set_machine_goal_position(&mut self, pos: Vec3) {
-        if !self.machine.locked {
-            self.machine.goals.position = pos;
+        if !self.machine.locked
+            && (!self.machine.is_dormant() || pos.to_array().map(f32::to_bits) != [0; 3])
+        {
+            self.machine.edit().goals.position = pos;
         }
     }
     /// The outer AttackMove goal remains distinct from a child attack's path request.
     pub fn set_attack_move_goal(&mut self, pos: Vec3) {
-        if self.machine.locked {
+        let Some(machine) = self.machine.started_mut() else {
+            return;
+        };
+        if machine.locked {
             return;
         }
-        if let Some(parent) = self.machine.parent.as_mut() {
+        if let Some(parent) = machine.parent.as_mut() {
             if parent.state == AIState::AttackMoving {
                 parent.goals.position = pos;
             }
-        } else if self.machine.ai_state == AIState::AttackMoving {
-            self.machine.goals.position = pos;
+        } else if machine.ai_state == AIState::AttackMoving {
+            machine.goals.position = pos;
         }
     }
     pub fn attack_move_goal(&self) -> Option<Vec3> {
@@ -452,129 +570,171 @@ impl UnitAiState {
         }
     }
     pub fn set_attack_original_victim_pos(&mut self, pos: Vec3) {
-        self.machine.attack_original_victim_pos = Some(pos);
+        self.machine.edit().attack_original_victim_pos = Some(pos);
     }
     pub fn clear_attack_original_victim_pos(&mut self) {
-        self.machine.attack_original_victim_pos = None;
+        self.machine
+            .set_optional(None, |state| &mut state.attack_original_victim_pos);
     }
     pub fn guard_target_type(&self) -> GuardTargetType {
         self.machine.guard_target_types[0]
     }
     pub fn set_guard_target_type(&mut self, kind: GuardTargetType) {
-        self.machine.guard_target_types[0] = kind;
-        self.machine.guard_target_types[1] = GuardTargetType::None;
+        if kind != GuardTargetType::None || !self.machine.is_dormant() {
+            self.machine.edit().guard_target_types = [kind, GuardTargetType::None];
+        }
     }
     /// C++ uses slot 1 for the active type and slot 0 for a pending type.
     /// This owner stores them in the reverse order: active, then pending.
     pub fn stage_guard_target_type(&mut self, kind: GuardTargetType) {
+        if kind == GuardTargetType::None && self.machine.is_dormant() {
+            return;
+        }
         let slot = usize::from(self.machine.guard_target_types[0] != GuardTargetType::None);
-        self.machine.guard_target_types[slot] = kind;
+        self.machine.edit().guard_target_types[slot] = kind;
     }
     pub fn exit_guard_target_type(&mut self) {
-        self.machine.guard_target_types[0] = self.machine.guard_target_types[1];
-        self.machine.guard_target_types[1] = GuardTargetType::None;
+        if let Some(machine) = self.machine.started_mut() {
+            machine.guard_target_types = [machine.guard_target_types[1], GuardTargetType::None];
+        }
     }
     pub fn set_raw_guard_position(&mut self, pos: Option<Vec3>) {
-        self.machine.guard_position = pos;
+        self.machine
+            .set_optional(pos, |machine| &mut machine.guard_position);
     }
     pub fn set_raw_guard_target(&mut self, id: Option<ObjectId>) {
-        self.machine.guard_target = id;
+        self.machine
+            .set_optional(id, |machine| &mut machine.guard_target);
     }
     pub fn set_raw_guard_area(&mut self, name: Option<String>) {
-        self.machine.guard_area_trigger = name;
+        self.machine
+            .set_optional(name, |machine| &mut machine.guard_area_trigger);
     }
     pub fn temporary_move(&self) -> Option<&TemporaryAiMove> {
         self.machine.temporary_move()
     }
     pub fn begin_temporary_move(&mut self, value: TemporaryAiMove) {
-        self.machine.temporary_move = Some(Box::new(value));
+        self.machine.edit().temporary_move = Some(Box::new(value));
     }
     pub fn take_temporary_move(&mut self) -> Option<TemporaryAiMove> {
-        self.machine.temporary_move.take().map(|value| *value)
+        self.machine
+            .started_mut()?
+            .temporary_move
+            .take()
+            .map(|value| *value)
     }
 }
 
 impl UnitAiState {
     pub fn set_attack_substate(&mut self, state: AttackSubState) {
-        self.machine.attack_substate = state;
+        if self.machine.attack_substate != state {
+            self.machine.edit().attack_substate = state;
+        }
     }
     pub fn set_auto_acquire(&mut self, value: bool) {
-        self.machine.auto_acquire_when_idle = value;
+        match &mut self.machine {
+            Machine::Dormant { auto_acquire } => *auto_acquire = value,
+            Machine::Started(machine) => machine.auto_acquire_when_idle = value,
+        }
     }
     pub fn enter_hunt(&mut self) {
         self.clear_follow_path();
-        if self.machine.parent_state() != Some(AIState::Hunting) {
-            self.machine.parent = Some(Box::new(ParentMachineContinuation {
+        let machine = self.machine.edit();
+        if machine.parent_state() != Some(AIState::Hunting) {
+            machine.parent = Some(Box::new(ParentMachineContinuation {
                 state: AIState::Hunting,
-                goals: std::mem::take(&mut self.machine.goals),
+                goals: std::mem::take(&mut machine.goals),
             }));
         }
         if !matches!(
-            self.machine.ai_state,
+            machine.ai_state,
             AIState::Attacking | AIState::AttackingGround
         ) {
-            self.machine.ai_state = AIState::Patrolling;
+            machine.ai_state = AIState::Patrolling;
         }
     }
     pub fn leave_hunt(&mut self) {
-        if self.machine.root_state() == AIState::Hunting
-            && let Some(parent) = self.machine.parent.take()
+        let Some(machine) = self.machine.started_mut() else {
+            return;
+        };
+        if machine.root_state() == AIState::Hunting
+            && let Some(parent) = machine.parent.take()
         {
-            self.machine.goals = parent.goals;
+            machine.goals = parent.goals;
         }
-        self.machine.hunt_scan = None;
+        machine.hunt_scan = None;
     }
 }
 
 impl UnitAiState {
     pub fn with_auto_acquire(value: bool) -> Self {
-        let mut owner = Self::default();
-        owner.machine.auto_acquire_when_idle = value;
-        owner
+        Self {
+            machine: Machine::Dormant {
+                auto_acquire: value,
+            },
+            ..Self::default()
+        }
     }
 }
 
 impl UnitAiState {
     pub fn set_approach_timestamp(&mut self, value: u32) {
-        self.machine.approach_timestamp = value;
+        if self.machine.approach_timestamp != value {
+            self.machine.edit().approach_timestamp = value;
+        }
     }
     pub fn set_prev_victim_pos(&mut self, value: Option<Vec3>) {
-        self.machine.prev_victim_pos = value;
+        self.machine
+            .set_optional(value, |machine| &mut machine.prev_victim_pos);
     }
     pub fn set_face_can_turn_in_place(&mut self, value: bool) {
-        self.machine.face_can_turn_in_place = value;
+        if self.machine.face_can_turn_in_place != value {
+            self.machine.edit().face_can_turn_in_place = value;
+        }
     }
     pub fn set_face_active(&mut self, value: bool) {
-        self.machine.face_active = value;
+        if self.machine.face_active != value {
+            self.machine.edit().face_active = value;
+        }
     }
     pub fn set_face_goal_pos(&mut self, value: Option<Vec3>) {
-        self.machine.face_goal_pos = value;
+        self.machine
+            .set_optional(value, |machine| &mut machine.face_goal_pos);
     }
     pub fn set_face_loco_frame(&mut self, value: u32) {
-        self.machine.face_loco_frame = value;
+        if self.machine.face_loco_frame != value {
+            self.machine.edit().face_loco_frame = value;
+        }
     }
     pub fn set_adjust_destinations(&mut self, value: bool) {
-        self.machine.adjust_destinations = value;
+        if self.machine.adjust_destinations != value {
+            self.machine.edit().adjust_destinations = value;
+        }
     }
     pub fn begin_tighten_path_check(&mut self) {
-        self.machine.tighten_check_for_path = true;
-        self.machine.tighten_repath_available = Some(true);
+        let machine = self.machine.edit();
+        machine.tighten_check_for_path = true;
+        machine.tighten_repath_available = Some(true);
     }
     pub fn cancel_tighten_path_check(&mut self) {
-        self.machine.tighten_check_for_path = false;
-        self.machine.tighten_repath_available = None;
+        if let Some(machine) = self.machine.started_mut() {
+            machine.tighten_check_for_path = false;
+            machine.tighten_repath_available = None;
+        }
     }
     /// Return whether the active tighten state can retry, consuming its allowance.
     pub fn take_tighten_repath(&mut self) -> Option<bool> {
         self.machine
+            .started_mut()?
             .tighten_repath_available
             .as_mut()
             .map(|available| std::mem::replace(available, false))
     }
     pub fn update_tighten_path_check(&mut self, path_ready: bool) {
         if self.machine.tighten_check_for_path && path_ready {
-            self.machine.adjust_destinations = true;
-            self.machine.tighten_check_for_path = false;
+            let machine = self.machine.edit();
+            machine.adjust_destinations = true;
+            machine.tighten_check_for_path = false;
         }
     }
 }
@@ -627,14 +787,15 @@ impl BaseAiContinuation {
 
 impl UnitAiState {
     pub fn record_idle_entry_body(&mut self, frame: u32, offset: u16) {
-        self.machine.idle_entry_frame = frame;
-        self.machine.idle_initial_sleep_offset = offset;
-        self.machine.idle_initialized = true;
+        let machine = self.machine.edit();
+        machine.idle_entry_frame = frame;
+        machine.idle_initial_sleep_offset = offset;
+        machine.idle_initialized = true;
     }
     pub fn consume_idle_initialization(&mut self) -> bool {
-        let pending = self.machine.idle_initialized;
-        self.machine.idle_initialized = false;
-        pending
+        self.machine
+            .started_mut()
+            .is_some_and(|state| std::mem::take(&mut state.idle_initialized))
     }
     pub fn current_leaf_state(&self) -> AIState {
         self.machine.ai_state
@@ -649,19 +810,19 @@ impl UnitAiState {
         if self.machine.parent.is_none() {
             return self.enter_child(state);
         }
+        let machine = self.machine.edit();
         if state == AIState::Idle
-            && let Some(parent) = self.machine.parent.as_ref()
+            && let Some(parent) = machine.parent.as_ref()
         {
-            self.machine.goals = parent.goals.clone();
+            machine.goals = parent.goals.clone();
         }
-        self.machine.ai_state = state;
+        machine.ai_state = state;
         true
     }
 }
 
 impl UnitAiState {
     pub fn enter_normal_move_body(&mut self, goal: Vec3) {
-        self.machine.normal_move_goal = Some(goal);
+        self.machine.edit().normal_move_goal = Some(goal);
     }
 }
-
