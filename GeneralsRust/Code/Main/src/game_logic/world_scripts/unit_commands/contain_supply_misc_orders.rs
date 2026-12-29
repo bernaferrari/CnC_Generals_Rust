@@ -572,15 +572,7 @@ impl GameLogic {
             return Ok(false);
         }
         let containment_actor_id = id;
-        Self::set_owned_containment_in_parts(
-            &mut self.objects,
-            &mut self.partition_manager,
-            &mut self.roster.ai_groups,
-            &mut self.pathfinding_system,
-            containment_actor_id,
-            None,
-            true,
-        );
+        self.release_enclosed_object(containment_actor_id);
         let unit = self
             .objects
             .get_mut(&containment_actor_id)

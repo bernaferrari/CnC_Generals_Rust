@@ -1219,15 +1219,7 @@ impl GameLogic {
             if let Some(unit) = self.objects.get_mut(&unit_id) {
                 let containment_actor_id = unit.id;
                 if !is_cave && !is_tunnel {
-                    Self::set_owned_containment_in_parts(
-                        &mut self.objects,
-                        &mut self.partition_manager,
-                        &mut self.roster.ai_groups,
-                        &mut self.pathfinding_system,
-                        containment_actor_id,
-                        None,
-                        true,
-                    );
+                    self.release_enclosed_object(containment_actor_id);
                 }
                 let mut unit = self
                     .objects
@@ -1319,15 +1311,7 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&unit_id) {
             let containment_actor_id = unit.id;
             if !is_cave {
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.roster.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    None,
-                    true,
-                );
+                self.release_enclosed_object(containment_actor_id);
             }
             let mut unit = self
                 .objects

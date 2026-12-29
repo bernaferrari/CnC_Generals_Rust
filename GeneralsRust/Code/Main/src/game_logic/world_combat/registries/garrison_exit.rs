@@ -19,13 +19,9 @@ impl GameLogic {
         else {
             return;
         };
-        let Some(mut next) = self.objects.get(&unit_id).map(|unit| unit.get_position()) else {
-            return;
-        };
-        next.y = ground_y;
         self.set_registered_object_position_with_effects(
             unit_id,
-            next,
+            pos.with_y(ground_y),
             self.timing.frame,
             presentation_effects,
         );
@@ -51,23 +47,16 @@ impl GameLogic {
         container_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let Some(container_id_birth) = self
-            .objects
-            .get(&container_id)
-            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
-        else {
-            return Ok(false);
-        };
-
         let Some(container) = self.objects.get(&container_id) else {
             return Ok(false);
         };
         if !container.is_garrison_contain() {
             return Ok(false);
         }
+        let birth = std::sync::Arc::downgrade(&container.display.visual_draw_identity_token);
         let evac = container.garrison_evac_disposition();
         let enclosing = container.is_enclosing_garrison_container();
-        let geom = (*container.geometry_info());
+        let geom = container.geometry_info();
         let major = if geom.authored {
             geom.major_radius.max(1.0)
         } else {
@@ -80,83 +69,15 @@ impl GameLogic {
         };
         let yaw = container.get_orientation();
         let building_pos = container.get_position();
-        let seed = unit_id.0.wrapping_add(self.timing.frame);
-
-        if evac == 1 || evac == 2 {
-            let (start, mut end) =
-                garrison_evac_side_points(building_pos, yaw, major, minor, evac, seed);
-            let Some(p) = self.objects.get_mut(&unit_id) else {
-                return Ok(false);
-            };
-            let containment_actor_id = p.id;
-            Self::set_owned_containment_in_parts(
-                &mut self.objects,
-                &mut self.partition_manager,
-                &mut self.roster.ai_groups,
-                &mut self.pathfinding_system,
-                containment_actor_id,
-                None,
-                true,
-            );
-            let mut p = self
-                .objects
-                .get_mut(&containment_actor_id)
-                .expect("containment operation preserves this birth");
-            p.targeting.target = None;
-            let _ = p;
-            if !self.set_owned_object_position_with_effects(
-                containment_actor_id,
-                start,
-                self.timing.frame,
-                presentation_effects,
-            ) {
-                return Ok(false);
-            }
-            if !self.objects.get(&container_id).is_some_and(|object| {
-                container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.display.visual_draw_identity_token,
-                ))
-            }) {
-                return Ok(false);
-            }
-            p = match self.objects.get_mut(&containment_actor_id) {
-                Some(object) => object,
-                None => return Ok(false),
-            };
-            p.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-            let _ = p;
-            let _ = self.adjust_to_possible_destination(unit_id, &mut end);
-            let Some(p) = self.objects.get_mut(&unit_id) else {
-                return Ok(false);
-            };
-            p.movement.path.clear();
-            p.movement.path.push(end);
-            p.movement.path_cursor = p.movement.path.cursor_start();
-            p.motion.navigation.is_attack_path = false;
-            p.motion.collision.can_path_through_units = false;
-            p.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
-            p.refresh_follow_path_extra_distance();
-            p.set_adjust_destinations(!p.motion.locomotor.ultra_accurate);
-            p.set_destination_with_operation(
-                end,
-                &mut self.feedback.movement_events.writer(self.timing.frame),
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.timing.frame,
-                &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-            );
-            p.set_ai_state(
-                AIState::Moving,
-                self.timing.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
-            p.status.moving = true;
+        let side_door = matches!(evac, 1 | 2);
+        let (start, mut end) = if side_door {
+            let seed = unit_id.0.wrapping_add(self.timing.frame);
+            garrison_evac_side_points(building_pos, yaw, major, minor, evac, seed)
         } else {
             let mut start =
                 garrison_evac_cliff_start(building_pos, yaw, major, &self.pathfinding_system.grid);
-            if enclosing {
-                if let Some(gh) = self.terrain_height_at(start) {
-                    start.y = gh;
-                }
+            if enclosing && let Some(height) = self.terrain_height_at(start) {
+                start.y = height;
             }
             let end = {
                 let owner = self.services.world_services.terrain();
@@ -169,69 +90,64 @@ impl GameLogic {
                 );
                 garrison_evac_burst_end(start, major, &self.pathfinding_system.grid, &ground)
             };
-            let Some(p) = self.objects.get_mut(&unit_id) else {
-                return Ok(false);
-            };
-            let containment_actor_id = p.id;
-            Self::set_owned_containment_in_parts(
-                &mut self.objects,
-                &mut self.partition_manager,
-                &mut self.roster.ai_groups,
-                &mut self.pathfinding_system,
-                containment_actor_id,
-                None,
-                true,
-            );
-            let mut p = self
-                .objects
-                .get_mut(&containment_actor_id)
-                .expect("containment operation preserves this birth");
-            p.targeting.target = None;
-            if enclosing {
-                let _ = p;
-                if !self.set_owned_object_position_with_effects(
-                    containment_actor_id,
-                    start,
-                    self.timing.frame,
-                    presentation_effects,
-                ) {
-                    return Ok(false);
-                }
-                if !self.objects.get(&container_id).is_some_and(|object| {
-                    container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.display.visual_draw_identity_token,
-                    ))
-                }) {
-                    return Ok(false);
-                }
-                p = match self.objects.get_mut(&containment_actor_id) {
-                    Some(object) => object,
-                    None => return Ok(false),
-                };
-            }
-            p.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-            p.movement.path.clear();
-            p.movement.path.push(end);
-            p.movement.path_cursor = p.movement.path.cursor_start();
-            p.motion.navigation.is_attack_path = false;
-            p.motion.collision.can_path_through_units = false;
-            p.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
-            p.refresh_follow_path_extra_distance();
-            p.set_adjust_destinations(!p.motion.locomotor.ultra_accurate);
-            p.set_destination_with_operation(
-                end,
-                &mut self.feedback.movement_events.writer(self.timing.frame),
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.timing.frame,
-                &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-            );
-            p.set_ai_state(
-                AIState::Moving,
-                self.timing.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
-            p.status.moving = true;
+            (start, end)
+        };
+
+        if self.objects.get(&unit_id).is_none() {
+            return Ok(false);
         }
+        self.release_enclosed_object(unit_id);
+        let Some(unit) = self.objects.get_mut(&unit_id) else {
+            return Ok(false);
+        };
+        unit.targeting.target = None;
+        // Non-enclosing burst exits keep the occupant's station position.
+        if (side_door || enclosing)
+            && (!self.set_owned_object_position_with_effects(
+                unit_id,
+                start,
+                self.timing.frame,
+                presentation_effects,
+            ) || !self.object_birth_matches(container_id, &birth))
+        {
+            return Ok(false);
+        }
+        let Some(unit) = self.objects.get_mut(&unit_id) else {
+            return Ok(false);
+        };
+        unit.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
+        if side_door {
+            let _ = self.adjust_to_possible_destination(unit_id, &mut end);
+        }
+        let Some(unit) = self.objects.get_mut(&unit_id) else {
+            return Ok(false);
+        };
+        unit.movement.path.clear();
+        unit.movement.path.push(end);
+        unit.movement.path_cursor = unit.movement.path.cursor_start();
+        unit.motion.navigation.is_attack_path = false;
+        unit.motion.collision.can_path_through_units = false;
+        unit.orders.last_command_source =
+            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+        unit.refresh_follow_path_extra_distance();
+        unit.set_adjust_destinations(!unit.motion.locomotor.ultra_accurate);
+        unit.set_destination_with_operation(
+            end,
+            &mut self.feedback.movement_events.writer(self.timing.frame),
+            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            self.timing.frame,
+            &mut presentation_effects.reborrow_for_world(
+                &mut self.partition_manager,
+                &self.host_trigger_world,
+                &self.team_factory,
+            ),
+        );
+        unit.set_ai_state(
+            AIState::Moving,
+            self.timing.frame,
+            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+        );
+        unit.status.moving = true;
         self.resolve_installed_path_layers(unit_id);
         if let Some(goal) = self
             .objects

@@ -312,15 +312,7 @@ impl GameLogic {
             ));
             rider.targeting.target = None;
         }
-        Self::set_owned_containment_in_parts(
-            &mut self.objects,
-            &mut self.partition_manager,
-            &mut self.roster.ai_groups,
-            &mut self.pathfinding_system,
-            rider_id,
-            None,
-            true,
-        );
+        self.release_enclosed_object(rider_id);
         let (destination, orientation) = generals_sim::containment_exit::scatter_from_container(
             position,
             radius,

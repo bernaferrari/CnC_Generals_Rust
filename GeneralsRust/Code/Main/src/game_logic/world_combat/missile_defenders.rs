@@ -1382,15 +1382,7 @@ impl GameLogic {
                 let Some(occupant) = self.objects.get(&id) else { continue };
                 if !occupant.is_alive() { continue; }
                 if !is_tunnel {
-                    Self::set_owned_containment_in_parts(
-                        &mut self.objects,
-                        &mut self.partition_manager,
-                        &mut self.roster.ai_groups,
-                        &mut self.pathfinding_system,
-                        id,
-                        None,
-                        true,
-                    );
+                    self.release_enclosed_object(id);
                 }
                 if let Some(occupant) = self.objects.get_mut(&id) {
                     occupant.set_ai_state(
@@ -1677,15 +1669,7 @@ impl GameLogic {
             }
             self.remove_owned_occupant_with_bonus_callback(target_id, occ_id, presentation_effects);
             let containment_actor_id = occ_id;
-            Self::set_owned_containment_in_parts(
-                &mut self.objects,
-                &mut self.partition_manager,
-                &mut self.roster.ai_groups,
-                &mut self.pathfinding_system,
-                containment_actor_id,
-                None,
-                true,
-            );
+            self.release_enclosed_object(containment_actor_id);
             let occ = self
                 .objects
                 .get_mut(&containment_actor_id)

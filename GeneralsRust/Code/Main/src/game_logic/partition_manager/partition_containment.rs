@@ -71,6 +71,20 @@ impl GameLogic {
         );
     }
 
+    /// Clear the passenger link and reveal the drawable. Open carriers
+    /// that preserve visibility on release use the non-enclosing path.
+    pub(in crate::game_logic) fn release_enclosed_object(&mut self, id: ObjectId) {
+        Self::set_owned_containment_in_parts(
+            &mut self.objects,
+            &mut self.partition_manager,
+            &mut self.roster.ai_groups,
+            &mut self.pathfinding_system,
+            id,
+            None,
+            true,
+        );
+    }
+
     pub(in crate::game_logic) fn set_owned_containment_with_track_effects(
         &mut self,
         id: ObjectId,

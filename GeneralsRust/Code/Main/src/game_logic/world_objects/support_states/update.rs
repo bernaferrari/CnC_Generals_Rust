@@ -236,7 +236,6 @@ impl GameLogic {
                         object_id,
                         ai_state,
                         target_id,
-                        is_alive,
                         tree_move_frame,
                         effects,
                     )?;

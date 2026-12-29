@@ -426,15 +426,7 @@ impl GameLogic {
                 if !same_previous(self, previous_rider_id) || !same_container(self) || !same_rider(self) {
                     return Ok(false);
                 }
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.roster.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    None,
-                    true,
-                );
+                self.release_enclosed_object(containment_actor_id);
                 let Some(previous) = self.objects.get_mut(&containment_actor_id) else {
                     return Ok(false);
                 };

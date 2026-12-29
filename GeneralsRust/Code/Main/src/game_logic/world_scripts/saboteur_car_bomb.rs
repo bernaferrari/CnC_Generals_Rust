@@ -397,15 +397,7 @@ impl GameLogic {
     }
 
     fn detach_eject_rider(&mut self, rider_id: ObjectId) {
-        Self::set_owned_containment_in_parts(
-            &mut self.objects,
-            &mut self.partition_manager,
-            &mut self.roster.ai_groups,
-            &mut self.pathfinding_system,
-            rider_id,
-            None,
-            true,
-        );
+        self.release_enclosed_object(rider_id);
     }
 
     /// ParachuteContain::onCollide removes all riders before checking landing

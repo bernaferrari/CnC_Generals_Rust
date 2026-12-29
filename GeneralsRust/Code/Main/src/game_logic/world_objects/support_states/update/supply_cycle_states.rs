@@ -673,167 +673,80 @@ impl GameLogic {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn tick_docked_support_state(
         &mut self,
         object_id: ObjectId,
         ai_state: AIState,
         target_id: Option<ObjectId>,
-        is_alive: bool,
         tree_move_frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // Aircraft parking: C++ JetTakeoffOrLandingState reserves the
         // stall-column runway and keeps the hangar when
         // KeepsParkingSpaceWhenAirborne (JetAIUpdate.cpp:1630, 897-900).
-        let wants_sortie = self
-            .objects
-            .get(&object_id)
-            .map(|o| {
-                (o.is_kind_of(KindOf::Aircraft) || o.identity.object_type == ObjectType::Aircraft)
-                    && (o.movement.target_position.is_some()
-                        || o.targeting.target.is_some()
-                        || o.targeting.target_location.is_some())
-            })
-            .unwrap_or(false);
-        if wants_sortie {
+        let Some(unit) = self.objects.get(&object_id) else {
+            return Ok(());
+        };
+        if (unit.is_kind_of(KindOf::Aircraft) || unit.identity.object_type == ObjectType::Aircraft)
+            && (unit.movement.target_position.is_some()
+                || unit.targeting.target.is_some()
+                || unit.targeting.target_location.is_some())
+        {
             let _ = self.try_runway_takeoff_from_airfield_with_effects(object_id, effects);
             return Ok(());
         }
-        // Prefer contained_by (authoritative residual link) over target.
-        let container_id = self
-            .objects
-            .get(&object_id)
-            .and_then(|o| o.container_id())
-            .or(target_id);
-        let Some(container_id) = container_id else {
-            if let Some(obj) = self.objects.get_mut(&object_id) {
-                let containment_actor_id = obj.id;
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.roster.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    None,
-                    true,
-                );
-                let obj = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
-                obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
+
+        // Prefer the actual carrier over the last order's target. Missing,
+        // dead and stale carriers all require the same detachment.
+        let carrier = unit.container_id().or(target_id)
+            .and_then(|id| self.objects.get(&id))
+            .filter(|carrier| carrier.is_alive() && carrier.contained_units().contains(&object_id));
+        let Some(carrier) = carrier else {
+            self.release_enclosed_object(object_id);
+            if let Some(unit) = self.objects.get_mut(&object_id) {
+                unit.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
             }
             return Ok(());
         };
 
-        let Some((container_pos, container_alive, container_has_unit, station_pin, enclosing)) =
-            self.objects.get(&container_id).map(|container| {
-                // C++ GarrisonContain::positionObjectsAtStationGarrisonPoints:
-                // non-enclosing Fire Base stays on STATION, not building center.
-                let enclosing = container.is_enclosing_garrison_container();
-                let station_pin = if matches!(ai_state, AIState::Garrisoned) && !enclosing {
-                    container.work.building_data.as_ref().and_then(|bd| {
-                        bd.garrison_point_occupant
-                            .iter()
-                            .enumerate()
-                            .find(|(_, id)| **id == Some(object_id))
-                            .and_then(|(i, _)| bd.garrison_station_points.get(i).copied())
-                    })
-                } else {
-                    None
-                };
-                (
-                    container
-                        .transit.contained_by
-                        .and_then(|outer| {
-                            (self.redirected_containment_owner(outer) == container_id)
-                                .then(|| self.host_object(outer).map(|host| host.get_position()))
-                                .flatten()
-                        })
-                        .unwrap_or_else(|| container.get_position()),
-                    container.is_alive(),
-                    container.contained_units().contains(&object_id),
-                    station_pin,
-                    enclosing,
-                )
+        let container_id = carrier.id;
+        let enclosing = carrier.is_enclosing_garrison_container();
+        // A non-enclosing Fire Base pins each rider to its own STATION.
+        let station = if matches!(ai_state, AIState::Garrisoned) && !enclosing {
+            carrier.work.building_data.as_ref().and_then(|building| {
+                let index = building.garrison_point_occupant.iter()
+                    .position(|id| *id == Some(object_id))?;
+                building.garrison_station_points.get(index).copied()
             })
-        else {
-            if let Some(obj) = self.objects.get_mut(&object_id) {
-                let containment_actor_id = obj.id;
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.roster.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    None,
-                    true,
-                );
-                let obj = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
-                obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-            }
+        } else {
+            None
+        };
+        let pin_pos = station.unwrap_or_else(|| {
+            carrier.transit.contained_by
+                .filter(|&outer| self.redirected_containment_owner(outer) == container_id)
+                .and_then(|outer| self.host_object(outer))
+                .unwrap_or(carrier)
+                .get_position()
+        });
+        Self::set_owned_containment_in_parts(
+            &mut self.objects,
+            &mut self.partition_manager,
+            &mut self.roster.ai_groups,
+            &mut self.pathfinding_system,
+            object_id,
+            Some(container_id),
+            enclosing,
+        );
+        if !self.set_owned_object_position_with_effects(object_id, pin_pos, tree_move_frame, effects) {
+            return Ok(());
+        }
+        let Some(unit) = self.objects.get_mut(&object_id) else {
             return Ok(());
         };
-
-        if !container_alive || !container_has_unit {
-            if let Some(obj) = self.objects.get_mut(&object_id) {
-                let containment_actor_id = obj.id;
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.roster.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    None,
-                    true,
-                );
-                let obj = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
-                obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
-                    &mut self.queued_audio_events,
-                ));
-            }
-            return Ok(());
-        }
-
-        let pin_pos = station_pin.unwrap_or(container_pos);
-        if let Some(obj) = self.objects.get_mut(&object_id) {
-            let containment_actor_id = obj.id;
-            Self::set_owned_containment_in_parts(
-                &mut self.objects,
-                &mut self.partition_manager,
-                &mut self.roster.ai_groups,
-                &mut self.pathfinding_system,
-                containment_actor_id,
-                Some(container_id),
-                enclosing,
-            );
-            if !self.set_owned_object_position_with_effects(
-                containment_actor_id,
-                pin_pos,
-                tree_move_frame,
-                effects,
-            ) {
-                return Ok(());
-            }
-            let Some(obj) = self.objects.get_mut(&containment_actor_id) else {
-                return Ok(());
-            };
-            obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                &mut self.queued_audio_events,
-            ));
-            obj.set_status_moving(false);
-        }
+        unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events));
+        unit.set_status_moving(false);
         self.admit_object_drawable_deselection(object_id);
         Ok(())
     }

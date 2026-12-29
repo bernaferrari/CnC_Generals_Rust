@@ -352,15 +352,7 @@ impl GameLogic {
         if self.objects.get(&unit_id).is_some_and(|unit| {
             rider_birth.ptr_eq(&std::sync::Arc::downgrade(&unit.display.visual_draw_identity_token))
         }) {
-            Self::set_owned_containment_in_parts(
-                &mut self.objects,
-                &mut self.partition_manager,
-                &mut self.roster.ai_groups,
-                &mut self.pathfinding_system,
-                unit_id,
-                None,
-                true,
-            );
+            self.release_enclosed_object(unit_id);
         }
         Ok(true)
     }

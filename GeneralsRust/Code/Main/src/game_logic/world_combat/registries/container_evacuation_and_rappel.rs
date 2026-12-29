@@ -385,15 +385,7 @@ impl GameLogic {
                 // Do not bypass set_contained_by.
                 let containment_actor_id = p.id;
                 if !is_cave && !is_tunnel {
-                    Self::set_owned_containment_in_parts(
-                        &mut self.objects,
-                        &mut self.partition_manager,
-                        &mut self.roster.ai_groups,
-                        &mut self.pathfinding_system,
-                        containment_actor_id,
-                        None,
-                        true,
-                    );
+                    self.release_enclosed_object(containment_actor_id);
                 }
                 let mut p = self
                     .objects
@@ -736,15 +728,7 @@ impl GameLogic {
         self.remove_owned_occupant_with_bonus_callback(container_id, pid, presentation_effects);
         if let Some(p) = self.objects.get_mut(&pid) {
             let containment_actor_id = p.id;
-            Self::set_owned_containment_in_parts(
-                &mut self.objects,
-                &mut self.partition_manager,
-                &mut self.roster.ai_groups,
-                &mut self.pathfinding_system,
-                containment_actor_id,
-                None,
-                true,
-            );
+            self.release_enclosed_object(containment_actor_id);
             let p = self
                 .objects
                 .get_mut(&containment_actor_id)
@@ -987,15 +971,7 @@ impl GameLogic {
             self.remove_owned_occupant_with_bonus_callback(bldg_id, enemy_id, presentation_effects);
             if let Some(e) = self.objects.get_mut(&enemy_id) {
                 let containment_actor_id = e.id;
-                Self::set_owned_containment_in_parts(
-                    &mut self.objects,
-                    &mut self.partition_manager,
-                    &mut self.roster.ai_groups,
-                    &mut self.pathfinding_system,
-                    containment_actor_id,
-                    None,
-                    true,
-                );
+                self.release_enclosed_object(containment_actor_id);
                 let e = self
                     .objects
                     .get_mut(&containment_actor_id)
