@@ -4,12 +4,17 @@ use traffic_challenge::{evaluation, replay::Replay, scenarios, solver::Solver};
 const USAGE: &str = "traffic-challenge [all|SCENE] [--seed N] [--json] [--replay FILE.html]
   --list          Show the available courses
   --seed N        Vary layout, orientation and actor IDs (default 0)
+  --order N       Permute actors independently of layout (default 0)
+  --wasm FILE     Judge a compiled solver (requires --features judge)
   --json          Emit an array of reports, even for a single course
   --replay FILE   Save a self-contained replay of a single course";
 
 fn execute() -> Result<(), String> {
+    let mut order = 0;
     let mut args = env::args().skip(1);
     let (mut name, mut seed, mut json, mut replay) = (None, 0, false, None);
+    #[cfg(feature = "judge")]
+    let mut judge = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--list" => {
@@ -20,7 +25,18 @@ fn execute() -> Result<(), String> {
                 println!("{USAGE}");
                 return Ok(());
             }
+            #[cfg(feature = "judge")]
+            "--wasm" => {
+                let path = PathBuf::from(args.next().ok_or("missing module path")?);
+                judge = Some(traffic_challenge::judge::Judge::load(&path)?);
+            }
             "--json" => json = true,
+            "--order" => {
+                order = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or("invalid --order")?
+            }
             "--seed" => {
                 seed = args
                     .next()
@@ -65,16 +81,22 @@ fn execute() -> Result<(), String> {
     }
     let mut reports = Vec::new();
     for &name in names {
-        let scene = scenarios::build(name, seed)
+        let scene = scenarios::build_ordered(name, seed, order)
             .ok_or_else(|| format!("unknown course {name}. Try --list"))?;
-        let mut solver = Solver::default();
+
         let mut frames = replay.as_ref().map(|_| Replay::default());
-        let report = evaluation::run(
-            &scene,
-            seed,
-            |i, g, a, c| solver.plan(i, g, a, c),
-            frames.as_mut(),
-        )?;
+        let native = |frames| {
+            let mut solver = Solver::default();
+            evaluation::run(&scene, seed, |i, g, a, c| solver.plan(i, g, a, c), frames)
+        };
+        #[cfg(feature = "judge")]
+        let mut report = match &judge {
+            Some(judge) => evaluation::try_run(&scene, seed, judge.planner(), frames.as_mut()),
+            None => native(frames.as_mut()),
+        }?;
+        #[cfg(not(feature = "judge"))]
+        let mut report = native(frames.as_mut())?;
+        report.order = order;
         if let (Some(path), Some(data)) = (&replay, frames) {
             data.save(path, &scene, &report)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -106,7 +128,9 @@ fn execute() -> Result<(), String> {
         );
     } else {
         let score = reports.iter().map(|r| r.outcome.score).sum::<f32>() / reports.len() as f32;
-        println!("Mean score {score:.2}/100    Seed {seed}    Times are p95 per tick");
+        println!(
+            "Mean score {score:.2}/100    Seed {seed}    Order {order}    Times are p95 per tick"
+        );
     }
     Ok(())
 }

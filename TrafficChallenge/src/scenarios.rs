@@ -4,20 +4,50 @@ use crate::{Agent, Grid, HZ, Kind, Scene};
 use glam::{Vec2, vec2};
 use std::ops::Range;
 
-pub const NAMES: &[&str] = &["open", "gate", "through", "thousand", "legion"];
+mod generated;
 
-/// Each layout has eight orientations. Other seed bits also affect actor order.
+pub const NAMES: &[&str] = &[
+    "open",
+    "gate",
+    "through",
+    "intersection",
+    "warehouse",
+    "chicane",
+    "bypass",
+    "merge",
+    "evacuation",
+    "redirect",
+    "thousand",
+    "legion",
+];
+
+/// Three low bits choose the orientation. A separate permutation salt lets
+/// the referee vary actor order while holding geometry exactly fixed.
 pub fn build(name: &str, seed: u64) -> Option<Scene> {
-    let layout = ((seed >> 3) % 3) as usize;
+    build_ordered(name, seed, 0)
+}
+
+pub fn build_ordered(name: &str, seed: u64, order: u64) -> Option<Scene> {
+    let mut layout = generated::Layout::new(seed >> 3);
     let scene = match name {
         "open" => open(),
-        "gate" => gate(layout),
+        // Retain the centered opening as a calibration case in all orientations.
+        "gate" if seed < 8 => gate(20..23),
+        "gate" => gate(layout.gate()),
+        "intersection" => layout.intersection(),
+        "warehouse" => layout.warehouse(),
+        "chicane" => layout.chicane(),
+        "bypass" => layout.bypass(),
+        "merge" => layout.merge(),
+        "evacuation" => layout.evacuation(),
+        "redirect" => layout.redirect(),
+        "stress" => layout.stress(),
         "through" => through(),
-        "thousand" => crossing("thousand", 1, layout),
-        "legion" => crossing("legion", 2, layout),
+        "thousand" => crossing("thousand", 1, layout.roads()),
+        "legion" => crossing("legion", 2, layout.roads()),
         _ => return None,
     };
-    Some(scene.variant(seed))
+    Some(scene.variant(seed, order))
 }
 
 fn course(name: &'static str, width: usize, height: usize, seconds: u32) -> Scene {
@@ -26,6 +56,7 @@ fn course(name: &'static str, width: usize, height: usize, seconds: u32) -> Scen
         grid: Grid::new(width, height, 10.),
         agents: Vec::new(),
         ticks: seconds * HZ,
+        redirect: None,
     }
 }
 
@@ -84,11 +115,10 @@ fn open() -> Scene {
     s
 }
 
-fn gate(layout: usize) -> Scene {
+fn gate(gap: Range<usize>) -> Scene {
     let mut s = course("gate", 76, 43, 40);
     // Only one 20-unit-wide tank fits. Head-on traffic needs to yield
     // before the entrance. There is room on both banks to form a queue.
-    let gap = [20..23, 16..19, 24..27][layout].clone();
     divider(&mut s.grid, 37..39, |y| gap.contains(&y));
     deploy(
         &mut s,
@@ -146,24 +176,19 @@ fn through() -> Scene {
     s
 }
 
-fn crossing(name: &'static str, scale: usize, layout: usize) -> Scene {
+fn crossing(name: &'static str, scale: usize, openings: [Range<usize>; 5]) -> Scene {
     // Scale the frontage and army together. Keeping the crossing distance
     // fixed makes the larger case a test of congestion and solver cost.
     let mut s = course(name, 144, 156 * scale, if scale == 1 { 50 } else { 60 });
     // Keep the same total frontage while redistributing usable width among
     // the five crossings. A lane assignment for one layout can jam the next.
-    let gaps = match layout {
-        1 => [7..21, 33..55, 62..78, 86..108, 119..149],
-        2 => [6..33, 41..56, 65..88, 96..110, 121..146],
-        _ => [7..29, 38..46, 55..77, 87..118, 126..147],
-    }
-    .map(|r| r.start * scale..r.end * scale);
+    let gaps = openings.map(|r| r.start * scale..r.end * scale);
     divider(&mut s.grid, 68..76, |y| {
         gaps.iter().any(|gap| gap.contains(&y))
     });
     let at = |x, y| vec2(x, y * scale as f32);
-    // Opposing tanks take the same short route to the narrow second
-    // opening. A longer approach buys more lanes on either side.
+    // Opposing tanks compete for the same short routes. Wider crossings
+    // can be worth a detour depending on the generated layout.
     deploy(
         &mut s,
         Kind::Tank,
@@ -212,8 +237,11 @@ mod tests {
     #[test]
     fn courses_have_stable_rosters_and_room_to_reach_every_goal() {
         assert!(build("unknown", 0).is_none());
-        assert_eq!(NAMES.len(), 5);
-        for (&name, count) in NAMES.iter().zip([20, 24, 57, 1000, 2000]) {
+        assert_eq!(NAMES.len(), 12);
+        for (&name, count) in NAMES
+            .iter()
+            .zip([20, 24, 57, 36, 89, 16, 72, 50, 432, 25, 1000, 2000])
+        {
             let s = build(name, 0).unwrap();
             assert_eq!(s.name, name);
             assert_eq!(s.agents.len(), count);
@@ -223,7 +251,7 @@ mod tests {
             );
             for a in &s.agents {
                 let Some(goal) = a.goal else { continue };
-                let trip = goal - a.pos;
+                let trip = goal + s.redirect.map_or(Vec2::ZERO, |r| r.initial_offset) - a.pos;
                 assert!(trip.length() < a.kind.speed() * s.ticks as f32 / HZ as f32);
                 assert!(Vec2::from_angle(a.heading).dot(trip.normalize()) > 0.999);
             }
@@ -279,6 +307,7 @@ mod tests {
         assert!((width..2. * width).contains(&single[0]));
         let roads = widths("thousand");
         assert!(roads.iter().all(|&w| w > width));
-        assert!(roads.iter().any(|&w| w >= 2. * roads[1]));
+        let narrowest = roads.iter().copied().fold(f32::INFINITY, f32::min);
+        assert!(roads.iter().any(|&w| w >= 2. * narrowest));
     }
 }

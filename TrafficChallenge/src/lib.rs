@@ -3,6 +3,16 @@
 use glam::Vec2;
 use serde::Serialize;
 
+#[cfg(target_arch = "wasm32")]
+mod guest;
+#[cfg(feature = "judge")]
+pub mod judge;
+#[cfg(any(target_arch = "wasm32", feature = "judge"))]
+mod wire;
+
+pub const RELEASE: &str = "traffic-0.2";
+#[cfg(any(feature = "flow", feature = "direct"))]
+pub mod baselines;
 pub mod evaluation;
 pub mod physics;
 pub mod replay;
@@ -122,16 +132,23 @@ impl Grid {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Scene {
+    pub redirect: Option<Redirect>,
     pub name: &'static str,
     pub grid: Grid,
     pub agents: Vec<Agent>,
     pub ticks: u32,
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Redirect {
+    pub tick: u32,
+    pub initial_offset: Vec2,
+}
+
 impl Scene {
     /// Apply the selected map symmetry to terrain, poses and orders together.
-    fn variant(mut self, seed: u64) -> Self {
-        if seed == 0 {
+    fn variant(mut self, seed: u64, order: u64) -> Self {
+        if seed == 0 && order == 0 {
             return self;
         }
         let grid = &mut self.grid;
@@ -181,7 +198,22 @@ impl Scene {
                 a.heading = std::f32::consts::FRAC_PI_2 - a.heading;
             }
         }
-        let mut state = seed;
+        if let Some(event) = &mut self.redirect {
+            let offset = &mut event.initial_offset;
+            if reflect_x {
+                offset.x = -offset.x;
+            }
+            if reflect_y {
+                offset.y = -offset.y;
+            }
+            if seed & 4 != 0 {
+                *offset = Vec2::new(offset.y, offset.x);
+            }
+        }
+        let mut state = seed ^ order.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        if state == 0 {
+            return self;
+        }
         for i in (1..self.agents.len()).rev() {
             state ^= state << 13;
             state ^= state >> 7;

@@ -1,88 +1,115 @@
 # Traffic Challenge
 
-Can you move 2,000 units through five crossings of unequal width without gridlock, spinning or pushing other units through walls?
+**Can a coding agent improve a real-time traffic planner without leaving a convoy behind?**
 
-This standalone Rust project isolates coordinated routing and steering. It includes a working planner, a fixed physics simulator, five synthetic courses, a scoring tool and an offline replay viewer. It needs no game checkout, maps, renderer or game data. The scenarios model the movement problem in isolation. A winner still needs validation against the full game's maps, orders and simulation.
+Route tanks, cars and infantry through shared bottlenecks. A small Rust interface controls every actor. A separate judge owns the physics, orders, scoring and resource limits. Compare compiled WebAssembly submissions on identical courses, inspect the weakest formation and replay failures frame by frame.
 
-## Run it
+Version **0.2** is a standalone benchmark preview. The courses are synthetic. You need no game, assets, GPU, account or server.
 
-Use current stable Rust with Cargo. The comparison tool also uses Python 3 and Git. The first build may download the dependencies pinned in Cargo.lock.
+## Quick start
+
+Use current stable Rust, Cargo, Python 3.10+ and Git. Development used rustc 1.99.1. The first build downloads the locked dependencies. Building the judge also compiles Wasmtime.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 cargo test --release --locked
-cargo run --release --locked -- all
 cargo run --release --locked -- gate --replay gate.replay.html
-cargo run --release --locked -- thousand --seed 12 --json
+python3 scripts/bench.py build runs/starter.wasm
+python3 scripts/bench.py judge runs/starter.wasm --scene gate --out runs/gate.json
 ```
 
-Open the HTML file directly in a browser. Play, step, scrub, drag or zoom to find where the first queue forms. Toggle posts to see assigned destinations and trails to spot repeated turns. The viewer samples every third tick. The referee measures every tick.
+Open `gate.replay.html` directly in a browser to inspect the local run. Open `runs/gate.html` for the compiled solver's scorecard. Native runs are convenient for development. Use Wasm for comparisons, as floating-point behavior may differ.
 
-## Run several agents independently
-
-Keep one clean copy as judge. From that directory create one **new** directory per agent. Skip this step if you already have the agent directories.
+## Reproduce the public comparison
 
 ```sh
-python3 scripts/arena.py split ../TrafficChallenge-Agents/agent-a ../TrafficChallenge-Agents/agent-b ../TrafficChallenge-Agents/agent-c
+python3 scripts/bench.py build runs/direct.wasm --baseline direct
+python3 scripts/bench.py build runs/flow.wasm --baseline flow
+python3 scripts/bench.py build runs/starter.wasm
+python3 scripts/bench.py judge runs/starter.wasm runs/direct.wasm runs/flow.wasm --out runs/results.json
 ```
 
-Open a separate coding session in each directory. Each has its own Git history, a common starting point and no configured remote. Give each agent the following prompt.
+The public pack evaluates each planner on **12 courses × 2 layout seeds × 2 actor orders**. The command produces an offline HTML comparison and a JSON report containing each case, formation counts, module and judge hashes, build environment and timings. The console ranks qualifying entries first. A failed submission is recorded and judging continues.
 
-> Read README.md and AGENTS.md. Improve the routing and steering solver in this checkout. Work independently. Improve the two large crossings while preserving full arrivals on the small seed-0 courses. Measure queues, final overlaps, excess turns, parked drift and p95 tick time. Use replays to identify the first failure, test your fix on other seeds, and report before and after results including regressions. Only change src/solver.rs and files under src/solver/. Leave a runnable implementation and regression tests.
+| Reference policy | How it works | Public score | Orders settled |
+|---|---|---:|---:|
+| Starter | Lane reservations, convoy scheduling and local steering | 61.56 | 8,267 / 15,184 |
+| Flow | A shared breadth-first distance field per formation | 40.23 | 6,345 / 15,184 |
+| Direct | Aim straight at the post and brake near it | 36.50 | 10,049 / 15,184 |
 
-For distinct experiments, give one agent time-based lane reservations, another shared cost fields with congestion feedback, and another local steering with a deterministic right-of-way rule. All may replace the starter planner.
+These are reference observations on Apple silicon. Scores weight each course equally. Pooled arrivals give the largest courses much more influence. Look at both and check the least successful formation. The starter is deliberately beatable.
 
-Run this in the **judge** directory when the agents finish. It reads each working tree, including uncommitted solver edits.
+## Run coding agents independently
+
+Keep a clean judge copy. Create one new working directory per agent.
 
 ```sh
-python3 scripts/arena.py compare ../TrafficChallenge-Agents/* --seeds 0,1,12,23 --out runs/scores.json
+python3 scripts/bench.py split ../agent-a ../agent-b ../agent-c
 ```
 
-For a quick check add `--scene gate`. The default runs all courses on seeds 0 and 1. To include the judge's baseline as a contestant, add `.` before the agent paths and put the JSON file outside all the checkouts, for example `--out ../comparison.json`.
+Open one coding session per directory. For a fair comparison give them the same prompt, time limit, tool access and starting revision. Replace the output filename for each agent.
 
-The tool snapshots all submissions before running any. It overlays only `src/solver.rs` and the optional `src/solver/` directory onto the judge's fixed sources, then runs separate locked release builds sequentially. An invalid submission, crash or timeout is reported alongside successful results and gives the comparison a nonzero exit status. The default limit is 120 seconds per seed, excluding compilation. Set `--timeout 240` for a slower machine. **Run trusted submissions only.** Temporary build directories do not sandbox native code.
+> Read AGENTS.md and README.md. Improve the solver on unseen layouts and actor orders. Preserve smooth travel on easy courses, avoid starving any formation and meet the real-time budget. Diagnose failures with replays, include regression tests and explain the cost of your changes. Work only in src/solver.rs and src/solver/. Build your final module with python3 scripts/bench.py build runs/agent-a.wasm. Report all regressions.
 
-## What the planner controls
+From the clean judge folder, compare the submitted modules with the starter.
 
-Implement `Solver: Default` in [src/solver.rs](src/solver.rs) with this method.
+```sh
+python3 scripts/bench.py judge runs/starter.wasm ../agent-a/runs/agent-a.wasm ../agent-b/runs/agent-b.wasm ../agent-c/runs/agent-c.wasm --out runs/match.json
+```
+
+For a public competition accept **compiled .wasm files only**. Use your own clean judge. Do not build untrusted checkouts. Follow [the evaluation protocol](PROTOCOL.md) for held-out packs, repeatability checks, resource limits and the coding agent track.
+
+## Inspect a failure
+
+```sh
+cargo run --locked --release --features judge -- legion --wasm runs/starter.wasm --seed 137 --order 1 --replay legion.replay.html
+```
+
+The viewer is self-contained. Drag to pan, scroll to zoom and use the arrow keys to step. Enable posts to see destinations. Trails help locate the first unnecessary turn. The viewer samples every third tick while the judge measures every tick.
+
+## Courses
+
+| Course | Moving units | Challenge |
+|---|---:|---|
+| open | 20 | Maintain formation and stop without unnecessary turns |
+| gate | 24 | Share one tank-width opening between opposing convoys and pedestrians |
+| through | 32 | Pass 25 parked vehicles without displacing them |
+| intersection | 36 | Four-way conflict with mixed turning speeds |
+| warehouse | 89 | Navigate staggered rows of shelving |
+| chicane | 16 | Plan through three offset passes |
+| bypass | 72 | Split opposing traffic around a central island |
+| merge | 50 | Converge on a shared narrow road |
+| evacuation | 432 | Exchange destinations through two banks of exits |
+| redirect | 25 | Adapt to a replacement order during approach |
+| thousand | 1,000 | Balance five crossings with different capacities |
+| legion | 2,000 | Handle twice the frontage and traffic |
+
+An additional `--scene stress` test moves 10,000 pedestrians across open ground. It measures scaling separately from the 12-course score. Some tasks, including open and through, are fixed controls under rotations, reflections and permutations. Other families change geometry or order timing.
+
+## Implement a solver
+
+Edit [src/solver.rs](src/solver.rs) and its submodules. Preserve `Solver: Default` and this method.
 
 ```rust
 pub fn plan(&mut self, tick: u32, grid: &Grid, agents: &[Agent], commands: &mut [Command])
 ```
 
-A fresh solver sees tick zero first. It receives one read-only snapshot per tick. The slice index is an actor's stable ID for that run. `group` identifies a formation. A goal belongs to its actor. A bystander with `goal == None` may yield but should return to its original position. Commands start at zero every tick. Write a finite desired velocity to `commands[id].velocity`. Zero requests braking. The referee clamps speed and integrates movement at 30 Hz.
+The judge starts a fresh instance at tick zero. Indices are stable within a case. Each call receives an immutable snapshot and zeroed commands. Set each desired velocity in world units per second. Zero requests braking. A bystander has no goal and should stay near its starting position. Goals can change during a run. The planner receives no future orders or seed.
 
-All distances use world units, time uses seconds and heading uses radians from +X. The viewer draws +Y downward. Terrain cells are 10 units square. `Grid::solid` includes the map boundary. See [src/lib.rs](src/lib.rs) for the exact types and [src/physics.rs](src/physics.rs) for collision rules.
+The grid uses 10-unit cells. Time advances at 30 Hz. Heading uses radians from +X with +Y downward. Vehicles accelerate along their heading and pivot. Infantry accelerate in any direction. Terrain sweeps, rotation tests and two simultaneous contact correction passes are in [src/physics.rs](src/physics.rs). The solver must anticipate congestion because residual overlaps can persist.
 
-| Unit | Hull | Speed | Acceleration | Turn rate in rad/s |
+| Actor | Hull | Speed | Acceleration | Turn rate in rad/s |
 |---|---|---:|---:|---:|
 | Tank | 32 × 20 | 48 | 55 | 1.65 |
 | Car | 24 × 16 | 72 | 95 | 2.4 |
-| Infantry | Disc of radius 2.5 | 38 | 160 | 7.0 |
+| Infantry | Disc of radius 2.5 | 38 | 160 | 7 |
 
-Vehicles drive forward along their heading and can pivot. Infantry accelerate in any direction. The simulator checks swept movement and hull rotation against terrain, then applies up to two simultaneous contact corrections. Residual contacts are possible in dense crowds. The planner must anticipate them.
+## Verify the benchmark
 
-## Courses and starting results
-
-These are reference results from a release build on seed 0. They are useful for checking a new checkout. Floating-point behavior can differ across platforms.
-
-| Course | Seconds | Situation | Settled | Final overlaps | Score |
-|---|---:|---|---:|---:|---:|
-| open | 20 | A formation with a clear route | 20/20 | 0 | 99.33 |
-| gate | 40 | Opposing tanks and infantry share a one-tank opening | 24/24 | 0 | 86.35 |
-| through | 30 | Tanks and infantry navigate 25 parked tanks | 32/32 | 0 | 97.67 |
-| thousand | 50 | 335 tanks, 250 cars and 415 infantry cross paths | 820/1,000 | 107 | 62.43 |
-| legion | 60 | Twice the units and twice the frontage | 939/2,000 | 571 | 37.43 |
-
-Seed 0 uses the authored actor order. Other seeds deterministically shuffle IDs. The low three bits select the orientation, including reflections and transposition. Seeds 0–7, 8–15 and 16–23 select three gate locations and three distributions of crossing width. The geometry repeats every 24 seeds. Open and through only change orientation and order. Reserve some seeds for final evaluation.
-
-For a small reproducible failure, try `cargo run --release --locked -- gate --seed 23 --replay blocked.replay.html`. The starter settled 22/24 on this variant in the reference run. Watch where the last two units stop.
-
-The starter plan estimates directional lane demand once, schedules one-way convoys at a single gate and uses a spatial grid to steer locally. It assumes parallel obstacle strips. Its main weakness is that reservations can outlive their usefulness as a queue forms. Try the same algorithm with shuffled IDs before assuming a gain generalizes.
-
-## Reading the results
-
-- A unit must finish inside its assigned tolerance for at least 15 consecutive ticks. Both measured displacement per second and reported speed must stay at or below 2. Tolerances are 5 for infantry and 10 for vehicles. Passing through a goal earns no arrival.
-- The table reports final arrivals, how many began their final stop by 20 seconds, and the last arrival time when everyone settles. A jam is a half-second window with net motion below 10% of top speed away from the goal.
-- An overlap is a unique pair still penetrating by more than 0.5 after contact resolution. JSON includes cumulative pair-seconds as well as the final count. A wall violation zeros the course score.
-- [The referee](src/evaluation.rs) weights final arrivals at 85% and progress at 15%, then deducts for late stops, jams, extra distance, turns, overlap and disturbing parked units. Each course and seed contributes equally to the mean. Inspect individual results so an improvement on one course does not hide a regression on another.
-- Timing is separate from score. The table shows p95 planner time and p95 full simulation time in milliseconds. The latter includes planning, command checks and physics. It excludes scoring and recording. JSON also has means and peaks. Compare release builds on the same quiet machine. At 30 Hz the entire game would have 33.3 ms per tick, only part of which can go to traffic.
+```sh
+cargo fmt --all -- --check
+cargo clippy --release --all-features --all-targets --locked -- -D warnings
+cargo clippy --release --lib --target wasm32-unknown-unknown --locked -- -D warnings
+cargo test --release --features judge --locked
+python3 -m unittest discover -s scripts
+```

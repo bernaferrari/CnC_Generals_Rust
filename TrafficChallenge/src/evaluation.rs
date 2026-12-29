@@ -6,13 +6,22 @@ use crate::{
 };
 use glam::Vec2;
 use serde::Serialize;
-use std::time::Instant;
+use std::{collections::BTreeMap, time::Instant};
 
 /// Reward sustained arrivals. Merely passing through the goal does not count.
 const HOLD: u32 = HZ / 2;
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Formation {
+    pub group: u16,
+    pub ordered: usize,
+    pub settled: usize,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Outcome {
+    pub formations: Vec<Formation>,
+    pub worst_formation: f32,
     pub ordered: usize,
     pub parked: usize,
     pub settled: usize,
@@ -51,8 +60,10 @@ impl Cost {
 
 #[derive(Serialize, Debug)]
 pub struct Report {
+    pub benchmark: &'static str,
     pub scene: &'static str,
     pub seed: u64,
+    pub order: u64,
     pub ticks: u32,
     pub outcome: Outcome,
     pub planner: Cost,
@@ -119,6 +130,7 @@ struct Contacts {
 }
 
 fn summarize(scene: &Scene, tracks: &[Track], contacts: Contacts) -> Outcome {
+    let mut groups = BTreeMap::new();
     let mut ordered = 0;
     let mut settled = 0;
     let mut settled_20s = 0;
@@ -137,6 +149,12 @@ fn summarize(scene: &Scene, tracks: &[Track], contacts: Contacts) -> Outcome {
             parked_away += usize::from(t.last.distance(start.pos) > start.tolerance());
             continue;
         };
+        let group = groups.entry(start.group).or_insert(Formation {
+            group: start.group,
+            ordered: 0,
+            settled: 0,
+        });
+        group.ordered += 1;
         ordered += 1;
         jam += t.stalled_ticks as f32 * DT;
         turn += t.turn.to_degrees();
@@ -145,6 +163,7 @@ fn summarize(scene: &Scene, tracks: &[Track], contacts: Contacts) -> Outcome {
         travel += t.travel;
         progress += (1. - t.last.distance(goal) / distance).clamp(0., 1.);
         if t.still >= HOLD {
+            group.settled += 1;
             settled += 1;
             let arrived = scene.ticks - t.still;
             last = last.max(arrived);
@@ -163,7 +182,16 @@ fn summarize(scene: &Scene, tracks: &[Track], contacts: Contacts) -> Outcome {
     let parked_peak_mean = drift / parked.max(1) as f32;
     // Missing every goal cannot win on low turning or fast ticks.
     // Machine-dependent CPU time is reported separately.
-    let completion = (0.85 * settled as f32 + 0.15 * progress) / n;
+    let formations: Vec<_> = groups.into_values().collect();
+    let fractions = formations
+        .iter()
+        .map(|g| g.settled as f32 / g.ordered as f32);
+    let worst_formation = fractions.clone().reduce(f32::min).unwrap_or(0.);
+    let mean_formation = fractions.sum::<f32>() / formations.len().max(1) as f32;
+    let completion = 0.50 * settled as f32 / n
+        + 0.20 * mean_formation
+        + 0.20 * worst_formation
+        + 0.10 * progress / n;
     let penalty = 0.15 * delayed / n
         + 0.08 * (jam_s_per_unit / 3.).min(1.)
         + 0.06 * (detour - 1.).clamp(0., 1.)
@@ -178,6 +206,8 @@ fn summarize(scene: &Scene, tracks: &[Track], contacts: Contacts) -> Outcome {
         0.
     };
     Outcome {
+        formations,
+        worst_formation,
         ordered,
         parked,
         settled,
@@ -200,12 +230,34 @@ pub fn run(
     scene: &Scene,
     seed: u64,
     mut plan: impl FnMut(u32, &Grid, &[Agent], &mut [Command]),
+    replay: Option<&mut Replay>,
+) -> Result<Report, String> {
+    try_run(
+        scene,
+        seed,
+        |tick, grid, actors, out| {
+            plan(tick, grid, actors, out);
+            Ok(())
+        },
+        replay,
+    )
+}
+
+pub fn try_run(
+    scene: &Scene,
+    seed: u64,
+    mut plan: impl FnMut(u32, &Grid, &[Agent], &mut [Command]) -> Result<(), String>,
     mut replay: Option<&mut Replay>,
 ) -> Result<Report, String> {
     if scene.ticks < HOLD || scene.agents.is_empty() {
         return Err("a scene needs actors and a full settling interval".into());
     }
     let mut agents = scene.agents.clone();
+    if let Some(event) = scene.redirect {
+        for a in &mut agents {
+            a.goal = a.goal.map(|g| g + event.initial_offset);
+        }
+    }
     let mut physics = Physics::default();
     let mut tracks: Vec<_> = agents.iter().map(Track::new).collect();
     let mut commands = vec![Command::default(); agents.len()];
@@ -213,9 +265,14 @@ pub fn run(
     let mut planner = Vec::with_capacity(scene.ticks as usize);
     let mut ticks = Vec::with_capacity(scene.ticks as usize);
     for tick in 0..scene.ticks {
+        if scene.redirect.is_some_and(|event| event.tick == tick) {
+            for (a, target) in agents.iter_mut().zip(&scene.agents) {
+                a.goal = target.goal;
+            }
+        }
         commands.fill(Command::default());
         let before = Instant::now();
-        plan(tick, &scene.grid, &agents, &mut commands);
+        plan(tick, &scene.grid, &agents, &mut commands)?;
         planner.push(before.elapsed().as_secs_f64() * 1e3);
         for (id, (c, a)) in commands.iter_mut().zip(&agents).enumerate() {
             if !c.velocity.length_squared().is_finite() {
@@ -238,6 +295,8 @@ pub fn run(
         }
     }
     Ok(Report {
+        benchmark: crate::RELEASE,
+        order: 0,
         scene: scene.name,
         seed,
         ticks: scene.ticks,
