@@ -460,6 +460,46 @@ impl Object {
         self.ai_state() == AIState::Moving && self.weapon_slot_has_turning_turret(self.active_weapon_slot)
     }
 
+    /// In the air on its own wings, not merely thrown there.
+    pub(crate) fn airborne_flier(&self) -> bool {
+        self.is_above_terrain() && self.locomotor_surfaces & super::super::LOCO_SURFACE_AIR != 0
+    }
+
+    /// Held, fixed and locomotor-less hulls cannot swing round to aim.
+    pub(crate) fn hull_can_turn(&self) -> bool {
+        let no_authored_locomotor = self.selected_locomotor_definition.is_none()
+            && self.thing().template.authored_locomotor_sets.is_some();
+        !(self.status.disabled_held || self.is_kind_of(KindOf::Immobile) || no_authored_locomotor)
+    }
+
+    /// Some guns only work unpacked (DeployStyleAIUpdate.cpp:334-380): live
+    /// once deployed, dead as soon as the unit packs up.
+    pub(in crate::game_logic) fn power_gun_for_deployment(
+        &mut self,
+        state: crate::game_logic::host_deploy_style::HostDeployStyleState,
+    ) {
+        use crate::game_logic::host_deploy_style::HostDeployStyleState as State;
+        let live = match state {
+            State::ReadyToAttack => true,
+            State::Undeploying => false,
+            State::ReadyToMove | State::Deploying | State::AligningTurrets => return,
+        };
+        let only_unpacked = self.get_template().deploy_style_metadata.as_ref()
+            .is_some_and(|metadata| metadata.turrets_function_only_when_deployed);
+        if !only_unpacked {
+            return;
+        }
+        match self.which_turret_for_weapon_slot(self.active_weapon_slot) {
+            TurretType::Primary => self.turret_ai.turret_enabled = live,
+            TurretType::Secondary => {
+                if let Some(turret) = self.alt_turret_ai.as_deref_mut() {
+                    turret.turret_enabled = live;
+                }
+            }
+            TurretType::Invalid => {}
+        }
+    }
+
     /// True when `slot` is controlled by a turret that can rotate to aim
     /// (C++ `AIStates.cpp:4998-5023`: `tur != TURRET_INVALID && getTurretTurnRate(tur) != 0`).
     /// The turret owns aiming; the hull must not snap-rotate toward the target.

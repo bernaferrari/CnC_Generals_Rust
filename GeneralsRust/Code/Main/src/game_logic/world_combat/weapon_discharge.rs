@@ -11,7 +11,6 @@ use generals_sim::weapon::WeaponSlotType;
 /// Owned continuation across fire effects and damage callbacks. The captured
 /// barrel and source generation survive without retaining a mutable object loan.
 pub(in crate::game_logic) struct AcceptedWeaponDischarge {
-    pub(in crate::game_logic) has_authored_fire_fx: bool,
     pub(in crate::game_logic) advance_barrel: bool,
     event: crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent,
     pub(in crate::game_logic) source_generation: u64,
@@ -114,9 +113,6 @@ impl GameLogic {
             visual_plan,
         };
         Some(AcceptedWeaponDischarge {
-            has_authored_fire_fx: pending
-                .as_ref()
-                .is_some_and(|capture| capture.selected_fx_is_present),
             advance_barrel: true,
             event,
             source_generation: source_object_generation,

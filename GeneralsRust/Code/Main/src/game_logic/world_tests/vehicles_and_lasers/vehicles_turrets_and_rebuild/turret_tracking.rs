@@ -45,12 +45,9 @@ fn private_attack_object_enters_attack_state_machine() {
         logic.objects[&aid].attack_substate(),
         AttackSubState::AimAtTarget
     );
-    // Nested tick should promote Aim → Fire when facing.
-    logic.tick_nested_attack_machines(&[aid], 10.0, 1);
-    assert_eq!(
-        logic.objects[&aid].attack_substate(),
-        AttackSubState::FireWeapon
-    );
+    logic.frame = 1;
+    logic.update_combat(&[aid], 0.0).unwrap();
+    assert!(logic.objects[&aid].weapon.as_ref().unwrap().last_fire_time > 0.0);
 }
 
 #[test]
@@ -96,8 +93,10 @@ fn nested_attack_machine_fires_an_explicit_tertiary_slot() {
             .private_attack_object(attacker_id, victim_id, -1)
             .expect("valid private attack fixture")
     );
-    logic.tick_nested_attack_machines(&[attacker_id], 10.0, 1);
-    logic.tick_nested_attack_machines(&[attacker_id], 10.1, 2);
+    logic.frame = 1;
+    logic.update_combat(&[attacker_id], 0.0).unwrap();
+    logic.frame = 2;
+    logic.update_combat(&[attacker_id], 0.0).unwrap();
 
     let attacker = logic.host_object(attacker_id).expect("attacker");
     assert_eq!(attacker.last_fire_slot, 2);

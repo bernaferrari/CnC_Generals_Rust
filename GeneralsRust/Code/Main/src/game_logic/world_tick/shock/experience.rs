@@ -91,6 +91,7 @@ impl GameLogic {
     }
 
     /// C++ Object::scoreTheKill unit XP for residual apply / capture paths.
+    #[cfg(test)]
     pub(crate) fn award_score_the_kill_experience(
         &mut self,
         killer_id: ObjectId,

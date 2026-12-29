@@ -5,7 +5,7 @@
 //! - `readiness`: leftover instance queries, destroy/disband/purge, ready-team activation, reinforcement join, and `OnCreate` host orders.
 //! - `upgrades`: SkillSet science selection/purchasing and upgrade producer lookup.
 //! - `selection_and_recruitment`: team/reinforce selection, timers, production-condition gating, and unit recruitment.
-//! - `build_and_factories`: `build_specific_ai_team`, strategy compositions, work-order planning, and factory lookup/readiness.
+//! - `build_and_factories`: strategy compositions, work-order planning, and factory lookup/readiness.
 
 mod build_and_factories;
 mod queue;

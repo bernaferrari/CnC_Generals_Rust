@@ -231,58 +231,6 @@ impl GameLogic {
         Some((next_id, self.objects.lookup(&next_id)?.get_position()))
     }
 
-    pub(crate) fn try_continue_attack_after_kill(
-        &mut self,
-        attacker_id: ObjectId,
-        dead_victim_id: ObjectId,
-        original_victim_pos: glam::Vec3,
-        continue_range: f32,
-        _victim_team: Team,
-    ) -> bool {
-        let Some((next_id, next_pos)) = self.find_continue_attack_target(
-            attacker_id,
-            dead_victim_id,
-            original_victim_pos,
-            continue_range,
-        ) else {
-            return false;
-        };
-        let armed = if let Some(attacker) = self.objects.get_mut(&attacker_id) {
-            attacker.target = Some(next_id);
-            attacker.set_ai_state(
-                AIState::Attacking,
-                self.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
-            attacker.set_status_attacking(true);
-            true
-        } else {
-            false
-        };
-        if armed {
-            let _ = self.assign_unit_attack_path(attacker_id, Some(next_id), next_pos);
-        }
-        armed
-    }
-
-    #[cfg(test)]
-    pub fn try_continue_attack_after_kill_for_test(
-        &mut self,
-        attacker_id: ObjectId,
-        dead_victim_id: ObjectId,
-        original_victim_pos: glam::Vec3,
-        continue_range: f32,
-        victim_team: Team,
-    ) -> bool {
-        self.try_continue_attack_after_kill(
-            attacker_id,
-            dead_victim_id,
-            original_victim_pos,
-            continue_range,
-            victim_team,
-        )
-    }
-
     /// Effective radii from this session's immutable catalog. Missing entries
     /// in an admitted catalog are not supplied by another world's store.
     pub(crate) fn receiving_weapon_radii(
@@ -411,28 +359,4 @@ impl GameLogic {
         }
     }
 
-    /// After a combat kill: grant XP, ContinueAttackRange retarget, else stop.
-    pub(crate) fn continue_or_stop_after_kill(
-        &mut self,
-        attacker_id: ObjectId,
-        dead_victim_id: ObjectId,
-        original_victim_pos: glam::Vec3,
-        victim_team: Team,
-        weapon_name: Option<&str>,
-    ) {
-        // The owned damage executor scores before onDie/FX. Retain once-only
-        // credit for residual callers that have not migrated to that executor.
-        self.award_score_the_kill_experience(attacker_id, dead_victim_id);
-        let cont = weapon_name.map_or(0.0, |name| self.receiving_continue_attack_range(name));
-        if self.try_continue_attack_after_kill(
-            attacker_id,
-            dead_victim_id,
-            original_victim_pos,
-            cont,
-            victim_team,
-        ) {
-            return;
-        }
-        self.stop_attack_decision_aware(attacker_id);
-    }
 }

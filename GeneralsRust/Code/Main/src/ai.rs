@@ -507,6 +507,8 @@ mod recruit_team_owner;
 mod team_lifecycle;
 #[cfg(test)]
 mod team_lifecycle_tests;
+#[cfg(test)]
+mod test_turns;
 mod teams;
 mod drop_party;
 mod strategy;

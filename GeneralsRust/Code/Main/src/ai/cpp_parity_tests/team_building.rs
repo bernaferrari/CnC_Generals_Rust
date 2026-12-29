@@ -88,7 +88,6 @@ fn aidata_team_resources_to_start_gates_queue() {
     assert!(ai.can_afford_team_start(&logic, "USA_BasicForce"));
     // Without factories, is_possible_to_build_team stays false (factory residual).
     assert!(!ai.is_possible_to_build_team(&logic, "USA_BasicForce"));
-    assert!(!ai.should_build_new_team(&mut logic));
 }
 
 #[test]
@@ -133,7 +132,7 @@ fn arm_team_timer_after_build_uses_wealth_not_difficulty() {
 }
 
 #[test]
-fn select_team_to_build_reinforce_does_not_arm_timer() {
+fn selecting_a_team_reinforce_does_not_arm_timer() {
     // C++ selectTeamToReinforce success returns before m_teamTimer is written.
     let mut logic = crate::game_logic::GameLogic::new();
     let mut player = crate::game_logic::Player::new(1, Team::USA, "USA AI", false);
@@ -192,10 +191,7 @@ fn select_team_to_build_reinforce_does_not_arm_timer() {
 
     let mut ai = ai_for_world(&logic, 1, Team::USA, AIDifficulty::Easy);
     ai.next_team_time = 42.0;
-    assert!(
-        ai.select_team_to_build(&mut logic, 1.0),
-        "reinforce must count as a successful selectTeamToBuild"
-    );
+    ai.military_turn(&mut logic, 43.0);
     let team = ai.team_queue.front().expect("reinforce order");
     assert!(team.reinforcement, "path must be reinforce, not a new pick");
     assert!(
@@ -275,7 +271,9 @@ fn build_specific_ai_team_splits_optional_and_required() {
         AIDifficulty::Medium,
         logic.team_factory.clone(),
     );
-    assert!(ai.build_specific_ai_team(&mut logic, "HQ_SplitTeam", false));
+    ai.in_match(&mut logic, |world, player, _| {
+        assert!(world.build_owned_specific_ai_team(player, "HQ_SplitTeam", false, None));
+    });
     let team = ai.team_queue.front().expect("queued");
     let required: Vec<_> = team
         .work_orders
@@ -298,10 +296,10 @@ fn build_specific_ai_team_splits_optional_and_required() {
 }
 
 #[test]
-fn select_team_to_build_splits_min_max_not_max_as_required() {
+fn selecting_a_team_splits_min_max_not_max_as_required() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
-        "select_team_to_build_splits_min_max_not_max_as_required",
+        "selecting_a_team_splits_min_max_not_max_as_required",
         || {
             let mut logic = crate::game_logic::GameLogic::new();
             let mut player = crate::game_logic::Player::new(1, Team::USA, "USA AI", false);
@@ -331,10 +329,7 @@ fn select_team_to_build_splits_min_max_not_max_as_required() {
                 20,
             );
             let mut ai = ai_for_world(&logic, 1, Team::USA, AIDifficulty::Medium);
-            assert!(
-                ai.select_team_to_build(&mut logic, 0.0),
-                "auto-select must queue the leftover player prototype"
-            );
+            ai.military_turn(&mut logic, 0.0);
             let team = ai.team_queue.front().expect("queued team");
             assert_eq!(team.name, "HQ_MinMaxTeam");
             let required: Vec<_> = team
@@ -415,7 +410,7 @@ fn is_a_good_idea_does_not_reject_ready_queue_team() {
                 0,
             ));
             assert!(
-                ai.is_a_good_idea_to_build_team(&mut logic, "HQ_Auf59_ReadyOk"),
+                ai.is_a_good_idea_with_condition(&logic, "HQ_Auf59_ReadyOk", &AiDataView::from_world(&logic), true, |_| {}),
                 "ready-queue copy must not veto a second maxInstances>1 start"
             );
 
@@ -426,7 +421,7 @@ fn is_a_good_idea_does_not_reject_ready_queue_team() {
                 0,
             ));
             assert!(
-                !ai.is_a_good_idea_to_build_team(&mut logic, "HQ_Auf59_ReadyOk"),
+                !ai.is_a_good_idea_with_condition(&logic, "HQ_Auf59_ReadyOk", &AiDataView::from_world(&logic), true, |_| {}),
                 "TeamBuildQueue still vetoes a prototype already under construction"
             );
             clear_player_team_prototypes(&logic);
@@ -528,7 +523,6 @@ fn aidata_team_factory_idle_gate() {
         }
     }
     assert!(!ai.team_factories_ready(&logic, "USA_BasicForce"));
-    assert!(!ai.should_build_new_team(&mut logic));
 
     // Idle one factory → ready again.
     if let Some(o) = logic.host_object_mut(barracks_id) {

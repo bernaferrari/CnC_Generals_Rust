@@ -80,10 +80,11 @@ pub(crate) fn describe(world: &GameLogic, o: &Object) -> String {
     if let Some(v) = o.target.and_then(|id| world.host_object(id)) {
         let p = v.get_position();
         let slot = o.selected_weapon_slot().unwrap_or(0);
-        let _ = write!(s, " | on {} #{} at {:.0},{:.0} centre {:.0} edge {:.0} range {:.0} in {} view blocked {} aims {} fires {} turret {:?} {:.0} on {:?} enabled {} yaw to it {:.0}", v.template_name, v.id.0, p.x, p.z,
+        let _ = write!(s, " | on {} #{} at {:.0},{:.0} centre {:.0} edge {:.0} range {:.0} in {} view blocked {} aims {} fires {} turret {:?} {:.0} on {:?} enabled {} yaw to it {:.0} unpacked {:?} loaded at {:?}", v.template_name, v.id.0, p.x, p.z,
             o.distance_to_pos(p), o.distance_to_object(v), o.weapon_slot(slot).map_or(0., |w| w.range), o.is_within_attack_range_for_slot(slot, v),
             world.attack_view_blocked(o.id, Some(v.id), p), o.status.is_aiming_weapon, o.status.is_firing_weapon,
-            o.turret_ai.turret_substate, o.turret_ai.turret_angle_deg, o.turret_ai.turret_target_id.map(|id| id.0), o.turret_ai.turret_enabled, -o.relative_angle_2d_to(p).to_degrees());
+            o.turret_ai.turret_substate, o.turret_ai.turret_angle_deg, o.turret_ai.turret_target_id.map(|id| id.0), o.turret_ai.turret_enabled, -o.relative_angle_2d_to(p).to_degrees(),
+            o.deploy_style.as_ref().map(|d| d.state), o.weapon_slot(slot).map(|w| w.next_fire_frame));
     }
     let mut near: Vec<_> = world.host_objects().registered_values()
         .filter(|n| n.id != o.id && n.is_alive() && !n.is_contained())

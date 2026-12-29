@@ -254,14 +254,6 @@ impl Object {
     pub fn ai_state(&self) -> AIState {
         self.unit_ai_runtime.machine().projected_state()
     }
-    /// Every attacker has exactly one driver: the attack state machine, or else
-    /// `update_combat`. Both ask here, so nobody is left without.
-    pub(crate) fn attack_machine_drives(&self) -> bool {
-        self.status.is_firing_weapon
-            || self.unit_ai_runtime.current_leaf_state() == AIState::Attacking
-                && (self.status.is_aiming_weapon || self.attack_substate() != AttackSubState::AimAtTarget)
-    }
-
     pub fn attack_substate(&self) -> AttackSubState {
         self.unit_ai_runtime.machine().attack_substate
     }

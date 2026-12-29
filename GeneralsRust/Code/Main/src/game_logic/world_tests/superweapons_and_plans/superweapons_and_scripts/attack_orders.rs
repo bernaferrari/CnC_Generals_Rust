@@ -54,10 +54,7 @@ fn attack_order_chases_target_when_out_of_range() {
     let attacker = game_logic
         .host_object(attacker_id)
         .expect("attacker should exist");
-    let _chase_target = attacker
-        .movement
-        .target_position
-        .expect("attacker should chase out-of-range target");
+    assert!(attacker.waiting_for_path || !attacker.movement.path.is_empty(), "it asks for a route into range");
     // C++ AIAttackState chases via findAttackPath to an in-range cell of the
     // current target; the chase destination is the pathfinder's cell, not the
     // target pose. The chase is observable through the attack state machine.

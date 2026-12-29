@@ -110,33 +110,6 @@ impl GameLogic {
         )?)
     }
 
-    #[cfg(test)]
-    pub(crate) fn create_dozer_scaffold_observing(
-        &mut self,
-        template: &str,
-        player: u32,
-        constructor: ObjectId,
-        position: Vec3,
-        cost: Resources,
-        observe: impl FnMut(&GameLogic, ObjectId),
-    ) -> Option<ObjectId> {
-        let (owner, team) = self.unit_owner_if_can_construct(constructor)?;
-        if owner != player || !self.players.get(&owner)?.can_afford(&cost) {
-            return None;
-        }
-        self.create_scaffold_with_factory_observer(
-            template,
-            team,
-            Some(owner),
-            position,
-            0.0,
-            Some(constructor),
-            Some(cost),
-            observe,
-        )
-        .unwrap()
-    }
-
     fn create_scaffold(
         &mut self,
         template_name: &str,

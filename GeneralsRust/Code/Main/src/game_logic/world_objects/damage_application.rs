@@ -25,8 +25,6 @@ pub(crate) struct OwnedDamageResult {
     /// C++ `damageInfo->out.m_actualDamageDealt`, including non-HP handled branches
     /// (`KillPilot`, `KillGarrisoned`, `Status`, `Subdual`) and unclipped damage.
     pub(in crate::game_logic) actual_damage_dealt: f32,
-    pub(in crate::game_logic) victim_position: glam::Vec3,
-    pub(in crate::game_logic) victim_team: Team,
 }
 
 impl OwnedDamageResult {

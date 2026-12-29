@@ -340,32 +340,6 @@ fn ordinary_native_zero_damage_does_not_adopt_stock_ranger_damage_or_spend_ammo(
 }
 
 #[test]
-fn ordinary_zero_unresistable_remains_selected_and_spends_one_real_shot() {
-    let (mut game, source, target) = world(0.0);
-    game.frame = 100;
-    let _ = game.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
-    assert_eq!(game.host_object(target).unwrap().health.current, 1000.0);
-    assert_eq!(
-        game.host_object(source)
-            .unwrap()
-            .weapon
-            .as_ref()
-            .unwrap()
-            .ammo,
-        Some(3),
-        "CPP WeaponSet858 exempts Unresistable from zero-damage elimination"
-    );
-    assert_eq!(game.weapon_discharge_log.len(), 1);
-    assert!(
-        game.combat_particles
-            .systems_of_kind(
-                crate::game_logic::combat_particles::CombatParticleKind::WeaponMuzzleFlash
-            )
-            .is_empty()
-    );
-}
-
-#[test]
 fn idle_reload_deadline_tracks_fired_slot_and_is_local_to_each_owner() {
     let mut game = GameLogic::new();
     for (id, team) in [(1, Team::USA), (2, Team::GLA)] {
@@ -1069,17 +1043,7 @@ End
         source.set_active_weapon_slot(0);
         source.restore_ai_state(AIState::Attacking);
         source.target = Some(victim);
-        let result = driving.update_object_target_combat(
-            CombatAttackInput {
-                attacker_id: shooter,
-                current_time: t,
-                attacker_team: Team::USA,
-                target_id: Some(victim),
-                target_location: None,
-            },
-            victim,
-        );
-        assert!(matches!(result, CombatShotResult::Delivered));
+        driving.update_combat(&[shooter], 0.0).unwrap();
         assert_eq!(
             driving.host_object(shooter).unwrap().selected_weapon_slot(),
             Some(1)

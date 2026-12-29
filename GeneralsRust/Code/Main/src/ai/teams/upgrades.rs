@@ -1,34 +1,9 @@
-//! `do_upgrades_and_skills`, SkillSet science selection/purchasing, and upgrade producer lookup.
+//! SkillSet science selection/purchasing, and upgrade producer lookup.
 
 use super::*;
 use game_engine::common::system::upgrade::UpgradeType;
 
 impl AIPlayer {
-    /// C++ `AIPlayer::doUpgradesAndSkills` (AIPlayer.cpp:2908) spends science
-    /// points from an `AISideInfo` SkillSet.
-    #[cfg(test)]
-    pub(in super::super) fn do_upgrades_and_skills(&mut self, game_logic: &mut GameLogic) {
-        game_logic.with_own_services_mut(|game_logic| {
-
-            let ai_data = AiDataView::from_world(game_logic);
-            self.do_upgrades_and_skills_with_ai_data(game_logic, &ai_data);
-    
-        })
-    }
-
-    #[cfg(test)]
-    pub(in super::super) fn do_upgrades_and_skills_with_ai_data(
-        &mut self,
-        game_logic: &mut GameLogic,
-        ai_data: &AiDataView,
-    ) {
-        // C++ AIPlayer.cpp:2910-2912 — can't do updates on the first few frames.
-        if game_logic.get_frame() < 2 {
-            return;
-        }
-        self.try_purchase_skillset_science_with_ai_data(game_logic, ai_data);
-    }
-
     /// Retail `AIData.ini` `SideInfo` SkillSet1–5 sciences for the live team.
     pub(in super::super) fn side_skillsets(&self) -> [&'static [&'static str]; 5] {
         match self.team {
@@ -185,24 +160,6 @@ impl AIPlayer {
     /// C++ `AIPlayer::m_skillsetSelector` after `selectSkillset`.
     pub fn selected_skillset(&self) -> i32 {
         self.skillset_selector
-    }
-
-    #[cfg(test)]
-    pub(in super::super) fn try_purchase_skillset_science(&mut self, game_logic: &mut GameLogic) {
-        let ai_data = AiDataView::from_world(game_logic);
-        self.try_purchase_skillset_science_with_ai_data(game_logic, &ai_data);
-    }
-
-    #[cfg(test)]
-    pub(in super::super) fn try_purchase_skillset_science_with_ai_data(
-        &mut self,
-        game_logic: &mut GameLogic,
-        ai_data: &AiDataView,
-    ) {
-        let candidates = self.prepare_skillset_sciences(game_logic, ai_data);
-        for name in candidates {
-            Self::purchase_skillset_science(game_logic, self.player_id, &name);
-        }
     }
 
     pub(in super::super) fn prepare_skillset_sciences(

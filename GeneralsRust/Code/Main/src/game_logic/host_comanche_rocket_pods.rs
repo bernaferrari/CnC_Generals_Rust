@@ -155,18 +155,6 @@ pub fn carries_comanche_weapon_set(authored_primary: Option<&str>) -> bool {
     authored_primary == Some(COMANCHE_PRIMARY_WEAPON)
 }
 
-/// True when residual force-fire / FIRE_WEAPON ground path should use rocket pods.
-///
-/// active_weapon_slot == 2 locks real tertiary fire.
-pub fn rocket_pod_ground_fire_active(
-    tertiary_is_rocket_pod: bool,
-    has_upgrade: bool,
-    has_tertiary: bool,
-    active_weapon_slot: u8,
-) -> bool {
-    tertiary_is_rocket_pod && has_upgrade && has_tertiary && active_weapon_slot == 2
-}
-
 /// Reload time seconds residual for delay frames @ 30 FPS.
 pub fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
     (delay_frames.max(1) as f32) / 30.0
@@ -308,14 +296,6 @@ mod tests {
         assert!(!is_comanche_template("ComancheRocketPodRocket"));
         assert!(!is_comanche_template("ComancheAntiTankMissile"));
         assert!(!is_comanche_template("ComancheBlades"));
-    }
-
-    #[test]
-    fn ground_fire_gate() {
-        assert!(rocket_pod_ground_fire_active(true, true, true, 2));
-        assert!(!rocket_pod_ground_fire_active(true, true, true, 1));
-        assert!(!rocket_pod_ground_fire_active(true, true, false, 2));
-        assert!(!rocket_pod_ground_fire_active(true, false, true, 2));
     }
 
     #[test]

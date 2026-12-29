@@ -345,37 +345,16 @@ impl GameLogic {
                             }
                             return Ok(AttackAimResult::Continue);
                         };
-                        let (can, in_range) = {
-                            let Some(u) = self.objects.get(&unit_id) else {
-                                return Ok(AttackAimResult::Failure);
-                            };
-                            let Some(slot) = u.selected_weapon_slot() else {
-                                return Ok(AttackAimResult::Failure);
-                            };
-                            (
-                                u.can_fire_with_solo_set(current_time, &self.solo_weapon_bonus_set),
-                                u.is_within_attack_range_pos_for_slot_with_solo_set(
-                                    slot,
-                                    pos,
-                                    &self.solo_weapon_bonus_set,
-                                ),
-                            )
-                        };
-                        if !in_range {
-                            self.attack_fire_weapon_exit(unit_id);
-                            if let Some(u) = self.objects.get_mut(&unit_id) {
-                                u.turret_ai.turret_substate = TurretSubState::Aim;
-                            }
-                            return Ok(AttackAimResult::Continue);
-                        }
-                        if can {
-                            if let Some(u) = self.objects.get_mut(&unit_id) {
-                                if let Some(slot) = u.selected_weapon_slot() {
-                                    if let Some(w) = u.weapon_slot_mut(slot) {
-                                        w.last_fire_time = current_time;
-                                    }
-                                }
-                            }
+                        // It stays laid on the spot between shots, and only an
+                        // attack order still standing there makes it fire.
+                        let slot = self.objects.get(&unit_id).filter(|u| u.target_location.is_some()).and_then(|u| {
+                            u.selected_weapon_slot().filter(|&slot| {
+                                u.is_within_attack_range_pos_for_slot_with_solo_set(slot, pos, &self.solo_weapon_bonus_set)
+                            })
+                        });
+                        if let Some(slot) = slot
+                            && self.fire_at_ground(unit_id, pos, slot, presentation_effects)?
+                        {
                             self.notify_turret_fired(unit_id);
                         }
                         self.attack_fire_weapon_exit(unit_id);

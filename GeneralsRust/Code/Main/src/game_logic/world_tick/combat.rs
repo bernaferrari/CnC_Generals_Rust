@@ -5,38 +5,17 @@ use super::super::*;
 
 mod admission;
 mod authored_shot;
-mod discharge;
 mod ground_target;
-mod object_hit;
-mod object_target;
 
 #[cfg(test)]
 mod damage_promotion_fx_tests;
 
-/// Only facts already copied by the old per-attacker loop. This value is
-/// synchronous call input, not a second object state or service context.
-#[derive(Clone, Copy)]
-struct CombatAttackInput {
-    attacker_id: ObjectId,
-    current_time: f32,
-    attacker_team: Team,
-    target_id: Option<ObjectId>,
-    target_location: Option<Vec3>,
+/// What a unit attacks this tick.
+enum AttackGoal {
+    Unit(ObjectId),
+    Ground(Vec3),
 }
 
-/// A yielded attacker and an approach-only update both skip shot commit.
-/// The marker is set at the original acceptance point, before hit effects.
-enum CombatShotResult {
-    NoShot,
-    Failed(generals_sim::GameLogicError),
-    Fired(
-        u8,
-        Option<super::super::world_combat::AcceptedWeaponDischarge>,
-    ),
-    /// An authored WeaponTemplate shot already delivered and committed by the
-    /// shared shot operation (`authored_shot.rs`).
-    Delivered,
-}
 impl GameLogic {
     #[cfg(test)]
     pub(crate) fn update_combat(
@@ -54,22 +33,10 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         for &attacker_id in object_ids {
-            let Some(input) = self.prepare_combat_attack_with_effects(attacker_id, effects)? else {
-                continue;
-            };
-            let shot = if let Some(target_id) = input.target_id {
-                self.update_object_target_combat_with_effects(input, target_id, effects)
-            } else if let Some(target_location) = input.target_location {
-                self.update_ground_target_combat_with_effects(input, target_location, effects)
-            } else {
-                CombatShotResult::NoShot
-            };
-            match shot {
-                CombatShotResult::Failed(error) => return Err(error),
-                CombatShotResult::Fired(slot, visual) => {
-                    self.commit_combat_shot_with_effects(input, slot, visual, effects);
-                }
-                CombatShotResult::NoShot | CombatShotResult::Delivered => {}
+            match self.prepare_combat_attack_with_effects(attacker_id, effects)? {
+                Some(AttackGoal::Unit(target)) => self.engage_target(attacker_id, target, effects)?,
+                Some(AttackGoal::Ground(spot)) => self.engage_ground(attacker_id, spot, effects)?,
+                None => {}
             }
         }
 

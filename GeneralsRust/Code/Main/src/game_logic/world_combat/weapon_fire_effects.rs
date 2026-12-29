@@ -281,6 +281,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn begin_owned_weapon_effects_with_effects(
         &mut self,
         source: ObjectId,

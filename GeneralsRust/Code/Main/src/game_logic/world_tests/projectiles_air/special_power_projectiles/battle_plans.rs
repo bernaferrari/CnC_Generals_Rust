@@ -341,7 +341,14 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     }
     game_logic.health_events.clear_damage();
     game_logic.health_events.clear_damage();
-    let _ = game_logic.update_combat(&[enemy_id, ally_id], 1.0 / 30.0);
+    // He first has to turn round.
+    for _ in 0..30 {
+        game_logic.frame += 1;
+        game_logic.update_combat(&[enemy_id, ally_id], 1.0 / 30.0).unwrap();
+        if game_logic.host_object(ally_id).unwrap().health.current < ally_hp_before {
+            break;
+        }
+    }
     let ally_hp_after = game_logic.host_object(ally_id).unwrap().health.current;
     let taken = test_observed_damage_to(
         &game_logic.health_events,

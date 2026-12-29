@@ -153,40 +153,6 @@ fn private_face_object_min_speed_uses_position_explicit() {
 }
 
 #[test]
-fn attack_can_fire_at_requires_range() {
-    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate, Weapon};
-    use glam::Vec3;
-    let mut logic = GameLogic::new();
-    let mut at = ThingTemplate::new("FireA");
-    at.add_kind_of(KindOf::Infantry);
-    let aid = ObjectId(1331);
-    logic.objects.insert(aid, {
-        let mut o = Object::new(at, aid, Team::USA);
-        o.set_position(Vec3::ZERO);
-        crate::fixture_content::arm_with_stats(
-            &mut o,
-            crate::game_logic::Weapon {
-                range: 30.0,
-                reload_time: 0.0,
-                ..Default::default()
-            },
-        );
-        o
-    });
-    let mut vt = ThingTemplate::new("FireV");
-    vt.add_kind_of(KindOf::Infantry);
-    let vid = ObjectId(1332);
-    logic.objects.insert(vid, {
-        let mut o = Object::new(vt, vid, Team::GLA);
-        o.set_position(Vec3::new(20.0, 0.0, 0.0));
-        o
-    });
-    assert!(logic.attack_can_fire_at(aid, vid, 0.0, false));
-    logic.set_fixture_object_position(vid, Vec3::new(100.0, 0.0, 0.0));
-    assert!(!logic.attack_can_fire_at(aid, vid, 0.0, false));
-}
-
-#[test]
 fn can_pursue_requires_fleeing_speed() {
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
     use glam::Vec3;

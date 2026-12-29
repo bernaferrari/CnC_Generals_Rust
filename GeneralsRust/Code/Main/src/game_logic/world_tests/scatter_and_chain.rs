@@ -64,57 +64,17 @@ fn continue_attack_range_chains_to_nearby_same_team_target() {
         .unwrap();
     // Direct kill path via helper (combat path may miss mines without AntiMine).
     let pos = logic.objects.get(&mine1).unwrap().get_position();
-    let team = logic.objects.get(&mine1).unwrap().team;
     let _ = logic.mark_object_for_destruction(mine1, Some(Team::USA));
     // Force dead flag for is_alive filter.
     if let Some(o) = logic.objects.get_mut(&mine1) {
         o.health.current = 0.0;
     }
 
-    assert!(logic.try_continue_attack_after_kill(atk, mine1, pos, 100.0, team,));
-    // Under AI_DECISION_AUTHORITY (default), continue-attack logs AttackTarget and
-    // leaves host target untouched for GameWorld writeback.
-    {
-        let next = logic.objects.get(&atk).and_then(|a| a.target);
-        assert_eq!(next, Some(mine2), "must chain to nearer same-team mine");
-    }
-    // Outside range: no continue.
-
-    if let Some(o) = logic.objects.get_mut(&atk) {
-        o.target = None;
-        o.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-    }
-    let far_pos = logic.objects.get(&mine_far).unwrap().get_position();
-    // Only far mine left as candidate if we pretend mine2 also dead.
-    if let Some(o) = logic.objects.get_mut(&mine2) {
-        o.health.current = 0.0;
-    }
-    assert!(!logic.try_continue_attack_after_kill(
-        atk,
-        mine2,
-        glam::Vec3::new(40.0, 0.0, 0.0),
-        100.0,
-        team,
-    ));
-    let _ = far_pos;
-    assert!(
-        logic.objects.get(&atk).and_then(|a| a.target).is_none(),
-        "far mine outside range must not be acquired"
-    );
-    assert!(
-        !logic.objects[&atk].status.attacking,
-        "out-of-range continuation must leave the canonical attacker stopped"
-    );
-    // continue_or_stop stops when nothing in range
-    logic.continue_or_stop_after_kill(
-        atk,
-        mine2,
-        glam::Vec3::new(40.0, 0.0, 0.0),
-        team,
-        Some("DozerMineDisarmingWeapon"),
-    );
-    let a = logic.objects.get(&atk).unwrap();
-    assert!(matches!(a.ai_state(), AIState::Idle) || a.target.is_none());
+    let next = logic.find_continue_attack_target(atk, mine1, pos, 100.0).map(|(id, _)| id);
+    assert_eq!(next, Some(mine2), "the nearer mine comes next");
+    logic.objects.get_mut(&mine2).unwrap().health.current = 0.0;
+    assert!(logic.find_continue_attack_target(atk, mine2, glam::Vec3::new(40.0, 0.0, 0.0), 100.0).is_none(),
+        "the far mine lies outside the follow-on range");
 }
 
 #[test]

@@ -245,7 +245,7 @@ fn attack_state_machine_oor_chases_fleeing_victim() {
         logic.attack_state_enter(aid, vid),
         AttackMachineResult::Continue
     );
-    let r = logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
+    let r = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(r, AttackMachineResult::Continue);
     assert_eq!(
         logic.objects[&aid].attack_substate(),
@@ -294,7 +294,7 @@ fn attack_state_machine_oor_approaches_stationary_victim() {
         logic.attack_state_enter(aid, vid),
         AttackMachineResult::Continue
     );
-    let r = logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
+    let r = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(r, AttackMachineResult::Continue);
     assert_eq!(
         logic.objects[&aid].attack_substate(),
@@ -312,7 +312,7 @@ fn attack_state_machine_oor_approaches_stationary_victim() {
     logic.set_fixture_object_position(vid, Vec3::new(200.0, 0.0, 150.0));
     for frame in 101..=110 {
         logic.frame = frame;
-        logic.tick_attack_state_machine(aid, vid, 10.0, frame, 1.0);
+        logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
         assert_eq!(logic.pathfinding_system.pending_path_count(), usize::from(frame == 110));
     }
     assert_eq!(logic.objects[&aid].prev_victim_pos(), Some(logic.objects[&vid].get_position()));
@@ -354,7 +354,7 @@ fn attack_chase_drops_when_victim_stops_fleeing() {
     });
     logic.map_loaded = true;
     logic.frame = 1;
-    let r = logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
+    let r = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(r, AttackMachineResult::Continue);
     assert_eq!(
         logic.objects[&aid].attack_substate(),
@@ -423,7 +423,7 @@ fn attack_chase_recomputes_only_on_due_movement_or_missing_route() {
     let tick = |logic: &mut GameLogic, frame| {
         logic.frame = frame;
         assert_eq!(
-            logic.tick_attack_state_machine(aid, vid, 10.0, frame, 1.0),
+            logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap(),
             AttackMachineResult::Continue
         );
     };
@@ -481,7 +481,7 @@ fn attack_chase_retarget_and_stealth_bypass_recompute_delay() {
     unit.set_approach_timestamp(10);
     logic.set_fixture_object_position(vid, Vec3::X * 200.0);
     logic.frame = 11;
-    logic.tick_attack_state_machine(aid, vid, 10.0, 11, 1.0);
+    logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(logic.objects[&aid].turret_ai.turret_target_id, Some(vid));
     assert_eq!(logic.objects[&aid].prev_victim_pos(), Some(Vec3::X * 200.0));
     assert_eq!(logic.objects[&aid].approach_timestamp(), 11);
@@ -489,7 +489,7 @@ fn attack_chase_retarget_and_stealth_bypass_recompute_delay() {
     logic.objects.get_mut(&aid).unwrap().waiting_for_path = true;
     logic.objects.get_mut(&vid).unwrap().status.stealthed = true;
     logic.frame = 12;
-    let result = logic.tick_attack_state_machine(aid, vid, 10.0, 12, 1.0);
+    let result = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     // A rejected target exits the machine in the outer tick. Otherwise the
     // pursuit state itself must leave without waiting for another path check.
     assert!(result == AttackMachineResult::Failure
@@ -517,7 +517,7 @@ fn attack_view_respects_vehicle_sight_requirement() {
     use crate::game_logic::AttackSubState;
     let unit = logic.objects.get_mut(&direct).unwrap();
     unit.set_attack_substate(AttackSubState::ApproachTarget);
-    logic.tick_attack_state_machine(direct, victim, 10.0, 1, 1.0);
+    logic.engage_step(direct, victim, 10.0, &mut Default::default()).unwrap();
     assert_ne!(logic.objects[&direct].attack_substate(), AttackSubState::AimAtTarget);
 }
 
@@ -529,7 +529,7 @@ fn attack_chase_tracks_moving_target_through_range_and_cover() {
     let wall = logic.pathfinding_system.grid.world_to_grid(Vec3::X * 40.0);
     logic.set_pathfinding_static_block(wall.x, wall.y, true);
     assert!(logic.attack_view_blocked(aid, Some(vid), Vec3::X * 80.0));
-    logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
+    logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(logic.objects[&aid].desired_speed, 999_999.0);
     assert_eq!(logic.objects[&aid].attack_substate(), AttackSubState::ChaseTarget);
     logic.set_pathfinding_static_block(wall.x, wall.y, false);
@@ -541,7 +541,7 @@ fn attack_chase_tracks_moving_target_through_range_and_cover() {
         logic.set_fixture_object_position(vid, Vec3::X * distance);
         logic.frame = frame;
         assert_eq!(
-            logic.tick_attack_state_machine(aid, vid, 10.0, frame, 1.0),
+            logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap(),
             AttackMachineResult::Continue
         );
         let unit = &logic.objects[&aid];
@@ -584,6 +584,7 @@ fn attack_chase_crush_floors_to_fast_as_possible() {
             },
         );
         o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.restore_ai_state(AIState::Attacking);
         o.set_attack_substate(AttackSubState::ChaseTarget);
         o
     });
@@ -600,7 +601,7 @@ fn attack_chase_crush_floors_to_fast_as_possible() {
         o
     });
     assert!(logic.objects[&aid].can_crush_or_squish(&logic.objects[&vid], false));
-    let r = logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
+    let r = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(r, AttackMachineResult::Continue);
     let tank = &logic.objects[&aid];
     assert_eq!(tank.attack_substate(), AttackSubState::ChaseTarget);

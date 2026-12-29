@@ -275,10 +275,6 @@ impl Object {
             .filter(|row| row.choice().is_some())
     }
 
-    pub(in crate::game_logic) fn selected_weapon_choice(&self) -> Option<&WeaponChoicePolicy> {
-        self.selected_authored_weapon_row()?.choice()
-    }
-
     pub(crate) fn selected_weapon_row_identity(&self) -> Option<WeaponRowIdentity> {
         self.selected_weapon_row_binding()
             .map(|(identity, _)| identity)

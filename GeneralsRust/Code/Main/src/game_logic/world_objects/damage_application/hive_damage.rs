@@ -18,14 +18,12 @@ impl GameLogic {
         context: &DamageHitContext,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<OwnedDamageResult>> {
-        let (template_name, position, team, hive) = {
+        let (template_name, hive) = {
             let Some(parent) = self.objects.get(&victim_id) else {
                 return Ok(None);
             };
             (
                 parent.template_name.clone(),
-                parent.get_position(),
-                parent.team,
                 parent.is_kind_of(crate::game_logic::KindOf::SpawnsAreTheWeapons),
             )
         };
@@ -77,8 +75,6 @@ impl GameLogic {
                 destroyed: false,
                 hp_lost: 0.0,
                 actual_damage_dealt: 0.0,
-                victim_position: position,
-                victim_team: team,
             }));
         };
         if !propagate {
@@ -124,8 +120,6 @@ impl GameLogic {
                     destroyed: false,
                     hp_lost: 0.0,
                     actual_damage_dealt: 0.0,
-                    victim_position: position,
-                    victim_team: team,
                 }));
             };
             let child_alive = self
@@ -165,8 +159,6 @@ impl GameLogic {
                 destroyed: false,
                 hp_lost: child_result.hp_lost,
                 actual_damage_dealt: child_result.actual_damage_dealt,
-                victim_position: position,
-                victim_team: team,
             }));
         }
         if swallow {
@@ -175,8 +167,6 @@ impl GameLogic {
                 destroyed: false,
                 hp_lost: 0.0,
                 actual_damage_dealt: 0.0,
-                victim_position: position,
-                victim_team: team,
             }));
         }
         Ok(None)

@@ -268,92 +268,6 @@ impl AIPlayer {
             && self.team_factories_ready(game_logic, team_name)
     }
 
-    /// C++ `AIPlayer::checkQueuedTeams` (`AIPlayer.cpp:2810-2870`).
-    #[cfg(test)]
-    pub(in super::super) fn check_queued_teams(&mut self, game_logic: &mut GameLogic, current_time: f32) {
-        game_logic.with_own_services_mut(|game_logic| {
-
-            let skirmish = self.receiving_is_skirmish_ai(game_logic);
-            self.check_queued_teams_with_owner(
-                game_logic,
-                current_time,
-                skirmish,
-                &mut super::super::team_lifecycle::notify_installed_team_destroy,
-            );
-    
-        })
-    }
-
-    #[cfg(test)]
-    pub(in super::super) fn check_queued_teams_with_owner(
-        &mut self,
-        game_logic: &mut GameLogic,
-        current_time: f32,
-        skirmish: bool,
-        notify: &mut super::super::team_lifecycle::TeamDestroyObserver<'_>,
-    ) {
-        let mut i = 0;
-        while i < self.team_queue.len() {
-            if !self.team_queue[i].is_build_time_expired(&self.team_factory, current_time) {
-                i += 1;
-                continue;
-            }
-            if self.team_queue[i].is_minimum_built() {
-                if self.team_queue[i].are_builds_complete() {
-                    if let Some(team) = self.team_queue.remove(i) {
-                        self.team_ready_queue.push_front(team);
-                    }
-                } else {
-                    i += 1;
-                }
-            } else if let Some(team) = self.team_queue.remove(i) {
-                self.disband_queued_team_with_owner(game_logic, &team, skirmish, notify);
-                log::debug!(
-                    "AI Player {} disbanded expired team: {}",
-                    self.player_id,
-                    team.name
-                );
-            }
-        }
-
-        let mut i = 0;
-        while i < self.team_queue.len() {
-            if self.team_queue[i].is_all_built() || self.team_queue[i].completed {
-                if let Some(team) = self.team_queue.remove(i) {
-                    self.team_ready_queue.push_front(team);
-                }
-                continue;
-            }
-            let member_ids: Vec<ObjectId> = self.team_queue[i]
-                .work_orders
-                .iter()
-                .flat_map(|order| order.observed_unit_ids.iter().copied())
-                .collect();
-            let any_idle = member_ids.iter().any(|id| {
-                game_logic
-                    .host_object(*id)
-                    .map(|o| o.is_alive() && o.ai_state() == AIState::Idle)
-                    .unwrap_or(false)
-            });
-            if any_idle {
-                let team_name = self.team_queue[i].name.clone();
-                let script_team_id = self.team_queue[i].team_id;
-                let execute = self.team_queue[i].execute_actions
-                    || self.prototype_execute_actions_on_create(&team_name);
-                if execute {
-                    self.execute_production_condition_actions(
-                        game_logic,
-                        &team_name,
-                        script_team_id,
-                        &member_ids,
-                        current_time,
-                    );
-                }
-            }
-            i += 1;
-        }
-    }
-
     pub(in super::super) fn prototype_execute_actions_on_create(&self, team_name: &str) -> bool {
         self.team_factory
             .lock()
@@ -376,41 +290,6 @@ impl AIPlayer {
                     .map(|proto| proto.get_production_condition().to_string())
             })
             .unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    pub(in super::super) fn execute_production_condition_actions(
-        &mut self,
-        game_logic: &mut GameLogic,
-        team_name: &str,
-        team_id: Option<u32>,
-        members: &[ObjectId],
-        current_time: f32,
-    ) {
-        let cond = self.prototype_production_condition(team_name);
-        if cond.is_empty() {
-            return;
-        }
-        game_logic.with_script_execution(|engine, world| {
-            if let Some(action) = engine
-                .interpreter()
-                .find_script_clone_by_name(&cond)
-                .and_then(|script| script.get_action().cloned())
-            {
-                world.execute_script_team_actions(engine, &action, team_id);
-            }
-        });
-        let idle: Vec<ObjectId> = members
-            .iter()
-            .copied()
-            .filter(|id| {
-                game_logic
-                    .host_object(*id)
-                    .map(|o| o.is_alive() && o.ai_state() == AIState::Idle)
-                    .unwrap_or(false)
-            })
-            .collect();
-        self.apply_on_create_host_orders(game_logic, &idle, &cond, current_time);
     }
 
     pub(in super::super) fn with_can_build_units<R>(

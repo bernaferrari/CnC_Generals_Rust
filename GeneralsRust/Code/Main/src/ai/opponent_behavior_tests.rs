@@ -219,10 +219,6 @@ fn riflemen(world: &mut GameLogic, owner: u32, count: usize, at: Vec3) -> Vec<Ob
         .collect()
 }
 
-fn doing(world: &GameLogic, state: AIState) -> usize {
-    world.host_objects().registered().filter(|(_, unit)| unit.ai_state() == state).count()
-}
-
 /// The general's turn, `reviews` later.
 fn on_his_turn(world: &mut GameLogic, reviews: u32) {
     world.frame = 60 + 30 * reviews + AI * 7;

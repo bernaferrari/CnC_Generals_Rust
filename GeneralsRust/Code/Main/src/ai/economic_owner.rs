@@ -19,14 +19,6 @@ pub(super) struct ScaffoldAttempt {
     pub cost: Resources,
 }
 impl ScaffoldAttempt {
-    #[cfg(test)]
-    pub(super) fn execute(
-        &self,
-        world: &mut GameLogic,
-    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        self.execute_with_effects(world, &mut Default::default())
-    }
-
     pub(super) fn execute_with_effects(
         &self,
         world: &mut GameLogic,
@@ -51,30 +43,6 @@ impl ScaffoldAttempt {
         Ok(Some(structure))
     }
 
-    #[cfg(test)]
-    fn execute_observing(
-        &self,
-        world: &mut GameLogic,
-        observe: impl FnMut(&GameLogic, ObjectId),
-    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        let Some(birth) = world
-            .dozer_prepare_construct_owned_with_effects(self.dozer, &mut Default::default())?
-        else {
-            return Ok(None);
-        };
-        let Some(structure) = world.create_dozer_scaffold_observing(
-            &self.template_name,
-            self.player,
-            self.dozer,
-            self.position,
-            self.cost,
-            observe,
-        ) else {
-            return Ok(None);
-        };
-        world.dozer_admit_constructed_scaffold_owned(self.dozer, &birth, structure)?;
-        Ok(Some(structure))
-    }
 }
 
 pub(super) struct DozerQueueAttempt {
@@ -761,7 +729,7 @@ mod tests {
     }
 
     #[test]
-    fn actual_scaffold_factory_observes_canonical_controllers_and_reconciles_reordered_pad() {
+    fn a_started_building_finds_its_row_after_the_list_was_reordered() {
         let (mut world, dozer) = world();
         let data = AiDataView::from_world(&world);
         let mut ai = world.ai_manager.ai_players.remove(&1).unwrap();
@@ -780,17 +748,10 @@ mod tests {
             .unwrap()
             .building_queue
             .insert(0, AIBuildingInfo::new("OtherPad".into(), Vec3::ZERO, 1));
-        let mut observed = false;
         let structure = attempt
-            .execute_observing(&mut world, |world, _| {
-                assert_eq!(world.ai_manager.ai_players.len(), 2);
-                assert_eq!(world.ai_manager.ai_players[&1].player_id, 1);
-                assert_eq!(world.ai_manager.ai_players[&2].player_id, 2);
-                observed = true;
-            })
+            .execute_with_effects(&mut world, &mut Default::default())
             .unwrap()
             .unwrap();
-        assert!(observed);
         world
             .ai_manager
             .ai_players

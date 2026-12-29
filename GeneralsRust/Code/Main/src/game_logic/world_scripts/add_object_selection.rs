@@ -998,9 +998,7 @@ impl GameLogic {
         self.ai_manager.set_ai_active(player_id, active);
     }
 
-    /// True when this object's exact controlling player is non-local and its
-    /// skirmish AI is inactive. Missing AI registration retains that policy;
-    /// missing object/owner/player identity never falls back to a faction.
+    /// Whether this object belongs to a computer player that is paused.
     pub fn skirmish_ai_auto_engage_paused(&self, object_id: ObjectId) -> bool {
         let Some(player_id) = self
             .objects
@@ -1009,10 +1007,7 @@ impl GameLogic {
         else {
             return false;
         };
-        if self.is_local_player(player_id) || self.is_host_ai_active(player_id) {
-            return false;
-        }
-        self.players.contains_key(&player_id)
+        self.ai_manager.is_ai_paused(player_id)
     }
 
     /// Pause skirmish AI for `player_id` and clear that player's combat targets so

@@ -220,6 +220,7 @@ impl GameLogic {
                 &mut obj.model_condition_bits,
                 state,
             );
+            obj.power_gun_for_deployment(state);
         }
     }
 

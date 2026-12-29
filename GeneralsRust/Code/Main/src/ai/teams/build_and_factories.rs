@@ -1,97 +1,9 @@
-//! `build_specific_ai_team`, strategy compositions, work-order planning, and factory lookup/readiness.
+//! Strategy compositions, work-order planning, and factory lookup/readiness.
 
 use super::*;
 use generals_sim::team_production::{plan_team_build_work_orders, TeamBuildUnitSpec};
 
 impl AIPlayer {
-    /// C++ `AIPlayer::buildSpecificAITeam`.
-    pub fn build_specific_ai_team(
-        &mut self,
-        game_logic: &mut GameLogic,
-        team_name: &str,
-        priority_build: bool,
-    ) -> bool {
-        game_logic.with_own_services_mut(|game_logic| {
-
-            let can_build = game_logic
-                .get_player(self.player_id)
-                .map(|p| p.can_build_units)
-                .unwrap_or(true);
-            if !can_build {
-                return false;
-            }
-
-            let proto = {
-                let Ok(mut factory) = self.team_factory.lock() else {
-                    return false;
-                };
-                let Some(proto) = factory.find_team_prototype(team_name) else {
-                    return false;
-                };
-                if priority_build && proto.is_singleton() {
-                    if let Some(existing) = factory.find_team(team_name) {
-                        if existing.read().ok().is_some_and(|eg| eg.has_any_objects()) {
-                            return false;
-                        }
-                    }
-                }
-                proto
-            };
-
-            let execute_actions = proto.get_execute_actions_on_create();
-            let production_condition = proto.get_production_condition().to_string();
-            drop(proto);
-
-            let orders = self.build_team_work_orders(game_logic, team_name);
-            if orders.is_empty() {
-                return false;
-            }
-            // C++ `isPossibleToBuildTeam(proto, false)`: factories must exist;
-            // missing money still queues.
-            if !self.team_factories_exist(game_logic, &orders) {
-                return false;
-            }
-
-            let team_id = self
-                .team_factory
-                .lock()
-                .ok()
-                .and_then(|mut factory| factory.create_inactive_team(team_name))
-                .and_then(|arc| arc.read().ok().map(|t| t.get_id()));
-
-            let mut team = AITeamQueue::new(
-                team_name.to_string(),
-                orders,
-                priority_build,
-                game_logic.frame as u32,
-            );
-            team.team_id = team_id;
-            team.execute_actions = execute_actions;
-            if priority_build {
-                self.team_queue.push_front(team);
-            } else {
-                self.team_queue.push_back(team);
-            }
-            // C++ `m_teamDelay = 0` so `queueUnits` retries immediately.
-            self.wake_team_queue();
-            self.activity_count = self.activity_count.saturating_add(1);
-
-            if execute_actions && !production_condition.is_empty() {
-                game_logic.with_script_execution(|engine, world| {
-                    if let Some(action) = engine
-                        .interpreter()
-                        .find_script_clone_by_name(&production_condition)
-                        .and_then(|script| script.get_action().cloned())
-                    {
-                        world.execute_script_team_actions(engine, &action, team_id);
-                    }
-                });
-            }
-            true
-    
-        })
-    }
-
     /// Create work orders for a specific team type.
     ///
     /// Late-game names (`USA_AdvancedStrike`, `China_HeavyAssault`,
