@@ -1,5 +1,10 @@
 // Split from `gui/control_bar/control_bar.rs` dump. Included by `control_bar_impl/mod.rs`.
 
+enum SelectedSets<'a> {
+    Single(&'a str),
+    Multiple(&'a [String]),
+}
+
 impl ControlBar {
     /// C++ CB_CONTEXT_NONE (ControlBar.cpp:2123-2174) hides CP_COMMAND and
     /// never populates command buttons — the 14 ButtonCommand windows keep
@@ -17,191 +22,108 @@ impl ControlBar {
         &self,
         context: &mut ControlBarContext,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if context.selected_objects.is_empty() {
-            return Ok(());
-        }
-
-        if let Some(actions) = self.receiving_upgrade_actions.as_deref() {
-            let name = self.presentation_primary_command_set.trim();
-            if let Some(set) = actions.sets.find_command_set_resolved(name).or_else(|| {
-                actions
-                    .sets
-                    .find_command_set_resolved(&name.to_ascii_uppercase())
-            }) {
-                context.contain_data.clear();
-                context.contain_data.resize(14, None);
-                context.available_commands = (0..14)
-                    .map(|slot| {
-                        self.command_from_receiving_slot(
-                            actions,
-                            self.receiving_command_slot(set, slot),
-                        )
-                    })
-                    .collect();
-                let inventory_id = context.selected_objects[0];
-                let (exact_bound, exact_scan, exact_occupants) =
-                    self.exact_control_bar_inventory_facts(inventory_id);
-                super::control_bar_structure_inventory::do_transport_inventory_ui(
-                    context,
-                    self.presentation_max_garrison,
-                    self.presentation_garrisoned_count,
-                    &self.presentation_occupants,
-                    Some(self.presentation_availability.unmanned),
-                    exact_scan.as_ref(),
-                    exact_occupants.as_deref(),
-                    exact_bound,
-                )?;
-            }
-            return Ok(());
-        }
-        if self.presentation_selected_context.is_some() {
-            return Ok(());
-        }
-
-        // Ownerless-harness fallback gate: an unbound bar never populates,
-        // even when its canonical catalog is bound without the world bridge.
-        if self.control_bar_bridge().is_none() {
-            return Ok(());
-        }
-        let definitions = self.command_definitions.clone();
-        let Some(common_bar) = definitions.as_ref().map(|definitions| definitions.buttons()) else {
+        let Some(&first_id) = context.selected_objects.first() else {
             return Ok(());
         };
-
-        let Some(first_id) = context.selected_objects.first().copied() else {
-            return Ok(());
-        };
-        // Prefer dual-world registry command set when bound; otherwise presentation freeze.
-        let command_set_name = if let Some(obj_arc) = OBJECT_REGISTRY.get_object(first_id) {
-            let Ok(obj_guard) = obj_arc.read() else {
-                return Ok(());
-            };
-            let name = obj_guard.get_command_set_string().to_string();
-            if name.is_empty() {
-                self.presentation_primary_command_set.clone()
-            } else {
-                name
-            }
+        let receiving = self.receiving_upgrade_actions.is_some();
+        let fallback;
+        let name = if receiving {
+            self.presentation_primary_command_set.trim()
         } else {
-            // Host/presentation residual — no OBJECT_REGISTRY modules.
-            // C++ ControlBar.cpp:3594 binds slots from Object::getCommandSetString
-            // (Object.cpp:6084 → template friend_getCommandSetString). Host map
-            // objects have no OBJECT_REGISTRY module, so resolve the selected
-            // object's authored command set from its presentation catalog entry.
-            let catalog_cs =
-                crate::presentation_translator_residual::translator_catalog_entry(first_id)
-                    .map(|entry| entry.command_set_name)
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or_else(|| self.presentation_primary_command_set.clone());
-            catalog_cs
+            if self.presentation_selected_context.is_some() || self.control_bar_bridge.is_none() {
+                return Ok(());
+            }
+            fallback = self.object_command_set_name(first_id);
+            &fallback
         };
-        if command_set_name.is_empty() {
-            return Ok(());
-        }
-        // C++ `TheControlBar->findCommandSet` reads this engine's own parsed
-        // CommandSet catalog (exact, then the uppercase retry); slot contents
-        // come from the same canonical definitions with this bar's synced
-        // `GameLogic::findControlBarOverride` table applied per slot.
-        let command_set = definitions
-            .as_ref()
-            .and_then(|defs| defs.find_command_set(&command_set_name))
-            .or_else(|| {
-                definitions
-                    .as_ref()
-                    .and_then(|defs| defs.find_command_set(&command_set_name.to_ascii_uppercase()))
-            });
-        let Some(command_set) = command_set else {
+        let Some(commands) = self.commands_for_sets(SelectedSets::Single(name)) else {
             return Ok(());
         };
-        const WND_SLOTS: usize = 14;
-        context.available_commands.clear();
         context.contain_data.clear();
-        context.contain_data.resize(WND_SLOTS, None);
-        for slot in 0..WND_SLOTS {
-            let name = self.receiving_command_slot(&command_set, slot);
-            context
-                .available_commands
-                .push(self.command_from_catalog_slot(&common_bar, name));
-        }
-
-        let (exact_bound, exact_scan, exact_occupants) =
-            self.exact_control_bar_inventory_facts(first_id);
+        context.contain_data.resize(commands.len(), None);
+        context.available_commands = commands;
+        let (bound, scan, occupants) = self.exact_control_bar_inventory_facts(first_id);
         super::control_bar_structure_inventory::do_transport_inventory_ui(
             context,
             self.presentation_max_garrison,
             self.presentation_garrisoned_count,
             &self.presentation_occupants,
-            None,
-            exact_scan.as_ref(),
-            exact_occupants.as_deref(),
-            exact_bound,
+            receiving.then_some(self.presentation_availability.unmanned),
+            scan.as_ref(),
+            occupants.as_deref(),
+            bound,
         )?;
-        super::control_bar_beacon::append_beacon_commands_with_presentation(
-            context,
-            &self.presentation_primary_command_set,
-            self.command_definitions.as_ref(),
-        )?;
+        if !receiving {
+            super::control_bar_beacon::append_beacon_commands_with_presentation(
+                context,
+                &self.presentation_primary_command_set,
+                self.command_definitions.as_ref(),
+            )?;
+        }
         Ok(())
     }
 
-    fn add_multi_select_commands(
-        &self,
-        context: &mut ControlBarContext,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(commands) =
-            self.receiving_multi_selection_commands(&self.presentation_command_set_names)
-        {
-            context.available_commands = commands;
-            return Ok(());
+    fn object_command_set_name(&self, first_id: u32) -> String {
+        let name = if let Some(object) = OBJECT_REGISTRY.get_object(first_id) {
+            let Ok(object) = object.read() else {
+                return String::new();
+            };
+            object.get_command_set_string().to_string()
+        } else {
+            crate::presentation_translator_residual::translator_catalog_entry(first_id)
+                .map(|entry| entry.command_set_name)
+                .unwrap_or_default()
+        };
+        if name.is_empty() {
+            self.presentation_primary_command_set.clone()
+        } else {
+            name
         }
-        if self.presentation_selected_context.is_some() {
-            return Ok(());
+    }
+
+    fn add_multi_select_commands(&self, context: &mut ControlBarContext) {
+        let names = &self.presentation_command_set_names;
+        if self.receiving_upgrade_actions.is_some() {
+            context.available_commands = self
+                .commands_for_sets(SelectedSets::Multiple(names))
+                .unwrap_or_default();
+            return;
         }
-        // Presentation residual first (host path has no dual-world registry).
-        let mut presentation_names = self.presentation_command_set_names.clone();
-        // Wave 1017: dual-world multi-select seeds command-set names from translator catalog.
-        if Self::dual_world_registry_unavailable()
-            && presentation_names.len() < 2
-            && context.selected_objects.len() >= 2
-        {
-            for obj_id in &context.selected_objects {
-                if let Some(entry) =
-                    crate::presentation_translator_residual::translator_catalog_entry(*obj_id)
-                {
-                    // Wave 1076: unusable multi-select residual fail-closed.
-                    if entry.destroyed
+        if self.presentation_selected_context.is_some() || self.control_bar_bridge.is_none() {
+            return;
+        }
+        let mut fallback;
+        let mut sets = names;
+        if names.len() < 2 {
+            fallback = Vec::new();
+            if Self::dual_world_registry_unavailable() && context.selected_objects.len() >= 2 {
+                fallback.clone_from(names);
+                for &id in &context.selected_objects {
+                    let Some(entry) =
+                        crate::presentation_translator_residual::translator_catalog_entry(id)
+                    else {
+                        continue;
+                    };
+                    if !(entry.destroyed
                         || entry.sold
                         || entry.disabled
                         || entry.unselectable
                         || entry.masked
+                        || entry.command_set_name.is_empty())
                     {
-                        continue;
-                    }
-                    if entry.command_set_name.is_empty() {
-                        continue;
-                    }
-                    if !presentation_names
-                        .iter()
-                        .any(|n| n.eq_ignore_ascii_case(&entry.command_set_name))
-                    {
-                        presentation_names.push(entry.command_set_name.clone());
+                        fallback.push(entry.command_set_name);
                     }
                 }
             }
+            if fallback.len() < 2 {
+                fallback =
+                    super::control_bar_multi_select::selected_sets(self, &context.selected_objects);
+            }
+            sets = &fallback;
         }
-        if presentation_names.len() >= 2 {
-            super::control_bar_multi_select::populate_multi_select_commands_from_sets(
-                self,
-                context,
-                &presentation_names,
-            )?;
+        if let Some(commands) = self.commands_for_sets(SelectedSets::Multiple(sets)) {
+            context.available_commands = commands;
         }
-        if context.available_commands.is_empty() {
-            // Dual-world residual: OBJECT_REGISTRY intersection.
-            super::control_bar_multi_select::populate_multi_select_commands(self, context)?;
-        }
-        // C++ populateMultiSelect never falls back to a single unit's full set.
-        Ok(())
     }
 
     /// Allow a common training cameo in offline Modern controls. The usual
@@ -213,68 +135,38 @@ impl ControlBar {
         }
     }
 
-    /// Intersect the selected objects' sets using this bar's definition owner.
-    fn receiving_multi_selection_commands(&self, names: &[String]) -> Option<Vec<CommandButton>> {
-        let actions = self.receiving_upgrade_actions.as_deref()?;
-        let mut common = vec![None::<String>; generals_game_domain::primitives::MAX_COMMANDS_PER_SET];
-        let mut saw_first = false;
-        for name in names {
-            let name = name.trim();
-            let set = (!name.is_empty())
-                .then(|| {
-                    actions.sets.find_command_set_resolved(name).or_else(|| {
-                        actions
-                            .sets
-                            .find_command_set_resolved(&name.to_ascii_uppercase())
-                    })
-                })
-                .flatten();
-            let Some(set) = set else {
-                common.fill(None);
-                saw_first = true;
-                break;
+    /// Resolve under one catalog read. Keep the admitted action owner for
+    /// power prerequisites, even if another client has a same-named power.
+    fn commands_for_sets(&self, selected: SelectedSets<'_>) -> Option<Vec<CommandButton>> {
+        let actions = self.receiving_upgrade_actions.as_deref();
+        use game_engine::common::ini::{ini_command_button, ini_command_set};
+        let resolve = |buttons: &ini_command_button::ControlBar,
+                       sets: &ini_command_set::CommandSetManager| {
+            let strip = generals_sim::command::CommandStrip {
+                buttons,
+                sets,
+                overrides: &self.presentation_command_overrides,
             };
-            for (slot, shared) in common.iter_mut().enumerate() {
-                let candidate = self.receiving_command_slot(set, slot);
-                let definition =
-                    candidate.and_then(|name| actions.buttons.find_command_button_resolved(name));
-                if !saw_first {
-                    if definition.is_some_and(|button| {
-                        (button.options_bits & CommandOption::OkForMultiSelect as u32) != 0
-                            || (self.shared_unit_production
-                                && map_gui_command_to_command_type(&button.command)
-                                    == CommandType::QueueUnitCreate)
-                    }) {
-                        *shared = candidate.map(str::to_owned);
-                    }
-                    continue;
-                }
-                let is_attack_move = |name: Option<&str>| {
-                    name.and_then(|name| actions.buttons.find_command_button_resolved(name))
-                        .is_some_and(|button| {
-                            map_gui_command_to_command_type(&button.command)
-                                == CommandType::DoAttackMoveTo
-                        })
-                };
-                if is_attack_move(candidate) || is_attack_move(shared.as_deref()) {
-                    if shared.is_none() {
-                        *shared = candidate.map(str::to_owned);
-                    }
-                } else if candidate != shared.as_deref() {
-                    *shared = None;
-                }
-            }
-            saw_first = true;
-        }
-        Some(if saw_first {
-            common
-                .iter()
-                .take(14)
-                .map(|name| self.command_from_receiving_slot(actions, name.as_deref()))
-                .collect()
+            let slots = match selected {
+                SelectedSets::Single(name) => strip.single(name),
+                SelectedSets::Multiple(names) => strip.shared(
+                    names.iter().map(String::as_str),
+                    self.shared_unit_production && actions.is_some(),
+                ),
+            }?;
+            Some(
+                slots
+                    .into_iter()
+                    .map(|slot| self.command_from_slot(slot, actions))
+                    .collect(),
+            )
+        };
+        if let Some(actions) = actions {
+            resolve(&actions.buttons, &actions.sets)
         } else {
-            Vec::new()
-        })
+            self.control_bar_bridge.as_ref()?;
+            self.command_definitions.as_ref()?.with_catalog(resolve)
+        }
     }
 
     /// C++ `CommandSet::getCommandButton` slot read: this bar's synced
@@ -499,25 +391,32 @@ impl ControlBar {
         }
     }
 
-    /// Populate a command slot purely from this bar's canonical CommandButton
-    /// catalog (C++ its engine's `TheControlBar` definitions). A slot name
-    /// with no authored definition hides the slot, matching the receiving
-    /// catalog path (`command_from_receiving_slot`); C++ rejects such slot
-    /// entries at parse time, so no degraded fallback button exists.
     pub(super) fn command_from_catalog_slot(
         &self,
-        common_bar: &game_engine::common::ini::ini_command_button::ControlBar,
+        buttons: &game_engine::common::ini::ini_command_button::ControlBar,
         name: Option<&str>,
     ) -> CommandButton {
-        let Some(definition) =
-            name.and_then(|name| common_bar.find_command_button_resolved(name))
-        else {
+        let definition = name
+            .and_then(|name| buttons.find_command_button_resolved(name))
+            .filter(|button| button.options_bits & CommandOption::ScriptOnly as u32 == 0);
+        self.command_from_slot(definition, None)
+    }
+
+    fn command_from_slot(
+        &self,
+        definition: Option<&IniCommandButton>,
+        actions: Option<
+            &game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
+        >,
+    ) -> CommandButton {
+        let Some(definition) = definition else {
             return Self::hidden_slot_button();
         };
-        if (definition.options_bits & CommandOption::ScriptOnly as u32) != 0 {
-            return Self::hidden_slot_button();
-        }
         let mut command = Self::command_from_definition(definition);
+        if let Some(actions) = actions {
+            self.apply_receiving_special_power_science(&mut command, actions);
+            return command;
+        }
         // C++ `ControlBar::populateCommand` reads the required science of the
         // button's SpecialPower template. The template identity is the parsed
         // catalog name; resolving it through the same store the enriched
@@ -533,25 +432,6 @@ impl ControlBar {
             })
             .unwrap_or(SCIENCE_INVALID);
         self.apply_special_power_science_required(&mut command, required);
-        command
-    }
-
-    /// Populate a native command directly from its receiving action catalog.
-    pub(super) fn command_from_receiving_slot(
-        &self,
-        actions: &game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
-        name: Option<&str>,
-    ) -> CommandButton {
-        let Some(definition) =
-            name.and_then(|name| actions.buttons.find_command_button_resolved(name))
-        else {
-            return Self::hidden_slot_button();
-        };
-        if (definition.options_bits & CommandOption::ScriptOnly as u32) != 0 {
-            return Self::hidden_slot_button();
-        }
-        let mut command = Self::command_from_definition(definition);
-        self.apply_receiving_special_power_science(&mut command, actions);
         command
     }
 

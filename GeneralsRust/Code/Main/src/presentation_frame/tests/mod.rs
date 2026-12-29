@@ -67,18 +67,44 @@ const RETAIL_COMMAND_SETS: &[(&str, &str, &[(usize, &str)])] = &[
 ];
 
 fn author_retail_command_set(logic: &GameLogic, template: &mut ThingTemplate) {
-    let (_, set_name, slots) = RETAIL_COMMAND_SETS
+    template.construction.command_set_name =
+        author_command_slots(logic, &template.name, None).into();
+}
+
+/// A CommandSet references button definitions. Supply both sides of this
+/// relationship so the fixture exercises the same catalog as a mounted game.
+fn author_command_slots<'a>(
+    logic: &GameLogic,
+    template_name: &str,
+    override_name: Option<&'a str>,
+) -> &'a str {
+    let (_, default_name, slots) = RETAIL_COMMAND_SETS
         .iter()
-        .find(|(name, ..)| *name == template.name)
+        .find(|(name, ..)| *name == template_name)
         .expect("retail CommandSet fixture for template");
-    logic.edit_own_command_definitions_for_test(|_, manager| {
-        let set = manager.new_command_set((*set_name).into());
-        for (slot, command) in *slots {
-            set.set_button_at_position(slot - 1, (*command).into())
-                .expect("authored CommandSet slot");
+    let name = override_name.unwrap_or(default_name);
+    logic.edit_own_command_definitions_for_test(|buttons, manager| {
+        let set = manager.new_command_set(name.into());
+        for &(slot, command) in *slots {
+            if buttons.find_command_button_resolved(command).is_none() {
+                let button = buttons.new_command_button(command.into());
+                let operation = match command {
+                    "Command_AttackMove" => Some("ATTACK_MOVE"),
+                    "Command_Guard" => Some("GUARD"),
+                    "Command_Stop" => Some("STOP"),
+                    _ => None,
+                };
+                if let Some(operation) = operation {
+                    button.command = operation.into();
+                    button.options.ok_for_multi_select = true;
+                    button.options_bits =
+                        generals_game_domain::command_options::SpecialPowerCommandOption::OK_FOR_MULTI_SELECT.bits();
+                }
+            }
+            set.set_button_at_position(slot - 1, command.into()).unwrap();
         }
     });
-    template.construction.command_set_name = (*set_name).into();
+    name
 }
 
 /// Admit the same real Main objects used by presentation health-event controls.

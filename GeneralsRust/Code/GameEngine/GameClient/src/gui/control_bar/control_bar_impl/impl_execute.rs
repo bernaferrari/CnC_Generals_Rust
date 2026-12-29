@@ -522,7 +522,7 @@ impl ControlBar {
                 self.add_object_commands(context)?;
             }
             ControlBarState::MultiSelect => {
-                self.add_multi_select_commands(context)?;
+                self.add_multi_select_commands(context);
             }
             ControlBarState::Observer => {
                 self.add_observer_commands(context)?;

@@ -480,11 +480,17 @@ mod tests {
         let same = ["Factory".to_owned(), "Factory".to_owned()];
         for enabled in [false, true, false] {
             bar.set_shared_unit_production(enabled);
-            let slots = bar.receiving_multi_selection_commands(&same).unwrap();
+            bar.sync_multi_select_command_sets_from_presentation(&same);
+            let slots = &bar.get_context().available_commands;
             assert_eq!(slots[0].command_name, if enabled { "Train" } else { "" });
             assert!(slots[1].command_name.is_empty());
             let mixed = ["Factory".to_owned(), "Other".to_owned()];
-            assert!(bar.receiving_multi_selection_commands(&mixed).unwrap()[0].command_name.is_empty());
+            bar.sync_multi_select_command_sets_from_presentation(&mixed);
+            assert!(
+                bar.get_context().available_commands[0]
+                    .command_name
+                    .is_empty()
+            );
         }
     }
 

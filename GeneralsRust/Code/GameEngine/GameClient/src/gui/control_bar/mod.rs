@@ -28,17 +28,8 @@ pub mod commands;
 #[path = "control_bar_impl/mod.rs"]
 pub mod control_bar;
 pub mod control_bar_beacon;
-pub mod control_bar_multi_select;
+mod control_bar_multi_select;
 mod host_command_bridge;
-pub use control_bar_multi_select::{
-    MULTI_SELECT_MAX_COMMANDS_PER_SET, MULTI_SELECT_OK_FOR_MULTI_SELECT_BIT, MultiSelectLatch,
-    ResidualMultiSelectAction, ResidualMultiSelectUnit, residual_multi_select_actionable_count,
-    residual_multi_select_attack_move_kept, residual_multi_select_common_command_count,
-    residual_multi_select_last_action, residual_multi_select_portrait_agrees,
-    residual_multi_select_selected_count, simulate_multi_select_clear,
-    simulate_multi_select_populate, simulate_multi_select_prepare_divergent,
-    simulate_multi_select_prepare_same_commands,
-};
 pub mod control_bar_observer;
 pub mod control_bar_ocl_timer;
 pub use control_bar_ocl_timer::{
@@ -91,7 +82,6 @@ pub use control_bar_under_construction::{
     simulate_under_construction_populate, simulate_under_construction_prepare_cycle,
     simulate_under_construction_update_percent,
 };
-pub mod multi_select;
 pub mod observer;
 pub mod resizer;
 pub mod structure_inventory;
@@ -105,7 +95,6 @@ pub use control_bar_print_positions::*;
 pub(crate) use host_command_bridge::acquire_host_control_bar_bridge_test_guard;
 pub use host_command_bridge::{HostControlBarInputProvenance, HostControlBarPublishedRequest, HostControlBarRequest, HostControlBarTarget, HostControlBarTransport, HostMinimapInteraction, HostMinimapMouseButton, clear_host_control_bar_requests, host_control_bar_bridge_enabled, take_host_control_bar_published_requests, take_host_control_bar_requests, take_host_minimap_interactions};
 pub(crate) use host_command_bridge::{HostMinimapInteractionRequest, host_request_from_button, host_request_from_button_with_weapon_slot, publish_host_cancel_structure_placement, publish_host_control_bar_request, publish_host_minimap_interaction, publish_host_queue_cancel, publish_host_select_next_idle_worker};
-pub use multi_select::*;
 pub use observer::*;
 pub use resizer::*;
 pub use structure_inventory::*;

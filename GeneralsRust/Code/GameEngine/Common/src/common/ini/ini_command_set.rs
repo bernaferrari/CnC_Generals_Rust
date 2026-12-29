@@ -293,6 +293,18 @@ impl CommandSetManager {
         self.find_command_set(name)
     }
 
+    /// Exact names win. NameKey's case-insensitive fallback follows INI order
+    /// without collecting every resolved set for a single lookup.
+    pub fn find_command_set_nocase(&self, name: &str) -> Option<&CommandSet> {
+        self.find_command_set_resolved(name).or_else(|| {
+            let key = self
+                .command_set_order
+                .iter()
+                .find(|key| key.eq_ignore_ascii_case(name))?;
+            self.find_command_set_resolved(key)
+        })
+    }
+
     /// Find a mutable command set by name
     pub fn find_command_set_mut(&mut self, name: &str) -> Option<&mut CommandSet> {
         self.command_sets.get_mut(name)

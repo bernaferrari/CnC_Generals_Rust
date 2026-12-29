@@ -32,18 +32,24 @@ impl CommandDefinitions {
         }
     }
 
-    pub fn with_buttons<R>(&self, f: impl FnOnce(&ControlBar) -> R) -> R {
+    /// Read a set and its buttons from one catalog revision. Holding two
+    /// independent guards here can deadlock behind a queued INI writer.
+    pub fn with_catalog<R>(&self, f: impl FnOnce(&ControlBar, &CommandSetManager) -> R) -> R {
         match self {
-            Self::Admitted(defs) => f(&defs.buttons),
-            Self::Loaded { ui_defs } => f(&ui_defs.read().control_bar),
+            Self::Admitted(defs) => f(&defs.buttons, &defs.sets),
+            Self::Loaded { ui_defs } => {
+                let ui = ui_defs.read();
+                f(&ui.control_bar, &ui.command_set)
+            }
         }
     }
 
+    pub fn with_buttons<R>(&self, f: impl FnOnce(&ControlBar) -> R) -> R {
+        self.with_catalog(|buttons, _| f(buttons))
+    }
+
     pub fn with_sets<R>(&self, f: impl FnOnce(&CommandSetManager) -> R) -> R {
-        match self {
-            Self::Admitted(defs) => f(&defs.sets),
-            Self::Loaded { ui_defs } => f(&ui_defs.read().command_set),
-        }
+        self.with_catalog(|_, sets| f(sets))
     }
 
     /// Borrow the CommandButton catalog for a bounded multi-lookup.
@@ -70,16 +76,7 @@ impl CommandDefinitions {
     /// Exact lookup, then the case-insensitive NameKey match C++ gets from
     /// `NAMEKEY` (NameKeyGenerator is case-insensitive).
     pub fn find_command_set_nocase(&self, name: &str) -> Option<CommandSet> {
-        self.with_sets(|sets| {
-            sets.find_command_set_resolved(name)
-                .or_else(|| {
-                    sets.iter_resolved_sets()
-                        .into_iter()
-                        .find(|(set_name, _)| set_name.eq_ignore_ascii_case(name))
-                        .map(|(_, set)| set)
-                })
-                .cloned()
-        })
+        self.with_sets(|sets| sets.find_command_set_nocase(name).cloned())
     }
 
     /// Same catalog identity (both views share one owner).

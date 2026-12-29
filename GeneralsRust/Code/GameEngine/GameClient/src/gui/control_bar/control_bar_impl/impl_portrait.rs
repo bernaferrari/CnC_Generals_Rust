@@ -769,193 +769,60 @@ impl ControlBar {
         self.mark_ui_dirty();
     }
 
-    /// Populate command buttons from a presentation-frozen CommandSet name.
-    ///
-    /// Prefer this over live `OBJECT_REGISTRY` / `get_command_set_string` dual-reads
-    /// when a PresentationFrame is installed. Fail-closed: not full multi-select
-    /// intersection / ScriptOnly / prerequisite filter matrix.
+    /// Restore inventory art and exit targets after rebinding the visible slots.
     pub fn sync_command_set_from_presentation(&mut self, command_set_name: Option<&str>) {
         let Some(name) = command_set_name.map(str::trim).filter(|s| !s.is_empty()) else {
             self.presentation_primary_command_set.clear();
             self.presentation_command_set_names.clear();
             return;
         };
-        self.presentation_primary_command_set = name.to_string();
-        self.presentation_command_set_names = vec![name.to_string()];
-        if let Some(actions) = self.receiving_upgrade_actions.clone() {
-            let Some(set) = actions.sets.find_command_set_resolved(name).or_else(|| {
-                actions
-                    .sets
-                    .find_command_set_resolved(&name.to_ascii_uppercase())
-            }) else {
+        name.clone_into(&mut self.presentation_primary_command_set);
+        self.presentation_command_set_names.clear();
+        self.presentation_command_set_names.push(name.to_owned());
+        let Some(mut commands) = self.commands_for_sets(SelectedSets::Single(name)) else {
+            if self.receiving_upgrade_actions.is_some() {
                 self.context.available_commands.clear();
                 self.context.ui_dirty = true;
-                return;
-            };
-            let keep: Vec<CommandButton> = self
-                .context
-                .available_commands
+            }
+            return;
+        };
+        for previous in self.context.available_commands.drain(..) {
+            let name = previous.command_name.to_ascii_lowercase();
+            if !["evacuate", "structureexit", "cancelconstruction", "stop"]
                 .iter()
-                .filter(|button| {
-                    let name = button.command_name.to_ascii_lowercase();
-                    name.contains("evacuate")
-                        || name.contains("structureexit")
-                        || name.contains("cancelconstruction")
-                        || name.contains("stop")
-                })
-                .cloned()
-                .collect();
-            self.context.current_state = ControlBarState::Command;
-            self.context.available_commands = (0..14)
-                .map(|slot| {
-                    self.command_from_receiving_slot(
-                        &actions,
-                        self.receiving_command_slot(set, slot),
-                    )
-                })
-                .collect();
-            for button in keep {
-                if let Some(existing) = self.context.available_commands.iter_mut().find(|entry| {
-                    entry
-                        .command_name
-                        .eq_ignore_ascii_case(&button.command_name)
-                }) {
-                    if existing.exit_object_id.is_none() {
-                        existing.exit_object_id = button.exit_object_id;
-                        existing.button_image = button.button_image;
-                        existing.overlay_image = button.overlay_image;
-                    }
-                }
-            }
-            self.context.ui_dirty = true;
-            self.mark_ui_dirty();
-            return;
-        }
-        // Ownerless-harness fallback gate: an unbound bar never populates,
-        // even when its canonical catalog is bound without the world bridge.
-        if self.control_bar_bridge().is_none() {
-            return;
-        }
-        let definitions = self.command_definitions.clone();
-        let Some(common_bar) = definitions.as_ref().map(|definitions| definitions.buttons()) else {
-            return;
-        };
-        let Some(command_set) =
-            super::control_bar_multi_select::find_catalog_command_set(self, name)
-        else {
-            return;
-        };
-        // Replace object-command buttons with presentation residual set.
-        // Keep non-Command inventory/exit buttons already injected by other syncs.
-        let keep: Vec<CommandButton> = self
-            .context
-            .available_commands
-            .iter()
-            .filter(|b| {
-                let n = b.command_name.to_ascii_lowercase();
-                n.contains("evacuate")
-                    || n.contains("structureexit")
-                    || n.contains("cancelconstruction")
-                    || n.contains("stop")
-            })
-            .cloned()
-            .collect();
-        self.context.available_commands.clear();
-        self.context.current_state = ControlBarState::Command;
-        const WND_SLOTS: usize = 14;
-        for slot in 0..WND_SLOTS {
-            let name = self.receiving_command_slot(&command_set, slot);
-            let command = self.command_from_catalog_slot(&common_bar, name);
-            self.context.available_commands.push(command);
-        }
-        for b in keep {
-            if let Some(existing) = self
-                .context
-                .available_commands
-                .iter_mut()
-                .find(|x| x.command_name.eq_ignore_ascii_case(&b.command_name))
+                .any(|key| name.contains(key))
             {
-                if existing.exit_object_id.is_none() {
-                    existing.exit_object_id = b.exit_object_id;
-                    existing.button_image = b.button_image;
-                    existing.overlay_image = b.overlay_image;
-                }
-            }
-        }
-        self.context.ui_dirty = true;
-
-        self.mark_ui_dirty();
-    }
-
-    /// Multi-select command intersection from presentation command-set names
-    /// (host path — no dual-world OBJECT_REGISTRY).
-    /// Mirrors `control_bar_multi_select::populate_multi_select_commands` slot rules.
-    pub fn sync_multi_select_command_sets_from_presentation(
-        &mut self,
-        command_set_names: &[String],
-    ) {
-        if command_set_names.len() < 2 {
-            return;
-        }
-        self.presentation_command_set_names = command_set_names.to_vec();
-        if let Some(first) = command_set_names.first() {
-            self.presentation_primary_command_set = first.clone();
-        }
-        if let Some(commands) = self.receiving_multi_selection_commands(command_set_names) {
-            self.context.current_state = ControlBarState::MultiSelect;
-            self.context.available_commands = commands;
-            self.context.ui_dirty = true;
-            self.mark_ui_dirty();
-            return;
-        }
-        // Ownerless-harness fallback gate: an unbound bar never populates,
-        // even when its canonical catalog is bound without the world bridge.
-        if self.control_bar_bridge().is_none() {
-            return;
-        }
-        let definitions = self.command_definitions.clone();
-        let Some(common_bar) = definitions.as_ref().map(|definitions| definitions.buttons()) else {
-            return;
-        };
-
-        let mut common_slots: Vec<Option<String>> =
-            vec![None; generals_game_domain::primitives::MAX_COMMANDS_PER_SET];
-        let mut saw_first = false;
-
-        for name in command_set_names {
-            let name = name.trim();
-            if name.is_empty() {
                 continue;
             }
-            let command_set =
-                super::control_bar_multi_select::find_catalog_command_set(self, name);
-            let Some(command_set) = command_set else {
-                common_slots.fill(None);
-                saw_first = true;
-                break;
-            };
-            super::control_bar_multi_select::intersect_command_set_into_slots(
-                self,
-                &common_bar,
-                &mut common_slots,
-                &mut saw_first,
-                &command_set,
-            );
+            if let Some(button) = commands.iter_mut().find(|entry| {
+                entry
+                    .command_name
+                    .eq_ignore_ascii_case(&previous.command_name)
+            }) && button.exit_object_id.is_none()
+            {
+                button.exit_object_id = previous.exit_object_id;
+                button.button_image = previous.button_image;
+                button.overlay_image = previous.overlay_image;
+            }
         }
+        self.install_selection_commands(ControlBarState::Command, commands);
+    }
 
-        if !saw_first {
+    pub fn sync_multi_select_command_sets_from_presentation(&mut self, names: &[String]) {
+        if names.len() < 2 {
             return;
         }
-
-        self.context.current_state = ControlBarState::MultiSelect;
-        self.context.available_commands.clear();
-        for slot in 0..14 {
-            let name = common_slots.get(slot).and_then(|b| b.as_deref());
-            let command = self.command_from_catalog_slot(&common_bar, name);
-            self.context.available_commands.push(command);
+        names.clone_into(&mut self.presentation_command_set_names);
+        self.presentation_primary_command_set.clone_from(&names[0]);
+        if let Some(commands) = self.commands_for_sets(SelectedSets::Multiple(names)) {
+            self.install_selection_commands(ControlBarState::MultiSelect, commands);
         }
-        self.context.ui_dirty = true;
+    }
 
+    fn install_selection_commands(&mut self, state: ControlBarState, commands: Vec<CommandButton>) {
+        self.context.current_state = state;
+        self.context.available_commands = commands;
+        self.context.ui_dirty = true;
         self.mark_ui_dirty();
     }
 

@@ -525,20 +525,20 @@ impl CnCGameEngine {
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
             .unwrap_or_else(|| "prepare".to_string());
-        let mut wnd_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            use game_client::gui::control_bar::{
-                MultiSelectLatch, simulate_multi_select_clear,
-                simulate_multi_select_prepare_divergent, simulate_multi_select_prepare_same_commands,
-            };
-            let mut latch = MultiSelectLatch::default();
-            wnd_ok = match action.as_str() {
-                "clear" => simulate_multi_select_clear(&mut latch),
-                "divergent" => simulate_multi_select_prepare_divergent(&mut latch),
-                _ => simulate_multi_select_prepare_same_commands(&mut latch),
-            };
-        }
+        // Inspect the receiving frame. A synthetic pair of Rangers could
+        // previously report success with no selection or even no game.
+        let wnd_ok = self.last_presentation_frame.as_ref().is_some_and(|frame| {
+            let sets = frame.selected_command_set_names();
+            if action == "clear" {
+                return sets.len() < 2;
+            }
+            sets.len() >= 2
+                && (action != "divergent" || sets.iter().any(|set| set != &sets[0]))
+                && frame
+                    .unit_command_buttons()
+                    .iter()
+                    .any(|button| !button.command_name.is_empty())
+        });
         self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_multi_select_ok_wnd_{action}")
         } else {

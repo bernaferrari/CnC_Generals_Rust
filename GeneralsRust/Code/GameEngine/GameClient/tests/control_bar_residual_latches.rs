@@ -5,41 +5,53 @@
 //! are per-client so two peels never share process atomics or TLS.
 
 use game_client_rust::gui::control_bar::{
-    ControlBarResizerLatch, MultiSelectLatch, OclTimerLatch, ResidualControlBarResizerAction,
-    ResidualMultiSelectAction, ResidualOclTimerAction, ResidualUnderConstructionAction,
-    UnderConstructionLatch, residual_control_bar_resizer_base_resolution,
-    residual_control_bar_resizer_last_action, residual_control_bar_resizer_window_count,
-    residual_multi_select_attack_move_kept, residual_multi_select_common_command_count,
-    residual_multi_select_last_action, residual_multi_select_portrait_agrees,
-    residual_ocl_timer_last_action, residual_ocl_timer_seconds,
-    residual_under_construction_cancel_visible, residual_under_construction_last_action,
-    residual_under_construction_percent, simulate_control_bar_resizer_prepare_default,
-    simulate_multi_select_clear, simulate_multi_select_prepare_divergent,
-    simulate_multi_select_prepare_same_commands, simulate_ocl_timer_prepare_display,
+    ControlBar, ControlBarResizerLatch, OclTimerLatch, ResidualControlBarResizerAction,
+    ResidualOclTimerAction, ResidualUnderConstructionAction, UnderConstructionLatch,
+    residual_control_bar_resizer_base_resolution, residual_control_bar_resizer_last_action,
+    residual_control_bar_resizer_window_count, residual_ocl_timer_last_action,
+    residual_ocl_timer_seconds, residual_under_construction_cancel_visible,
+    residual_under_construction_last_action, residual_under_construction_percent,
+    simulate_control_bar_resizer_prepare_default, simulate_ocl_timer_prepare_display,
     simulate_under_construction_complete, simulate_under_construction_prepare_cycle,
 };
 
 #[test]
-fn multi_select_latch_is_instance_owned() {
-    let mut a = MultiSelectLatch::default();
-    let mut b = MultiSelectLatch::default();
-    assert!(simulate_multi_select_prepare_same_commands(&mut a));
-    assert_eq!(residual_multi_select_common_command_count(&a), 3);
-    assert!(residual_multi_select_portrait_agrees(&a));
-    assert!(residual_multi_select_attack_move_kept(&a));
-    assert_eq!(residual_multi_select_common_command_count(&b), 0);
-    assert!(simulate_multi_select_prepare_divergent(&mut b));
-    assert_eq!(
-        residual_multi_select_last_action(&b),
-        ResidualMultiSelectAction::Intersect
-    );
-    assert_eq!(residual_multi_select_common_command_count(&b), 1);
-    assert_eq!(residual_multi_select_common_command_count(&a), 3);
-    assert!(simulate_multi_select_clear(&mut a));
-    assert_eq!(
-        residual_multi_select_last_action(&a),
-        ResidualMultiSelectAction::Clear
-    );
+fn multi_selection_uses_each_bars_own_catalog_and_override() {
+    use game_engine::common::system::upgrade::UpgradeCenter;
+    use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
+    use generals_game_domain::command_options::SpecialPowerCommandOption as Options;
+    use generals_sim::command::ControlBarOverrides;
+
+    let mut actions = ReceivingActionDefinitions::default();
+    for (name, operation) in [("Advance", "ATTACK_MOVE"), ("Hold", "STOP")] {
+        let button = actions.buttons.new_command_button(name.into());
+        button.command = operation.into();
+        button.options_bits = Options::OK_FOR_MULTI_SELECT.bits();
+    }
+    for name in ["Infantry", "Vehicle"] {
+        let set = actions.sets.new_command_set(name.into());
+        set.set_button_at_position(13, "Hold".into()).unwrap();
+    }
+    let actions = std::sync::Arc::new(actions);
+    let mut a = ControlBar::new();
+    let mut b = ControlBar::new();
+    let mut overrides = ControlBarOverrides::default();
+    overrides.set_button("Vehicle", 0, Some("Advance"));
+    overrides.set_button("Vehicle", 13, None);
+    a.apply_presentation_command_overrides(&overrides);
+    for bar in [&mut a, &mut b] {
+        bar.set_receiving_upgrade_definitions(&UpgradeCenter::new(), Some(actions.clone()));
+        bar.sync_multi_select_command_sets_from_presentation(&[
+            "Infantry".into(),
+            "Vehicle".into(),
+        ]);
+    }
+    let first = &a.get_context().available_commands;
+    let second = &b.get_context().available_commands;
+    assert_eq!(first[0].command_name, "Advance");
+    assert!(first[13].button_hidden);
+    assert!(second[0].button_hidden);
+    assert_eq!(second[13].command_name, "Hold");
 }
 
 #[test]
@@ -65,7 +77,10 @@ fn under_construction_latch_is_instance_owned() {
     let mut a = UnderConstructionLatch::default();
     let b = UnderConstructionLatch::default();
     assert!(simulate_under_construction_prepare_cycle(
-        &mut a, "Strategy Center", 40, 55
+        &mut a,
+        "Strategy Center",
+        40,
+        55
     ));
     assert_eq!(residual_under_construction_percent(&a), 55);
     assert!(residual_under_construction_cancel_visible(&a));

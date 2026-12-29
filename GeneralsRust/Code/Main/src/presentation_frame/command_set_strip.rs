@@ -10,17 +10,13 @@
 use super::*;
 use crate::ui::{UnitCommandAvailability, UnitCommandButton};
 use game_engine::common::ini::ini_command_button::{
-    CommandButton as IniCommandButton, ControlBar as IniButtons, map_gui_command_to_command_type,
+    CommandButton as IniCommandButton, map_gui_command_to_command_type,
 };
 use game_engine::common::message_stream::CommandType;
 use game_engine::common::rts::{SCIENCE_INVALID, WeaponSlotType};
 use generals_game_domain::command_options::SpecialPowerCommandOption as CommandOptions;
 
-// The WND exposes 14 of the 18 slots the INI parser can store.
-const COMMAND_STRIP_SLOTS: usize = 14;
-
-/// The receiving instance's CommandButton/CommandSet catalog frozen on this frame.
-type Defs<'a> = Option<&'a game_engine::common::ini::command_definitions::CommandDefinitions>;
+use generals_sim::command::{COMMAND_STRIP_SLOTS, CommandStrip};
 
 impl PresentationFrame {
     /// Resolve an authored button against this snapshot's own command catalog,
@@ -53,23 +49,30 @@ impl PresentationFrame {
         if let Some(strip) = self.context_command_strip(ro, multi) {
             return strip;
         }
-        let slots = if multi {
-            intersect_command_set_slots(
-                self.hud.command_definitions.as_ref(),
-                self.selected_command_sets(),
-                &self.hud.control_bar_overrides,
-            )
-        } else {
-            command_set_slots_for(
-                self.hud.command_definitions.as_ref(),
-                ro.commands.effective_set_name(),
-                &self.hud.control_bar_overrides,
-            )
-            .unwrap_or_default()
+        let Some(definitions) = self.hud.command_definitions.as_ref() else {
+            return if multi {
+                vec![UnitCommandButton::default(); COMMAND_STRIP_SLOTS]
+            } else {
+                Vec::new()
+            };
         };
-        if slots.is_empty() {
+        // Release the catalog guard before checking each command's availability.
+        let slots = definitions.with_catalog(|buttons, sets| {
+            let strip = CommandStrip {
+                buttons,
+                sets,
+                overrides: &self.hud.control_bar_overrides,
+            };
+            let slots = if multi {
+                strip.shared(self.selected_command_sets(), false)
+            } else {
+                strip.single(ro.commands.effective_set_name())
+            }?;
+            Some(slots.map(|slot| slot.map(|button| button.name.clone())))
+        });
+        let Some(slots) = slots else {
             return Vec::new();
-        }
+        };
 
         // Keep authored holes, including powers with unowned science.
         let mut cmds: Vec<_> = slots
@@ -715,113 +718,6 @@ impl PresentationFrame {
         self.apply_host_disabled_command_strip(&mut cmds, ro);
         cmds
     }
-}
-
-/// C++ `ControlBar::populateCommand` — 14 WND slots, empty/SCRIPT_ONLY stay holes.
-/// `CommandSet::getCommandButton` consults leftover `GameLogic::findControlBarOverride`
-/// before the INI buttons so COMMANDBAR_ADD/REMOVE hide or replace slots.
-fn command_set_slots_for(
-    defs: Defs<'_>,
-    set_name: &str,
-    overrides: &generals_sim::command::ControlBarOverrides,
-) -> Option<Vec<Option<String>>> {
-    if set_name.is_empty() {
-        return None;
-    }
-    let defs = defs?;
-    let set = defs.find_command_set_nocase(set_name)?;
-    if set.is_empty() {
-        return None;
-    }
-    let mut slots = set.buttons;
-    slots.resize(COMMAND_STRIP_SLOTS, None);
-    let buttons = defs.buttons();
-    for (index, slot) in slots.iter_mut().enumerate() {
-        if let Some(replacement) = overrides.button(set_name, index as i32) {
-            *slot = replacement.map(str::to_owned);
-        }
-        // ControlBarCommand.cpp:303 checks the resolved button's SCRIPT_ONLY flag.
-        if let Some(name) = slot
-            && buttons
-                .find_command_button_resolved(name)
-                .is_some_and(|button| button.options.scripted_only)
-        {
-            *slot = None;
-        }
-    }
-    Some(slots)
-}
-
-/// C++ `ControlBar::addCommonCommands` — slot intersection, OK_FOR_MULTI_SELECT only.
-fn intersect_command_set_slots<'a>(
-    defs: Defs<'_>,
-    set_names: impl Iterator<Item = &'a str>,
-    overrides: &generals_sim::command::ControlBarOverrides,
-) -> Vec<Option<String>> {
-    let mut names = set_names.map(str::trim);
-    let Some(mut last_set) = names.next() else {
-        return Vec::new();
-    };
-    let mut common = vec![None; COMMAND_STRIP_SLOTS];
-    let Some(mut slots) = command_set_slots_for(defs, last_set, overrides) else {
-        return common;
-    };
-    // Release the button read guard before resolving any more sets. Both
-    // catalogs can share one receiving UI lock.
-    if let Some(defs) = defs {
-        let buttons = defs.buttons();
-        for (output, input) in common.iter_mut().zip(&slots) {
-            if let Some(cmd) = input
-                && command_ok_for_multi_select(&buttons, cmd)
-            {
-                *output = Some(cmd.clone());
-            }
-        }
-    }
-
-    for name in names {
-        // Squads often repeat one set. Reuse its resolved overrides but still
-        // run the intersection for each member, including AttackMove handling.
-        if name != last_set {
-            let Some(resolved) = command_set_slots_for(defs, name, overrides) else {
-                return vec![None; COMMAND_STRIP_SLOTS];
-            };
-            slots = resolved;
-            last_set = name;
-        }
-        for (output, input) in common.iter_mut().zip(&slots) {
-            let incoming = input.as_deref();
-            let existing = output.as_deref();
-            if incoming.is_some_and(command_is_attack_move)
-                || existing.is_some_and(command_is_attack_move)
-            {
-                if existing.is_none() {
-                    output.clone_from(input);
-                }
-            } else if !existing
-                .zip(incoming)
-                .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
-            {
-                *output = None;
-            }
-        }
-    }
-    common
-}
-
-fn command_is_attack_move(name: &str) -> bool {
-    const NEEDLE: &[u8] = b"attackmove";
-    name.as_bytes()
-        .windows(NEEDLE.len())
-        .any(|part| part.eq_ignore_ascii_case(NEEDLE))
-}
-
-fn command_ok_for_multi_select(buttons: &IniButtons, name: &str) -> bool {
-    if let Some(button) = buttons.find_command_button_resolved(name) {
-        return button.options.ok_for_multi_select;
-    }
-    let n = name.to_ascii_lowercase();
-    n.contains("attackmove") || n.contains("guard") || n.ends_with("stop") || n.contains("evacuate")
 }
 
 /// C++ GUI_COMMAND_SPECIAL_POWER* readiness. Capture/detonate/drop stay on their own gates.

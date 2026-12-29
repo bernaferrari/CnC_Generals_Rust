@@ -327,7 +327,8 @@ fn control_bar_override_hides_and_replaces_strip_slots() {
     // The explicit Object override below selects this set; no template-name
     // residual fallback participates in the test.
     let mut logic = GameLogic::new();
-    logic.edit_own_command_definitions_for_test(|buttons, manager| {
+    author_command_slots(&logic, "AmericaInfantryRanger", Some(FIXTURE_SET));
+    logic.edit_own_command_definitions_for_test(|buttons, _| {
         let mut ini = game_engine::common::ini::INI::new();
         for (name, fields) in [
             (BUILD, "Command = UNIT_BUILD\nObject = FixtureUnit\nEnd\n"),
@@ -341,19 +342,6 @@ fn control_bar_override_hides_and_replaces_strip_slots() {
             })
             .unwrap();
         }
-        let set = manager.new_command_set(FIXTURE_SET.into());
-        for (slot, command) in [
-            (0, "Command_AmericaRangerCaptureBuilding"),
-            (1, "Command_AmericaRangerSwitchToMachineGun"),
-            (3, "Command_AmericaRangerSwitchToFlagBangGrenades"),
-            (10, "Command_AttackMove"),
-            (12, "Command_Guard"),
-            (13, "Command_Stop"),
-        ] {
-            set.set_button_at_position(slot, command.into())
-                .expect("authored Ranger slot");
-        }
-        assert!(manager.find_command_set_resolved(FIXTURE_SET).is_some());
     });
     // Controlling-player provenance: C++ evaluateContextUI populates only the
     // local player's selection (ControlBar.cpp:1359-1580).
