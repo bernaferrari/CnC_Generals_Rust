@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 
 import { courses } from "./courses"
 
-const order = ["starter", "hybrid", "flow", "direct"] as const satisfies readonly Planner[]
+export const order = ["starter", "hybrid", "flow", "direct"] as const satisfies readonly Planner[]
 export const policies = order.map((id) => planners[id])
 
 function MapIcon({ course, small = false }: { course: number; small?: boolean }) {
@@ -64,12 +64,12 @@ export function CourseSelect({ value, onChange }: Choice) {
   )
 }
 
-export function PlannerSelect({ value, onChange }: Choice) {
+export function PlannerSelect({ value, onChange, label = "Planner" }: Choice & { label?: string }) {
   const { title, icon: Icon, color } = policies[value]
   return (
     <div className="grid min-w-0 gap-1.5">
-      <span className="label" id="planner-label">
-        Planner
+      <span className="label" id={label}>
+        {label}
       </span>
       <Select
         value={value}
@@ -77,7 +77,7 @@ export function PlannerSelect({ value, onChange }: Choice) {
           if (v !== null) onChange(v)
         }}
       >
-        <SelectTrigger aria-labelledby="planner-label" className="max-sm:px-2.5 max-sm:text-[13px]">
+        <SelectTrigger aria-labelledby={label} className="max-sm:px-2.5 max-sm:text-[13px]">
           <Icon className="size-4 shrink-0" style={{ color }} />
           <SelectValue>{title}</SelectValue>
         </SelectTrigger>

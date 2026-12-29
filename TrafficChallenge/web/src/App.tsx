@@ -1,12 +1,11 @@
 import { TooltipProvider } from "./components/ui/tooltip"
 import { Download, Play, Timer, Route, Box, Activity } from "lucide-react"
-import { useState, useRef } from "react"
-import type { Release, Replay } from "./model"
+import type { Release } from "./model"
 import { Brand, Header } from "./components/Header"
 import { Playground } from "./live/Playground"
 import { Leaderboard } from "./components/Leaderboard"
 import { Quickstart } from "./components/Quickstart"
-import { Gallery, ReplayDialog } from "./components/Replays"
+import { Gallery, ReplayDialog, useReplays } from "./components/Replays"
 import { ButtonLink } from "./components/ui/button"
 
 function Metrics({ release }: { release: Release }) {
@@ -49,12 +48,7 @@ function Metrics({ release }: { release: Release }) {
 }
 
 export function App({ release }: { release: Release }) {
-  const [selected, setSelected] = useState<Replay["name"] | null>(null)
-  const opener = useRef<HTMLElement | null>(null)
-  function select(name: Replay["name"]) {
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    setSelected(name)
-  }
+  const { gallery, dialog } = useReplays(release.replays)
   return (
     <TooltipProvider delay={360}>
       <div id="overview">
@@ -123,7 +117,7 @@ export function App({ release }: { release: Release }) {
           <div className="wrap-site divide-y">
             <Playground />
             <Leaderboard suites={release.suites} />
-            <Gallery replays={release.replays} select={select} />
+            <Gallery {...gallery} />
             <Quickstart release={release} />
           </div>
         </main>
@@ -140,11 +134,7 @@ export function App({ release }: { release: Release }) {
             </div>
           </div>
         </footer>
-        <ReplayDialog
-          selected={selected}
-          onClose={() => setSelected(null)}
-          restoreFocus={() => opener.current?.focus()}
-        />
+        <ReplayDialog {...dialog} />
       </div>
     </TooltipProvider>
   )

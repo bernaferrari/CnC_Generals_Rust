@@ -23,23 +23,31 @@ function paintTerrain(pane) {
   canvas.width=grid.width*density;
   canvas.height=grid.height*density;
   const ctx=canvas.getContext("2d");
-  ctx.fillStyle="#21332e";
+  ctx.fillStyle="#202a32";
   ctx.fillRect(0,0,canvas.width,canvas.height);
   pane.ground.cells.forEach((ground,i)=>{
     if (!groundInk[ground]) return;
     ctx.fillStyle=groundInk[ground];
     ctx.fillRect((i%grid.width)*density,Math.floor(i/grid.width)*density,density,density);
   });
-  ctx.fillStyle="#34453e";
+  ctx.fillStyle="#303e48";
   for (let i=0; i<canvas.width; i+=5*density) ctx.fillRect(i,0,1,canvas.height);
   for (let i=0; i<canvas.height; i+=5*density) ctx.fillRect(0,i,canvas.width,1);
   ctx.fillStyle="#de9c49";
   for (const i of pane.closing) {
     ctx.fillRect((i%grid.width)*density,Math.floor(i/grid.width)*density,density,density);
   }
-  ctx.fillStyle="#748179";
   pane.blocked.forEach((b,i) => {
-    if (b) ctx.fillRect((i%grid.width)*density,Math.floor(i/grid.width)*density,density,density);
+    if (!b) return;
+    const col=i%grid.width, x=col*density, y=Math.floor(i/grid.width)*density;
+    ctx.fillStyle="#0f151c";
+    ctx.fillRect(x,y,density,density);
+    if (density<3) return;
+    ctx.fillStyle="#758697";
+    if (!pane.blocked[i-grid.width]) ctx.fillRect(x,y,density,1);
+    if (!pane.blocked[i+grid.width]) ctx.fillRect(x,y+density-1,density,1);
+    if (!col || !pane.blocked[i-1]) ctx.fillRect(x,y,1,density);
+    if (col===grid.width-1 || !pane.blocked[i+1]) ctx.fillRect(x+density-1,y,1,density);
   });
 }
 
@@ -192,7 +200,11 @@ function drawMap(pane) {
     const ink=goal ? color(a.group) : "#a5b1ad";
     if (posts && goal && scene.rules.rally_radius==null) {
       ctx.strokeStyle=ink;
-      ctx.strokeRect(goal[0]-3,goal[1]-3,6,6);
+      ctx.beginPath();
+      ctx.arc(goal[0],goal[1],a.kind==="Infantry"?2.3:6,0,Math.PI*2);
+      ctx.stroke();
+      ctx.fillStyle=ink;
+      ctx.fillRect(goal[0]-1,goal[1]-1,2,2);
     }
     if (x<left || x>right || y<top || y>bottom) continue;
     if (tails && selected===null) trail(ctx,pane,id,Math.max(0,frame-14),frame,2,ink+"80");
@@ -210,8 +222,18 @@ function drawMap(pane) {
       ctx.translate(x,y);
       ctx.rotate(poses[k+2]/1000);
       ctx.fillRect(-l,-r,2*l,2*r);
-      ctx.fillStyle="#152725";
-      ctx.fillRect(.35*l,-.8*r,.22*l,1.6*r);
+      ctx.fillStyle="#111c26aa";
+      if (a.kind==="Car") {
+        ctx.fillRect(0,-r*.8,l*.46,r*1.6);
+        ctx.fillRect(-l*.7,-r*.8,l*.26,r*1.6);
+      } else if (r>=unit) {
+        const tread=r*.3;
+        ctx.fillRect(-l,-r+1,2*l,tread);
+        ctx.fillRect(-l,r-1-tread,2*l,tread);
+        ctx.fillRect(-l*.5,-r*.54,l*.85,r*1.08);
+        ctx.fillStyle="#ffe6c5";
+        ctx.fillRect(0,-tread/2,l*1.25,tread);
+      }
       ctx.restore();
     }
   }
@@ -328,7 +350,10 @@ function drawChart() {
 
 function draw() {
   for (const pane of panes) drawMap(pane);
-  drawChart();
+  if (el("analytics").open) drawChart();
+  for (const pane of panes) pane.canvas.style.touchAction=camera.zoom===1?"pan-y":"none";
+  el("zoom-out").disabled=camera.zoom===1;
+  el("zoom-in").disabled=camera.zoom===48;
   el("time").textContent=seconds(frames[frame].tick)+" / "+seconds(ticks);
   el("seek").value=frame;
 }

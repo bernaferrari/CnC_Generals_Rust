@@ -1,12 +1,17 @@
+import { Camera } from "./camera"
 import { board, type Point } from "./board"
 import type { World } from "./engine"
 
 export function session(
-  canvas: HTMLCanvasElement,
-  world: World,
+  container: HTMLElement,
+  worlds: World[],
   onUpdate: (tick: number, end: number) => void,
 ) {
-  const view = board(canvas, world)
+  const [world] = worlds
+  const camera = new Camera(world.width, world.height)
+  const canvases = container.querySelectorAll("canvas")
+  const views = worlds.map((w, i) => board(canvases[i], w, camera))
+  const solo = views.length === 1
   let tick = 0,
     end = world.duration,
     group = 0,
@@ -17,7 +22,7 @@ export function session(
     frame = 0,
     previous = 0,
     accumulated = 0
-  const paint = () => view.draw(tick, group, cursor)
+  const paint = () => views.forEach((view) => view.draw(tick, solo ? group : -1, cursor))
   function loop(now: number) {
     // Cap catch-up work after scheduling delays, never change the physics step.
     if (previous) accumulated += (Math.min(100, now - previous) * rate * world.hz) / 1000
@@ -26,7 +31,7 @@ export function session(
     if (steps > 0) {
       accumulated -= steps
       const last = tick
-      tick = world.advance(steps)
+      for (const runner of worlds) tick = runner.advance(steps)
       paint()
       if (tick === end || Math.floor(last / 6) !== Math.floor(tick / 6)) onUpdate(tick, end)
     }
@@ -41,18 +46,20 @@ export function session(
     visible = entry.isIntersecting
     resume()
   })
-  observer.observe(canvas)
+  observer.observe(container)
   document.addEventListener("visibilitychange", resume)
   const resize = new ResizeObserver(() => {
-    view.resize()
+    views.forEach((view) => view.resize())
     paint()
   })
-  resize.observe(canvas)
+  canvases.forEach((canvas) => resize.observe(canvas))
   paint()
   function order(p: Point) {
+    if (!solo) return
     cursor = p
     const accepted = world.order(group, p.x, p.y)
     if (accepted) {
+      if (tick === end) paused = true
       world.advance(0)
       end = tick + world.duration
       onUpdate(tick, end)
@@ -77,25 +84,35 @@ export function session(
       rate = value
     },
     click(x: number, y: number) {
-      return order(view.point(x, y))
+      return order(views[0].point(x, y))
+    },
+    zoom(value: number) {
+      camera.setZoom(value)
+      paint()
+    },
+    pan(i: number, dx: number, dy: number) {
+      views[i].pan(dx, dy)
+      paint()
     },
     move(x: number, y: number) {
-      const p = cursor ?? { x: world.width / 2, y: world.height / 2 }
+      if (!solo) return
+      const p = cursor ?? camera
       cursor = {
         x: Math.max(0, Math.min(world.width, p.x + x * world.cell)),
         y: Math.max(0, Math.min(world.height, p.y + y * world.cell)),
       }
+      camera.pan(camera.x - cursor.x, camera.y - cursor.y)
       paint()
     },
     confirm() {
-      return order(cursor ?? { x: world.width / 2, y: world.height / 2 })
+      return order(cursor ?? camera)
     },
     close() {
       cancelAnimationFrame(frame)
       observer.disconnect()
       resize.disconnect()
       document.removeEventListener("visibilitychange", resume)
-      world.close()
+      worlds.forEach((w) => w.close())
     },
   }
 }

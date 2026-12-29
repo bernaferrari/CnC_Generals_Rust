@@ -3,7 +3,7 @@ import { Tooltip } from "./ui/tooltip"
 import { planners } from "@/planners"
 import { useState } from "react"
 import { ArrowUpRight, CircleCheck, CircleAlert, FileJson, ChevronDown } from "lucide-react"
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs"
+import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select"
 import { PlannerDetails } from "./PlannerDetails"
 import { cn } from "@/lib/utils"
 import type { Release, Workload, Ranking, Planner } from "@/model"
@@ -12,6 +12,11 @@ const suites = {
   reference: {
     title: "Standard",
     description: "Move entire formations through bottlenecks, traffic and changing terrain.",
+  },
+  armor: {
+    title: "Armor",
+    description:
+      "Light, medium and heavy tanks share tight roads. This series uses a separate judge build, eight seeds and two unit orders.",
   },
   orders: {
     title: "Tactics",
@@ -68,7 +73,7 @@ function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
         )}
       >
         {!scaling && (
-          <td className="text-muted-foreground w-14 text-center font-mono text-[13px] sm:w-20">
+          <td className="text-muted-foreground w-11 text-center font-mono text-[13px] sm:w-20">
             {row.rank ?? "—"}
           </td>
         )}
@@ -128,7 +133,7 @@ function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
         <td className="text-right font-mono text-[#d3d7df] max-md:hidden">
           {(scaling ? row.worst_peak_ms : row.worst_p95_ms).toFixed(2)} ms
         </td>
-        <td className="pr-3 text-right sm:pr-7">
+        <td className="w-28 pr-2 text-right sm:w-36 sm:pr-7">
           <Badge
             variant={row.within_budget ? "success" : "warning"}
             className="max-[365px]:border-transparent max-[365px]:bg-transparent max-[365px]:px-0"
@@ -136,6 +141,21 @@ function PlannerRow({ row, scaling }: { row: Ranking; scaling: boolean }) {
             <Result />
             {row.within_budget ? "Pass" : "Over"}
           </Badge>
+          {!row.within_budget && (
+            <span className="mt-1 block text-[11px] leading-tight text-orange-200">
+              {row.budget_failures
+                .map((reason) =>
+                  reason === "peak"
+                    ? "Peak"
+                    : reason === "streak"
+                      ? "Streak"
+                      : reason === "terrain"
+                        ? "Wall"
+                        : reason,
+                )
+                .join(" · ")}
+            </span>
+          )}
         </td>
       </tr>
       {open && (
@@ -160,121 +180,123 @@ function Metric({ name, help }: { name: string; help: string }) {
 }
 
 export function Leaderboard({ suites: results }: { suites: Release["suites"] }) {
+  const [key, choose] = useState<Workload>("reference")
+  const suite = results[key] ?? results.reference
+  const scaling = key === "scaling"
   return (
     <section id="leaderboard" className="py-12 lg:py-16" aria-labelledby="ranking-title">
-      <Tabs defaultValue="reference" className="gap-0">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-5">
-          <h2 id="ranking-title" className="section-title">
-            Leaderboard
-          </h2>
-          <TabsList
-            aria-label="Benchmark suite"
-            className="grid w-full grid-cols-3 gap-0.5 md:grid-cols-9 xl:w-auto"
-          >
-            {suiteKeys.map((key) => (
-              <TabsTrigger
-                key={key}
-                value={key}
-                className="px-1 text-xs max-[360px]:text-[11px] sm:text-[13px] md:text-xs lg:text-[13px] xl:px-3"
-              >
-                {suites[key].title}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
-        {suiteKeys.map((key) => {
-          const suite = results[key]
-          const scaling = key === "scaling"
-          return (
-            <TabsContent value={key} className="mt-0" key={key}>
-              <p className="text-muted-foreground mb-5 text-sm leading-relaxed">
-                {suites[key].description}
-              </p>
-              <div className="overflow-hidden rounded-xl border">
-                <table className="w-full">
-                  <caption className="sr-only">
-                    {suites[key].title} reference results. Select a planner for details.
-                  </caption>
-                  <thead className="text-muted-foreground bg-[#191c22] text-left font-mono text-[11px] tracking-[.08em] uppercase [&_th]:h-11 [&_th]:font-medium">
-                    <tr>
-                      {!scaling && <th className="text-center">Rank</th>}
-                      <th className={scaling ? "pl-4 sm:pl-8" : undefined}>Planner</th>
-                      <th>{scaling ? "Tick p95" : "Score"}</th>
-                      <th className="text-right max-sm:hidden">
-                        {scaling ? "Max units" : "Arrivals"}
-                      </th>
-                      {!scaling && (
-                        <th className="text-right max-lg:hidden">
-                          <Metric
-                            name="Control"
-                            help="Movement quality out of 100. Stalls, overshoots, slow responses and broken formations reduce this score."
-                          />
-                        </th>
-                      )}
-                      <th className="text-right max-md:hidden">
-                        {scaling ? (
-                          "Tick p99"
-                        ) : (
-                          <Metric
-                            name="Stuck"
-                            help="Total units still stuck at the end of each case, including blocked spawns and units that cannot settle at their posts."
-                          />
-                        )}
-                      </th>
-                      <th className="text-right max-md:hidden">
-                        {scaling ? "Peak tick" : "Tick p95"}
-                      </th>
-                      <th className="pr-3 text-right sm:pr-7">
-                        <Metric
-                          name="Budget"
-                          help="A pass requires a clean terrain check and limits on slow ticks, consecutive delays and peak time. Expand a planner to see which limits it missed."
-                        />
-                      </th>
-                    </tr>
-                  </thead>
-                  {(scaling
-                    ? [...suite.rows].sort((a, b) => a.worst_p95_ms - b.worst_p95_ms)
-                    : suite.rows
-                  ).map((row) => (
-                    <PlannerRow key={row.planner} row={row} scaling={scaling} />
-                  ))}
-                </table>
-                {(Object.keys(suite.failures) as Planner[]).map((name) => (
-                  <p
-                    key={name}
-                    className="border-t bg-[#191c22] px-4 py-4 text-sm text-[#ffae69] sm:px-8"
-                  >
-                    <strong>{planners[name].title} disqualified</strong> · {suite.failures[name]}
-                  </p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+        <h2 id="ranking-title" className="section-title">
+          Leaderboard
+        </h2>
+        <div className="flex w-full items-center gap-3 sm:w-72">
+          <span className="label">Suite</span>
+          <Select value={key} onValueChange={(v) => v && choose(v)}>
+            <SelectTrigger aria-label="Benchmark suite">
+              <SelectValue>{suites[key].title}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {suiteKeys
+                .filter((id) => results[id])
+                .map((id) => (
+                  <SelectItem key={id} value={id} label={suites[id].title}>
+                    {suites[id].title}
+                    <span className="text-muted-foreground ml-auto text-xs">
+                      {results[id]?.courses} courses
+                    </span>
+                  </SelectItem>
                 ))}
-              </div>
-              <div className="text-muted-foreground mt-4 flex flex-wrap items-center justify-between gap-4 text-[13px]">
-                <p>
-                  {suite.courses} courses · {suite.cases} cases per planner · Select a planner for{" "}
-                  {scaling ? "timing details" : "stall and timing details"}
-                </p>
-                <div className="flex gap-6">
-                  <a
-                    className="inline-flex min-h-11 items-center gap-2 hover:text-white"
-                    href={key + ".json"}
-                    download
-                  >
-                    <FileJson className="size-4" />
-                    Raw JSON
-                  </a>
-                  <a
-                    className="text-primary inline-flex min-h-11 items-center gap-1 font-semibold hover:underline"
-                    href={key + ".html"}
-                  >
-                    Full report
-                    <ArrowUpRight className="size-4" />
-                  </a>
-                </div>
-              </div>
-            </TabsContent>
-          )
-        })}
-      </Tabs>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <div key={key}>
+        <p className="text-muted-foreground mb-5 text-sm leading-relaxed">
+          {suites[key].description}
+        </p>
+        <div className="overflow-hidden rounded-xl border">
+          <table className="w-full">
+            <caption className="sr-only">
+              {suites[key].title} reference results. Select a planner for details.
+            </caption>
+            <thead className="text-muted-foreground bg-[#191c22] text-left font-mono text-[11px] tracking-[.08em] uppercase [&_th]:h-11 [&_th]:font-medium">
+              <tr>
+                {!scaling && <th className="text-center">Rank</th>}
+                <th className={scaling ? "pl-4 sm:pl-8" : undefined}>Planner</th>
+                <th>{scaling ? "Tick p95" : "Score"}</th>
+                <th className="text-right max-sm:hidden">{scaling ? "Max units" : "Arrivals"}</th>
+                {!scaling && (
+                  <th className="text-right max-lg:hidden">
+                    <Metric
+                      name="Control"
+                      help="Movement quality out of 100. Stalls, overshoots, slow responses and broken formations reduce this score."
+                    />
+                  </th>
+                )}
+                <th className="text-right max-md:hidden">
+                  {scaling ? (
+                    "Tick p99"
+                  ) : (
+                    <Metric
+                      name="Stuck"
+                      help="Total units still stuck at the end of each case, including blocked spawns and units that cannot settle at their posts."
+                    />
+                  )}
+                </th>
+                <th className="text-right max-md:hidden">{scaling ? "Peak tick" : "Tick p95"}</th>
+                <th className="w-28 pr-2 text-right sm:w-36 sm:pr-7">
+                  <Metric
+                    name="Budget"
+                    help="A pass requires a clean terrain check and limits on slow ticks, consecutive delays and peak time. Expand a planner to see which limits it missed."
+                  />
+                </th>
+              </tr>
+            </thead>
+            {(scaling
+              ? [...suite.rows].sort((a, b) => a.worst_p95_ms - b.worst_p95_ms)
+              : suite.rows
+            ).map((row) => (
+              <PlannerRow key={row.planner} row={row} scaling={scaling} />
+            ))}
+          </table>
+          {(Object.keys(suite.failures) as Planner[]).map((name) => (
+            <p
+              key={name}
+              className="border-t bg-[#191c22] px-4 py-4 text-sm text-[#ffae69] sm:px-8"
+            >
+              <strong>{planners[name].title} disqualified</strong> · {suite.failures[name]}
+            </p>
+          ))}
+        </div>
+        {suite.rows.some((r) => !r.within_budget) && (
+          <p className="text-muted-foreground mt-4 text-[13px] leading-relaxed">
+            A run must meet every limit to rank. Tick limits are 33.33 ms at p95, 66.67 ms at p99
+            and 250 ms at peak. Four late ticks in a row fail the streak check.
+          </p>
+        )}
+        <div className="text-muted-foreground mt-4 flex flex-wrap items-center justify-between gap-4 text-[13px]">
+          <p>
+            {suite.courses} courses · {suite.cases} cases per planner · Expand a row for details.
+          </p>
+          <div className="flex gap-6">
+            <a
+              className="inline-flex min-h-11 items-center gap-2 hover:text-white"
+              href={key + ".json"}
+              download
+            >
+              <FileJson className="size-4" />
+              Raw JSON
+            </a>
+            <a
+              className="text-primary inline-flex min-h-11 items-center gap-1 font-semibold hover:underline"
+              href={key + ".html"}
+            >
+              Full report
+              <ArrowUpRight className="size-4" />
+            </a>
+          </div>
+        </div>
+      </div>
     </section>
   )
 }

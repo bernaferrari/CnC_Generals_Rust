@@ -218,7 +218,7 @@ python3 -m unittest isolation.test_run
 python3 scripts/bench.py report runs/reference.json --out runs/standings.html
 ```
 
-Use the same judge and solver binaries for all public reports. After running the reference, scaling, tactical orders and parking commands above, package a public example site from a clean release checkout. A new output directory keeps different releases separate.
+Use the same judge and solver binaries across the nine core reports. The optional armor series has its own judge and solver hashes. After running the reference, scaling, tactical orders and parking commands above, package a public example site from a clean release checkout. A new output directory keeps different releases separate.
 
 The reference Hybrid module exceeds the 64 MiB Wasm limit on the load suite. The judge returns a nonzero status and saves the disqualification alongside Starter. Check the failure before continuing with the replay commands. The publisher accepts a memory disqualification in a performance suite only when at least one planner completed it. It removes the local backtrace and gives the failed planner no score.
 
@@ -241,4 +241,10 @@ git archive --prefix=TrafficChallenge/ -o ../TrafficChallenge-0.5.zip HEAD
 python3 scripts/publish.py runs ../TrafficChallenge-site-0.5 --zip ../TrafficChallenge-0.5.zip
 ```
 
-Open `index.html` locally or serve the directory as static files. Only use public development data here. Keep organizer reports and packs private until the competition closes.
+Open `index.html` locally or serve the directory as static files. The playground runs unranked simulations in WebAssembly. Choose **Compare** for two synchronized runs with the original orders. Each time shows the first tick of the current uninterrupted all-settled state, including the half-second hold. New orders or movement can invalidate it. Zoom with + and −, drag to pan, and press 0 to fit the map. In solo mode, select a squad, then tap the map or use the arrow keys and Enter.
+
+The link button copies the course and planners or the selected replay pair. Live links start a new run from the original orders. Share a hosted URL across machines. Local file links refer to the path on your computer.
+
+To include the separate armor results, pass `--armor runs/armor-series` to the publisher. That directory must contain `comparison.json` for all five armor courses, all four planners, seeds 0, 9, 194, 683, 724, 8085, 98310 and 263455, and actor orders 0 and 1. Include all 20 seed-zero, order-zero recordings under `replays/<course>-<planner>.html`. The publisher checks each outcome against the report and builds offline comparisons only for matching initial scenes.
+
+Only use public development data here. Keep organizer reports and packs private until the competition closes.

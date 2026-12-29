@@ -65,6 +65,12 @@ function focusUnit(id) {
   chooseUnit(id);
 }
 
+function zoomBy(factor) {
+  camera.zoom=Math.max(1,Math.min(48,camera.zoom*factor));
+  if (camera.zoom===1) fit();
+  draw();
+}
+
 function installCamera(pane) {
   const canvas=pane.canvas;
   let drag=null;
@@ -83,7 +89,7 @@ function installCamera(pane) {
     drag={x:e.clientX,y:e.clientY,startX:camera.x,startY:camera.y,moved:false};
   };
   canvas.onpointermove=e=>{
-    if (!drag) return;
+    if (!drag || camera.zoom===1) return;
     const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
     if (!drag.moved && Math.hypot(dx,dy)<3) return;
     drag.moved=true;
@@ -194,6 +200,14 @@ el("remove").onclick=()=>{
   removeComparison();
   syncLayout();
 };
+function compareTo(data,label) {
+  const pane=makePane(data,label,1);
+  installCamera(pane);
+  removeComparison();
+  panes.push(pane);
+  syncLayout();
+}
+
 el("file").onchange=async e=>{
   const file=e.target.files[0];
   if (!file) return;
@@ -205,11 +219,7 @@ el("file").onchange=async e=>{
   try {
     if (file.size>128*1024*1024) throw Error("Choose a replay under 128 MiB.");
     const data=readComparison(await file.text());
-    const pane=makePane(data,readableName(file.name),1);
-    installCamera(pane);
-    removeComparison();
-    panes.push(pane);
-    syncLayout();
+    compareTo(data,readableName(file.name));
   } catch(error) {
     message.textContent=error instanceof SyntaxError || error instanceof TypeError ?
       "Could not read the comparison. Choose a complete HTML replay." : error.message;
@@ -227,11 +237,15 @@ el("play").onclick=()=>{
   if (frame===frames.length-1) seek(0);
   play(!playing);
 };
+el("zoom-in").onclick=()=>zoomBy(2);
+el("zoom-out").onclick=()=>zoomBy(.5);
+el("analytics").ontoggle=()=>{if (el("analytics").open) drawChart()};
 el("fit").onclick=()=>{fit();draw()};
 el("chart").onclick=e=>seekTick(e.offsetX/el("chart").clientWidth*ticks);
 el("metric").onchange=drawChart;
 el("layer").onchange=()=>{refreshHeat();draw()};
 el("trails").checked=count<=2000;
+el("posts").checked=count<=100;
 for (const key of ["posts","trails"]) el(key).onchange=draw;
 el("unit").max=count-1;
 el("unit").onchange=e=>focusUnit(e.target.valueAsNumber);
@@ -264,11 +278,20 @@ window.onkeydown=e=>{
     e.preventDefault();
     seek(frame+(e.code==="ArrowLeft"?-1:1));
   }
-  if (e.code==="Escape") chooseUnit(null);
+  if (e.code==="Escape") {
+    if (selected!==null) chooseUnit(null);
+    else if (window.parent!==window) window.parent.postMessage("traffic:close","*");
+  }
 };
 window.onresize=draw;
+if(window.parent!==window) {
+  document.body.classList.add("embedded");
+  // Keep the dialog’s comparison choice and share link in sync.
+  document.querySelector("header").hidden=true;
+}
 installCamera(panes[0]);
-syncLayout();
+if(paired)compareTo(checkedComparison(peers[second]),second);
+else syncLayout();
 
 // Embedded previews are opened by an explicit play action on the release site.
-if (new URLSearchParams(location.search).get("play") === "1") play(true);
+if (query.get("play") === "1") play(true);

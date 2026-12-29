@@ -1,6 +1,7 @@
 // Exercise the actual packaged binary and JS frame decoder before publishing.
 import assert from "node:assert/strict"
 import { courses } from "./courses"
+import { Camera } from "./camera"
 import { open } from "./engine"
 
 for (const [course, { id, count }] of courses.entries()) {
@@ -39,11 +40,17 @@ for (const [course, { id, count }] of courses.entries()) {
         )
         assert.ok([0, 1, 2].includes(a.status))
       }
+      assert.equal(
+        world.settledAt > 0,
+        world.units.every((a) => a.status === 1),
+      )
+      assert.ok(world.settledAt <= world.duration)
       if (id === "regroup") assert.equal(world.units[0].gx - start[0].gx, 367)
       if (id === "gate") {
         assert.equal(world.order(0, 380, 215), false)
         assert.equal(world.order(0, 140, 120), true)
         assert.equal(world.advance(0), world.duration)
+        assert.equal(world.settledAt, 0)
         assert.equal(world.units[0].gx, 120)
         assert.equal(world.units[0].gy, 80)
       }
@@ -65,3 +72,12 @@ try {
   rescue.close()
 }
 console.log(`Playground verified all ${courses.length * 4} course and planner combinations`)
+
+const camera = new Camera(800, 400)
+assert.deepEqual(camera.transform(400, 300), { scale: 0.5, left: 0, top: 50 })
+camera.setZoom(2)
+camera.pan(-9000, 9000)
+assert.deepEqual(camera.transform(400, 300), { scale: 1, left: -400, top: 0 })
+assert.deepEqual(camera.transform(800, 600), { scale: 2, left: -800, top: 0 })
+camera.setZoom(1)
+assert.deepEqual([camera.x, camera.y], [400, 200])

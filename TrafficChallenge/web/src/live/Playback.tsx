@@ -10,6 +10,7 @@ export type Stats = {
   end: number
   hz: number
   settled: number
+  settledAt: number
   stuck: number
   waiting: ReadonlySet<number>
 }
@@ -23,6 +24,7 @@ function clock(ticks: number, hz: number) {
 export function Playback({
   stats,
   total,
+  paired,
   playing,
   toggle,
   restart,
@@ -31,6 +33,7 @@ export function Playback({
 }: {
   stats: Stats | null
   total: number
+  paired: boolean
   playing: boolean
   toggle: () => void
   restart: () => void
@@ -40,7 +43,7 @@ export function Playback({
   const finished = stats && stats.tick === stats.end
   const action = finished ? "Run again" : playing ? "Pause" : "Play"
   return (
-    <div>
+    <div className="bottom-0 z-10 bg-[#12161c] max-md:sticky">
       <Progress value={stats ? (stats.tick / stats.end) * 100 : 0} label="Run progress" />
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 p-2.5 sm:gap-2 sm:px-4">
         <Tooltip content={action + " · Space"}>
@@ -71,23 +74,25 @@ export function Playback({
             / {stats ? clock(stats.end, stats.hz) : "0:00"}
           </span>
         </span>
-        <div className="flex items-center gap-4 font-mono text-xs max-sm:w-full max-sm:justify-between max-sm:border-t max-sm:px-1 max-sm:pt-2 sm:ml-auto lg:gap-3 xl:text-sm">
-          <span className="inline-flex items-center gap-1.5 text-emerald-300">
-            <CircleCheck className="size-4" />
-            {stats ? stats.settled + "/" + total : "—"}
-            <span className="font-sans">settled</span>
-          </span>
-          <span
-            className={cn(
-              "inline-flex items-center gap-1.5",
-              stats?.stuck ? "text-[#ff818a]" : "text-muted-foreground",
-            )}
-          >
-            <TriangleAlert className="size-4" />
-            {stats?.stuck ?? "—"}
-            <span className="font-sans">stuck</span>
-          </span>
-        </div>
+        {!paired && (
+          <div className="flex items-center gap-4 font-mono text-xs max-sm:w-full max-sm:justify-between max-sm:border-t max-sm:px-1 max-sm:pt-2 sm:ml-auto lg:gap-3 xl:text-sm">
+            <span className="inline-flex items-center gap-1.5 text-emerald-300">
+              <CircleCheck className="size-4" />
+              {stats ? stats.settled + "/" + total : "—"}
+              <span className="font-sans">settled</span>
+            </span>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5",
+                stats?.stuck ? "text-[#ff818a]" : "text-muted-foreground",
+              )}
+            >
+              <TriangleAlert className="size-4" />
+              {stats?.stuck ?? "—"}
+              <span className="font-sans">stuck</span>
+            </span>
+          </div>
+        )}
       </div>
     </div>
   )

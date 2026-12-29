@@ -1,3 +1,4 @@
+import type { Camera } from "./camera"
 import type { World } from "./engine"
 
 export const colors = ["#ff834c", "#64b7ff", "#66e3bc", "#cca1ff"]
@@ -35,26 +36,21 @@ function landscape(w: World) {
   return map
 }
 
-export function board(canvas: HTMLCanvasElement, w: World) {
+export function board(canvas: HTMLCanvasElement, w: World, camera: Camera) {
   const c = canvas.getContext("2d")!
   const map = landscape(w)
   const traces = w.units.map(() => new Float32Array(40))
   let head = 0,
     length = 0,
     last = -1
-  let scale = 1,
-    left = 0,
-    top = 0
   function resize() {
     const ratio = Math.min(devicePixelRatio, 2)
     canvas.width = Math.round(canvas.clientWidth * ratio)
     canvas.height = Math.round(canvas.clientHeight * ratio)
-    scale = Math.min(canvas.width / w.width, canvas.height / w.height)
-    left = (canvas.width - w.width * scale) / 2
-    top = (canvas.height - w.height * scale) / 2
   }
   resize()
   function point(clientX: number, clientY: number) {
+    const { scale, left, top } = camera.transform(canvas.width, canvas.height)
     const rect = canvas.getBoundingClientRect()
     return {
       x: (((clientX - rect.left) * canvas.width) / rect.width - left) / scale,
@@ -71,6 +67,7 @@ export function board(canvas: HTMLCanvasElement, w: World) {
       head = (head + 2) % 40
       length = Math.min(length + 2, 40)
     }
+    const { scale, left, top } = camera.transform(canvas.width, canvas.height)
     c.resetTransform()
     c.clearRect(0, 0, canvas.width, canvas.height)
     c.setTransform(scale, 0, 0, scale, left, top)
@@ -82,10 +79,12 @@ export function board(canvas: HTMLCanvasElement, w: World) {
       const selected = a.group === group
       c.strokeStyle = color
       c.lineWidth = selected ? 1.8 : 1.1
-      c.globalAlpha = selected ? 0.7 : 0.22
+      c.globalAlpha = selected ? 0.94 : 0.52
       c.beginPath()
       c.arc(a.gx, a.gy, a.kind === "infantry" ? 2.3 : 6, 0, Math.PI * 2)
       c.stroke()
+      c.fillStyle = color
+      c.fillRect(a.gx - 1, a.gy - 1, 2, 2)
       c.globalAlpha = selected ? 0.46 : 0.23
       const trail = traces[i]
       c.beginPath()
@@ -153,5 +152,9 @@ export function board(canvas: HTMLCanvasElement, w: World) {
       c.stroke()
     }
   }
-  return { resize, point, draw }
+  function pan(dx: number, dy: number) {
+    const { scale } = camera.transform(canvas.clientWidth, canvas.clientHeight)
+    if (scale) camera.pan(dx / scale, dy / scale)
+  }
+  return { resize, point, draw, pan }
 }

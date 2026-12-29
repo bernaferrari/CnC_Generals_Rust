@@ -28,7 +28,7 @@ class Publication(unittest.TestCase):
             publish.check_public(data, "scale")
 
     def test_only_public_manifests(self):
-        for name, (suite, courses, seeds, orders, solvers) in publish.PUBLIC.items():
+        for name, (suite, courses, seeds, orders, solvers) in dict(publish.PUBLIC, armor=publish.ARMOR).items():
             data = dict(scene=suite, courses=courses, pack=bench.pack(seeds, orders),
                         contestants=[dict(name=s + ".wasm") for s in solvers])
             self.assertEqual(set(publish.check_public(data, name)), solvers)
@@ -58,7 +58,7 @@ class Publication(unittest.TestCase):
     def test_thumbnail_keeps_map_rows_and_sampled_pose_aligned(self):
         grid = dict(width=3, height=2, cell=10, blocked=[False, True, True, True, False, False],
                     ground=["Exposed"] + ["Road"] * 5)
-        scene = dict(grid=grid, agents=[dict(group=2)], rules=dict(capture=None), ticks=60)
+        scene = dict(grid=grid, agents=[dict(group=2, kind="Tank")], rules=dict(capture=None), ticks=60)
         recording = dict(scene=scene, hz=30, actors=[[6, 3]],
                          frames=[dict(poses=[10*x, 50, 1571]) for x in range(6)])
         thumbnail = publish.preview("hybrid", recording)
@@ -66,13 +66,14 @@ class Publication(unittest.TestCase):
         self.assertEqual(thumbnail["danger"], "M0 0h10v10h-10Z")
         self.assertEqual(thumbnail["seconds"], 2)
         track, = thumbnail["tracks"]
+        self.assertEqual(track["kind"], "Tank")
         self.assertEqual(track["points"], "0,5 1,5 2,5 3,5 4,5")
         self.assertEqual((track["x"], track["y"], track["angle"]), (4, 5, 90))
 
     def test_preview_keeps_dynamic_cell_scale_and_respects_unsampled_boarding(self):
         grid = dict(width=3, height=1, cell=10, blocked=[False]*3, ground=["Firm"]*3)
         rules = dict(capture=None, ground_changes=[dict(tick=39, cells=[2], ground="Exposed")])
-        scene = dict(grid=grid, agents=[dict(group=2), dict(group=3)], rules=rules, ticks=60)
+        scene = dict(grid=grid, agents=[dict(group=2, kind="Tank"), dict(group=3, kind="Car")], rules=rules, ticks=60)
         hidden = -(2**31)
         frames = [dict(tick=t, poses=[hidden if t == 37 else 10*t, 50, 0, hidden, 0, 0])
                   for t in range(60)]
@@ -95,6 +96,17 @@ class Publication(unittest.TestCase):
             case["outcome"]["settled"] = 0
             with self.assertRaises(ValueError):
                 publish.replay(path, {"cases": [{"result": case}]})
+
+    def test_paired_viewer_only_inserts_inert_data_once(self):
+        peers = {"hybrid": {"label": "</script><script>foreign()</script>"}}
+        html = publish.player({"label": "starter"}, peers)
+        marker = '<script id="peers" type="application/json">'
+        self.assertEqual(html.count(marker), 1)
+        self.assertNotIn("<script>foreign()", html)
+        self.assertEqual(json.loads(html.partition(marker)[2].partition("</script>")[0]), peers)
+        self.assertIn("const marker = '" + publish.MARKER + "'", html)
+        self.assertEqual(json.loads(html.partition(publish.MARKER)[2].partition("</script>")[0]),
+                         {"label": "starter"})
 
     def test_never_overwrite_a_site_or_leave_partial_results(self):
         with tempfile.TemporaryDirectory() as tmp:

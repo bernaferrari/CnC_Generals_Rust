@@ -19,6 +19,17 @@
   <button id="remove" hidden>Remove B</button>
 </header>
 <p id="message" role="status" hidden></p>
+<div class="controls">
+  <button id="play">Play</button>
+  <span id="time"></span>
+  <input type="range" aria-label="Time" id="seek" min="0" value="0">
+  <select id="rate" aria-label="Playback rate"><option value=".25">0.25×</option><option selected value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="20">20×</option></select>
+  <div class="zoom">
+    <button id="zoom-out" aria-label="Zoom out">−</button>
+    <button id="fit">Fit</button>
+    <button id="zoom-in" aria-label="Zoom in">+</button>
+  </div>
+</div>
 <div id="panes"></div>
 <template id="pane">
   <article>
@@ -34,13 +45,6 @@
     <details class="quality"><summary>Movement quality</summary><dl></dl></details>
   </article>
 </template>
-<div class="controls">
-  <button id="play">Play</button>
-  <span id="time"></span>
-  <input type="range" aria-label="Time" id="seek" min="0" value="0">
-  <select id="rate" aria-label="Playback rate"><option value=".25">0.25×</option><option selected value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="20">20×</option></select>
-  <button id="fit">Fit map</button>
-</div>
 <div class="tools">
   <label>Layer <select id="layer"><option value="units">Units</option><option value="congestion">Congestion</option><option value="traffic">Occupancy</option></select></label>
   <select id="formation" aria-label="Formation"><option value="all">All formations</option></select>
@@ -51,6 +55,7 @@
 </div>
 <p id="layer-note" hidden></p>
 <div id="legend"></div>
+<details id="analytics"><summary>Timeline and bookmarks</summary>
 <section class="analytics">
   <div>
     <div class="bar">
@@ -65,7 +70,8 @@
     <div id="marks"></div>
   </div>
 </section>
-<p class="help">Click a unit for its full route · Drag to pan · Scroll to zoom · Space to play or pause · Arrow keys to step</p>
+</details>
+<p class="help">Click a unit for its full route · Zoom in and drag to pan · Scroll to zoom · Space to play or pause · Arrow keys to step</p>
 </main>
 <script id="traffic-data" type="application/json">/*DATA*/</script>
 <script>

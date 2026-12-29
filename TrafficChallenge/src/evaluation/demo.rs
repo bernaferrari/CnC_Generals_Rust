@@ -145,12 +145,16 @@ impl Demo {
                 HZ as f32,
                 self.scene.ticks as f32,
                 0.,
+                0.,
             ]);
             self.frame
                 .extend(g.blocked.iter().map(|&b| u8::from(b) as f32));
         }
         self.frame[6] = self.tick as f32;
-        self.frame.truncate(7 + g.blocked.len());
+        self.frame.truncate(8 + g.blocked.len());
+        // The last unit to complete the hold determines the formation's time.
+        // Use continuous holds so a new order or a drift resets the result.
+        let mut shortest_hold = self.tick;
         for (a, track) in self.world.agents.iter().zip(&self.tracks) {
             let goal = a.goal.unwrap_or(a.pos);
             let half = g.half(a.kind);
@@ -165,6 +169,7 @@ impl Demo {
             } else {
                 0.
             };
+            shortest_hold = shortest_hold.min(if status == 1. { track.still } else { 0 });
             self.frame.extend([
                 a.pos.x,
                 a.pos.y,
@@ -179,6 +184,11 @@ impl Demo {
                 g.speed(a.kind),
             ]);
         }
+        self.frame[7] = if shortest_hold >= HOLD {
+            (self.tick - shortest_hold + HOLD) as f32
+        } else {
+            0.
+        };
         self.frame.as_ptr()
     }
 }
@@ -231,13 +241,24 @@ mod tests {
                 let official = run(&d.scene, 0, |t, g, a, c| s.plan(t, g, a, c), None)
                     .unwrap()
                     .outcome;
+                let mut complete_since = None;
                 for _ in 0..d.scene.ticks {
                     d.step(0);
+                    if d.tracks
+                        .iter()
+                        .zip(&d.world.agents)
+                        .all(|(t, a)| t.goal == a.goal && t.still >= HOLD)
+                    {
+                        complete_since.get_or_insert(d.tick);
+                    } else {
+                        complete_since = None;
+                    }
                 }
                 d.snapshot();
+                assert_eq!(d.frame[7], complete_since.unwrap_or(0) as f32);
                 assert_eq!(
                     d.frame.len(),
-                    7 + d.scene.grid.blocked.len() + 11 * d.world.agents.len()
+                    8 + d.scene.grid.blocked.len() + 11 * d.world.agents.len()
                 );
                 assert_eq!(
                     d.tracks.iter().filter(|t| t.still >= HOLD).count(),

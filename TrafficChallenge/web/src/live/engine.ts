@@ -9,7 +9,7 @@ interface Simulation {
   demo_order(handle: number, group: number, x: number, y: number): number
 }
 
-// Seven header words, terrain cells, then one record per vehicle (Demo::snapshot).
+// Eight header words, terrain cells, then one record per vehicle (Demo::snapshot).
 const stride = 11
 const kinds = ["medium", "car", "infantry", "light", "heavy"] as const
 const compiled = WebAssembly.compile(bytes)
@@ -26,8 +26,9 @@ export async function open(course: number, planner: number) {
   }
   const data = frame(0)
   const [cols, rows, cell, count, hz, duration] = data
-  const offset = 7 + cols * rows
-  const walls = data.slice(7, offset)
+  const offset = 8 + cols * rows
+  const walls = data.slice(8, offset)
+  let settledAt = data[7]
   const units = Array.from({ length: count }, (_, id) => {
     const start = offset + id * stride
     const [x, y, angle, gx, gy, halfLength, halfWidth, classId, group, status, speed] =
@@ -60,6 +61,9 @@ export async function open(course: number, planner: number) {
     groups,
     hz,
     duration,
+    get settledAt() {
+      return settledAt
+    },
     advance(steps: number) {
       const values = frame(steps)
       for (let i = 0; i < count; i++) {
@@ -72,6 +76,7 @@ export async function open(course: number, planner: number) {
         unit.gy = values[at + 4]
         unit.status = values[at + 9]
       }
+      settledAt = values[7]
       return values[6]
     },
     reverse(group: number, enabled: boolean) {

@@ -40,7 +40,7 @@ export function Squads({
         aria-labelledby="squad-label"
         value={selected}
         onValueChange={choose}
-        className="grid gap-2 min-[420px]:grid-cols-2 lg:grid-cols-1"
+        className="grid grid-cols-2 gap-2 lg:grid-cols-1"
       >
         {groups.map((g) => (
           <RadioGroupItem
@@ -48,7 +48,7 @@ export function Squads({
             value={g.id}
             aria-label={`Squad ${g.id + 1}, ${g.count} ${kinds[g.kind]}, ${g.length} by ${g.width}, top speed ${g.speed} units per second${backing.includes(g.id) ? ", reverse gear" : ""}${waiting?.has(g.id) ? ", waiting for orders" : ""}`}
             style={{ "--squad": colors[g.id] } as CSSProperties}
-            className="min-h-14 py-2 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs"
+            className="min-h-11 py-2 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs lg:min-h-14"
           >
             <span className="grid size-5 shrink-0 place-items-center rounded bg-(--squad) font-mono text-xs font-bold text-black">
               {g.id + 1}
@@ -56,9 +56,10 @@ export function Squads({
             <span className="grid gap-0.5 text-left">
               <span>
                 {g.count} {kinds[g.kind]}
+                {waiting?.has(g.id) && <span className="block lg:hidden">Awaiting orders</span>}
                 {backing.includes(g.id) && <span className="text-primary"> · R</span>}
               </span>
-              <span className="text-muted-foreground font-mono text-[11px]">
+              <span className="text-muted-foreground font-mono text-[11px] max-lg:hidden">
                 {waiting?.has(g.id) ? "Awaiting orders" : `${g.length}×${g.width} · ${g.speed} u/s`}
               </span>
             </span>

@@ -47,11 +47,10 @@ article {background:var(--surface);border:1px solid var(--line);border-radius:12
 .run b {display:inline-block;background:var(--primary);color:#160f0c;padding:4px 9px;border-radius:5px}
 article+article .run b {background:var(--blue)}
 canvas {display:block;width:100%;touch-action:none;cursor:crosshair}
-.map {height:clamp(260px,48vh,790px);border-block:1px solid var(--line);background:#12151a}
+.map {height:clamp(240px,52dvh,760px);border-block:1px solid var(--line);background:#12151a}
 .map:active {cursor:grabbing}
 .inspection {padding:8px 16px;font-size:13px;color:#c5ccda;min-height:36px;gap:4px 17px}
 .inspection strong {font-weight:600;color:#f6f7f8}
-.controls {margin:14px 0}
 #play {background:var(--primary);border-color:var(--primary);color:#160f0c;min-width:76px;font-weight:650}
 #seek {min-width:100px;flex:1;cursor:pointer}
 #time {font-size:14px;font-weight:560;min-width:100px}
@@ -76,13 +75,9 @@ canvas {display:block;width:100%;touch-action:none;cursor:crosshair}
 }
 @media(max-width:700px) {
   #panes.paired,.analytics {grid-template-columns:minmax(0,1fr)}
-  .paired .map {height:clamp(184px,26vh,290px)}
-  .controls {gap:8px}
-  #seek {flex-basis:100%;order:1}
   .run {flex-basis:100%}
   .summary small {font-size:10px;letter-spacing:.4px}
   .tools {gap:8px}
-  #fit {margin-left:auto}
 }
 .quality {border-top:1px solid var(--line);font-size:13px}
 .quality summary {cursor:pointer;padding:9px 16px;color:#e2e6ec;font-weight:600}
@@ -91,3 +86,37 @@ canvas {display:block;width:100%;touch-action:none;cursor:crosshair}
 .quality dt {color:var(--dim);font-size:12px}
 .quality dd {margin:2px 0 0;font-weight:600}
 #legend {max-height:120px;overflow:auto}
+
+.embedded main {padding:0 clamp(8px,1.4vw,22px) 22px}
+button,select,input[type=number],.tools label,#marks button,summary {min-height:44px}
+button:disabled {opacity:.45;cursor:default}
+summary {cursor:pointer;padding:12px 0;font-weight:600}
+.controls {position:sticky;top:0;z-index:1;margin:0 0 12px;padding:10px 0;background:#0c0e11;border-bottom:1px solid var(--line)}
+.zoom {display:flex;gap:4px}
+.zoom button {min-width:44px;font-size:18px}
+#fit {font-size:13px}
+#seek {height:32px;margin:0;accent-color:var(--primary)}
+#time {min-width:115px;font:13px ui-monospace,monospace}
+#panes {margin-bottom:12px}
+.run span {text-transform:capitalize}
+#analytics {border-top:1px solid var(--line)}
+#formation {max-width:100%}
+@media(max-width:700px){
+  main {padding:10px}
+  .controls {display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;padding:6px 0;margin-bottom:8px}
+  #seek {grid-area:2/2/3/4;min-width:0;width:100%}
+  #time {grid-area:2/1/3/2;font-size:11px;min-width:0}
+  #play {min-width:65px}
+  #rate {justify-self:start;padding-inline:6px;min-width:0;max-width:100%}
+  .zoom {gap:2px}
+  .zoom button {padding-inline:6px}
+  .summary {gap:6px 10px}
+  .summary small {font-size:9px}
+  .paired .map {height:clamp(132px,24dvh,260px)}
+  .paired .inspection:not(:has(strong)) {display:none}
+  .map {height:clamp(190px,39dvh,385px)}
+  .paired .summary>div:nth-child(n+4) {display:none}
+  .paired .run {flex:1 1 70px}
+  .paired .summary {padding:6px 10px}
+  .tools {gap:6px 12px}
+}

@@ -33,13 +33,18 @@ PUBLIC = {
     "endurance": ("endurance", ["marathon", "long-haul"], [0], [0], {"starter", "hybrid"}),
     "scaling": ("extreme", EXTREME, [0], [0], {"direct", "hybrid"}),
 }
+# Evaluated separately with the mixed-vehicle judge. The original series
+# still requires one identical judge and one binary per planner throughout.
+ARMOR = ("armor", ["mixed-armor", "passing", "backout", "regroup", "right-of-way"],
+         [0, 9, 194, 683, 724, 8085, 98310, 263455], [0, 1],
+         {"starter", "hybrid", "flow", "direct"})
 SAMPLE = ("parking", 137, 0)
 MARKER = '<script id="traffic-data" type="application/json">'
 MEMORY_LIMIT = "Exceeded the 64 MiB Wasm memory limit."
 
 
 def check_public(data, name):
-    suite, courses, seeds, orders, solvers = PUBLIC[name]
+    suite, courses, seeds, orders, solvers = ARMOR if name == "armor" else PUBLIC[name]
     if (data["pack"] != bench.pack(seeds, orders) or data["scene"] != suite
             or sorted(data["courses"]) != sorted(courses)):
         raise ValueError(f"{name} must use only the public courses, seeds and orders")
@@ -110,7 +115,7 @@ def replay(path, entry, sample=SAMPLE):
     return data
 
 
-def player(data):
+def player(data, peers=None):
     # Keep the viewer trusted and discard any unrelated HTML around imported data.
     src = bench.ROOT / "src"
     page = (src / "player.html").read_text(encoding="utf-8")
@@ -118,7 +123,12 @@ def player(data):
                       ("DRAW", "draw.js"), ("CONTROLS", "controls.js")):
         page = page.replace(f"/*{key}*/", (src / "replay" / file).read_text(encoding="utf-8"))
     raw = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
-    return page.replace("/*DATA*/", raw)
+    page = page.replace("/*DATA*/", raw)
+    if peers:
+        # The viewer also uses MARKER as a literal in its file import parser.
+        payload = json.dumps(peers, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
+        page = page.replace(MARKER, f'<script id="peers" type="application/json">{payload}</script>\n' + MARKER, 1)
+    return page
 
 
 def preview(name, recording):
@@ -165,7 +175,7 @@ def preview(name, recording):
                           for f in trail)
         x, y, angle = trail[-1]["poses"][k:k+3]
         length, radius = recording["actors"][i][:2]
-        tracks.append(dict(group=actor["group"], points=points, x=x/10, y=y/10,
+        tracks.append(dict(group=actor["group"], kind=actor["kind"], points=points, x=x/10, y=y/10,
                            angle=round(degrees(angle / 1000)), width=max(13, 3*length),
                            height=max(13, 3*radius)))
     zone = scene["rules"]["capture"]
@@ -189,6 +199,15 @@ def summarize(entries):
                 rows=rows, failures=failures)
 
 
+def sample_planner(name, sample):
+    course = sample["scene"]["name"]
+    if course == "parking":
+        return name
+    if course in ARMOR[1]:
+        return name.removeprefix(course + "-")
+    return "starter"
+
+
 def website(site, entries, samples, blob):
     web = bench.ROOT / "web"
     if not (web / "node_modules").is_dir():
@@ -196,7 +215,9 @@ def website(site, entries, samples, blob):
     subprocess.run(["npm", "run", "build"], cwd=web, check=True)
     data = dict(archive=ARCHIVE, digest=bench.digest(blob), version=bench.VERSION.removeprefix("traffic-"),
                 suites={name: summarize(rows) for name, rows in entries.items()},
-                replays=[preview(name, d) for name, d in samples.items()])
+                replays=[dict(preview(name, d), course=d["scene"]["name"], planner=sample_planner(name, d),
+                              settled=d["report"]["outcome"]["settled"])
+                         for name, d in samples.items()])
     page = subprocess.run(["node", "dist/render.cjs"], cwd=web, check=True,
                           input=json.dumps(data, allow_nan=False), text=True, stdout=subprocess.PIPE)
     shutil.copytree(web / "dist/site", site, dirs_exist_ok=True)
@@ -205,7 +226,26 @@ def website(site, entries, samples, blob):
     (site / "index.html").write_text(page.stdout, encoding="utf-8")
 
 
-def publish(runs, destination, archive):
+def publish_armor(root, site, entries, samples):
+    data = bench.load_report(root / "comparison.json")
+    entries["armor"] = check_public(data, "armor")
+    bench.save(site / "armor.json", data)
+    (site / "armor.json").chmod(0o644)
+    write_html(data, site / "armor.html")
+    for course in ARMOR[1]:
+        scene = None
+        for planner in ("starter", "hybrid", "flow", "direct"):
+            name = f"{course}-{planner}"
+            recording = replay(root / "replays" / f"{name}.html",
+                               entries["armor"][planner], (course, 0, 0))
+            if scene is not None and scene != recording["scene"]:
+                raise ValueError(f"inconsistent initial scene for {course}")
+            scene = recording["scene"]
+            samples[name] = recording
+            (site / f"{name}.replay.html").write_text(player(recording), encoding="utf-8")
+
+
+def publish(runs, destination, archive, armor=None):
     if destination.exists() or destination.is_symlink():
         raise ValueError("choose a new destination directory")
     blob = archive.read_bytes()
@@ -244,6 +284,15 @@ def publish(runs, destination, archive):
             filename = f"{name}.replay.html"
             samples[name] = replay(runs / filename, entries[report]["starter"], (name, seed, 0))
             (site / filename).write_text(player(samples[name]), encoding="utf-8")
+        if armor is not None:
+            publish_armor(armor, site, entries, samples)
+        # One standalone multi-run viewer per comparable course. Individual
+        # downloads remain small and work as inputs to the native file picker.
+        for course in ["parking", *(ARMOR[1] if armor else [])]:
+            peers = {sample_planner(name, sample): sample for name, sample in samples.items()
+                     if sample["scene"]["name"] == course}
+            primary = peers.pop("starter")
+            (site / f"{course}.match.html").write_text(player(primary, peers), encoding="utf-8")
         website(site, entries, samples, blob)
         (site / ARCHIVE).write_bytes(blob)
         site.rename(destination)
@@ -254,9 +303,10 @@ if __name__ == "__main__":
     parser.add_argument("runs", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--zip", type=Path, required=True)
+    parser.add_argument("--armor", type=Path, help="Separate public armor series with replays/")
     args = parser.parse_args()
     try:
-        publish(args.runs, args.destination, args.zip)
+        publish(args.runs, args.destination, args.zip, args.armor)
     except (OSError, ValueError, TypeError, KeyError, StopIteration, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         parser.error(str(error) or "incomplete public release inputs")
     print(args.destination / "index.html")

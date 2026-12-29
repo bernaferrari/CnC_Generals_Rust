@@ -1,4 +1,5 @@
 export type Workload =
+  | "armor"
   | "reference"
   | "orders"
   | "control"
@@ -52,8 +53,13 @@ export interface Suite {
   rows: Ranking[]
   failures: Partial<Record<Planner, string>>
 }
+export type ArmorCourse = "mixed-armor" | "passing" | "backout" | "regroup" | "right-of-way"
 export interface Replay {
+  course: string
+  planner: Planner
+  settled: number
   name:
+    | `${ArmorCourse}-${Planner}`
     | "intersection"
     | "hybrid"
     | "starter"
@@ -76,6 +82,7 @@ export interface Replay {
     radius: number
   } | null
   tracks: {
+    kind: string
     group: number
     points: string
     x: number
@@ -89,6 +96,6 @@ export interface Release {
   version: string
   archive: string
   digest: string
-  suites: Record<Workload, Suite>
+  suites: Record<Exclude<Workload, "armor">, Suite> & { armor?: Suite }
   replays: Replay[]
 }
