@@ -414,7 +414,7 @@ impl GameLogic {
                 .objects
                 .get(&source_object)
                 .and_then(|obj| obj.owner_player_id);
-            self.try_eva_superweapon_launched_owned(source_owner_player_id, source_team, kind);
+            self.try_eva_superweapon_launched(source_owner_player_id, kind);
         }
 
         // C++ SpecialPowerModule.cpp:513 aboutToDoSpecialPower.

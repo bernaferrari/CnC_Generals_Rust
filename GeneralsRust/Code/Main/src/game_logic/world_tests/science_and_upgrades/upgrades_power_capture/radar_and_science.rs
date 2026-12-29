@@ -163,7 +163,7 @@ fn eva_gps_and_sneak_launched_own_enemy() {
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     // C++ passes the controlling Player, never a bare side.
-    logic.try_eva_special_launched_misc_owned(Some(0), Team::USA, "gps");
+    logic.try_eva_special_launched_misc(Some(0), "gps");
     assert!(logic.observations.announcements.eva_special_launched_misc > 0);
     let events = logic.take_eva_requests();
     assert!(
@@ -173,7 +173,7 @@ fn eva_gps_and_sneak_launched_own_enemy() {
         "{events:?}"
     );
     let _ = logic.take_eva_requests();
-    logic.try_eva_special_launched_misc(Team::GLA, "sneak");
+    logic.try_eva_special_launched_misc(None, "sneak");
     let events2 = logic.take_eva_requests();
     assert!(
         events2
@@ -290,7 +290,7 @@ fn eva_superweapon_launched_own_particle_and_enemy_scud() {
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     // C++ passes the controlling Player, never a bare side.
-    logic.try_eva_superweapon_launched_owned(Some(0), Team::USA, HostSuperweaponKind::ParticleCannon);
+    logic.try_eva_superweapon_launched(Some(0), HostSuperweaponKind::ParticleCannon);
     assert!(logic.observations.announcements.eva_superweapon_launched > 0);
     let events = logic.take_eva_requests();
     assert!(
@@ -300,7 +300,7 @@ fn eva_superweapon_launched_own_particle_and_enemy_scud() {
         "{events:?}"
     );
     let _ = logic.take_eva_requests();
-    logic.try_eva_superweapon_launched(Team::GLA, HostSuperweaponKind::ScudStorm);
+    logic.try_eva_superweapon_launched(None, HostSuperweaponKind::ScudStorm);
     let events2 = logic.take_eva_requests();
     assert!(
         events2
@@ -310,7 +310,7 @@ fn eva_superweapon_launched_own_particle_and_enemy_scud() {
     );
     // DaisyCutter has no SuperweaponLaunched EVA residual.
     let before = logic.observations.announcements.eva_superweapon_launched;
-    logic.try_eva_superweapon_launched(Team::USA, HostSuperweaponKind::DaisyCutter);
+    logic.try_eva_superweapon_launched(None, HostSuperweaponKind::DaisyCutter);
     assert_eq!(logic.observations.announcements.eva_superweapon_launched, before);
     assert_eq!(
         GameLogic::classify_superweapon_launched_kind(HostSuperweaponKind::NuclearMissile),
@@ -324,7 +324,7 @@ fn eva_superweapon_detected_enemy_nuke() {
     use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
-    logic.try_eva_superweapon_detected(Team::China, "ChinaNuclearMissileLauncher");
+    logic.try_eva_superweapon_detected(None, "ChinaNuclearMissileLauncher");
     assert!(logic.observations.announcements.eva_superweapon_detected > 0);
     let events = logic.take_eva_requests();
     assert!(
@@ -335,7 +335,7 @@ fn eva_superweapon_detected_enemy_nuke() {
     );
     // Own particle
     let _ = logic.take_eva_requests();
-    logic.try_eva_superweapon_detected_for_player(0, "AmericaParticleUplinkCannon");
+    logic.try_eva_superweapon_detected(Some(0), "AmericaParticleUplinkCannon");
     let events2 = logic.take_eva_requests();
     assert!(
         events2
@@ -362,7 +362,7 @@ fn eva_superweapon_ready_own_particle_cannon() {
     );
     // Enemy scud.
     let _ = logic.take_eva_requests();
-    logic.try_eva_superweapon_ready(ObjectId(2), Team::GLA, "GLAScudStorm");
+    logic.try_eva_superweapon_ready(ObjectId(2), "GLAScudStorm");
     let events2 = logic.take_eva_requests();
     assert!(
         events2

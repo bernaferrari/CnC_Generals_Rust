@@ -16,18 +16,12 @@ impl GameLogic {
     /// missing owner stays missing; faction labels never create ownership.
     /// Existing inactive Players remain controllers until an actual Team change.
     pub(crate) fn player_owner_for_host_object(&self, object: &Object) -> Option<u32> {
-        object
-            .owner_player_id
-            .filter(|id| self.roster.players.contains_key(id))
+        self.player_owner_for_event(object.owner_player_id)
     }
 
     /// A deferred event retains its exact controller identity. NULL and a
     /// retired controller cannot resolve to another same-faction Player.
-    pub(in super::super) fn player_owner_for_event(
-        &self,
-        owner_player_id: Option<u32>,
-        _team: Team,
-    ) -> Option<u32> {
+    pub(in super::super) fn player_owner_for_event(&self, owner_player_id: Option<u32>) -> Option<u32> {
         owner_player_id.filter(|id| self.roster.players.contains_key(id))
     }
 
@@ -300,7 +294,7 @@ impl GameLogic {
         }
 
         for (market_id, team, object_owner, pos, stealthed, detected, disabled, values) in markets {
-            let owner_player_id = self.player_owner_for_event(object_owner, team);
+            let owner_player_id = self.player_owner_for_event(object_owner);
             let boost = self.objects.get(&market_id).map_or(0, |obj| {
                 auto_deposit_upgraded_supply_boost(obj.get_template(), None, |upgrade| {
                     owner_player_id
@@ -861,7 +855,7 @@ impl GameLogic {
             if deposited == 0 {
                 continue;
             }
-            let owner_player_id = self.player_owner_for_event(h.owner_player_id, h.team);
+            let owner_player_id = self.player_owner_for_event(h.owner_player_id);
             if let Some(player_id) = owner_player_id {
                 if let Some((player, economy_events)) =
                     self.player_and_economy_events_mut(player_id)
@@ -944,7 +938,7 @@ impl GameLogic {
                 continue;
             };
             let owner_local = self
-                .player_owner_for_event(owner, team)
+                .player_owner_for_event(owner)
                 .map(|pid| self.is_local_player(pid))
                 .unwrap_or(false);
             let (container_stealthed, container_detected, container_local, width, depth, in_ic) =
@@ -954,7 +948,7 @@ impl GameLogic {
                         (
                             stealth,
                             detected,
-                            self.player_owner_for_event(owner, team)
+                            self.player_owner_for_event(owner)
                                 .map(|pid| self.is_local_player(pid))
                                 .unwrap_or(false),
                             width,
@@ -1281,7 +1275,7 @@ impl GameLogic {
             {
                 continue;
             }
-            let owner = self.player_owner_for_event(object_owner, team);
+            let owner = self.player_owner_for_event(object_owner);
             let mut edge = self.closest_map_edge_point(pos);
             // A zone at the map rim needs an actual inbound run. Approach
             // across the map when the near side is too short for a pass.

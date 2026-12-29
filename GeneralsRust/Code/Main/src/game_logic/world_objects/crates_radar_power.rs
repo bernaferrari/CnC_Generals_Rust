@@ -223,7 +223,7 @@ impl GameLogic {
                 && plan.kind.credits_building_pickup_cash()
                 && !authored_money_crate
                 && let Some(owner) =
-                    self.player_owner_for_event(plan.source_owner_player_id, plan.source_team)
+                    self.player_owner_for_event(plan.source_owner_player_id)
                 && let Some(mission) = self.economy.income.host_deliver_payloads.get(plan.mission_id)
             {
                 let has_supply_lines = self.roster.players.get(&owner)
@@ -448,7 +448,7 @@ impl GameLogic {
         // C++ CrateCollide::isValidToExecute (CrateCollide.cpp:161-162):
         // enforce m_pickupScience for every crate type, not just Salvage.
         if let Some(required_science) = required_science.as_deref() {
-            let picker_player = self.player_owner_for_event(picker_owner, team);
+            let picker_player = self.player_owner_for_event(picker_owner);
             let has_science = picker_player
                 .and_then(|pid| self.roster.players.get(&pid))
                 .is_some_and(|player| {
@@ -510,7 +510,7 @@ impl GameLogic {
             }
         }
 
-        let owner_player_id = self.player_owner_for_event(picker_owner, team);
+        let owner_player_id = self.player_owner_for_event(picker_owner);
         let has_supply_lines = owner_player_id
             .and_then(|player_id| self.roster.players.get(&player_id))
             .is_some_and(|player| player.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES));

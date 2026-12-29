@@ -185,11 +185,7 @@ impl GameLogic {
                         frame,
                     );
                 // C++ SuperweaponLaunched Sneak Attack EVA.
-                self.try_eva_special_launched_misc_owned(
-                    source_owner_player_id,
-                    source_team,
-                    "sneak",
-                );
+                self.try_eva_special_launched_misc(source_owner_player_id, "sneak");
 
                 (id, kind.activate_audio())
             }

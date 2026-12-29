@@ -15,7 +15,7 @@ fn campaign_ally_superweapon_is_ally_not_enemy() {
     logic.add_player(local);
     logic.add_player(china);
 
-    logic.try_eva_superweapon_detected_kind(Some(1), Team::China, "nuke");
+    logic.try_eva_superweapon_detected_kind(Some(1), "nuke");
 
     let events = logic.take_eva_requests();
     assert!(
@@ -26,11 +26,7 @@ fn campaign_ally_superweapon_is_ally_not_enemy() {
     );
 
     let _ = logic.take_eva_requests();
-    logic.try_eva_superweapon_launched_owned(
-        Some(1),
-        Team::China,
-        HostSuperweaponKind::NuclearMissile,
-    );
+    logic.try_eva_superweapon_launched(Some(1), HostSuperweaponKind::NuclearMissile);
     let events = logic.take_eva_requests();
     assert!(
         events
@@ -60,7 +56,7 @@ fn same_faction_other_player_superweapon_is_ally_not_own() {
     logic.add_player(local);
     logic.add_player(ally);
 
-    logic.try_eva_superweapon_detected_kind(Some(1), Team::USA, "particle");
+    logic.try_eva_superweapon_detected_kind(Some(1), "particle");
 
     let events = logic.take_eva_requests();
     assert!(
@@ -260,7 +256,7 @@ fn superweapon_ready_skips_hidden_by_script_timer() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "Local", true));
     logic.hide_script_superweapon_object_for_test(ObjectId(1));
-    logic.try_eva_superweapon_ready(ObjectId(1), Team::USA, "AmericaParticleUplinkCannon");
+    logic.try_eva_superweapon_ready(ObjectId(1), "AmericaParticleUplinkCannon");
     assert!(
         logic.observations.announcements.eva_superweapon_ready == 0,
         "hideObjectSuperweaponDisplayByScript must skip SuperweaponReady EVA"
@@ -274,7 +270,7 @@ fn superweapon_ready_ignores_global_display_hide() {
     let source_id = spawn_local_particle_cannon(&mut logic, None);
     assert!(logic.is_object_locally_controlled(source_id));
     logic.set_script_superweapon_display_enabled_for_test(false);
-    logic.try_eva_superweapon_ready(source_id, Team::USA, "AmericaParticleUplinkCannon");
+    logic.try_eva_superweapon_ready(source_id, "AmericaParticleUplinkCannon");
     assert!(
         logic.observations.announcements.eva_superweapon_ready > 0,
         "global m_superweaponHiddenByScript is draw-only"
@@ -338,10 +334,10 @@ fn superweapon_ready_resumes_after_script_show() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "Local", true));
     logic.hide_script_superweapon_object_for_test(ObjectId(1));
-    logic.try_eva_superweapon_ready(ObjectId(1), Team::USA, "AmericaParticleUplinkCannon");
+    logic.try_eva_superweapon_ready(ObjectId(1), "AmericaParticleUplinkCannon");
     assert!(logic.observations.announcements.eva_superweapon_ready == 0);
     logic.restore_script_superweapon_hidden_objects([]);
-    logic.try_eva_superweapon_ready(ObjectId(1), Team::USA, "AmericaParticleUplinkCannon");
+    logic.try_eva_superweapon_ready(ObjectId(1), "AmericaParticleUplinkCannon");
     assert!(logic.observations.announcements.eva_superweapon_ready > 0);
 }
 

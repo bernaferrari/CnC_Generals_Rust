@@ -30,7 +30,7 @@ fn actual_no_team_admission_stays_controllerless_beside_a_same_faction_player_an
     assert_eq!(object.identity.team_instance_id, None);
     assert_eq!(object.owner_player_id, None);
     assert_eq!(own.player_owner_for_host_object(object), None);
-    assert_eq!(own.player_owner_for_event(None, Team::USA), None);
+    assert_eq!(own.player_owner_for_event(None), None);
     assert!(!own.is_object_locally_controlled(id));
     assert!(peer.is_object_locally_controlled(owned));
     assert_eq!(
@@ -47,9 +47,9 @@ fn actual_no_team_admission_stays_controllerless_beside_a_same_faction_player_an
 #[test]
 fn deferred_missing_controller_never_rebinds_to_another_same_faction_player() {
     let world = world();
-    assert_eq!(world.player_owner_for_event(Some(999), Team::USA), None);
-    assert_eq!(world.player_owner_for_event(None, Team::USA), None);
-    assert_eq!(world.player_owner_for_event(Some(1), Team::USA), Some(1));
+    assert_eq!(world.player_owner_for_event(Some(999)), None);
+    assert_eq!(world.player_owner_for_event(None), None);
+    assert_eq!(world.player_owner_for_event(Some(1)), Some(1));
 }
 
 #[test]
@@ -109,19 +109,13 @@ fn exact_controller_identity_survives_inactive_and_different_faction_observation
         receiving.player_owner_for_host_object(&receiving.objects[&id]),
         Some(1)
     );
-    assert_eq!(
-        receiving.player_owner_for_event(Some(1), Team::USA),
-        Some(1)
-    );
+    assert_eq!(receiving.player_owner_for_event(Some(1)), Some(1));
     assert!(receiving.is_object_locally_controlled(id));
     receiving.objects.get_mut(&id).unwrap().team = Team::China;
     assert_eq!(
         receiving.player_owner_for_host_object(&receiving.objects[&id]),
         Some(1)
     );
-    assert_eq!(
-        receiving.player_owner_for_event(Some(1), Team::China),
-        Some(1)
-    );
+    assert_eq!(receiving.player_owner_for_event(Some(1)), Some(1));
     assert!(receiving.is_object_locally_controlled(id));
 }

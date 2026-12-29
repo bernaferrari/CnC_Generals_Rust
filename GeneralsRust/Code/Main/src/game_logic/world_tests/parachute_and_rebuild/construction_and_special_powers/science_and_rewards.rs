@@ -127,7 +127,7 @@ fn shared_timer_ready_fires_eva_superweapon_ready() {
         assert!(became, "PUC must become ready");
     }
     // GameLogic update path also calls try_eva on became_ready — call residual directly.
-    logic.try_eva_superweapon_ready(id, Team::USA, AMERICA_PARTICLE_CANNON_UPLINK);
+    logic.try_eva_superweapon_ready(id, AMERICA_PARTICLE_CANNON_UPLINK);
     assert!(
         logic.observations.announcements.eva_superweapon_ready > 0,
         "structure SW ready edge must fire EVA SuperweaponReady residual"

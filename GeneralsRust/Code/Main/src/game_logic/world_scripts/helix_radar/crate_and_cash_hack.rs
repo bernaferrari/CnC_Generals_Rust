@@ -209,20 +209,19 @@ impl GameLogic {
             .filter(|player| player.is_alive && player.team != Team::Neutral)
             .map(|player| player.id);
         // The live caster's ownership is authoritative.  An ownerless legacy
-        // caster can still use the explicit command player (or a uniquely
-        // resolved team owner), but a stale concrete owner fails closed.
+        // caster can still use the explicit command player of the same faction.
+        // A stale concrete owner fails closed.
         let caster_owner_player_id = match caster_id.and_then(|id| self.objects.get(&id)) {
             Some(caster) if !caster.is_alive() => None,
             Some(caster) if caster.owner_player_id.is_some() => {
                 self.player_owner_for_host_object(caster)
             }
-            Some(caster) => requested_owner_player_id
-                .filter(|requested| {
-                    self.roster.players
-                        .get(requested)
-                        .is_some_and(|player| player.team == caster.team)
-                })
-                .or_else(|| self.player_owner_for_event(None, caster.team)),
+            Some(caster) => requested_owner_player_id.filter(|requested| {
+                self.roster
+                    .players
+                    .get(requested)
+                    .is_some_and(|player| player.team == caster.team)
+            }),
             None => requested_owner_player_id,
         };
 
@@ -264,15 +263,11 @@ impl GameLogic {
             .or_else(|| {
                 caster_owner_player_id.and_then(|id| self.roster.players.get(&id).map(|p| p.team))
             });
-        let Some(victim) = self.objects.get(&victim_id) else {
-            return None;
-        };
+        let victim = self.objects.get(&victim_id)?;
         if !is_legal_superweapon_cash_hack_victim(victim, caster_team) {
             return None;
         }
-        let victim_team = victim.team;
-        let victim_owner = victim.owner_player_id;
-        let victim_player_id = self.player_owner_for_event(victim_owner, victim_team);
+        let victim_player_id = self.player_owner_for_host_object(victim);
 
         let stolen = match (caster_owner_player_id, victim_player_id) {
             (Some(to_player_id), Some(from_player_id)) => {

@@ -314,7 +314,7 @@ impl GameLogic {
     fn parsed_superweapon_eva_source(
         &self,
         source_id: ObjectId,
-    ) -> Option<(Option<u32>, Team, &'static str)> {
+    ) -> Option<(Option<u32>, &'static str)> {
         let obj = self.objects.get(&source_id)?;
         let kind = obj
             .thing()
@@ -324,14 +324,14 @@ impl GameLogic {
             .filter(|module| module.public_timer)
             .filter_map(|module| module.command_power.as_ref())
             .find_map(Self::classify_superweapon_eva_power)?;
-        Some((obj.owner_player_id, obj.team, kind))
+        Some((obj.owner_player_id, kind))
     }
 
     fn parsed_superweapon_eva_source_module(
         &self,
         source_id: ObjectId,
         module_index: u32,
-    ) -> Option<(Option<u32>, Team, &'static str)> {
+    ) -> Option<(Option<u32>, &'static str)> {
         let obj = self.objects.get(&source_id)?;
         let kind = obj
             .thing()
@@ -341,7 +341,7 @@ impl GameLogic {
             .find(|module| module.public_timer && module.source_index == module_index)
             .and_then(|module| module.command_power.as_ref())
             .and_then(Self::classify_superweapon_eva_power)?;
-        Some((obj.owner_player_id, obj.team, kind))
+        Some((obj.owner_player_id, kind))
     }
 
     /// C++ InGameUI SuperweaponReady EVA (own/ally/enemy × type).
@@ -368,26 +368,12 @@ impl GameLogic {
         self.local_player_id()
     }
 
-    /// Event-time controller identity stays exact, including explicit NULL.
-    /// A faction label never supplies a different announcement owner.
-    fn eva_resolve_owner_player_id(
-        &self,
-        owner_player_id: Option<u32>,
-        owner_team: Team,
-    ) -> Option<u32> {
-        self.player_owner_for_event(owner_player_id, owner_team)
-    }
-
     /// C++ Superweapon Detected/Launched/Ready:
     /// controllingPlayer == local → own; else getRelationship != ENEMIES → ally
     /// (NEUTRAL counted as ally); else enemy.
-    fn eva_own_ally_enemy(
-        &self,
-        owner_player_id: Option<u32>,
-        owner_team: Team,
-    ) -> Option<&'static str> {
+    fn eva_own_ally_enemy(&self, owner_player_id: Option<u32>) -> Option<&'static str> {
         let local_id = self.eva_local_player_id()?;
-        let Some(owner_id) = self.eva_resolve_owner_player_id(owner_player_id, owner_team) else {
+        let Some(owner_id) = self.player_owner_for_event(owner_player_id) else {
             return Some("enemy");
         };
         if owner_id == local_id {
@@ -399,26 +385,9 @@ impl GameLogic {
         })
     }
 
-    /// C++ SpecialPowerModule SuperweaponLaunched EVA (own/ally/enemy × type).
-
-    /// C++ GameLogicDispatch beacon place:
-    /// EVA_BeaconDetected when local player is ALLIES with the placer (not self).
-
-    #[cfg(test)]
-    /// C++ SpecialPowerModule SuperweaponLaunched GPS Scrambler / Sneak Attack.
-    ///
-    /// `kind`: "gps" | "sneak"
-    pub fn try_eva_special_launched_misc(&mut self, owner_team: Team, kind: &str) {
-        self.try_eva_special_launched_misc_owned(None, owner_team, kind);
-    }
-
-    pub fn try_eva_special_launched_misc_owned(
-        &mut self,
-        owner_player_id: Option<u32>,
-        owner_team: Team,
-        kind: &str,
-    ) {
-        let Some(relation) = self.eva_own_ally_enemy(owner_player_id, owner_team) else {
+    /// SuperweaponLaunched EVA for GPS Scrambler and Sneak Attack.
+    pub fn try_eva_special_launched_misc(&mut self, owner_player_id: Option<u32>, kind: &str) {
+        let Some(relation) = self.eva_own_ally_enemy(owner_player_id) else {
             return;
         };
         use generals_sim::eva::EvaEvent;
@@ -464,12 +433,10 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&hero_id) else {
             return;
         };
-        let owner_player_id = obj.owner_player_id;
-        let team = obj.team;
         let Some(local_id) = self.eva_local_player_id() else {
             return;
         };
-        let Some(owner_id) = self.eva_resolve_owner_player_id(owner_player_id, team) else {
+        let Some(owner_id) = self.player_owner_for_host_object(obj) else {
             return;
         };
         self.try_eva_hero_detected_kind(hero_id, owner_id == local_id);
@@ -493,12 +460,10 @@ impl GameLogic {
         let Some(event) = event else {
             return;
         };
-        let team = obj.team;
-        let owner_player_id = obj.owner_player_id;
         let Some(local_id) = self.eva_local_player_id() else {
             return;
         };
-        let Some(owner_id) = self.eva_resolve_owner_player_id(owner_player_id, team) else {
+        let Some(owner_id) = self.player_owner_for_host_object(obj) else {
             return;
         };
         let is_own = owner_id == local_id;
@@ -518,25 +483,15 @@ impl GameLogic {
         #[cfg(test)] { self.observations.announcements.eva_hero_detected = self.observations.announcements.eva_hero_detected.saturating_add(1); }
     }
 
-    #[cfg(test)]
     pub fn try_eva_superweapon_launched(
         &mut self,
-        owner_team: Team,
-        kind: crate::game_logic::special_power_strikes::HostSuperweaponKind,
-    ) {
-        self.try_eva_superweapon_launched_owned(None, owner_team, kind);
-    }
-
-    pub fn try_eva_superweapon_launched_owned(
-        &mut self,
         owner_player_id: Option<u32>,
-        owner_team: Team,
         kind: crate::game_logic::special_power_strikes::HostSuperweaponKind,
     ) {
         let Some(family) = Self::classify_superweapon_launched_kind(kind) else {
             return;
         };
-        let Some(relation) = self.eva_own_ally_enemy(owner_player_id, owner_team) else {
+        let Some(relation) = self.eva_own_ally_enemy(owner_player_id) else {
             return;
         };
         use generals_sim::eva::EvaEvent;
@@ -557,45 +512,34 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    pub fn try_eva_superweapon_detected(&mut self, owner_team: Team, template_name: &str) {
+    pub fn try_eva_superweapon_detected(
+        &mut self,
+        owner_player_id: Option<u32>,
+        template_name: &str,
+    ) {
         let Some(kind) = Self::classify_superweapon_eva_kind(template_name) else {
             return;
         };
-        self.try_eva_superweapon_detected_kind(None, owner_team, kind);
-    }
-
-    #[cfg(test)]
-    /// C++ SpecialPowerModule detection names the controlling Player.
-    pub fn try_eva_superweapon_detected_for_player(&mut self, owner_player_id: u32, template_name: &str) {
-        let Some(kind) = Self::classify_superweapon_eva_kind(template_name) else {
-            return;
-        };
-        let owner_team = self
-            .roster.players
-            .get(&owner_player_id)
-            .map(|player| player.team)
-            .unwrap_or(Team::Neutral);
-        self.try_eva_superweapon_detected_kind(Some(owner_player_id), owner_team, kind);
+        self.try_eva_superweapon_detected_kind(owner_player_id, kind);
     }
 
     /// Live construction path: exact parsed module authority, never a
     /// superweapon-shaped object name.
     pub fn try_eva_superweapon_detected_for_source(&mut self, source_id: ObjectId) {
-        let Some((owner_player_id, owner_team, kind)) =
+        let Some((owner_player_id, kind)) =
             self.parsed_superweapon_eva_source(source_id)
         else {
             return;
         };
-        self.try_eva_superweapon_detected_kind(owner_player_id, owner_team, kind);
+        self.try_eva_superweapon_detected_kind(owner_player_id, kind);
     }
 
     fn try_eva_superweapon_detected_kind(
         &mut self,
         owner_player_id: Option<u32>,
-        owner_team: Team,
         kind: &'static str,
     ) {
-        let Some(relation) = self.eva_own_ally_enemy(owner_player_id, owner_team) else {
+        let Some(relation) = self.eva_own_ally_enemy(owner_player_id) else {
             return;
         };
         use generals_sim::eva::EvaEvent;
@@ -797,7 +741,6 @@ impl GameLogic {
     pub fn try_eva_superweapon_ready(
         &mut self,
         source_id: ObjectId,
-        owner_team: Team,
         template_name: &str,
     ) {
         if self
@@ -817,7 +760,7 @@ impl GameLogic {
             .objects
             .get(&source_id)
             .and_then(|obj| obj.owner_player_id);
-        self.try_eva_superweapon_ready_kind(owner_player_id, owner_team, kind);
+        self.try_eva_superweapon_ready_kind(owner_player_id, kind);
     }
 
     pub fn try_eva_superweapon_ready_for_player(
@@ -828,15 +771,10 @@ impl GameLogic {
         let Some(kind) = Self::classify_superweapon_eva_kind(template_name) else {
             return;
         };
-        let owner_team = self
-            .roster.players
-            .get(&owner_player_id)
-            .map(|player| player.team)
-            .unwrap_or(Team::Neutral);
         if self.eva_player_superweapon_ready_hidden(owner_player_id, kind) {
             return;
         }
-        self.try_eva_superweapon_ready_kind(Some(owner_player_id), owner_team, kind);
+        self.try_eva_superweapon_ready_kind(Some(owner_player_id), kind);
     }
 
     /// Live cooldown-ready path: resolve family from the source's parsed
@@ -849,7 +787,7 @@ impl GameLogic {
         {
             return;
         }
-        let Some((owner_player_id, owner_team, kind)) =
+        let Some((owner_player_id, kind)) =
             self.parsed_superweapon_eva_source(source_id)
         else {
             return;
@@ -857,7 +795,7 @@ impl GameLogic {
         if self.eva_superweapon_ready_timer_hidden(source_id) {
             return;
         }
-        self.try_eva_superweapon_ready_kind(owner_player_id, owner_team, kind);
+        self.try_eva_superweapon_ready_kind(owner_player_id, kind);
     }
 
     /// Per-`SuperweaponInfo` ready EVA path (`InGameUI.cpp:3503-3617`):
@@ -876,7 +814,7 @@ impl GameLogic {
         {
             return;
         }
-        let Some((owner_player_id, owner_team, kind)) =
+        let Some((owner_player_id, kind)) =
             self.parsed_superweapon_eva_source_module(source_id, module_index)
         else {
             return;
@@ -884,16 +822,15 @@ impl GameLogic {
         if self.eva_superweapon_ready_timer_hidden_for_module(source_id, module_index) {
             return;
         }
-        self.try_eva_superweapon_ready_kind(owner_player_id, owner_team, kind);
+        self.try_eva_superweapon_ready_kind(owner_player_id, kind);
     }
 
     fn try_eva_superweapon_ready_kind(
         &mut self,
         owner_player_id: Option<u32>,
-        owner_team: Team,
         kind: &'static str,
     ) {
-        let Some(relation) = self.eva_own_ally_enemy(owner_player_id, owner_team) else {
+        let Some(relation) = self.eva_own_ally_enemy(owner_player_id) else {
             return;
         };
 
