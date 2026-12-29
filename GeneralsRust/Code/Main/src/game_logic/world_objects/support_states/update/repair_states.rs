@@ -1,18 +1,14 @@
 use super::*;
 
 impl GameLogic {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn tick_repairing_support_state(
         &mut self,
-        object_id: ObjectId,
-        position: Vec3,
-        target_id: Option<ObjectId>,
-        can_move: bool,
+        order: SupportOrder,
         selection_radius: f32,
-        is_alive: bool,
         dt: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        let SupportOrder { object_id, position, target_id, can_move, .. } = order;
         let Some(repair_target_id) = target_id else {
             self.release_dozer_repair_order(object_id)?;
             return Ok(());
@@ -198,13 +194,11 @@ impl GameLogic {
 
     pub(super) fn tick_seeking_repair_support_state(
         &mut self,
-        object_id: ObjectId,
-        position: Vec3,
-        target_id: Option<ObjectId>,
-        can_move: bool,
+        order: SupportOrder,
         health_current: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        let SupportOrder { object_id, position, target_id, can_move, .. } = order;
         let Some(support_target_id) = target_id else {
             if let Some(obj) = self.objects.get_mut(&object_id) {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(

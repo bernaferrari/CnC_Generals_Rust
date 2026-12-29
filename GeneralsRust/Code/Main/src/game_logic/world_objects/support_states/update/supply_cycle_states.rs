@@ -4,7 +4,9 @@ use super::*;
 /// (`SupplyWarehouseDockUpdate.cpp:74-86`): the horizontal surface gap
 /// between the bounding circles against one docker diameter.
 fn warehouse_action_out_of_range(docker: &Object, warehouse: &Object) -> bool {
-    use crate::game_logic::host_supply_gather::{host_bounding_circle_radius, warehouse_too_far_2d};
+    use crate::game_logic::host_supply_gather::{
+        host_bounding_circle_radius, warehouse_too_far_2d,
+    };
     let radius = |object: &Object| {
         let geometry = object.geometry_info();
         host_bounding_circle_radius(
@@ -18,7 +20,374 @@ fn warehouse_action_out_of_range(docker: &Object, warehouse: &Object) -> bool {
     warehouse_too_far_2d((a.x, a.z), (b.x, b.z), radius(docker), radius(warehouse))
 }
 
+fn is_supply_chinook(obj: &Object) -> bool {
+    obj.plays(crate::game_logic::Role::ChinookCollector)
+        || obj.aircraft.chinook_ai.is_some()
+        || obj.is_combat_chinook_style_container()
+}
+
+fn regroup_radius(object: &Object) -> f32 {
+    let geometry = object.geometry_info();
+    if geometry.authored {
+        geometry.bounding_circle_radius()
+    } else {
+        object.display.selection_radius
+    }
+}
+
+enum SupplyRoute {
+    Wanting,
+    AfterDelivery,
+    Resume(ObjectId),
+}
+
+#[derive(Default)]
+struct Delivery {
+    carried: u32,
+    supply_lines: u32,
+    worker_shoes: u32,
+}
+
+impl Delivery {
+    fn value(&self, boxed: bool) -> u32 {
+        let bonus = self.supply_lines.saturating_add(self.worker_shoes);
+        if boxed {
+            self.carried.wrapping_add(bonus)
+        } else {
+            self.carried.saturating_add(bonus)
+        }
+    }
+}
+
 impl GameLogic {
+    /// C++ `ChinookAIUpdate::isAvailableForSupplying` (ChinookAIUpdate.cpp:982-991).
+    fn collector_available_for_supplying(&self, object_id: ObjectId) -> bool {
+        let Some(obj) = self.objects.get(&object_id) else {
+            return false;
+        };
+        let wanting = obj
+            .aircraft
+            .chinook_ai
+            .as_ref()
+            .is_some_and(|ai| ai.wanting_enter_or_exit);
+        crate::game_logic::host_supply_gather::chinook_available_for_supplying(
+            is_supply_chinook(obj),
+            obj.contained_unit_ids().len(),
+            wanting,
+            obj.is_overlord_style_container(),
+        )
+    }
+
+    /// C++ `WorkerAIUpdate::update` harvest branch (WorkerAIUpdate.cpp:283-287).
+    fn arm_worker_harvest_mine_clearing(&mut self, object_id: ObjectId) {
+        let Some(obj) = self.objects.get_mut(&object_id) else {
+            return;
+        };
+        if obj.plays(crate::game_logic::Role::Worker) {
+            obj.set_weapon_condition_at_frame(8, true, self.timing.frame);
+        }
+    }
+
+    /// WorkerAIUpdate.cpp:283 and ChinookAIUpdate.cpp:982 apply on both
+    /// legs of a trip. Boarding takes priority over the next dock action.
+    fn prepare_supply_trip(
+        &mut self,
+        id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        self.arm_worker_harvest_mine_clearing(id);
+        if self.collector_available_for_supplying(id) {
+            return Ok(true);
+        }
+        self.set_ai_state_decision_aware_with_effects(id, AIState::Idle, effects)?;
+        Ok(false)
+    }
+
+    fn route_supply_wanting(
+        &mut self,
+        order: SupportOrder,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        use crate::game_logic::host_supply_gather::{
+            WantingDockTarget, legacy_worker_supply_boxes, wanting_dock_target,
+        };
+        let object_id = order.object_id;
+        let value_per_box = self.supply_box_value();
+        let Some(obj) = self.objects.get_mut(&object_id) else {
+            return Ok(());
+        };
+        let mut boxes = obj.carried_supply_boxes();
+        if boxes <= 0 && obj.thing().template.docking.supply_truck_metadata.is_none() {
+            boxes = legacy_worker_supply_boxes(obj.work.stored_resources.supplies, value_per_box);
+        }
+        obj.work.supply.truck_state = SupplyTruckState::Wanting;
+        match wanting_dock_target(boxes) {
+            WantingDockTarget::Center => self.begin_return_to_supply_center(order, effects),
+            // AI-only transitions still need the dock's authored approach bones.
+            WantingDockTarget::Warehouse => self.route_supply_source(
+                order,
+                SupplyRoute::Wanting,
+                &mut crate::game_logic::ScriptPresentationEffects {
+                    pristine_bones: effects.pristine_bones,
+                    ..Default::default()
+                },
+            ),
+        }
+    }
+
+    fn route_supply_source(
+        &mut self,
+        order: SupportOrder,
+        route: SupplyRoute,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let SupportOrder {
+            object_id,
+            team,
+            owner_player_id,
+            position,
+            ..
+        } = order;
+        let source = match route {
+            SupplyRoute::Resume(source) => source,
+            _ => {
+                let scan = self.collector_warehouse_scan(object_id, owner_player_id);
+                let Some(next) =
+                    self.find_nearest_harvestable_supply_within(team, position, scan, object_id)
+                else {
+                    return self.begin_supply_regroup(object_id, team, owner_player_id, position);
+                };
+                next
+            }
+        };
+        let warehouse = self.objects.get(&source).is_some_and(|s| {
+            let dock = &s.thing().template.docking;
+            dock.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
+                || dock.dock_delete_when_empty
+                || crate::game_logic::host_types::host_contains_ascii_ci(
+                    &s.identity.template_name,
+                    "supplypile",
+                )
+        });
+        let resume = matches!(route, SupplyRoute::Resume(_));
+        if let Some(obj) = self.objects.get_mut(&object_id) {
+            if !resume {
+                obj.set_order_target_with_operation(
+                    Some(source),
+                    &mut self.events.attack_events,
+                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+                    self.timing.frame,
+                    &mut effects.reborrow_for_world(
+                        &mut self.partition_manager,
+                        &self.host_trigger_world,
+                        &self.team_factory,
+                    ),
+                );
+            }
+            obj.work.supply.truck_state = SupplyTruckState::Wanting;
+            if !matches!(route, SupplyRoute::Wanting) {
+                obj.work.supply.next_dock_action_frame = 0;
+            }
+        }
+        self.set_ai_state_decision_aware_with_effects(object_id, AIState::Gathering, effects)?;
+        // A restored order may still own its dock. A new plain source
+        // requires only a path, while warehouses own their approach.
+        if (warehouse || resume)
+            && self.try_claim_dock(source, object_id, effects.pristine_bones)?
+        {
+            return Ok(());
+        }
+        if !warehouse && let Some(dest) = self.objects.get(&source).map(Object::get_position) {
+            self.path_approach_with_state(object_id, dest, AIState::Gathering);
+        }
+        Ok(())
+    }
+
+    /// C++ Idle `isForcedIntoWantingState` → Wanting, and Regrouping success → Wanting.
+    pub(super) fn tick_supply_force_wanting(
+        &mut self,
+        order: SupportOrder,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let object_id = order.object_id;
+        let Some(obj) = self.objects.get(&object_id) else {
+            return Ok(());
+        };
+        if obj.thing().template.docking.supply_truck_metadata.is_none() {
+            return Ok(());
+        }
+        let force = obj.work.supply.force_pending;
+        let state = obj.work.supply.truck_state;
+        if !force && state != SupplyTruckState::Regrouping && state != SupplyTruckState::Wanting {
+            return Ok(());
+        }
+        let still_moving = obj.status.moving || obj.movement.path_cursor.current().is_some();
+        // C++ RegroupingState::update succeeds only once AI is idle.
+        if still_moving {
+            return Ok(());
+        }
+        if !self.collector_available_for_supplying(object_id) {
+            if let Some(obj) = self.objects.get_mut(&object_id) {
+                obj.work.supply.force_pending = false;
+            }
+            return Ok(());
+        }
+        // C++ Wanting onEnter: setForceWantingState(false) — one try.
+        if let Some(obj) = self.objects.get_mut(&object_id) {
+            obj.work.supply.force_pending = false;
+            obj.work.supply.truck_state = SupplyTruckState::Wanting;
+        }
+        self.arm_worker_harvest_mine_clearing(object_id);
+        self.route_supply_wanting(order, effects)
+    }
+
+    pub(in super::super) fn collector_warehouse_scan(
+        &self,
+        object_id: ObjectId,
+        owner_player_id: Option<u32>,
+    ) -> Option<f32> {
+        let authored = self
+            .objects
+            .get(&object_id)
+            .and_then(|object| object.thing().template.docking.supply_truck_metadata)
+            .map(|metadata| metadata.warehouse_scan_distance)?;
+        let is_computer = owner_player_id
+            .is_some_and(|pid| self.behavior.ai_manager.ai_players.contains_key(&pid));
+        Some(crate::game_logic::host_supply_gather::warehouse_scan_distance(authored, is_computer))
+    }
+
+    pub(in super::super) fn begin_supply_regroup(
+        &mut self,
+        object_id: ObjectId,
+        team: Team,
+        owner_player_id: Option<u32>,
+        from: Vec3,
+    ) -> generals_sim::GameLogicResult<()> {
+        use crate::game_logic::host_repair::{DozerFindPositionQuery, find_position_around_dozer};
+        use crate::game_logic::host_supply_gather::REGROUP_SUCCESS_DISTANCE_SQUARED;
+        use generals_sim::pathfinding::PathfindCellType;
+        // End the old leg even when the collector is already home or has no
+        // building left. An idle collector can retry when a new center opens.
+        if let Some(obj) = self.objects.get_mut(&object_id) {
+            obj.motion.blocking.ignored_obstacle_id = None;
+            obj.work.supply.truck_state = SupplyTruckState::Regrouping;
+            obj.work.supply.force_pending = true;
+            obj.work.supply.next_dock_action_frame = 0;
+            if matches!(
+                obj.ai_state(),
+                AIState::ReturningResources | AIState::Gathering
+            ) {
+                let mut audio =
+                    crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events);
+                obj.stop_moving(&mut audio);
+                obj.clear_target(&mut audio);
+            }
+        }
+        self.set_ai_state_decision_aware_for_ai(object_id, AIState::Idle)?;
+        let Some((dest_pos, radius)) = self.find_supply_regroup_target(team, owner_player_id, from)
+        else {
+            return Ok(());
+        };
+        let truck_r = self.objects.get(&object_id).map_or(0.0, regroup_radius);
+        let center_dist =
+            crate::game_logic::host_hero_abilities::horizontal_distance(dest_pos, from);
+        // C++ FROM_BOUNDINGSPHERE_2D against 15. Overlapping spheres stay put.
+        let gap = (center_dist - radius - truck_r).max(0.0);
+        let goal = if gap * gap > REGROUP_SUCCESS_DISTANCE_SQUARED {
+            use crate::game_logic::host_repair::DOZER_FIND_POSITION_OVERLAP_SPHERE;
+            let grid_live = self.pathfinding_system.grid.width() > 0
+                && self.pathfinding_system.grid.height() > 0;
+            let is_cliff = |p: Vec3| self.terrain_is_cliff_at(p);
+            let is_underwater = |p: Vec3| self.is_underwater_at(p);
+            let is_impassable = |p: Vec3| {
+                if !grid_live {
+                    return false;
+                }
+                let cell = self.pathfinding_system.grid.world_to_grid(p);
+                self.pathfinding_system.grid.cell_type(cell) == PathfindCellType::Impassable
+            };
+            let overlaps_object = |p: Vec3| {
+                self.objects.registered_values().any(|o| {
+                    if !o.is_alive() {
+                        return false;
+                    }
+                    let r =
+                        o.display.selection_radius.max(0.0) + DOZER_FIND_POSITION_OVERLAP_SPHERE;
+                    let d = o.get_position();
+                    let dx = d.x - p.x;
+                    let dz = d.z - p.z;
+                    dx * dx + dz * dz <= r * r
+                })
+            };
+            let query = DozerFindPositionQuery {
+                source: from,
+                is_cliff: Some(&is_cliff),
+                is_impassable: Some(&is_impassable),
+                is_underwater: Some(&is_underwater),
+                overlaps_object: Some(&overlaps_object),
+                ..DozerFindPositionQuery::default()
+            };
+            find_position_around_dozer(dest_pos, &query)
+        } else {
+            None
+        };
+        if let Some(approach) = goal {
+            self.path_approach_with_state(object_id, approach, AIState::Moving);
+        }
+        Ok(())
+    }
+
+    fn find_supply_regroup_target(
+        &self,
+        team: Team,
+        owner_player_id: Option<u32>,
+        from: Vec3,
+    ) -> Option<(Vec3, f32)> {
+        // Prefer a supply center to a command center, then any structure.
+        // Strict distance comparison keeps roster order on a tie.
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        enum Priority {
+            Structure,
+            CommandCenter,
+            SupplyCenter,
+        }
+        let mut best: Option<(Priority, f32, &Object)> = None;
+        for obj in self.objects.registered_values() {
+            if !obj.is_alive() || obj.status.destroyed || obj.team != team {
+                continue;
+            }
+            if owner_player_id.is_some()
+                && self.player_owner_for_host_object(obj) != owner_player_id
+            {
+                continue;
+            }
+            if !obj.is_constructed() || obj.status.sold {
+                continue;
+            }
+            let priority = if obj.is_kind_of(KindOf::SupplyCenter)
+                || obj.is_kind_of(KindOf::FSSupplyCenter)
+                || obj.thing().template.docking.dock_kind
+                    == crate::game_logic::DockKind::SupplyCenter
+            {
+                Priority::SupplyCenter
+            } else if obj.is_kind_of(KindOf::CommandCenter) {
+                Priority::CommandCenter
+            } else if obj.is_kind_of(KindOf::Structure) {
+                Priority::Structure
+            } else {
+                continue;
+            };
+            let offset = obj.get_position() - from;
+            let distance = offset.x * offset.x + offset.z * offset.z;
+            if best.is_none_or(|(rank, nearest, _)| {
+                priority > rank || (priority == rank && distance < nearest)
+            }) {
+                best = Some((priority, distance, obj));
+            }
+        }
+        best.map(|(_, _, obj)| (obj.get_position(), regroup_radius(obj)))
+    }
+
     /// Apply the warehouse's cripple response before asking it for new clearance.
     /// The collector's DockingWarehouse phase starts on entry and persists while
     /// it waits for the next box, so moving the object does not change that phase.
@@ -87,29 +456,22 @@ impl GameLogic {
         Ok(true)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn tick_gathering_support_state(
         &mut self,
-        object_id: ObjectId,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: Vec3,
-        target_id: Option<ObjectId>,
-        can_move: bool,
-        is_alive: bool,
+        order: SupportOrder,
         dt: f32,
         tree_move_frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        // C++ WorkerAIUpdate.cpp:283-287 — harvest path arms
-        // WEAPONSET_MINE_CLEARING_DETAIL so GLA workers can be
-        // diverted onto mines while ferrying.
-        self.arm_worker_harvest_mine_clearing(object_id);
-        // C++ ChinookAIUpdate::isAvailableForSupplying
-        // (ChinookAIUpdate.cpp:982-991): loaded / enter-exit
-        // pending Chinooks must not auto-dock warehouses.
-        if !self.collector_available_for_supplying(object_id) {
-            self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)?;
+        let SupportOrder {
+            object_id,
+            team,
+            owner_player_id,
+            position,
+            target_id,
+            can_move,
+        } = order;
+        if !self.prepare_supply_trip(object_id, effects)? {
             return Ok(());
         }
 
@@ -117,38 +479,28 @@ impl GameLogic {
             // Physical removal clears every order aimed at the warehouse.
             // Keep the collector on its route, including any partial load.
             if self.objects.get(&object_id).is_some_and(|unit| {
-                unit.thing().template.docking.supply_truck_metadata.is_some()
+                unit.thing()
+                    .template
+                    .docking
+                    .supply_truck_metadata
+                    .is_some()
             }) {
-                return self.route_supply_wanting(
-                    object_id, team, owner_player_id, position, can_move, effects,
-                );
+                return self.route_supply_wanting(order, effects);
             }
             self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)?;
             return Ok(());
         };
 
-        // Extract source state before any mutations.
-        let (source_alive, source_pos, source_supplies, warehouse_boxes, source_is_warehouse, delete_when_empty) =
-            self.objects
-                .get(&source_id)
-                .map(|s| {
-                    (
-                        s.is_alive(),
-                        s.get_position(),
-                        s.work.stored_resources.supplies,
-                        s.warehouse_boxes(),
-                        s.thing().template.docking.dock_kind
-                            == crate::game_logic::DockKind::SupplyWarehouse,
-                        s.thing().template.docking.dock_delete_when_empty,
-                    )
-                })
-                .unwrap_or((false, position, 0, 0, false, false));
-
-        if !source_alive {
-            // C++ dock session ends → WANTING. Cargo banks first.
-            self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
-            return Ok(());
-        }
+        let Some(source) = self.objects.get(&source_id).filter(|s| s.is_alive()) else {
+            // The dock session ended. Bank partial loads before picking a new source.
+            return self.route_supply_wanting(order, effects);
+        };
+        let source_pos = source.get_position();
+        let source_supplies = source.work.stored_resources.supplies;
+        let warehouse_boxes = source.warehouse_boxes();
+        let dock = &source.thing().template.docking;
+        let source_is_warehouse = dock.dock_kind == crate::game_logic::DockKind::SupplyWarehouse;
+        let delete_when_empty = dock.dock_delete_when_empty;
 
         let collector_metadata = self
             .objects
@@ -166,33 +518,22 @@ impl GameLogic {
         {
             return Ok(());
         }
-        if source_is_warehouse && !(self.try_claim_dock(source_id, object_id, effects.pristine_bones)?) {
+        if source_is_warehouse
+            && !(self.try_claim_dock(source_id, object_id, effects.pristine_bones)?)
+        {
             return Ok(());
         }
 
-        // C++ AIDock waits for the authored warehouse action
-        // delay, then SupplyWarehouseDockUpdate transfers one
-        // box. Only an authored SupplyTruckAIUpdate uses this
-        // path; the older generic harvest command remains intact.
         if let Some(metadata) = collector_metadata {
-            let (state, next_frame) = self
-                .objects
-                .get(&object_id)
-                .map(|object| {
-                    (
-                        object.work.supply.truck_state,
-                        object.work.supply.next_dock_action_frame,
-                    )
-                })
-                .unwrap_or((SupplyTruckState::Idle, 0));
-            if state != SupplyTruckState::DockingWarehouse {
-                let ready = self.timing.frame.saturating_add(self.box_loading_frames(&metadata));
-                if let Some(object) = self.objects.get_mut(&object_id) {
-                    object.work.supply.begin_loading(ready);
-                }
+            let delay = self.box_loading_frames(&metadata);
+            let Some(collector) = self.objects.get_mut(&object_id) else {
                 return Ok(());
-            }
-            if self.timing.frame < next_frame {
+            };
+            if !collector
+                .work
+                .supply
+                .ready_to_load(self.timing.frame, delay)
+            {
                 return Ok(());
             }
         }
@@ -207,7 +548,10 @@ impl GameLogic {
                 });
 
         let (is_full, depleted) = if source_is_warehouse {
-            let carried = self.objects.get(&object_id).map_or(0, |o| o.carried_supply_boxes());
+            let carried = self
+                .objects
+                .get(&object_id)
+                .map_or(0, |o| o.carried_supply_boxes());
             let Some(metadata) = collector_metadata else {
                 self.release_dock_if_holder(source_id, object_id);
                 return Ok(());
@@ -228,46 +572,69 @@ impl GameLogic {
                     effects,
                 );
                 self.release_dock_if_holder(source_id, object_id);
-                self.route_supply_wanting(object_id, team, owner_player_id, new_pos, can_move, effects)?;
+                self.route_supply_wanting(
+                    SupportOrder {
+                        position: new_pos,
+                        ..order
+                    },
+                    effects,
+                )?;
                 return Ok(());
             }
             let (remaining, next_carried, accepted) =
                 crate::game_logic::host_supply_gather::warehouse_action_transfer_one_box(
-                    warehouse_boxes, carried, metadata.max_boxes,
+                    warehouse_boxes,
+                    carried,
+                    metadata.max_boxes,
                 );
             if !accepted {
                 self.release_dock_if_holder(source_id, object_id);
-                self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
-                return Ok(());
+                return self.route_supply_wanting(order, effects);
             }
             // The warehouse was already debited when gainOneBox ran.
             let warehouse_maximum = self.objects.get_mut(&source_id).map(|warehouse| {
                 warehouse.set_warehouse_boxes(remaining);
-                warehouse.get_template().docking.dock_starting_boxes.unwrap_or(0)
+                warehouse
+                    .get_template()
+                    .docking
+                    .dock_starting_boxes
+                    .unwrap_or(0)
             });
-            let ready = self.timing.frame.saturating_add(self.box_loading_frames(&metadata));
+            let ready = self
+                .timing
+                .frame
+                .saturating_add(self.box_loading_frames(&metadata));
             if let Some(collector) = self.objects.get_mut(&object_id) {
                 collector.set_carried_supply_boxes(next_carried);
-                collector.work.supply.next_dock_action_frame  = ready;
+                collector.work.supply.next_dock_action_frame = ready;
             }
             self.update_receiving_drawable_supply_status(
-                object_id, metadata.max_boxes, next_carried, effects,
+                object_id,
+                metadata.max_boxes,
+                next_carried,
+                effects,
             );
             if let Some(maximum) = warehouse_maximum
                 && (remaining != 0 || !delete_when_empty)
             {
-                self.update_receiving_drawable_supply_status(source_id, maximum, remaining, effects);
+                self.update_receiving_drawable_supply_status(
+                    source_id, maximum, remaining, effects,
+                );
             }
             (next_carried >= metadata.max_boxes, remaining == 0)
         } else {
             if collector_metadata.is_some() {
-                self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
-                return Ok(());
+                return self.route_supply_wanting(order, effects);
             }
             let taken = (100.0 * dt) as u32;
             let mut is_full = false;
             if let Some(collector) = self.objects.get_mut(&object_id) {
-                let carried = collector.work.stored_resources.supplies.saturating_add(taken).min(1000);
+                let carried = collector
+                    .work
+                    .stored_resources
+                    .supplies
+                    .saturating_add(taken)
+                    .min(1000);
                 collector.set_stored_supplies(carried);
                 is_full = carried >= 1000;
             }
@@ -312,7 +679,11 @@ impl GameLogic {
 
         if depleted && (!source_is_warehouse || delete_when_empty) {
             if let Some(source) = self.objects.get_mut(&source_id) {
-                Self::mark_object_destroyed_authority_aware(source, None, &mut self.feedback.health_events);
+                Self::mark_object_destroyed_authority_aware(
+                    source,
+                    None,
+                    &mut self.feedback.health_events,
+                );
             }
             self.mark_object_for_destruction_with_effects(source_id, None, effects)?;
         }
@@ -325,23 +696,19 @@ impl GameLogic {
         // discovers no transfer possible: the warehouse is empty or
         // gainOneBox rejects an already full truck. Only a DeleteWhenEmpty
         // warehouse fails its own final action as it destroys itself.
-        let session_failed_same_tick = source_is_warehouse
-            && depleted
-            && delete_when_empty
-            && collector_metadata.is_some();
+        let session_failed_same_tick =
+            source_is_warehouse && depleted && delete_when_empty && collector_metadata.is_some();
         if session_failed_same_tick {
             self.release_dock_if_holder(source_id, object_id);
         }
 
         if is_full && !source_is_warehouse {
-            self.begin_return_to_supply_center(
-                object_id, team, owner_player_id, position, can_move, effects,
-            )?;
+            self.begin_return_to_supply_center(order, effects)?;
         } else if session_failed_same_tick {
             // The last successful action ends a DeleteWhenEmpty dock session
             // immediately. Its destruction can clear the old target before
             // another warehouse action would route the partial load home.
-            self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
+            self.route_supply_wanting(order, effects)?;
         }
         Ok(())
     }
@@ -359,318 +726,167 @@ impl GameLogic {
         }
         // A visit lasts one step longer than there are boxes to load.
         let boxes = metadata.max_boxes.max(1) as u32;
-        metadata.warehouse_delay_frames.max(FRAMES_PER_BOX * boxes / (boxes + 1))
+        metadata
+            .warehouse_delay_frames
+            .max(FRAMES_PER_BOX * boxes / (boxes + 1))
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn tick_returning_resources_support_state(
         &mut self,
-        object_id: ObjectId,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: Vec3,
-        target_id: Option<ObjectId>,
-        can_move: bool,
-        is_alive: bool,
+        order: SupportOrder,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        self.arm_worker_harvest_mine_clearing(object_id);
-        if !self.collector_available_for_supplying(object_id) {
-            self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)?;
+        let SupportOrder {
+            object_id,
+            target_id,
+            ..
+        } = order;
+        if !self.prepare_supply_trip(object_id, effects)? {
             return Ok(());
         }
-        // Deposit resources when close to a supply center.
-        let refinery_id =
-            self.select_supply_center_or_regroup(object_id, team, owner_player_id, position)?;
+        let Some(center) = self.select_supply_center_or_regroup(order)? else {
+            return Ok(());
+        };
+        if !self.try_claim_dock(center, object_id, effects.pristine_bones)? {
+            return Ok(());
+        }
 
-        if let Some(rid) = refinery_id {
-            if !(self.try_claim_dock(rid, object_id, effects.pristine_bones)?) {
+        let Some(carrier) = self.objects.get_mut(&object_id) else {
+            self.release_dock_if_holder(center, object_id);
+            return Ok(());
+        };
+        let metadata = carrier.thing().template.docking.supply_truck_metadata;
+        let carried = if let Some(truck) = metadata {
+            if !carrier
+                .work
+                .supply
+                .ready_to_unload(self.timing.frame, truck.center_delay_frames)
+            {
                 return Ok(());
             }
-
-            let collector_metadata = self
-                .objects
-                .get(&object_id)
-                .and_then(|object| object.thing().template.docking.supply_truck_metadata);
-            if let Some(metadata) = collector_metadata {
-                let (state, next_frame) = self
-                    .objects
-                    .get(&object_id)
-                    .map(|object| {
-                        (
-                            object.work.supply.truck_state,
-                            object.work.supply.next_dock_action_frame,
-                        )
-                    })
-                    .unwrap_or((SupplyTruckState::Idle, 0));
-                if state != SupplyTruckState::DockingCenter {
-                    if let Some(object) = self.objects.get_mut(&object_id) {
-                        let ready = self.timing.frame.saturating_add(metadata.center_delay_frames);
-                        object.work.supply.begin_unloading(ready);
-                    }
-                    return Ok(());
-                }
-                if self.timing.frame < next_frame {
-                    return Ok(());
-                }
-            }
-            // Even an empty carrier ends its exclusive docking session.
-            let value_per_box = self.supply_box_value() as u32;
-            let deposit_amount = if collector_metadata.is_some() {
-                // SupplyCenterDockUpdate.cpp:79–81 invokes the Drawable
-                // synchronously for each successful box loss before payout.
-                let removed = self.drain_receiving_supply_boxes(object_id, effects);
-                value_per_box.wrapping_mul(removed)
-            } else {
-                self.objects.get_mut(&object_id).map_or(0, |object| {
-                    let amount = object.work.stored_resources.supplies;
-                    object.set_stored_supplies(0);
-                    amount
-                })
-            };
-
-            // Pay Supply Lines and Worker Shoes only on a real delivery.
-            // Repeating the return order with an empty carrier earns nothing.
-            let (
-                carrier_worker_boost,
-                carrier_is_chinook,
-                carrier_authored_boost,
-                carrier_has_supply_lines,
-            ) = self
-                .objects
-                .get(&object_id)
-                .filter(|_| deposit_amount > 0)
-                .map(|o| {
-                    // C++ WorkerAIUpdate::getUpgradedSupplyBoost
-                    // (WorkerAIUpdate.cpp:1376-1384): controlling
-                    // player hasUpgradeComplete only. Object tags
-                    // and any same Team enum leak 2v2 allies.
-                                    let worker_shoes = self
-                        .player_owner_for_host_object(o)
-                        .and_then(|pid| self.roster.players.get(&pid))
-                        .is_some_and(|p| {
-                            p.has_unlocked_upgrade(
-                                crate::game_logic::host_gla_worker::UPGRADE_GLA_WORKER_SHOES,
-                            )
-                        });
-                                    // WorkerAIUpdate::getUpgradedSupplyBoost.
-                                    let worker_boost = o
-                                        .thing()
-                                        .template
-                                        .worker_upgraded_supply_boost(worker_shoes);
-                    // C++ ChinookAIUpdate::getUpgradedSupplyBoost
-                    // (ChinookAIUpdate.cpp:1644-1652): controlling
-                    // player hasUpgradeComplete only. A same-Team
-                    // ally researching the upgrade pays nothing
-                    // for this carrier.
-                    let supply_lines = self
-                        .player_owner_for_host_object(o)
-                        .and_then(|pid| self.roster.players.get(&pid))
-                        .is_some_and(|p| {
-                            p.has_unlocked_upgrade(
-                                crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES,
-                            )
-                        });
-                    let is_chinook =
-                        o.plays(crate::game_logic::Role::ChinookCollector) || o.aircraft.chinook_ai.is_some()
-                            || o.is_combat_chinook_style_container();
-                    let authored = o
-                        .thing()
-                        .template
-                        .docking.supply_truck_metadata
-                        .map(|m| m.upgraded_supply_boost)
-                        .unwrap_or(0);
-                                    (worker_boost, is_chinook, authored, supply_lines)
-                })
-                                .unwrap_or((0, false, 0, false));
-
-            // C++ ChinookAIUpdate::getUpgradedSupplyBoost
-            // (ChinookAIUpdate.cpp:1644-1652): the CARRIER's
-            // controlling player must have completed
-            // Upgrade_AmericaSupplyLines; an allied researcher
-            // alone pays nothing. Trucks return 0.
-            let has_supply_lines = carrier_has_supply_lines;
-            let supply_lines_boost =
-                crate::game_logic::host_supply_gather::collector_supply_lines_boost(
-                    carrier_is_chinook,
-                    carrier_authored_boost,
-                    has_supply_lines,
-                );
-                        let boost = supply_lines_boost.saturating_add(carrier_worker_boost);
-            let credited = if collector_metadata.is_some() {
-                deposit_amount.wrapping_add(boost)
-            } else {
-                deposit_amount.saturating_add(boost)
-            };
-            // Credit the player (carried supplies + optional economy boost).
-            // Capture the concrete owner before the mutable
-            // credit so the typed event below is tied to this
-            // real ReturningResources deposit, not a later
-            // resource-total observation or passive income.
-            // C++ SupplyCenterDockUpdate::action credits the
-            // *center* controlling player, so allied drop-offs
-            // pay the dock owner instead of vanishing.
-            let credited_player_id = refinery_id.and_then(|rid| {
-                self.objects
-                    .get(&rid)
-                    .and_then(|center| self.player_owner_for_host_object(center))
-            });
-
-            if credited > 0 {
-                if let Some(player_id) = credited_player_id {
-                    let credited_player = if let Some((player, economy_events)) =
-                        self.player_and_economy_events_mut(player_id)
-                    {
-                        player.credit_supplies(credited, economy_events);
-                        // C++ SupplyCenterDockUpdate::action:
-                        // deposit(value) and ScoreKeeper::addMoneyEarned(value).
-                        player.add_money_earned(credited);
-                        true
-                    } else {
-                        false
-                    };
-                    if credited_player {
-                        self.record_supply_dropoff_event(crate::game_logic::SupplyDropoffEvent {
-                            carrier_id: object_id,
-                            player_id,
-                            carried_amount: deposit_amount,
-                        });
-                        let center_status = self
-                            .objects
-                            .get(&refinery_id.expect("checked above"))
-                            .map(|c| (c.status.stealthed, c.status.detected));
-                        let local = self
-                            .roster.players
-                            .get(&player_id)
-                            .map(|_| self.is_local_player(player_id))
-                            .unwrap_or(false);
-                        let hide = center_status.is_some_and(|(stealth, detected)| {
-                            crate::game_logic::host_supply_gather::hide_stealth_supply_cash(
-                                stealth, local, detected,
-                            )
-                        });
-
-                        if !hide && credited > 0 && self.get_draw_icon_ui() {
-                            let ground_y = self.terrain_height_at(position).unwrap_or(position.y);
-                            let color = self
-                                .roster.players
-                                .get(&player_id)
-                                .map(|p| p.color_rgb)
-                                .unwrap_or((0, 255, 0));
-                            self.economy.income.oil_derricks.record_floating_text(
-                                            crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText {
-                                                text: crate::game_logic::host_supply_gather::format_gui_add_cash(credited),
-                                                text_key: crate::game_logic::host_supply_gather::SUPPLY_CENTER_ADD_CASH_KEY
-                                                    .to_string(),
-                                                position: glam::Vec3::new(position.x, ground_y, position.z),
-                                                color_rgba: (
-                                                    color.0,
-                                                    color.1,
-                                                    color.2,
-                                                    crate::game_logic::host_supply_gather::SUPPLY_CENTER_FLOATING_TEXT_ALPHA,
-                                                ),
-                                                amount: credited,
-                                                spawn_frame: self.timing.frame,
-                                                source_id: object_id,
-                                                is_capture_bonus: false,
-                                            },
-                                        );
-                        }
-                    }
-                }
-            }
-            if let Some(rid) = refinery_id {
-                if credited > 0 {
-                    self.grant_center_temporary_stealth(rid, object_id);
-                }
-                self.release_dock_if_holder(rid, object_id);
-            }
-
-            if supply_lines_boost > 0 {
-                #[cfg(test)] {
-                self.observations.support.supply_lines_bonus_cash_total = self
-                    .observations.support.supply_lines_bonus_cash_total
-                    .saturating_add(supply_lines_boost);
-                }
-            }
-                        if carrier_worker_boost > 0 {
-                self.special_ops.unit_abilities.gla_worker
-                                .record_shoes_drop_off_boost(carrier_worker_boost);
-            }
-            if deposit_amount > 0 {
-                let has_supply_truck = self
-                    .objects
-                    .get(&object_id)
-                    .is_some_and(|o| o.thing().template.docking.supply_truck_metadata.is_some());
-                let source_id = (!has_supply_truck)
-                    .then_some(target_id)
-                    .flatten()
-                    .filter(|sid| self.objects.get(sid).is_some_and(|s| s.is_alive()));
-                if let Some(sid) = source_id {
-                    if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.work.supply.truck_state = SupplyTruckState::Wanting;
-                        object.work.supply.next_dock_action_frame = 0;
-                    }
-                    self.set_ai_state_decision_aware_with_effects(
-                        object_id,
-                        AIState::Gathering,
-                        effects,
-                    )?;
-                    let warehouse = self.objects.get(&sid).is_some_and(|s| {
-                        s.thing().template.docking.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
-                            || s.thing().template.docking.dock_delete_when_empty
-                            || s.identity.template_name.to_ascii_lowercase().contains("supplypile")
-                    });
-                    // A warehouse PathTo already aims at the approach.
-                    // A plain supply pile has no dock slots.
-                    if !(self.try_claim_dock(sid, object_id, effects.pristine_bones)?) && !warehouse {
-                        if let Some(dest) = self.objects.get(&sid).map(|s| s.get_position()) {
-                            self.path_approach_with_state(object_id, dest, AIState::Gathering);
-                        }
-                    }
-                } else if let Some(next) = self.find_nearest_harvestable_supply_within(
-                    team,
-                    position,
-                    self.collector_warehouse_scan(object_id, owner_player_id),
-                    object_id,
-                ) {
-                    let warehouse = self.objects.get(&next).is_some_and(|s| {
-                        s.thing().template.docking.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
-                            || s.thing().template.docking.dock_delete_when_empty
-                            || s.identity.template_name.to_ascii_lowercase().contains("supplypile")
-                    });
-                    if let Some(obj) = self.objects.get_mut(&object_id) {
-                        obj.set_order_target_with_operation(
-                            Some(next),
-                            &mut self.events.attack_events,
-                            &mut crate::game_logic::ObjectAudio::queue(
-                                &mut self.queued_audio_events,
-                            ),
-                            self.timing.frame,
-                            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                        );
-                        obj.work.supply.truck_state = SupplyTruckState::Wanting;
-                        obj.work.supply.next_dock_action_frame = 0;
-                    }
-                    self.set_ai_state_decision_aware_with_effects(
-                        object_id,
-                        AIState::Gathering,
-                        effects,
-                    )?;
-                    if warehouse {
-                        let _claimed = self.try_claim_dock(next, object_id, effects.pristine_bones)?;
-                    } else if let Some(dest) = self.objects.get(&next).map(|s| s.get_position()) {
-                        self.path_approach_with_state(object_id, dest, AIState::Gathering);
-                    }
-                } else {
-                    self.begin_supply_regroup(object_id, team, owner_player_id, position)?;
-                }
-            } else {
-                // C++ action() FALSE → AIDock SUCCESS → WANTING.
-                self.route_supply_wanting(object_id, team, owner_player_id, position, can_move, effects)?;
-            }
+            // SupplyCenterDockUpdate.cpp:79–81 synchronously updates the
+            // drawable on each box loss, before paying the center owner.
+            let price = self.supply_box_value() as u32;
+            price.wrapping_mul(self.drain_receiving_supply_boxes(object_id, effects))
+        } else {
+            let amount = carrier.work.stored_resources.supplies;
+            carrier.set_stored_supplies(0);
+            amount
+        };
+        let delivery = self.supply_delivery(object_id, carried);
+        let credit = delivery.value(metadata.is_some());
+        if credit > 0 {
+            self.credit_supply_center(center, order, carried, credit);
+            self.grant_center_temporary_stealth(center, object_id);
         }
-        Ok(())
+        // Even an empty carrier ends its exclusive docking session.
+        self.release_dock_if_holder(center, object_id);
+        if carried == 0 {
+            return self.route_supply_wanting(order, effects);
+        }
+        #[cfg(test)]
+        {
+            let total = &mut self.observations.support.supply_lines_bonus_cash_total;
+            *total = total.saturating_add(delivery.supply_lines);
+        }
+        if delivery.worker_shoes > 0 {
+            self.special_ops
+                .unit_abilities
+                .gla_worker
+                .record_shoes_drop_off_boost(delivery.worker_shoes);
+        }
+        let route = match target_id {
+            Some(id)
+                if metadata.is_none() && self.objects.get(&id).is_some_and(|s| s.is_alive()) =>
+            {
+                SupplyRoute::Resume(id)
+            }
+            _ => SupplyRoute::AfterDelivery,
+        };
+        self.route_supply_source(order, route, effects)
+    }
+
+    /// WorkerAIUpdate.cpp:1376 and ChinookAIUpdate.cpp:1644 query upgrades
+    /// on the carrier's controller, even when delivering to an allied center.
+    fn supply_delivery(&self, id: ObjectId, carried: u32) -> Delivery {
+        use crate::game_logic::host_gla_worker::UPGRADE_GLA_WORKER_SHOES;
+        use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
+        let Some(carrier) = self.objects.get(&id).filter(|_| carried > 0) else {
+            return Delivery {
+                carried,
+                ..Default::default()
+            };
+        };
+        let owner = self
+            .player_owner_for_host_object(carrier)
+            .and_then(|pid| self.roster.players.get(&pid));
+        let template = &carrier.thing().template;
+        Delivery {
+            carried,
+            worker_shoes: template.worker_upgraded_supply_boost(
+                owner.is_some_and(|p| p.has_unlocked_upgrade(UPGRADE_GLA_WORKER_SHOES)),
+            ),
+            supply_lines: crate::game_logic::host_supply_gather::collector_supply_lines_boost(
+                is_supply_chinook(carrier),
+                template
+                    .docking
+                    .supply_truck_metadata
+                    .map_or(0, |m| m.upgraded_supply_boost),
+                owner.is_some_and(|p| p.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES)),
+            ),
+        }
+    }
+
+    fn credit_supply_center(
+        &mut self,
+        center: ObjectId,
+        order: SupportOrder,
+        carried: u32,
+        credit: u32,
+    ) {
+        use crate::game_logic::host_supply_gather::{
+            SUPPLY_CENTER_ADD_CASH_KEY, SUPPLY_CENTER_FLOATING_TEXT_ALPHA, format_gui_add_cash,
+            hide_stealth_supply_cash,
+        };
+        let Some(dock) = self.objects.get(&center) else {
+            return;
+        };
+        let Some(player_id) = self.player_owner_for_host_object(dock) else {
+            return;
+        };
+        let hidden = hide_stealth_supply_cash(
+            dock.status.stealthed,
+            self.is_local_player(player_id),
+            dock.status.detected,
+        );
+        let Some((player, events)) = self.player_and_economy_events_mut(player_id) else {
+            return;
+        };
+        player.credit_supplies(credit, events);
+        player.add_money_earned(credit);
+        let (r, g, b) = player.color_rgb;
+        self.record_supply_dropoff_event(crate::game_logic::SupplyDropoffEvent {
+            carrier_id: order.object_id,
+            player_id,
+            carried_amount: carried,
+        });
+        if hidden || !self.get_draw_icon_ui() {
+            return;
+        }
+        let mut position = order.position;
+        position.y = self.terrain_height_at(position).unwrap_or(position.y);
+        self.economy.income.oil_derricks.record_floating_text(
+            crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText {
+                text: format_gui_add_cash(credit),
+                text_key: SUPPLY_CENTER_ADD_CASH_KEY.to_owned(),
+                position,
+                color_rgba: (r, g, b, SUPPLY_CENTER_FLOATING_TEXT_ALPHA),
+                amount: credit,
+                spawn_frame: self.timing.frame,
+                source_id: order.object_id,
+                is_capture_bonus: false,
+            },
+        );
     }
 
     pub(super) fn tick_docked_support_state(
@@ -698,9 +914,13 @@ impl GameLogic {
 
         // Prefer the actual carrier over the last order's target. Missing,
         // dead and stale carriers all require the same detachment.
-        let carrier = unit.container_id().or(target_id)
+        let carrier = unit
+            .container_id()
+            .or(target_id)
             .and_then(|id| self.objects.get(&id))
-            .filter(|carrier| carrier.is_alive() && carrier.contained_unit_ids().contains(&object_id));
+            .filter(|carrier| {
+                carrier.is_alive() && carrier.contained_unit_ids().contains(&object_id)
+            });
         let Some(carrier) = carrier else {
             self.release_enclosed_object(object_id);
             if let Some(unit) = self.objects.get_mut(&object_id) {
@@ -716,7 +936,9 @@ impl GameLogic {
         // A non-enclosing Fire Base pins each rider to its own STATION.
         let station = if matches!(ai_state, AIState::Garrisoned) && !enclosing {
             carrier.work.building_data.as_ref().and_then(|building| {
-                let index = building.garrison_point_occupant.iter()
+                let index = building
+                    .garrison_point_occupant
+                    .iter()
                     .position(|id| *id == Some(object_id))?;
                 building.garrison_station_points.get(index).copied()
             })
@@ -724,7 +946,9 @@ impl GameLogic {
             None
         };
         let pin_pos = station.unwrap_or_else(|| {
-            carrier.transit.contained_by
+            carrier
+                .transit
+                .contained_by
                 .filter(|&outer| self.redirected_containment_owner(outer) == container_id)
                 .and_then(|outer| self.host_object(outer))
                 .unwrap_or(carrier)
@@ -739,13 +963,20 @@ impl GameLogic {
             Some(container_id),
             enclosing,
         );
-        if !self.set_owned_object_position_with_effects(object_id, pin_pos, tree_move_frame, effects) {
+        if !self.set_owned_object_position_with_effects(
+            object_id,
+            pin_pos,
+            tree_move_frame,
+            effects,
+        ) {
             return Ok(());
         }
         let Some(unit) = self.objects.get_mut(&object_id) else {
             return Ok(());
         };
-        unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events));
+        unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
+            &mut self.queued_audio_events,
+        ));
         unit.set_status_moving(false);
         self.admit_object_drawable_deselection(object_id);
         Ok(())

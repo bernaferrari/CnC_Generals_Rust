@@ -1,18 +1,13 @@
 use super::*;
 
 impl GameLogic {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn tick_capturing_support_state(
         &mut self,
-        object_id: ObjectId,
-        team: Team,
-        owner_player_id: Option<u32>,
-        target_id: Option<ObjectId>,
-        can_move: bool,
-        is_alive: bool,
+        order: SupportOrder,
         dt: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        let SupportOrder { object_id, team, owner_player_id, target_id, can_move, .. } = order;
         let Some(capture_target_id) = target_id else {
             self.end_capture_channel(object_id)?;
             return Ok(());

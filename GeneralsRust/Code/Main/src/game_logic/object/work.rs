@@ -120,15 +120,26 @@ impl Supply {
         self.truck_state != SupplyTruckState::Idle || self.force_pending
     }
 
-    pub(crate) fn begin_loading(&mut self, ready: u32) {
-        self.force_pending = false;
-        self.truck_state = SupplyTruckState::DockingWarehouse;
-        self.next_dock_action_frame = ready;
+    pub(crate) fn ready_to_load(&mut self, frame: u32, delay: u32) -> bool {
+        self.dock_action_due(SupplyTruckState::DockingWarehouse, frame, delay)
     }
 
-    pub(crate) fn begin_unloading(&mut self, ready: u32) {
-        self.truck_state = SupplyTruckState::DockingCenter;
-        self.next_dock_action_frame = ready;
+    pub(crate) fn ready_to_unload(&mut self, frame: u32, delay: u32) -> bool {
+        self.dock_action_due(SupplyTruckState::DockingCenter, frame, delay)
+    }
+
+    /// AIDock only schedules an action on entry, even with zero delay.
+    /// Waiting ticks must keep the deadline restored from a save.
+    fn dock_action_due(&mut self, phase: SupplyTruckState, frame: u32, delay: u32) -> bool {
+        if self.truck_state == phase {
+            return frame >= self.next_dock_action_frame;
+        }
+        if phase == SupplyTruckState::DockingWarehouse {
+            self.force_pending = false;
+        }
+        self.truck_state = phase;
+        self.next_dock_action_frame = frame.saturating_add(delay);
+        false
     }
 }
 

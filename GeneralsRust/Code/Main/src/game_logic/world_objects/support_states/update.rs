@@ -32,6 +32,18 @@ mod supply_cycle_states;
 #[path = "update/support_order_transitions.rs"]
 mod support_order_transitions;
 
+/// Pre-callback facts used to advance a live unit's order. A completed
+/// quick exit can change the dispatched state without changing these facts.
+#[derive(Clone, Copy)]
+struct SupportOrder {
+    object_id: ObjectId,
+    team: Team,
+    owner_player_id: Option<u32>,
+    position: Vec3,
+    target_id: Option<ObjectId>,
+    can_move: bool,
+}
+
 impl GameLogic {
     #[cfg(test)]
     pub(in super::super::super) fn update_support_states(
@@ -58,32 +70,53 @@ impl GameLogic {
         self.update_laser_guided_channels_with_effects(dt, effects);
         self.expire_disable_fx(effects);
 
-        let has_any_ability_channels = self.special_ops.unit_abilities.hero_abilities.has_any_ability_channels();
-        let has_any_pending_special = !self.special_ops.tactical_powers.pending_special_abilities.is_empty();
+        let has_any_ability_channels = self
+            .special_ops
+            .unit_abilities
+            .hero_abilities
+            .has_any_ability_channels();
+        let has_any_pending_special = !self
+            .special_ops
+            .tactical_powers
+            .pending_special_abilities
+            .is_empty();
         for &object_id in object_ids {
-            let Some(object) = self.objects.get(&object_id).filter(|object| object.is_alive()) else {
+            let Some(object) = self
+                .objects
+                .get(&object_id)
+                .filter(|object| object.is_alive())
+            else {
                 continue;
             };
-            let state = object.ai_state();
-            // Fast path for inert Idle objects (static props, trees, buildings,
-            // idle combat units) that carry no ability channel, guard overlay,
-            // quick-exit deadline, or supply-truck metadata.
-            if state == AIState::Idle
-                && !has_any_ability_channels
-                && !has_any_pending_special
-                && object.abilities.interactions.hacker_disable_channel.is_none()
-                && !object.has_guard_quick_exit_overlay()
-                && object.unit_ai_runtime.quick_exit_deadline().is_none()
-                && object.thing().template.docking.supply_truck_metadata.is_none()
+            let ai_state = object.ai_state();
+            let has_guard_overlay = object.has_guard_quick_exit_overlay();
+            let has_quick_exit = object.unit_ai_runtime.quick_exit_deadline().is_some();
+            let has_ability_channel = has_any_ability_channels
+                || has_any_pending_special
+                || object
+                    .abilities
+                    .interactions
+                    .hacker_disable_channel
+                    .is_some();
+            // Inert units have no order or channel to advance.
+            if ai_state == AIState::Idle
+                && !has_ability_channel
+                && !has_guard_overlay
+                && !has_quick_exit
+                && object
+                    .thing()
+                    .template
+                    .docking
+                    .supply_truck_metadata
+                    .is_none()
             {
                 continue;
             }
             // Completing a quick exit can enter a different state before
             // dispatch. Keep the pre-callback attack eligibility in that case.
-            let needs_attack = state == AIState::Attacking
-                || object.unit_ai_runtime.quick_exit_deadline().is_some();
+            let needs_attack = ai_state == AIState::Attacking || has_quick_exit;
             let needs_can_move = !matches!(
-                state,
+                ai_state,
                 AIState::Exiting
                     | AIState::GuardingArea
                     | AIState::GuardingObject
@@ -91,39 +124,18 @@ impl GameLogic {
                     | AIState::Garrisoned
                     | AIState::Attacking
             );
-            let has_guard_overlay = object.has_guard_quick_exit_overlay();
-            let has_quick_exit = object.unit_ai_runtime.quick_exit_deadline().is_some();
-            let has_ability_channel = has_any_ability_channels
-                || has_any_pending_special
-                || object.abilities.interactions.hacker_disable_channel.is_some();
-            let snapshot = (
-                state,
-                object.team,
-                object.owner_player_id,
-                object.get_position(),
-                object.targeting.target,
-                object.active_guard_target(),
-                if needs_can_move { object.can_move() } else { false },
-                needs_attack && object.can_attack(),
-                object.active_body_ledger.health.current,
-                object.active_body_ledger.health.maximum,
-                object.display.selection_radius,
-            );
-
-            let (
-                ai_state,
-                team,
-                owner_player_id,
-                position,
-                target_id,
-                guard_target,
-                can_move,
-                can_attack,
-                health_current,
-                health_maximum,
-                selection_radius,
-            ) = snapshot;
-            let is_alive = true;
+            let order = SupportOrder {
+                object_id,
+                team: object.team,
+                owner_player_id: object.owner_player_id,
+                position: object.get_position(),
+                target_id: object.targeting.target,
+                can_move: needs_can_move && object.can_move(),
+            };
+            let guard_target = object.active_guard_target();
+            let can_attack = needs_attack && object.can_attack();
+            let health_current = object.active_body_ledger.health.current;
+            let selection_radius = object.display.selection_radius;
             if has_ability_channel {
                 self.cancel_replaced_ability_channels_with_effects(object_id, &ai_state, effects);
             }
@@ -136,15 +148,12 @@ impl GameLogic {
                 self.tick_host_guard_states_with_effects(&[object_id], effects)?;
                 continue;
             }
-            let quick_exit_finished = if has_quick_exit {
-                self.finish_quick_exit_if_due(object_id, guard_target, effects)?
-            } else {
-                false
-            };
-            let ai_state = if quick_exit_finished {
+            let ai_state = if has_quick_exit
+                && self.finish_quick_exit_if_due(object_id, guard_target, effects)?
+            {
                 self.objects
                     .get(&object_id)
-                    .map(|o| o.ai_state().clone())
+                    .map(Object::ai_state)
                     .unwrap_or(AIState::GuardingObject)
             } else {
                 ai_state
@@ -157,85 +166,40 @@ impl GameLogic {
                     self.tick_host_guard_states_with_effects(&[object_id], effects)?;
                 }
                 AIState::Repairing => {
-                    self.tick_repairing_support_state(
-                        object_id,
-                        position,
-                        target_id,
-                        can_move,
-                        selection_radius,
-                        is_alive,
-                        dt,
-                        effects,
-                    )?;
+                    self.tick_repairing_support_state(order, selection_radius, dt, effects)?;
                 }
                 AIState::SeekingRepair => {
-                    self.tick_seeking_repair_support_state(
-                        object_id,
-                        position,
-                        target_id,
-                        can_move,
-                        health_current,
-                        effects,
-                    )?;
+                    self.tick_seeking_repair_support_state(order, health_current, effects)?;
                 }
                 AIState::Entering | AIState::Docking => {
                     self.tick_entering_docking_support_state(object_id, effects)?;
                 }
                 AIState::Capturing => {
-                    self.tick_capturing_support_state(
-                        object_id,
-                        team,
-                        owner_player_id,
-                        target_id,
-                        can_move,
-                        is_alive,
-                        dt,
-                        effects,
-                    )?;
+                    self.tick_capturing_support_state(order, dt, effects)?;
                 }
                 AIState::SpecialAbility => {
                     self.tick_special_ability_support_state(
                         object_id,
-                        team,
-                        owner_player_id,
-                        position,
-                        can_move,
+                        order.team,
+                        order.owner_player_id,
+                        order.position,
+                        order.can_move,
                         selection_radius,
                         dt,
                         effects,
                     )?;
                 }
                 AIState::Gathering => {
-                    self.tick_gathering_support_state(
-                        object_id,
-                        team,
-                        owner_player_id,
-                        position,
-                        target_id,
-                        can_move,
-                        is_alive,
-                        dt,
-                        tree_move_frame,
-                        effects,
-                    )?;
+                    self.tick_gathering_support_state(order, dt, tree_move_frame, effects)?;
                 }
                 AIState::ReturningResources => {
-                    self.tick_returning_resources_support_state(
-                        object_id,
-                        team,
-                        owner_player_id,
-                        position,
-                        target_id,
-                        can_move,
-                        is_alive,
-                        effects,
-                    )?;
+                    self.tick_returning_resources_support_state(order, effects)?;
                 }
                 AIState::Docked | AIState::Garrisoned => {
                     self.tick_docked_support_state(
                         object_id,
                         ai_state,
-                        target_id,
+                        order.target_id,
                         tree_move_frame,
                         effects,
                     )?;
@@ -244,14 +208,7 @@ impl GameLogic {
                     // C++ SupplyTruckStateMachine Idle: isForcedIntoWantingState
                     // → ST_WANTING. Regrouping success → ST_WANTING
                     // (SupplyTruckAIUpdate.cpp:383-418).
-                    self.tick_supply_force_wanting(
-                        object_id,
-                        team,
-                        owner_player_id,
-                        position,
-                        can_move,
-                        effects,
-                    )?;
+                    self.tick_supply_force_wanting(order, effects)?;
                 }
                 AIState::Attacking => {
                     // C++ parent stays AI_GUARD; live peels to Attacking for fire.
@@ -263,7 +220,7 @@ impl GameLogic {
                         .unwrap_or(GuardChasePhase::None);
                     if phase == GUARD_CHASE_PHASE_INNER
                         && can_attack
-                        && self.try_guard_last_attacker(object_id, team, effects)?
+                        && self.try_guard_last_attacker(object_id, order.team, effects)?
                     {
                         continue;
                     }

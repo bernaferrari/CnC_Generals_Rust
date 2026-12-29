@@ -489,7 +489,9 @@ fn work_state_keeps_flat_object_json_and_independent_continuations() {
     assert_eq!(site.warehouse_boxes(), 15);
     assert_eq!(site.work.supply.drawable_boxes, 15);
     site.set_warehouse_boxes(12);
-    site.work.supply.begin_loading(44);
+    site.work.supply.start_collecting();
+    assert!(!site.work.supply.ready_to_load(40, 4));
+    assert!(!site.work.supply.force_pending);
     site.work.supply.preferred_dock_id = Some(peer);
     site.work.construction.builder_id = Some(worker);
     site.work.construction.percent = 0.25;
@@ -515,6 +517,11 @@ fn work_state_keeps_flat_object_json_and_independent_continuations() {
         SupplyTruckState::DockingWarehouse
     );
     assert_eq!(loaded.work.supply.preferred_dock_id, Some(peer));
+    assert!(!loaded.work.supply.ready_to_load(43, 4));
+    assert!(loaded.work.supply.ready_to_load(44, 4));
+    assert!(!loaded.work.supply.ready_to_unload(45, 0));
+    assert!(loaded.work.supply.ready_to_unload(46, 0));
+    assert_eq!(site.work.supply.next_dock_action_frame, 44);
     assert_eq!(loaded.warehouse_boxes(), 12);
     assert!(loaded.work.construction.accepts_builder(worker));
     assert!(!loaded.work.construction.accepts_builder(peer));

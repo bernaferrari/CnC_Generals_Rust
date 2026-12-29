@@ -7,20 +7,33 @@ impl GameLogic {
     /// a captured or sold center cannot collect a delivery already in flight.
     pub(super) fn select_supply_center_or_regroup(
         &mut self,
-        object_id: ObjectId,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: glam::Vec3,
+        order: SupportOrder,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
+        let SupportOrder {
+            object_id,
+            team,
+            owner_player_id,
+            position,
+            ..
+        } = order;
         let Some(collector) = self.objects.get(&object_id) else {
             return Ok(None);
         };
-        let uses_boxes = collector.thing().template.docking.supply_truck_metadata.is_some();
+        let uses_boxes = collector
+            .thing()
+            .template
+            .docking
+            .supply_truck_metadata
+            .is_some();
         let target = collector.targeting.target;
         if uses_boxes
             && collector.ai_state() == AIState::ReturningResources
             && let Some(id) = target
-            && (self.logistics.transports.host_dock_approach_queues.owns_approach(id, object_id)
+            && (self
+                .logistics
+                .transports
+                .host_dock_approach_queues
+                .owns_approach(id, object_id)
                 || self
                     .objects
                     .get(&id)
@@ -52,20 +65,19 @@ impl GameLogic {
 
     /// C++ `aiDock(bestCenter)` — reserve a DockUpdate approach point.
     /// Do not path at the building center and do not ignore the structure.
-    pub(in super::super) fn begin_return_to_supply_center(
+    pub(super) fn begin_return_to_supply_center(
         &mut self,
-        object_id: ObjectId,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: glam::Vec3,
-        can_move: bool,
+        order: SupportOrder,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(center_id) =
-            self.select_supply_center_or_regroup(object_id, team, owner_player_id, position)?
-        else {
+        let Some(center_id) = self.select_supply_center_or_regroup(order)? else {
             return Ok(());
         };
+        let SupportOrder {
+            object_id,
+            can_move,
+            ..
+        } = order;
         self.set_ai_state_decision_aware_for_ai(object_id, AIState::ReturningResources)?;
         if can_move {
             self.try_claim_dock(center_id, object_id, effects.pristine_bones)?;
@@ -100,7 +112,10 @@ impl GameLogic {
         object_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
+        self.special_ops
+            .tactical_powers
+            .pending_special_abilities
+            .remove(&object_id);
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
