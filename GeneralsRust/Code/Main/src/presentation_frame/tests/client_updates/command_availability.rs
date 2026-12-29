@@ -321,11 +321,26 @@ fn command_set_strip_keeps_authored_holes() {
 fn control_bar_override_hides_and_replaces_strip_slots() {
     const FIXTURE_SET: &str = "FixtureOverrideRangerCommandSet";
     const FIXTURE_TEMPLATE: &str = "FixtureOverrideRanger";
+    const BUILD: &str = "Command_BuildFakeCommandCenter";
+    const MISSION_GUARD: &str = "Command_MissionGuard";
     // Admit the actual authored Ranger slots under a private definition name.
     // The explicit Object override below selects this set; no template-name
     // residual fallback participates in the test.
     let mut logic = GameLogic::new();
-    logic.edit_own_command_definitions_for_test(|_, manager| {
+    logic.edit_own_command_definitions_for_test(|buttons, manager| {
+        let mut ini = game_engine::common::ini::INI::new();
+        for (name, fields) in [
+            (BUILD, "Command = UNIT_BUILD\nObject = FixtureUnit\nEnd\n"),
+            (
+                MISSION_GUARD,
+                "Command = GUARD\nOptions = SCRIPT_ONLY\nEnd\n",
+            ),
+        ] {
+            ini.with_inline_source(fields, |ini| {
+                buttons.parse_receiving_definition(ini, name, &Default::default())
+            })
+            .unwrap();
+        }
         let set = manager.new_command_set(FIXTURE_SET.into());
         for (slot, command) in [
             (0, "Command_AmericaRangerCaptureBuilding"),
@@ -376,8 +391,8 @@ fn control_bar_override_hides_and_replaces_strip_slots() {
 
     logic.set_control_bar_override(FIXTURE_SET, 0, None);
     logic.set_control_bar_override(FIXTURE_SET, 2, Some("Command_Guard"));
-    logic.set_control_bar_override(FIXTURE_SET, 4, Some("Command_ConstructFixtureUnit"));
-    logic.set_control_bar_override(FIXTURE_SET, 5, Some("Command_FakeCommand"));
+    logic.set_control_bar_override(FIXTURE_SET, 4, Some(BUILD));
+    logic.set_control_bar_override(FIXTURE_SET, 5, Some(MISSION_GUARD));
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     frame.commands.can_make_producer_id = Some(id.0);
     let quote = PresentationCanMakeCameo {
@@ -396,6 +411,10 @@ fn control_bar_override_hides_and_replaces_strip_slots() {
         },
     ];
     let cmds = frame.unit_command_buttons();
+    assert_eq!(
+        cmds[4].command_name, BUILD,
+        "the button name cannot hide an ordinary command"
+    );
     assert!(
         cmds[4].enabled,
         "the first matching quote controls availability"

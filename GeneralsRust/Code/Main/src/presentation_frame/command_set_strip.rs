@@ -740,11 +740,11 @@ fn command_set_slots_for(
         if let Some(replacement) = overrides.button(set_name, index as i32) {
             *slot = replacement.map(str::to_owned);
         }
+        // ControlBarCommand.cpp:303 checks the resolved button's SCRIPT_ONLY flag.
         if let Some(name) = slot
-            && (name.to_ascii_uppercase().contains("FAKECOMMAND")
-                || buttons
-                    .find_command_button_resolved(name)
-                    .is_some_and(|button| button.options.scripted_only))
+            && buttons
+                .find_command_button_resolved(name)
+                .is_some_and(|button| button.options.scripted_only)
         {
             *slot = None;
         }
