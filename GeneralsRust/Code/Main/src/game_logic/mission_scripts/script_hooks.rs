@@ -9,47 +9,14 @@ pub(crate) enum WinLoseWindowAction {
 /// Host requests drained by the driving Main world after each script action.
 #[derive(Default)]
 struct ScriptNotificationQueues {
+    camera: CameraHookContinuation,
     win_lose_window_actions: Vec<WinLoseWindowAction>,
     pending_warehouse_set_values: Vec<(String, i32)>,
     messages: Vec<String>,
     sounds: Vec<String>,
     sound_events: Vec<ScriptSoundEvent>,
-    camera_moves: Vec<Vec3>,
-    camera_follows: Vec<CameraFollowRequest>,
-    camera_tethers: Vec<CameraTetherRequest>,
-    camera_path_moves: Vec<CameraPathRequest>,
-    camera_move_to: Vec<CameraMoveToRequest>,
-    camera_move_to_selection_requests: Vec<()>,
-    camera_move_home_requests: Vec<()>,
-    camera_resets: Vec<CameraResetRequest>,
-    camera_zoom_requests: Vec<CameraZoomRequest>,
-    camera_pitch_requests: Vec<CameraPitchRequest>,
-    camera_rotate_requests: Vec<CameraRotateRequest>,
-    camera_mod_final_zoom_requests: Vec<CameraModFinalZoomRequest>,
-    camera_mod_final_pitch_requests: Vec<CameraModFinalPitchRequest>,
-    camera_mod_freeze_time_requests: Vec<()>,
-    camera_mod_freeze_angle_requests: Vec<()>,
-    camera_mod_final_speed_multiplier_requests: Vec<CameraModFinalSpeedMultiplierRequest>,
-    camera_mod_rolling_average_requests: Vec<CameraModRollingAverageRequest>,
-    visual_speed_multiplier_requests: Vec<VisualSpeedMultiplierRequest>,
-    script_freeze_time_requests: Vec<bool>,
-    set_fps_limit_requests: Vec<SetFpsLimitRequest>,
-    camera_setup_requests: Vec<CameraSetupRequest>,
-    camera_look_toward_object_requests: Vec<CameraLookTowardObjectRequest>,
-    camera_look_toward_waypoint_requests: Vec<CameraLookTowardWaypointRequest>,
-    camera_mod_look_toward_requests: Vec<CameraModLookTowardRequest>,
-    camera_mod_final_look_toward_requests: Vec<CameraModFinalLookTowardRequest>,
-    camera_set_default_requests: Vec<CameraSetDefaultRequest>,
-    camera_slave_mode_enable_requests: Vec<CameraSlaveModeRequest>,
-    camera_slave_mode_disable_requests: Vec<()>,
-    screen_shake_requests: Vec<ScreenShakeRequest>,
-    camera_add_shaker_requests: Vec<CameraAddShakerRequest>,
     named_special_power_countdown_mutations: Vec<NamedSpecialPowerCountdownMutation>,
     popup_message_requests: Vec<ScriptPopupMessageRequest>,
-    view_guardband_requests: Vec<ViewGuardbandRequest>,
-    camera_bw_mode_requests: Vec<CameraBwModeRequest>,
-    skybox_enabled_updates: Vec<bool>,
-    camera_motion_blur_requests: Vec<CameraMotionBlurRequest>,
     cameo_flash_requests: Vec<CameoFlashRequest>,
     named_timer_mutations: Vec<NamedTimerMutation>,
     named_timer_display_updates: Vec<bool>,
@@ -57,7 +24,6 @@ struct ScriptNotificationQueues {
     superweapon_object_display_mutations: Vec<SuperweaponObjectDisplayMutation>,
     cinematic_text: Vec<(String, String, i32)>,
     military_captions: Vec<MilitaryCaptionRequest>,
-    letterbox_events: Vec<bool>,
     movie_requests: Vec<String>,
     radar_movie_requests: Vec<String>,
     objective_updates: Vec<ObjectiveUpdate>,
@@ -101,6 +67,53 @@ pub(crate) struct CameraTimingRequests {
     pub(crate) fps_limit: Option<SetFpsLimitRequest>,
 }
 
+/// Consume only the effective value of an idempotent setting, retaining
+/// capacity for the next action. Ordered events never use this operation.
+fn latest<T>(queue: &mut Vec<T>) -> Option<T> {
+    queue.drain(..).next_back()
+}
+
+fn prepend<T>(mut older: Vec<T>, queue: &mut Vec<T>) {
+    older.append(queue);
+    *queue = older;
+}
+
+pub(crate) struct CameraRouteRequests {
+    pub(crate) waypoint: Option<CameraMoveToRequest>,
+    pub(crate) path: Option<CameraPathRequest>,
+    pub(crate) defaults: Option<CameraSetDefaultRequest>,
+}
+
+pub(crate) struct CameraMotionRequests {
+    pub(crate) slave: Option<CameraSlaveModeRequest>,
+    pub(crate) disable_slave: bool,
+    pub(crate) shakes: Vec<ScreenShakeRequest>,
+    pub(crate) shakers: Vec<CameraAddShakerRequest>,
+    pub(crate) reset: Option<CameraResetRequest>,
+    pub(crate) zoom: Option<CameraZoomRequest>,
+    pub(crate) pitch: Option<CameraPitchRequest>,
+    pub(crate) rotate: Option<CameraRotateRequest>,
+    pub(crate) freeze_angle: bool,
+    pub(crate) final_zoom: Option<CameraModFinalZoomRequest>,
+    pub(crate) final_pitch: Option<CameraModFinalPitchRequest>,
+    pub(crate) setup: Option<CameraSetupRequest>,
+    pub(crate) waypoint: Option<CameraLookTowardWaypointRequest>,
+    pub(crate) target: Option<CameraLookTowardObjectRequest>,
+    pub(crate) look: Option<CameraModLookTowardRequest>,
+    pub(crate) final_look: Option<CameraModFinalLookTowardRequest>,
+}
+
+pub(crate) struct DisplayRequests {
+    pub(crate) caption: Option<MilitaryCaptionRequest>,
+    pub(crate) movie: Option<String>,
+    pub(crate) radar_movie: Option<String>,
+    pub(crate) objectives: Vec<ObjectiveUpdate>,
+    pub(crate) effects: Vec<ScriptEffectRequest>,
+    pub(crate) radar_enabled: Option<bool>,
+    pub(crate) radar_forced: Option<bool>,
+    pub(crate) weather: Option<bool>,
+}
+
 pub struct MissionScriptHooks {
     /// Every script -> host notification queue behind a single guard.
     ///
@@ -112,10 +125,9 @@ pub struct MissionScriptHooks {
     /// atomic against pushes instead of one mutex per queue.
     notifications: Mutex<ScriptNotificationQueues>,
     /// Instance-local dirty bit set whenever any script action queues a host
-    /// notification. Lets `after_action` skip 50 mutex acquisitions and TLS
+    /// notification. Lets `after_action` skip queue locks and
     /// service scopes when a script action queued nothing (the 99% case).
     pending_notifications: AtomicBool,
-    camera_movement_finished: AtomicBool,
     /// Local player identity for synchronous ScriptAction callbacks in this world.
     /// Refreshed from the receiving GameLogic immediately before each script update.
     script_local_player_id: std::sync::atomic::AtomicI32,
@@ -132,10 +144,13 @@ impl MissionScriptHooks {
     }
 
     #[inline]
-    fn lock_notifications_for_push(
-        &self,
-    ) -> std::sync::MutexGuard<'_, ScriptNotificationQueues> {
+    fn lock_notifications_for_push(&self) -> std::sync::MutexGuard<'_, ScriptNotificationQueues> {
+        let queues = self.queues();
         self.pending_notifications.store(true, Ordering::Relaxed);
+        queues
+    }
+
+    fn queues(&self) -> std::sync::MutexGuard<'_, ScriptNotificationQueues> {
         self.notifications
             .lock()
             .unwrap_or_else(|e| self.recover_notifications(e))
@@ -143,18 +158,22 @@ impl MissionScriptHooks {
 
     #[inline]
     pub(crate) fn try_skip_empty_action_requests(&self) -> bool {
-        if !self.pending_notifications.load(Ordering::Relaxed) && !self.notifications.is_poisoned()
-        {
-            #[cfg(test)]
-            self.view_drain_acquisitions.fetch_add(1, Ordering::Relaxed);
-            return true;
-        }
-        false
+        !self.pending_notifications.load(Ordering::Relaxed) && !self.notifications.is_poisoned()
     }
 
-    #[inline]
-    pub(crate) fn begin_action_request_flush(&self) {
+    /// Capture at each delivery phase, not at the start of the action. A UI
+    /// callback can enqueue work for a later phase of this very flush.
+    pub(crate) fn flush_actions(
+        &self,
+        deliver: impl FnOnce() -> GameLogicResult<()>,
+    ) -> GameLogicResult<()> {
         self.pending_notifications.store(false, Ordering::Relaxed);
+        let result = deliver();
+        if result.is_err() {
+            // Unvisited phases still own work, even if no callback pushed.
+            self.pending_notifications.store(true, Ordering::Relaxed);
+        }
+        result
     }
 
     #[cfg(test)]
@@ -202,18 +221,11 @@ impl MissionScriptHooks {
     }
 
     pub fn drain_warehouse_set_values(&self) -> Vec<(String, i32)> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.pending_warehouse_set_values.drain(..).collect()
+        std::mem::take(&mut self.queues().pending_warehouse_set_values)
     }
 
     pub fn clear_warehouse_set_values(&self) {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut q = self.queues();
         q.pending_warehouse_set_values.clear();
     }
 
@@ -221,9 +233,14 @@ impl MissionScriptHooks {
     /// execution belong to the canonical ScriptEngine, not these callbacks.
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            notifications: Mutex::new(ScriptNotificationQueues::default()),
+            notifications: Mutex::new(ScriptNotificationQueues {
+                camera: CameraHookContinuation {
+                    movement_finished: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
             pending_notifications: AtomicBool::new(false),
-            camera_movement_finished: AtomicBool::new(true),
             script_local_player_id: std::sync::atomic::AtomicI32::new(-1),
             #[cfg(test)]
             view_drain_acquisitions: AtomicUsize::new(0),
@@ -262,24 +279,71 @@ impl MissionScriptHooks {
     }
 
     pub(crate) fn drain_win_lose_window_actions(&self) -> Vec<WinLoseWindowAction> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        std::mem::take(&mut q.win_lose_window_actions)
+        std::mem::take(&mut self.queues().win_lose_window_actions)
     }
 
     pub(crate) fn deliver_win_lose_window_actions(
         &self,
         ui: &mut dyn crate::game_logic::ScriptUiEffects,
     ) -> GameLogicResult<()> {
-        for action in self.drain_win_lose_window_actions() {
-            match action {
-                WinLoseWindowAction::Create(layout) => ui.create_win_lose_window(&layout)?,
-                WinLoseWindowAction::Destroy => ui.destroy_win_lose_window()?,
+        self.deliver_each(
+            |q| &mut q.win_lose_window_actions,
+            |action| match action {
+                WinLoseWindowAction::Create(layout) => ui.create_win_lose_window(layout),
+                WinLoseWindowAction::Destroy => ui.destroy_win_lose_window(),
+            },
+        )
+    }
+
+    /// Do not hold the notification guard over a callback. Commit only its
+    /// acknowledged prefix, and retry older work before any reentrant pushes.
+    fn deliver_each<T>(
+        &self,
+        select: fn(&mut ScriptNotificationQueues) -> &mut Vec<T>,
+        mut deliver: impl FnMut(&T) -> GameLogicResult<()>,
+    ) -> GameLogicResult<()> {
+        let mut batch = std::mem::take(select(&mut self.queues()));
+        for (index, item) in batch.iter().enumerate() {
+            if let Err(error) = deliver(item) {
+                batch.drain(..index);
+                prepend(batch, select(&mut self.lock_notifications_for_push()));
+                return Err(error);
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn deliver_messages(
+        &self,
+        mut deliver: impl FnMut(&str) -> GameLogicResult<()>,
+    ) -> GameLogicResult<()> {
+        self.deliver_each(|q| &mut q.messages, |label| deliver(label))
+    }
+
+    pub(crate) fn deliver_timers(
+        &self,
+        deliver: impl FnMut(&NamedTimerMutation) -> GameLogicResult<()>,
+    ) -> GameLogicResult<()> {
+        self.deliver_each(|q| &mut q.named_timer_mutations, deliver)
+    }
+
+    // Only the final popup is visible. Keep all broadcasts until its window
+    // accepts the request, including the exact live acknowledgement token.
+    pub(crate) fn deliver_popups(
+        &self,
+        deliver: impl FnOnce(&ScriptPopupMessageRequest) -> GameLogicResult<()>,
+    ) -> GameLogicResult<Vec<ScriptPopupMessageRequest>> {
+        let batch = self.drain_popup_message_requests();
+        if let Some(popup) = batch.last()
+            && let Err(error) = deliver(popup)
+        {
+            prepend(
+                batch,
+                &mut self.lock_notifications_for_push().popup_message_requests,
+            );
+            return Err(error);
+        }
+        Ok(batch)
     }
 
     pub fn push_sound(&self, name: String) {
@@ -294,87 +358,82 @@ impl MissionScriptHooks {
 
     pub fn push_camera_move(&self, position: Vec3) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_moves.push(position);
+        queue.camera.camera_moves.push(position);
     }
 
     pub fn push_camera_tether(&self, request: CameraTetherRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_tethers.push(request);
+        queue.camera.camera_tethers.push(request);
     }
 
     pub fn push_camera_follow(&self, request: CameraFollowRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_follows.push(request);
+        queue.camera.camera_follows.push(request);
     }
 
     pub fn push_camera_path_move(&self, request: CameraPathRequest) {
-        self.camera_movement_finished
-            .store(false, Ordering::Relaxed);
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_path_moves.push(request);
+        queue.camera.movement_finished = false;
+        queue.camera.camera_path_moves.push(request);
     }
 
     pub fn push_camera_move_to(&self, request: CameraMoveToRequest) {
-        self.camera_movement_finished
-            .store(false, Ordering::Relaxed);
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_move_to.push(request);
+        queue.camera.movement_finished = false;
+        queue.camera.camera_move_to.push(request);
     }
 
     pub fn push_camera_move_to_selection(&self) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_move_to_selection_requests.push(());
+        queue.camera.camera_move_to_selection_requests.push(());
     }
 
     pub fn push_camera_move_home(&self) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_move_home_requests.push(());
+        queue.camera.camera_move_home_requests.push(());
     }
 
     pub fn push_camera_reset(&self, request: CameraResetRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_resets.push(request);
+        queue.camera.camera_resets.push(request);
     }
 
     pub fn push_camera_zoom(&self, request: CameraZoomRequest) {
-        self.camera_movement_finished
-            .store(false, Ordering::Relaxed);
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_zoom_requests.push(request);
+        queue.camera.movement_finished = false;
+        queue.camera.camera_zoom_requests.push(request);
     }
 
     pub fn push_camera_pitch(&self, request: CameraPitchRequest) {
-        self.camera_movement_finished
-            .store(false, Ordering::Relaxed);
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_pitch_requests.push(request);
+        queue.camera.movement_finished = false;
+        queue.camera.camera_pitch_requests.push(request);
     }
 
     pub fn push_camera_rotate(&self, request: CameraRotateRequest) {
-        self.camera_movement_finished
-            .store(false, Ordering::Relaxed);
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_rotate_requests.push(request);
+        queue.camera.movement_finished = false;
+        queue.camera.camera_rotate_requests.push(request);
     }
 
     pub fn push_camera_mod_final_zoom(&self, request: CameraModFinalZoomRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_mod_final_zoom_requests.push(request);
+        queue.camera.camera_mod_final_zoom_requests.push(request);
     }
 
     pub fn push_camera_mod_final_pitch(&self, request: CameraModFinalPitchRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_mod_final_pitch_requests.push(request);
+        queue.camera.camera_mod_final_pitch_requests.push(request);
     }
 
     pub fn push_camera_mod_freeze_time(&self) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_mod_freeze_time_requests.push(());
+        queue.camera.camera_mod_freeze_time_requests.push(());
     }
 
     pub fn push_camera_mod_freeze_angle(&self) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_mod_freeze_angle_requests.push(());
+        queue.camera.camera_mod_freeze_angle_requests.push(());
     }
 
     pub fn push_camera_mod_final_speed_multiplier(
@@ -383,91 +442,101 @@ impl MissionScriptHooks {
     ) {
         let mut queue = self.lock_notifications_for_push();
         queue
+            .camera
             .camera_mod_final_speed_multiplier_requests
             .push(request);
     }
 
     pub fn push_camera_mod_rolling_average(&self, request: CameraModRollingAverageRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_mod_rolling_average_requests.push(request);
+        queue
+            .camera
+            .camera_mod_rolling_average_requests
+            .push(request);
     }
 
     pub fn push_visual_speed_multiplier(&self, request: VisualSpeedMultiplierRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.visual_speed_multiplier_requests.push(request);
+        queue.camera.visual_speed_multiplier_requests.push(request);
     }
 
     pub fn push_script_freeze_time(&self, freeze: bool) {
         let mut queue = self.lock_notifications_for_push();
-        queue.script_freeze_time_requests.push(freeze);
+        queue.camera.script_freeze_time_requests.push(freeze);
     }
 
     pub fn push_set_fps_limit(&self, request: SetFpsLimitRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.set_fps_limit_requests.push(request);
+        queue.camera.set_fps_limit_requests.push(request);
     }
 
     pub fn push_camera_setup(&self, request: CameraSetupRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_setup_requests.push(request);
+        queue.camera.camera_setup_requests.push(request);
     }
 
     pub fn push_camera_look_toward_object(&self, request: CameraLookTowardObjectRequest) {
-        self.camera_movement_finished
-            .store(false, Ordering::Relaxed);
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_look_toward_object_requests.push(request);
+        queue.camera.movement_finished = false;
+        queue
+            .camera
+            .camera_look_toward_object_requests
+            .push(request);
     }
 
     pub fn push_camera_look_toward_waypoint(&self, request: CameraLookTowardWaypointRequest) {
-        self.camera_movement_finished
-            .store(false, Ordering::Relaxed);
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_look_toward_waypoint_requests.push(request);
+        queue.camera.movement_finished = false;
+        queue
+            .camera
+            .camera_look_toward_waypoint_requests
+            .push(request);
     }
 
     pub fn push_camera_mod_look_toward(&self, request: CameraModLookTowardRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_mod_look_toward_requests.push(request);
+        queue.camera.camera_mod_look_toward_requests.push(request);
     }
 
     pub fn push_camera_mod_final_look_toward(&self, request: CameraModFinalLookTowardRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_mod_final_look_toward_requests.push(request);
+        queue
+            .camera
+            .camera_mod_final_look_toward_requests
+            .push(request);
     }
 
     pub fn push_camera_set_default(&self, request: CameraSetDefaultRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_set_default_requests.push(request);
+        queue.camera.camera_set_default_requests.push(request);
     }
 
     pub fn push_camera_slave_mode_enable(&self, request: CameraSlaveModeRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_slave_mode_enable_requests.push(request);
+        queue.camera.camera_slave_mode_enable_requests.push(request);
     }
 
     pub fn push_camera_slave_mode_disable(&self) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_slave_mode_disable_requests.push(());
+        queue.camera.camera_slave_mode_disable_requests.push(());
     }
 
     pub fn push_screen_shake(&self, request: ScreenShakeRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.screen_shake_requests.push(request);
+        queue.camera.screen_shake_requests.push(request);
     }
 
     pub fn push_camera_add_shaker(&self, request: CameraAddShakerRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_add_shaker_requests.push(request);
+        queue.camera.camera_add_shaker_requests.push(request);
     }
 
     pub fn set_camera_movement_finished(&self, finished: bool) {
-        self.camera_movement_finished
-            .store(finished, Ordering::Relaxed);
+        self.queues().camera.movement_finished = finished;
     }
 
     pub fn is_camera_movement_finished(&self) -> bool {
-        self.camera_movement_finished.load(Ordering::Relaxed)
+        self.queues().camera.movement_finished
     }
 
     pub fn push_cinematic_text(&self, text: String, font: String, duration_seconds: i32) {
@@ -484,7 +553,7 @@ impl MissionScriptHooks {
 
     pub fn push_letterbox(&self, enabled: bool) {
         let mut queue = self.lock_notifications_for_push();
-        queue.letterbox_events.push(enabled);
+        queue.camera.letterbox_events.push(enabled);
     }
 
     pub fn push_movie_request(&self, filename: String) {
@@ -532,22 +601,22 @@ impl MissionScriptHooks {
 
     pub fn push_view_guardband(&self, request: ViewGuardbandRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.view_guardband_requests.push(request);
+        queue.camera.view_guardband_requests.push(request);
     }
 
     pub fn push_camera_bw_mode(&self, request: CameraBwModeRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_bw_mode_requests.push(request);
+        queue.camera.camera_bw_mode_requests.push(request);
     }
 
     pub fn push_skybox_enabled(&self, enabled: bool) {
         let mut queue = self.lock_notifications_for_push();
-        queue.skybox_enabled_updates.push(enabled);
+        queue.camera.skybox_enabled_updates.push(enabled);
     }
 
     pub fn push_camera_motion_blur(&self, request: CameraMotionBlurRequest) {
         let mut queue = self.lock_notifications_for_push();
-        queue.camera_motion_blur_requests.push(request);
+        queue.camera.camera_motion_blur_requests.push(request);
     }
 
     pub fn push_cameo_flash(&self, request: CameoFlashRequest) {
@@ -606,436 +675,317 @@ impl MissionScriptHooks {
         // playing streams only. Stopping a track makes the condition false.
     }
 
+    pub(crate) fn take_camera_route(&self) -> CameraRouteRequests {
+        let q = &mut self.queues().camera;
+        CameraRouteRequests {
+            waypoint: latest(&mut q.camera_move_to),
+            path: latest(&mut q.camera_path_moves),
+            defaults: latest(&mut q.camera_set_default_requests),
+        }
+    }
+
+    // Capture after the fallible camera default. These consumers do not call
+    // UI recipients, so no later request can arrive during this phase.
+    pub(crate) fn take_camera_motion(&self) -> CameraMotionRequests {
+        let q = &mut self.queues().camera;
+        CameraMotionRequests {
+            slave: latest(&mut q.camera_slave_mode_enable_requests),
+            disable_slave: latest(&mut q.camera_slave_mode_disable_requests).is_some(),
+            shakes: std::mem::take(&mut q.screen_shake_requests),
+            shakers: std::mem::take(&mut q.camera_add_shaker_requests),
+            reset: latest(&mut q.camera_resets),
+            zoom: latest(&mut q.camera_zoom_requests),
+            pitch: latest(&mut q.camera_pitch_requests),
+            rotate: latest(&mut q.camera_rotate_requests),
+            freeze_angle: latest(&mut q.camera_mod_freeze_angle_requests).is_some(),
+            final_zoom: latest(&mut q.camera_mod_final_zoom_requests),
+            final_pitch: latest(&mut q.camera_mod_final_pitch_requests),
+            setup: latest(&mut q.camera_setup_requests),
+            waypoint: latest(&mut q.camera_look_toward_waypoint_requests),
+            target: latest(&mut q.camera_look_toward_object_requests),
+            look: latest(&mut q.camera_mod_look_toward_requests),
+            final_look: latest(&mut q.camera_mod_final_look_toward_requests),
+        }
+    }
+
+    pub(crate) fn take_display_requests(&self) -> DisplayRequests {
+        let mut q = self.queues();
+        DisplayRequests {
+            caption: latest(&mut q.military_captions),
+            movie: latest(&mut q.movie_requests),
+            radar_movie: latest(&mut q.radar_movie_requests),
+            objectives: std::mem::take(&mut q.objective_updates),
+            effects: std::mem::take(&mut q.effect_requests),
+            radar_enabled: latest(&mut q.radar_enabled_updates),
+            radar_forced: latest(&mut q.radar_forced_updates),
+            weather: latest(&mut q.weather_visibility_updates),
+        }
+    }
+
+    pub(crate) fn restore_focus(&self, focus: CameraFocusRequests) {
+        let q = &mut self.lock_notifications_for_push().camera;
+        prepend(focus.moves, &mut q.camera_moves);
+        prepend(
+            focus.move_to_selection,
+            &mut q.camera_move_to_selection_requests,
+        );
+        prepend(focus.move_home, &mut q.camera_move_home_requests);
+        prepend(focus.follows, &mut q.camera_follows);
+        prepend(focus.tethers, &mut q.camera_tethers);
+    }
+
+    pub(crate) fn restore_motion_blur(&self, requests: Vec<CameraMotionBlurRequest>) {
+        prepend(
+            requests,
+            &mut self
+                .lock_notifications_for_push()
+                .camera
+                .camera_motion_blur_requests,
+        );
+    }
+
+    pub(crate) fn restore_cinematic_text(&self, request: (String, String, i32)) {
+        prepend(
+            vec![request],
+            &mut self.lock_notifications_for_push().cinematic_text,
+        );
+    }
+
+    pub(crate) fn take_audio(&self) -> (Vec<String>, Vec<ScriptSoundEvent>) {
+        let mut q = self.queues();
+        (
+            std::mem::take(&mut q.sounds),
+            std::mem::take(&mut q.sound_events),
+        )
+    }
+
     pub fn drain_messages(&self) -> Vec<String> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.messages.drain(..).collect()
+        std::mem::take(&mut self.queues().messages)
     }
 
     pub fn drain_sounds(&self) -> Vec<String> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.sounds.drain(..).collect()
+        std::mem::take(&mut self.queues().sounds)
     }
 
     pub fn drain_sound_events(&self) -> Vec<ScriptSoundEvent> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.sound_events.drain(..).collect()
+        std::mem::take(&mut self.queues().sound_events)
     }
 
     /// Take only the five contiguous focus families; preserve later action drains.
     /// Producers and the Main driver run synchronously on the game thread.
     /// Retain the external shared-handler synchronization and recover retained requests.
     pub(crate) fn take_camera_focus_requests(&self) -> CameraFocusRequests {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut q = self.queues();
         CameraFocusRequests {
-            moves: q.camera_moves.drain(..).collect(),
-            move_to_selection: q.camera_move_to_selection_requests.drain(..).collect(),
-            move_home: q.camera_move_home_requests.drain(..).collect(),
-            follows: q.camera_follows.drain(..).collect(),
-            tethers: q.camera_tethers.drain(..).collect(),
+            moves: std::mem::take(&mut q.camera.camera_moves),
+            move_to_selection: std::mem::take(&mut q.camera.camera_move_to_selection_requests),
+            move_home: std::mem::take(&mut q.camera.camera_move_home_requests),
+            follows: std::mem::take(&mut q.camera.camera_follows),
+            tethers: std::mem::take(&mut q.camera.camera_tethers),
         }
     }
 
     pub fn drain_camera_moves(&self) -> Vec<Vec3> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_moves.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_moves)
     }
 
     pub fn drain_camera_follows(&self) -> Vec<CameraFollowRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_follows.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_follows)
     }
 
     pub fn drain_camera_tethers(&self) -> Vec<CameraTetherRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_tethers.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_tethers)
     }
 
     pub fn drain_camera_path_moves(&self) -> Vec<CameraPathRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_path_moves.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_path_moves)
     }
 
     pub fn drain_camera_move_to(&self) -> Vec<CameraMoveToRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_move_to.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_move_to)
     }
 
     pub fn drain_camera_move_to_selection_requests(&self) -> Vec<()> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_move_to_selection_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_move_to_selection_requests)
     }
 
     pub fn drain_camera_move_home_requests(&self) -> Vec<()> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_move_home_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_move_home_requests)
     }
 
     pub fn drain_camera_resets(&self) -> Vec<CameraResetRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_resets.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_resets)
     }
 
     pub fn drain_camera_zoom_requests(&self) -> Vec<CameraZoomRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_zoom_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_zoom_requests)
     }
 
     pub fn drain_camera_pitch_requests(&self) -> Vec<CameraPitchRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_pitch_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_pitch_requests)
     }
 
     pub fn drain_camera_rotate_requests(&self) -> Vec<CameraRotateRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_rotate_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_rotate_requests)
     }
 
     pub fn drain_camera_mod_final_zoom_requests(&self) -> Vec<CameraModFinalZoomRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_mod_final_zoom_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_mod_final_zoom_requests)
     }
 
     pub fn drain_camera_mod_final_pitch_requests(&self) -> Vec<CameraModFinalPitchRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_mod_final_pitch_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_mod_final_pitch_requests)
     }
 
     pub(crate) fn take_camera_timing_requests(&self) -> CameraTimingRequests {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        let freeze_camera_time = !q.camera_mod_freeze_time_requests.is_empty();
-        q.camera_mod_freeze_time_requests.clear();
-        let final_speed = q
-            .camera_mod_final_speed_multiplier_requests
-            .drain(..)
-            .next_back();
-        let rolling_average = q.camera_mod_rolling_average_requests.drain(..).next_back();
-        let visual_speed = q.visual_speed_multiplier_requests.drain(..).next_back();
-        let freeze_script_time = q.script_freeze_time_requests.drain(..).next_back();
-        let fps_limit = q.set_fps_limit_requests.drain(..).next_back();
+        let q = &mut self.queues().camera;
         CameraTimingRequests {
-            freeze_camera_time,
-            final_speed,
-            rolling_average,
-            visual_speed,
-            freeze_script_time,
-            fps_limit,
+            freeze_camera_time: latest(&mut q.camera_mod_freeze_time_requests).is_some(),
+            final_speed: latest(&mut q.camera_mod_final_speed_multiplier_requests),
+            rolling_average: latest(&mut q.camera_mod_rolling_average_requests),
+            visual_speed: latest(&mut q.visual_speed_multiplier_requests),
+            freeze_script_time: latest(&mut q.script_freeze_time_requests),
+            fps_limit: latest(&mut q.set_fps_limit_requests),
         }
     }
 
     pub fn drain_camera_mod_freeze_angle_requests(&self) -> Vec<()> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_mod_freeze_angle_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_mod_freeze_angle_requests)
     }
 
     pub fn drain_camera_setup_requests(&self) -> Vec<CameraSetupRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_setup_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_setup_requests)
     }
 
     pub fn drain_camera_look_toward_object_requests(&self) -> Vec<CameraLookTowardObjectRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_look_toward_object_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_look_toward_object_requests)
     }
 
     pub fn drain_camera_look_toward_waypoint_requests(
         &self,
     ) -> Vec<CameraLookTowardWaypointRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_look_toward_waypoint_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_look_toward_waypoint_requests)
     }
 
     pub fn drain_camera_mod_look_toward_requests(&self) -> Vec<CameraModLookTowardRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_mod_look_toward_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_mod_look_toward_requests)
     }
 
     pub fn drain_camera_mod_final_look_toward_requests(
         &self,
     ) -> Vec<CameraModFinalLookTowardRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_mod_final_look_toward_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_mod_final_look_toward_requests)
     }
 
     pub fn drain_camera_set_default_requests(&self) -> Vec<CameraSetDefaultRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_set_default_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_set_default_requests)
     }
 
     pub fn drain_camera_slave_mode_enable_requests(&self) -> Vec<CameraSlaveModeRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_slave_mode_enable_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_slave_mode_enable_requests)
     }
 
     pub fn drain_camera_slave_mode_disable_requests(&self) -> Vec<()> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_slave_mode_disable_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_slave_mode_disable_requests)
     }
 
     pub fn drain_screen_shake_requests(&self) -> Vec<ScreenShakeRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.screen_shake_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.screen_shake_requests)
     }
 
     pub fn drain_camera_add_shaker_requests(&self) -> Vec<CameraAddShakerRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.camera_add_shaker_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.camera_add_shaker_requests)
     }
 
     pub fn drain_cinematic_text(&self) -> Vec<(String, String, i32)> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.cinematic_text.drain(..).collect()
+        std::mem::take(&mut self.queues().cinematic_text)
     }
 
     pub fn drain_military_captions(&self) -> Vec<MilitaryCaptionRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.military_captions.drain(..).collect()
+        std::mem::take(&mut self.queues().military_captions)
     }
 
     pub fn drain_letterbox_events(&self) -> Vec<bool> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.letterbox_events.drain(..).collect()
+        std::mem::take(&mut self.queues().camera.letterbox_events)
     }
 
     pub fn drain_movie_requests(&self) -> Vec<String> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.movie_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().movie_requests)
     }
 
     pub fn drain_radar_movie_requests(&self) -> Vec<String> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.radar_movie_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().radar_movie_requests)
     }
 
     pub fn drain_objective_updates(&self) -> Vec<ObjectiveUpdate> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.objective_updates.drain(..).collect()
+        std::mem::take(&mut self.queues().objective_updates)
     }
 
     pub fn drain_effect_requests(&self) -> Vec<ScriptEffectRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.effect_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().effect_requests)
     }
 
     pub fn drain_radar_enabled_updates(&self) -> Vec<bool> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.radar_enabled_updates.drain(..).collect()
+        std::mem::take(&mut self.queues().radar_enabled_updates)
     }
 
     pub fn drain_radar_forced_updates(&self) -> Vec<bool> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.radar_forced_updates.drain(..).collect()
+        std::mem::take(&mut self.queues().radar_forced_updates)
     }
 
     pub fn drain_weather_visibility_updates(&self) -> Vec<bool> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.weather_visibility_updates.drain(..).collect()
+        std::mem::take(&mut self.queues().weather_visibility_updates)
     }
 
     pub fn drain_popup_message_requests(&self) -> Vec<ScriptPopupMessageRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.popup_message_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().popup_message_requests)
     }
 
     /// Take only the four consecutive view queues at their existing late phase.
     /// Release the guard before the concrete View/global-data setters run.
     /// Unlike a whole-flush snapshot, earlier host/UI callbacks remain visible.
     pub(crate) fn take_camera_view_requests(&self) -> CameraViewRequests {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut q = self.queues();
         #[cfg(test)]
         self.view_drain_acquisitions.fetch_add(1, Ordering::Relaxed);
         CameraViewRequests {
-            guardbands: q.view_guardband_requests.drain(..).collect(),
-            bw_modes: q.camera_bw_mode_requests.drain(..).collect(),
-            skybox_enabled: q.skybox_enabled_updates.drain(..).collect(),
-            motion_blur: q.camera_motion_blur_requests.drain(..).collect(),
+            guardbands: std::mem::take(&mut q.camera.view_guardband_requests),
+            bw_modes: std::mem::take(&mut q.camera.camera_bw_mode_requests),
+            skybox_enabled: std::mem::take(&mut q.camera.skybox_enabled_updates),
+            motion_blur: std::mem::take(&mut q.camera.camera_motion_blur_requests),
         }
     }
 
     pub fn drain_cameo_flash_requests(&self) -> Vec<CameoFlashRequest> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.cameo_flash_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().cameo_flash_requests)
     }
 
     pub fn drain_named_timer_mutations(&self) -> Vec<NamedTimerMutation> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.named_timer_mutations.drain(..).collect()
+        std::mem::take(&mut self.queues().named_timer_mutations)
     }
 
     pub fn drain_named_timer_display_updates(&self) -> Vec<bool> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.named_timer_display_updates.drain(..).collect()
+        std::mem::take(&mut self.queues().named_timer_display_updates)
     }
 
     pub fn drain_superweapon_display_enabled_updates(&self) -> Vec<bool> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.superweapon_display_enabled_updates.drain(..).collect()
+        std::mem::take(&mut self.queues().superweapon_display_enabled_updates)
     }
 
     pub fn drain_named_special_power_countdown_mutations(
         &self,
     ) -> Vec<NamedSpecialPowerCountdownMutation> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        {
-            q.named_special_power_countdown_mutations
-                .drain(..)
-                .collect()
-        }
+        std::mem::take(&mut self.queues().named_special_power_countdown_mutations)
     }
 
     pub fn drain_superweapon_object_display_mutations(
         &self,
     ) -> Vec<SuperweaponObjectDisplayMutation> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.superweapon_object_display_mutations.drain(..).collect()
+        std::mem::take(&mut self.queues().superweapon_object_display_mutations)
     }
 
     pub fn drain_music_stop_requests(&self) -> Vec<()> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.music_stop_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().music_stop_requests)
     }
 
     pub fn push_border_shroud_level(&self, level: u8) {
@@ -1044,24 +994,16 @@ impl MissionScriptHooks {
     }
 
     pub fn drain_border_shroud_levels(&self) -> Vec<u8> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.border_shroud_levels.drain(..).collect()
+        std::mem::take(&mut self.queues().border_shroud_levels)
     }
 
     pub fn drain_oversize_terrain_requests(&self) -> Vec<i32> {
-        let mut q = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
-        q.oversize_terrain_requests.drain(..).collect()
+        std::mem::take(&mut self.queues().oversize_terrain_requests)
     }
 }
 
 /// Camera notifications not yet admitted by the owning logic operation.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CameraHookContinuation {
     pub(crate) camera_moves: Vec<Vec3>,
     pub(crate) camera_follows: Vec<CameraFollowRequest>,
@@ -1103,92 +1045,15 @@ pub(crate) struct CameraHookContinuation {
 }
 impl MissionScriptHooks {
     pub(crate) fn capture_camera_continuation(&self) -> Result<CameraHookContinuation, String> {
-        let q = self.notifications.lock().map_err(|e| e.to_string())?;
-        Ok(CameraHookContinuation {
-            camera_moves: q.camera_moves.clone(),
-            camera_follows: q.camera_follows.clone(),
-            camera_tethers: q.camera_tethers.clone(),
-            camera_path_moves: q.camera_path_moves.clone(),
-            camera_move_to: q.camera_move_to.clone(),
-            camera_move_to_selection_requests: q.camera_move_to_selection_requests.clone(),
-            camera_move_home_requests: q.camera_move_home_requests.clone(),
-            camera_resets: q.camera_resets.clone(),
-            camera_zoom_requests: q.camera_zoom_requests.clone(),
-            camera_pitch_requests: q.camera_pitch_requests.clone(),
-            camera_rotate_requests: q.camera_rotate_requests.clone(),
-            camera_mod_final_zoom_requests: q.camera_mod_final_zoom_requests.clone(),
-            camera_mod_final_pitch_requests: q.camera_mod_final_pitch_requests.clone(),
-            camera_mod_freeze_time_requests: q.camera_mod_freeze_time_requests.clone(),
-            camera_mod_freeze_angle_requests: q.camera_mod_freeze_angle_requests.clone(),
-            camera_mod_final_speed_multiplier_requests: q
-                .camera_mod_final_speed_multiplier_requests
-                .clone(),
-            camera_mod_rolling_average_requests: q.camera_mod_rolling_average_requests.clone(),
-            visual_speed_multiplier_requests: q.visual_speed_multiplier_requests.clone(),
-            script_freeze_time_requests: q.script_freeze_time_requests.clone(),
-            set_fps_limit_requests: q.set_fps_limit_requests.clone(),
-            camera_setup_requests: q.camera_setup_requests.clone(),
-            camera_look_toward_object_requests: q.camera_look_toward_object_requests.clone(),
-            camera_look_toward_waypoint_requests: q.camera_look_toward_waypoint_requests.clone(),
-            camera_mod_look_toward_requests: q.camera_mod_look_toward_requests.clone(),
-            camera_mod_final_look_toward_requests: q.camera_mod_final_look_toward_requests.clone(),
-            camera_set_default_requests: q.camera_set_default_requests.clone(),
-            camera_slave_mode_enable_requests: q.camera_slave_mode_enable_requests.clone(),
-            camera_slave_mode_disable_requests: q.camera_slave_mode_disable_requests.clone(),
-            screen_shake_requests: q.screen_shake_requests.clone(),
-            camera_add_shaker_requests: q.camera_add_shaker_requests.clone(),
-            view_guardband_requests: q.view_guardband_requests.clone(),
-            camera_bw_mode_requests: q.camera_bw_mode_requests.clone(),
-            skybox_enabled_updates: q.skybox_enabled_updates.clone(),
-            camera_motion_blur_requests: q.camera_motion_blur_requests.clone(),
-            letterbox_events: q.letterbox_events.clone(),
-            movement_finished: self.camera_movement_finished.load(Ordering::SeqCst),
-        })
-    }
-    pub(crate) fn admit_camera_continuation(&self, state: CameraHookContinuation) {
-        // Candidate hooks are fresh and capture rejects poisoned source hooks.
-        self.pending_notifications.store(true, Ordering::Relaxed);
-        let mut q = self
+        Ok(self
             .notifications
             .lock()
-            .expect("healthy candidate camera notification owner");
-        q.camera_moves = state.camera_moves;
-        q.camera_follows = state.camera_follows;
-        q.camera_tethers = state.camera_tethers;
-        q.camera_path_moves = state.camera_path_moves;
-        q.camera_move_to = state.camera_move_to;
-        q.camera_move_to_selection_requests = state.camera_move_to_selection_requests;
-        q.camera_move_home_requests = state.camera_move_home_requests;
-        q.camera_resets = state.camera_resets;
-        q.camera_zoom_requests = state.camera_zoom_requests;
-        q.camera_pitch_requests = state.camera_pitch_requests;
-        q.camera_rotate_requests = state.camera_rotate_requests;
-        q.camera_mod_final_zoom_requests = state.camera_mod_final_zoom_requests;
-        q.camera_mod_final_pitch_requests = state.camera_mod_final_pitch_requests;
-        q.camera_mod_freeze_time_requests = state.camera_mod_freeze_time_requests;
-        q.camera_mod_freeze_angle_requests = state.camera_mod_freeze_angle_requests;
-        q.camera_mod_final_speed_multiplier_requests =
-            state.camera_mod_final_speed_multiplier_requests;
-        q.camera_mod_rolling_average_requests = state.camera_mod_rolling_average_requests;
-        q.visual_speed_multiplier_requests = state.visual_speed_multiplier_requests;
-        q.script_freeze_time_requests = state.script_freeze_time_requests;
-        q.set_fps_limit_requests = state.set_fps_limit_requests;
-        q.camera_setup_requests = state.camera_setup_requests;
-        q.camera_look_toward_object_requests = state.camera_look_toward_object_requests;
-        q.camera_look_toward_waypoint_requests = state.camera_look_toward_waypoint_requests;
-        q.camera_mod_look_toward_requests = state.camera_mod_look_toward_requests;
-        q.camera_mod_final_look_toward_requests = state.camera_mod_final_look_toward_requests;
-        q.camera_set_default_requests = state.camera_set_default_requests;
-        q.camera_slave_mode_enable_requests = state.camera_slave_mode_enable_requests;
-        q.camera_slave_mode_disable_requests = state.camera_slave_mode_disable_requests;
-        q.screen_shake_requests = state.screen_shake_requests;
-        q.camera_add_shaker_requests = state.camera_add_shaker_requests;
-        q.view_guardband_requests = state.view_guardband_requests;
-        q.camera_bw_mode_requests = state.camera_bw_mode_requests;
-        q.skybox_enabled_updates = state.skybox_enabled_updates;
-        q.camera_motion_blur_requests = state.camera_motion_blur_requests;
-        q.letterbox_events = state.letterbox_events;
-        self.camera_movement_finished
-            .store(state.movement_finished, Ordering::SeqCst);
+            .map_err(|e| e.to_string())?
+            .camera
+            .clone())
+    }
+
+    pub(crate) fn admit_camera_continuation(&self, state: CameraHookContinuation) {
+        self.lock_notifications_for_push().camera = state;
     }
 }

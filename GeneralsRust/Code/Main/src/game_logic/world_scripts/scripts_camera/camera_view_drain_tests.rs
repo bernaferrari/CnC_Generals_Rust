@@ -81,10 +81,10 @@ fn check(world: &mut GameLogic, value: f32, enabled: bool) {
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn camera_view_drain_real_driver_uses_one_acquisition_even_when_empty() {
+fn camera_view_drain_real_driver_skips_empty_and_batches_populated() {
     super::sequential_actor_tests::isolated(
         module_path!(),
-        "camera_view_drain_real_driver_uses_one_acquisition_even_when_empty",
+        "camera_view_drain_real_driver_skips_empty_and_batches_populated",
         || {
             let mut world = GameLogic::new();
             for populated in [true, false] {
@@ -102,8 +102,8 @@ fn camera_view_drain_real_driver_uses_one_acquisition_even_when_empty() {
                 }
                 assert_eq!(
                     world.scenario.scripting.mission_scripts.view_drain_acquisitions_for_test() - before,
-                    1,
-                    "one notification acquisition for all four view families at the actual after_action"
+                    usize::from(populated),
+                    "skip empty actions and acquire once for all four populated view families"
                 );
             }
         },
