@@ -1483,11 +1483,7 @@ impl super::CnCGameEngine {
             self.simulation.next_sim_tick_at = None;
             return self.complete_native_display_step();
         }
-        if !self.rewind.showing() {
-            self.issue_ready_orders();
-            self.issue_repeat_training();
-        }
-        self.rewind_orders();
+        self.issue_tick_orders();
         self.submit_sim_worker_tick_and_publish(dt, None, true)
     }
 
@@ -1590,6 +1586,12 @@ impl super::CnCGameEngine {
 
         let power = self.receiving_power_observation();
         let status = self.host.active.then(|| self.capture_runtime_world_status());
+        // These orders are produced on the host immediately before a tick.
+        // An autonomous catch-up batch must not skip their command phase.
+        let orders_need_tick = self.orders.planned_orders.needs_tick()
+            || self.orders.production_loops.needs_tick()
+            || self.orders.squad_care.needs_tick()
+            || self.showing_rewind();
         let worker = self.simulation.sim_worker.as_mut().expect("SimWorker initialized above");
         let storage = [storage, std::mem::take(&mut worker.catch_up_storage)];
         let mut visuals = std::mem::take(&mut worker.spare_visuals);
@@ -1615,14 +1617,7 @@ impl super::CnCGameEngine {
             next_tick: self
                 .simulation.next_sim_tick_at
                 .filter(|_| self.clock.fixed_logic_step.is_none()),
-            // Planned orders and repeat purchases are produced on the host,
-            // immediately before each logic tick. Never skip their command phase.
-            observe_frame: if camera_needs_tick
-                || self.orders.planned_orders.needs_tick()
-                || self.orders.production_loops.needs_tick()
-                || self.orders.squad_care.needs_tick()
-                || self.rewind.showing()
-            {
+            observe_frame: if camera_needs_tick || orders_need_tick {
                 Some(0)
             } else {
                 self.simulation.observe_sim_frame

@@ -1,4 +1,23 @@
 impl CnCGameEngine {
+    pub(super) fn showing_rewind(&self) -> bool {
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        { self.rewind.showing() }
+        #[cfg(not(all(feature = "game_client", not(target_arch = "wasm32"))))]
+        { false }
+    }
+
+    /// Both simulation drivers must submit live or replayed orders before
+    /// advancing the same logic tick.
+    pub(super) fn issue_tick_orders(&mut self) {
+        if !self.showing_rewind() {
+            self.issue_ready_orders();
+            self.issue_repeat_training();
+        }
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        self.rewind_orders();
+    }
+
+
     pub fn update_with_timing(&mut self, timing: &FrameTiming) -> Result<(), String> {
         if self.golden_logic_frozen() {
             return Ok(());
@@ -832,16 +851,7 @@ impl CnCGameEngine {
             }
 
             if !self.planning_frozen() && Self::should_update_game_logic_frame(self.pause.game_paused, network_frame_data_ready) {
-                #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-                let live = !self.rewind.showing();
-                #[cfg(not(all(feature = "game_client", not(target_arch = "wasm32"))))]
-                let live = true;
-                if live {
-                    self.issue_ready_orders();
-                    self.issue_repeat_training();
-                }
-                #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-                self.rewind_orders();
+                self.issue_tick_orders();
                 // Host InGame logic+shadow+presentation residual via helper.
                 if let Err(error) = self.host_run_ingame_logic_presentation_frame(dt) {
                     error!("Native simulation/presentation could not be published: {error}");

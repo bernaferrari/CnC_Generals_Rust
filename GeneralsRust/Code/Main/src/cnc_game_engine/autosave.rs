@@ -129,8 +129,7 @@ impl CnCGameEngine {
             self.finish_pending_checkpoint();
         }
         // Watching the last moments again is not where the match stands.
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-        if self.rewind.showing() {
+        if self.showing_rewind() {
             return;
         }
         if self.transition.current_state != GameState::InGame
@@ -186,12 +185,12 @@ impl CnCGameEngine {
             log::warn!("Could not write {slot}: {error}");
             self.host_push_info_message("Could not save the automatic checkpoint.");
         } else if let Ok(marker) =
-            RecoveryMarker::for_save(&self.save_file_manager.get_save_path(&slot))
+            RecoveryMarker::for_save(&self.saves.save_file_manager.get_save_path(&slot))
         {
             if let Err(error) = marker.publish() {
                 log::warn!("Could not mark recovery checkpoint: {error}");
             } else {
-                self.autosave_clock.recovery = Some(marker);
+                self.saves.autosave_clock.recovery = Some(marker);
             }
         }
     }

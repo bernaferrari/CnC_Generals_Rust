@@ -341,7 +341,7 @@ impl CnCGameEngine {
         if !web_sys::window().is_some_and(|window| window.navigator().user_activation().is_active()) {
             return;
         }
-        let Some(audio) = self.subsystem_manager
+        let Some(audio) = self.application.subsystem_manager
             .get::<crate::subsystem_manager::AudioManagerSubsystem>()
             .and_then(|audio| audio.receiving_audio_device())
         else {
@@ -355,7 +355,7 @@ impl CnCGameEngine {
                 LanguageId::Us | LanguageId::Uk | LanguageId::Unknown => "English",
                 other => other.to_name(),
             };
-            let mounts = &self.game_logic.world_services.common().application.file_system;
+            let mounts = &self.game_logic.services.world_services.common().application.file_system;
             BrowserAudioContent::from_mounted_files(language.to_string(), std::sync::Arc::clone(mounts))
         }) {
             Ok(true) => log::info!("Browser audio output opened after user input"),
