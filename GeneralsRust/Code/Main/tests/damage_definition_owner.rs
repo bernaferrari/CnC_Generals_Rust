@@ -34,7 +34,7 @@ fn map_with_damage_fx(root: &std::path::Path, name: &str, effect: &str) -> std::
 fn admitted_world(sound: &str, map: &std::path::Path) -> GameLogic {
     let source = format!(
         "Object SharedVictim\n KindOf = VEHICLE\n SoundOnDamaged = {sound}\n SoundOnReallyDamaged = {sound}Really\n VoiceSelect = {sound}Voice\n VoiceMove = {sound}MoveBase\n\
-         UnitSpecificSounds\n VoiceMove = {sound}MoveSpecific\n End\n\
+         UnitSpecificSounds\n VoiceMove = {sound}MoveSpecific\n VoiceCrush = {sound}CrushSpecific\n End\n\
          Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n\
          Behavior = TransitionDamageFX DamageTag\n DamagedFXList1 = Loc X:0 Y:0 Z:0 FXList:BaseDamageFx\n ReallyDamagedFXList1 = Loc X:0 Y:0 Z:0 FXList:BaseDamageFxReally\n End\nEnd\n"
     );
@@ -66,20 +66,18 @@ fn same_named_objects_keep_their_own_damage_transition_content() {
     let (mut peer, peer_id) = world("PeerDamage", &peer_map);
     assert_eq!(first_id, peer_id);
 
-    peer.queue_picked_unit_voice(&[peer_id], UnitVoiceSlot::Select);
-    assert!(
-        peer.queued_audio_events
-            .drain_requests()
-            .iter()
-            .any(|event| event.event_type == "PeerDamageVoice")
-    );
-    peer.queue_picked_unit_voice(&[peer_id], UnitVoiceSlot::Move);
-    assert!(
-        peer.queued_audio_events
-            .drain_requests()
-            .iter()
-            .any(|event| event.event_type == "PeerDamageMoveSpecific")
-    );
+    // CommandXlat.cpp:410–419 reads fixed VoiceMove even when the same key
+    // occurs in UnitSpecificSounds. Intentional crushing uses the per-unit cue.
+    for (slot, expected) in [
+        (UnitVoiceSlot::Select, "PeerDamageVoice"),
+        (UnitVoiceSlot::Move, "PeerDamageMoveBase"),
+        (UnitVoiceSlot::Crush, "PeerDamageCrushSpecific"),
+    ] {
+        peer.queue_picked_unit_voice(&[peer_id], slot);
+        let events = peer.queued_audio_events.drain_requests();
+        assert_eq!(events.len(), 1, "{slot:?}");
+        assert_eq!(events[0].event_type, expected, "{slot:?}");
+    }
     assert!(first.queued_audio_events.is_empty());
 
     let exercise = |world: &mut GameLogic, id, sound: &str, effect: &str| {

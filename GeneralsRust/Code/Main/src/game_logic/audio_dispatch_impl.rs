@@ -200,10 +200,7 @@ pub(crate) fn resolve_receiving_unit_voice(
         if let Some(field) = fixed_template_audio_type(slot) {
             return receiving.audio_event(field).and_then(nonempty_event_name);
         }
-        return receiving
-            .per_unit_sound_event(slot.ini_key())
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned);
+        return resolve_admitted_per_unit_sound(template, slot.ini_key());
     }
     #[cfg(test)]
     {
@@ -793,20 +790,9 @@ pub fn terrorist_in_car_voice_event(
     misc: &game_engine::common::ini::ini_misc_audio::MiscAudio,
     slot: UnitVoiceSlot,
 ) -> Option<String> {
-    let event = match slot {
-        UnitVoiceSlot::Select => &misc.terrorist_in_car_select_voice,
-        UnitVoiceSlot::Move | UnitVoiceSlot::Crush | UnitVoiceSlot::Repair => {
-            &misc.terrorist_in_car_move_voice
-        }
-        UnitVoiceSlot::Attack | UnitVoiceSlot::AttackAir => &misc.terrorist_in_car_attack_voice,
-        _ => return None,
-    };
-    let name = event.playable_event_name();
-    if name.is_empty() {
-        None
-    } else {
-        Some(name.to_string())
-    }
+    let token = terrorist_in_car_voice_token(slot)?;
+    let name = misc.get_audio_event(token)?.playable_event_name();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// Fallback INI token when MiscAudio.ini has not been parsed yet.
